@@ -99,13 +99,12 @@ export function reconcileToolkitExclusions(
     }
     if (patterns) {
       patterns = patterns.map((pattern) => {
+        const prefix = pattern.match(/^[+!-]?(?:\.\/)?/)[0];
+        const path = pattern.slice(prefix.length);
         const resource = resources.find(
-          (item) =>
-            item.kind === kind &&
-            ["+", "-"].includes(pattern[0]) &&
-            item.previousPaths?.includes(pattern.slice(1)),
+          (item) => item.kind === kind && item.previousPaths?.includes(path),
         );
-        return resource ? `${pattern[0]}${resource.path}` : pattern;
+        return resource ? prefix + resource.path : pattern;
       });
     }
     const required = resources

@@ -1067,7 +1067,7 @@ test("moved resources preserve exact user filters and replace toolkit-owned excl
     previousPaths: [oldPath],
     existing: [],
   };
-  for (const prefix of ["+", "-"]) {
+  for (const prefix of ["+", "-", "", "!", "./", "!./"]) {
     const settings = {
       packages: [{ source: "pi-gd", extensions: [`${prefix}${oldPath}`] }],
     };

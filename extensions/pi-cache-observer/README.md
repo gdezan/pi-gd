@@ -11,7 +11,7 @@ A conservative prompt-cache observer for pi.
 - Alerts only for meaningful zero-read misses after prior cache activity and a 1,024-token floor.
 - Resets the comparison baseline after model changes, compaction, tree navigation, and manual reset.
 - Persists only redacted provider/model aggregates for 30 days, bounded to 1 MB.
-- Adds a peer section to the shared `pi-footer` registry without replacing the footer.
+- Adds a peer section to the shared `pi-gd-ui` footer registry without replacing the footer.
 
 ## Commands
 

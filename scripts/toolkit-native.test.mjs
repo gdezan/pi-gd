@@ -51,7 +51,7 @@ for (const legacy of [false, true]) {
     mkdirSync(join(base, ".git"));
     if (legacy) {
       mkdirSync(join(agentDir, "extensions"));
-      cpSync(join(root, "extensions/pi-footer"), join(agentDir, "extensions/pi-footer"), {
+      cpSync(join(root, "extensions/pi-gd-ui"), join(agentDir, "extensions/pi-footer"), {
         recursive: true,
       });
       cpSync(
@@ -110,7 +110,7 @@ for (const legacy of [false, true]) {
       assert.equal(loader.getExtensions().extensions.some((extension) =>
         extension.resolvedPath.split(sep).join('/').includes('/utility-model/')), false, 'utility model helpers are not a separate extension');
       assert.equal(loader.getExtensions().extensions.length, 7);
-      for (const suffix of ['pi-footer/index.ts', 'pi-favorites-cycle/index.ts',
+      for (const suffix of ['pi-gd-ui/index.ts', 'pi-favorites-cycle/index.ts',
         'pi-provider-usage/index.ts', 'pi-session-autoname/index.ts',
         'pi-cache-observer/index.ts', 'pi-ask-user-question/index.ts',
         'pi-next-prompt/index.ts']) {

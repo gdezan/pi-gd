@@ -4,9 +4,10 @@
     {
       "id": "footer",
       "kind": "extensions",
-      "path": "extensions/pi-footer/index.ts",
+      "path": "extensions/pi-gd-ui/index.ts",
       "legacy": ["extensions/pi-footer/index.ts"],
       "previousPaths": [
+        "extensions/pi-footer/index.ts",
         "dotfiles/extensions/pi-footer/index.ts",
         "dotfiles/extensions/gd-footer/index.ts"
       ]

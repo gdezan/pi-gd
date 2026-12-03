@@ -1,12 +1,12 @@
 /**
- * pi-footer — composable footer status bar.
+ * pi-gd-ui — composable footer and transcript rendering.
  *
  * Replaces pi's default footer with a powerline-style status bar while
  * preserving statuses published by ordinary extensions when enabled. General
  * statuses are hidden by default and can be toggled with /footer-statuses.
  *
  * Other extensions can register custom sections via:
- *   import { Footer } from "../pi-footer/footer.ts";
+ *   import { Footer } from "../pi-gd-ui/footer.ts";
  *   Footer.registerSection({ id, align, order, render, dispose? });
  *
  * Note: pi's setFooter() API is singleton-style. Two unrelated custom-footer
@@ -25,6 +25,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 import { Footer } from "./footer.ts";
+import { registerTranscript } from "./transcript.ts";
 import { createPathSection } from "./sections/path.ts";
 import { createContextSection } from "./sections/context.ts";
 import { createTokensSection } from "./sections/tokens.ts";
@@ -33,6 +34,7 @@ import { createModelSection } from "./sections/model.ts";
 export { Footer } from "./footer.ts";
 
 export default function (pi: ExtensionAPI) {
+  registerTranscript(pi);
   let enabled = true;
   let showStatuses = false;
   let activeHandles: Array<{ unregister(): void }> = [];
