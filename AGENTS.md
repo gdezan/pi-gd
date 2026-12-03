@@ -12,6 +12,11 @@ not patch, fork, vendor, or replace them, including their installed copies or se
 a fix requires an external change, report the evidence and the upstream dependency instead of
 implementing it here.
 
+One exception is approved: `extensions/pi-gd-ui/chrome.ts` wraps methods of Pi's
+`AssistantMessageComponent` and `UserMessageComponent` in memory to draw chat markers, because Pi
+has no public hook for message rows. Keep that wrapping confined to that file and never edit
+installed Pi files.
+
 When diagnosing terminal corruption, distinguish our extension code from external writers. Attribute
 the problem to Pi core only with a matching GitHub issue and local evidence; a stack trace appearing
 in Pi's input area alone is not enough.

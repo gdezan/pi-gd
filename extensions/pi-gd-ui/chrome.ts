@@ -1,12 +1,18 @@
-// Working status and prompt marker in the style of pi-polish (MIT, © 2026 Thomas van Dongen)
+// Chat markers and working status in the style of pi-polish (MIT, © 2026 Thomas van Dongen)
 import {
+  AssistantMessageComponent,
   CustomEditor,
+  UserMessageComponent,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { Markdown, MouseRegion, Spacer, Text, truncateToWidth } from "@earendil-works/pi-tui";
 
 const PROMPT = "❯";
+const REPLY = "●";
+const OSC133_START = "\x1b]133;A\x07";
+const OSC133_END = "\x1b]133;B\x07\x1b]133;C\x07";
+const patched = Symbol.for("pi-gd-ui.patched");
 const ORANGE = "\x1b[38;2;217;119;87m";
 const DIM = "\x1b[2m";
 const RESET = "\x1b[0m";
@@ -33,7 +39,75 @@ const markFirstLine = (line: string, marker: string) =>
   line.replace(LEADING_PAD, (_match, escapes: string) => `${escapes}${marker} `);
 const fmtTokens = (n: number) => (n < 1000 ? `${n}` : `${(n / 1000).toFixed(1)}k`);
 
+function patchOnce(proto: any, method: string, wrap: (original: Function) => Function): void {
+  if (typeof proto?.[method] !== "function" || proto[method][patched]) return;
+  const replacement: any = wrap(proto[method]);
+  replacement[patched] = true;
+  proto[method] = replacement;
+}
+
+// Pi has no public hook for message rows, so these wrap its message components in memory.
+function patchMessages(): void {
+  patchOnce(
+    AssistantMessageComponent.prototype,
+    "updateContent",
+    (original) =>
+      function (this: any, ...args: unknown[]) {
+        // Reply text lines up behind the ● marker, like tool rows
+        this.outputPad = Math.max(this.outputPad ?? 1, 2);
+        original.apply(this, args);
+        const children: any[] = this.contentContainer?.children ?? [];
+        // Hidden thinking draws nothing instead of a label and spacers
+        if (this.hideThinkingBlock)
+          children.forEach((child, i) => {
+            if (!(child instanceof MouseRegion) || !((child as any).child instanceof Text)) return;
+            const spacer = [children[i + 1], children[i - 1]].find((c) => c instanceof Spacer);
+            for (const row of [child, spacer]) if (row) row.render = () => [];
+          });
+        // Text blocks are the Markdown children without a default style; thinking blocks have one
+        for (const child of children) {
+          if (!(child instanceof Markdown) || (child as any).defaultTextStyle !== undefined)
+            continue;
+          if ((child as any)[patched]) continue;
+          const render = child.render.bind(child);
+          child.render = (width: number) => {
+            const lines = [...render(width)];
+            const first = lines.findIndex((l) => l.replace(/\x1b\[[0-9;]*m/g, "").trim());
+            if (first >= 0) lines[first] = markFirstLine(lines[first]!, REPLY);
+            return lines;
+          };
+          (child as any)[patched] = true;
+        }
+      },
+  );
+  // Past prompts: one line with the ❯ marker instead of a padded three-line box
+  patchOnce(
+    UserMessageComponent.prototype,
+    "rebuild",
+    (original) =>
+      function (this: any, ...args: unknown[]) {
+        this.outputPad = Math.max(this.outputPad ?? 1, 2);
+        return original.apply(this, args);
+      },
+  );
+  patchOnce(
+    UserMessageComponent.prototype,
+    "render",
+    (original) =>
+      function (this: any, width: number) {
+        const lines: string[] = original.call(this, width);
+        if (lines.length < 3) return lines;
+        const strip = (l: string) => l.replace(OSC133_START, "").replace(OSC133_END, "");
+        const body = lines.slice(1, -1).map(strip);
+        body[0] = OSC133_START + markFirstLine(body[0]!, `${DIM}${PROMPT}\x1b[22m`);
+        body[body.length - 1] += OSC133_END;
+        return body;
+      },
+  );
+}
+
 export function registerChrome(pi: ExtensionAPI): void {
+  patchMessages();
   let started = 0;
   let tokens = 0;
   let streamed = 0;
