@@ -94,14 +94,6 @@ export function parseClaudeUsage(response: unknown): Snapshot {
     usageWindow(rateLimits.seven_day_opus, "7d Opus", SEVEN_DAYS),
     usageWindow(rateLimits.seven_day_sonnet, "7d Sonnet", SEVEN_DAYS),
   ];
-  const modelScoped = Array.isArray(rateLimits.model_scoped) ? rateLimits.model_scoped : [];
-  for (const entry of modelScoped) {
-    const name = record(entry)?.display_name;
-    if (typeof name !== "string" || name.trim() === "") continue;
-    const label = `7d ${name.trim()}`;
-    if (windows.some((window) => window?.label === label)) continue;
-    windows.push(usageWindow(entry, label, SEVEN_DAYS));
-  }
   windows.push(extraUsageWindow(rateLimits));
 
   const result = snapshot(windows);
