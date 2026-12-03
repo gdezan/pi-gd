@@ -42,10 +42,11 @@ const image = {
 const read = (
   id: string,
   content = [text(`output-${id}`)] as (ReturnType<typeof text> | typeof image)[],
+  path = `${id}.txt`,
 ) => ({
   id,
   name: "read",
-  args: { path: `${id}.txt` },
+  args: { path },
   content,
   isError: false,
 });
@@ -112,7 +113,7 @@ async function harness(enabled: boolean, history: unknown[] = []) {
   const runner = new ExtensionRunner([extension], runtime, cwd, sessionManager, undefined);
   const errors: unknown[] = [];
   runner.onError((error: unknown) => errors.push(error));
-  runner.setUIContext({ notify() {}, setStatus() {} }, "tui");
+  runner.setUIContext({ notify() {}, setStatus() {}, setWidget() {} }, "tui");
   const definitions = new Map([
     ["read", createReadToolDefinition(cwd)],
     ["edit", createEditToolDefinition(cwd)],
@@ -253,92 +254,64 @@ async function check(name: string, run: () => Promise<void>) {
   }
 }
 
-await check("parallel reads collapse and expand to the original native render", async () => {
+await check("parallel reads fold into one summary and expand into a tree", async () => {
   const fixtures = [read("alpha"), read("beta"), read("gamma")];
-  const native = await harness(false);
   const grouped = await harness(true);
-  await native.batch(fixtures);
   await grouped.batch(fixtures, {
     whileRunning() {
-      const [summary] = nonblank(grouped.render());
-      assert.match(summary, /3 running/);
-      assert.match(summary, /alpha\.txt/);
+      const lines = nonblank(grouped.render());
+      assert.match(lines[0], /^● Reading 3 files…/, "running summary");
+      assert.match(lines[1], /^└ Read \w+\.txt$/, "running summary names the active call");
     },
   });
   const folded = grouped.render();
-  assert.equal(nonblank(folded).length, 1, "one visible summary row for three completed reads");
-  assert.ok(
-    folded.length <= 2,
-    "hidden calls must not leave blank rows (Pi may add one leading spacer)",
-  );
-  assert.ok(/\b3\b/.test(nonblank(folded)[0]), "summary must count all three reads");
+  assert.deepEqual(nonblank(folded), ["Read 3 files"], "one quiet summary row");
+  assert.ok(folded.length <= 2, "hidden calls leave no blank rows (Pi adds one leading spacer)");
   for (const width of [40, 80, 120]) {
-    native.expand(true);
     grouped.expand(true);
-    assert.deepEqual(
-      grouped.render(width),
-      native.render(width),
-      "expanded rows must restore native ANSI rendering",
-    );
-    for (const f of fixtures)
+    const tree = nonblank(grouped.render(width));
+    assert.equal(tree[0], "● Read 3 files");
+    for (const f of fixtures) {
       assert.ok(
-        nonblank(grouped.render(width)).join("\n").includes(`output-${f.id}`),
-        "expanded read output must be visible",
+        tree.some((line) => line.includes(`● Read ${f.id}.txt`)),
+        `${f.id} branch`,
       );
+      assert.ok(tree.join("\n").includes(`output-${f.id}`), `${f.id} output`);
+    }
     grouped.expand(false);
-    if (width === WIDTH)
-      assert.deepEqual(grouped.render(width), folded, "recollapse must restore the summary");
+    if (width === WIDTH) assert.deepEqual(grouped.render(width), folded, "recollapse");
   }
 });
 
-await check("folded search exposes the failure, while prose and edit remain visible", async () => {
-  const first = [read("before-a"), read("before-b"), failedSearch];
-  const second = [read("after-a"), read("after-b"), edit];
+await check("a failed search marks its group, while prose and edits keep their rows", async () => {
   const grouped = await harness(true);
-  const native = await harness(false);
-  for (const h of [grouped, native]) {
-    await h.batch(first, { continues: true });
-    await h.batch(second, { continued: true, prose: "Now change the file." });
-  }
-  assert.deepEqual(
-    grouped.rows.get(edit.id)!.render(WIDTH),
-    native.rows.get(edit.id)!.render(WIDTH),
-    "edit must retain native rendering",
-  );
-  const rendered = nonblank(grouped.render()).join("\n");
-  assert.ok(/\b1\s+failed\b/i.test(rendered), "summary must report the failed call count");
-  assert.ok(rendered.includes("missing"), "summary must identify the failed search");
-  assert.ok(
-    nonblank(grouped.render(120)).join("\n").includes("search failed: permission denied"),
-    "summary must expose the failure reason when it fits",
-  );
-  assert.ok(rendered.includes("Now change the file."));
-  assert.ok(rendered.includes("changed.txt"));
-  assert.ok(
-    grouped.render().length < native.render().length,
-    "text groups should still fold around these boundaries",
-  );
+  await grouped.batch([read("before-a"), read("before-b"), failedSearch], { continues: true });
+  await grouped.batch([edit], { continued: true, prose: "Now change the file." });
+  const lines = nonblank(grouped.render(100));
+  assert.equal(lines[0], "● Read 2 files, searched 1 pattern · 1 failed");
+  assert.equal(lines[1], "Now change the file.");
+  assert.match(lines[2], /^● Update changed\.txt$/);
   grouped.expand(true);
-  native.expand(true);
-  assert.deepEqual(grouped.render(), native.render());
+  const tree = nonblank(grouped.render(100)).join("\n");
+  assert.ok(tree.includes('Search "missing"'), "expanded tree names the failed search");
+  assert.ok(tree.includes("search failed: permission denied"), "expanded tree shows the error");
 });
 
-await check("assistant prose separates otherwise adjacent exploration groups", async () => {
-  const first = [read("prose-before-a"), read("prose-before-b")];
-  const second = [read("prose-after-a"), read("prose-after-b")];
+await check("assistant prose separates otherwise adjacent groups", async () => {
   const grouped = await harness(true);
-  await grouped.batch(first, { continues: true });
-  await grouped.batch(second, { continued: true, prose: "I will inspect another folder." });
-  const lines = nonblank(grouped.render());
-  assert.equal(lines.length, 3, "two summary rows with prose between them");
-  assert.equal(lines[1], "I will inspect another folder.");
-  assert.ok(
-    /\b2\b/.test(lines[0]) && /\b2\b/.test(lines[2]),
-    "each summary counts only its own group",
-  );
+  await grouped.batch([read("prose-before-a"), read("prose-before-b")], { continues: true });
+  await grouped.batch([read("prose-after-a"), read("prose-after-b")], {
+    continued: true,
+    prose: "I will inspect another folder.",
+  });
+  assert.deepEqual(nonblank(grouped.render()), [
+    "Read 2 files",
+    "I will inspect another folder.",
+    "Read 2 files",
+  ]);
 });
 
-await check("resume restores completed reads but does not hide an incomplete call", async () => {
+await check("resume groups completed calls and keeps an interrupted call visible", async () => {
   const fixtures = [read("saved-a"), read("saved-b"), read("pending")];
   const history = [
     assistant(fixtures.slice(0, 2).map(call)),
@@ -346,51 +319,21 @@ await check("resume restores completed reads but does not hide an incomplete cal
     assistant([call(fixtures[2])]),
   ];
   const grouped = await harness(true, history);
-  const native = await harness(false, history);
-  for (const h of [grouped, native]) {
-    fixtures.forEach(h.add);
-    fixtures.slice(0, 2).forEach(h.finish);
-  }
-  assert.deepEqual(
-    grouped.rows.get("pending")!.render(WIDTH),
-    native.rows.get("pending")!.render(WIDTH),
-    "unfinished call must remain visible",
-  );
-  assert.equal(
-    nonblank(fixtures.slice(0, 2).flatMap((f) => grouped.rows.get(f.id)!.render(WIDTH))).length,
-    1,
-    "completed historical reads should fold",
-  );
-  grouped.expand(true);
-  native.expand(true);
-  assert.deepEqual(grouped.render(), native.render());
+  fixtures.forEach(grouped.add);
+  fixtures.slice(0, 2).forEach(grouped.finish);
+  assert.deepEqual(nonblank(grouped.render()), ["Read 2 files", "Read pending.txt"]);
 });
 
-await check("an image-bearing read breaks adjacent text groups", async () => {
-  const pict = read("picture", [text("image output"), image]);
+await check("an image read keeps its own row between groups", async () => {
+  const pict = read("picture", [text("image output"), image], "picture.png");
   const fixtures = [read("left-a"), read("left-b"), pict, read("right-a"), read("right-b")];
   const grouped = await harness(true);
-  const native = await harness(false);
   await grouped.batch(fixtures);
-  await native.batch(fixtures);
-  assert.deepEqual(
-    grouped.rows.get(pict.id)!.render(WIDTH),
-    native.rows.get(pict.id)!.render(WIDTH),
-    "image-bearing call must retain native rendering",
-  );
-  assert.equal(
-    nonblank(fixtures.slice(0, 2).flatMap((f) => grouped.rows.get(f.id)!.render(WIDTH))).length,
-    1,
-    "left group",
-  );
-  assert.equal(
-    nonblank(fixtures.slice(3).flatMap((f) => grouped.rows.get(f.id)!.render(WIDTH))).length,
-    1,
-    "right group",
-  );
-  grouped.expand(true);
-  native.expand(true);
-  assert.deepEqual(grouped.render(), native.render());
+  assert.deepEqual(nonblank(grouped.render()), [
+    "Read 2 files",
+    "Read picture.png",
+    "Read 2 files",
+  ]);
 });
 
 console.log(failures ? `${failures} check(s) failed` : "all checks passed");

@@ -25,6 +25,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 import { Footer } from "./footer.ts";
+import { registerChrome } from "./chrome.ts";
 import { registerTranscript } from "./transcript.ts";
 import { createPathSection } from "./sections/path.ts";
 import { createContextSection } from "./sections/context.ts";
@@ -35,6 +36,7 @@ export { Footer } from "./footer.ts";
 
 export default function (pi: ExtensionAPI) {
   registerTranscript(pi);
+  registerChrome(pi);
   let enabled = true;
   let showStatuses = false;
   let activeHandles: Array<{ unregister(): void }> = [];
