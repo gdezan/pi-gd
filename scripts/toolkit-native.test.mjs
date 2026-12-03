@@ -109,11 +109,10 @@ for (const legacy of [false, true]) {
       assert.deepEqual(loader.getSkills().diagnostics, []);
       assert.equal(loader.getExtensions().extensions.some((extension) =>
         extension.resolvedPath.split(sep).join('/').includes('/utility-model/')), false, 'utility model helpers are not a separate extension');
-      assert.equal(loader.getExtensions().extensions.length, 7);
-      for (const suffix of ['pi-gd-ui/index.ts', 'pi-favorites-cycle/index.ts',
+      assert.equal(loader.getExtensions().extensions.length, 5);
+      for (const suffix of ['pi-gd-ui/index.ts',
         'pi-provider-usage/index.ts', 'pi-session-autoname/index.ts',
-        'pi-cache-observer/index.ts', 'pi-ask-user-question/index.ts',
-        'pi-next-prompt/index.ts']) {
+        'pi-ask-user-question/index.ts', 'pi-next-prompt/index.ts']) {
         assert.equal(loader.getExtensions().extensions.filter((extension) =>
           extension.resolvedPath.split(sep).join('/').endsWith('/' + suffix)).length, 1, suffix);
       }

@@ -19,7 +19,7 @@
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "test": "node --test scripts/*.test.mjs",
-    "test:resources": "node --experimental-strip-types --test extensions/pi-cache-observer/*.test.ts extensions/pi-gd-ui/sections/*.test.ts extensions/tests/*.test.ts extensions/pi-ask-user-question/tests/*.test.ts && npm run test:footer-render && npm run test:transcript-render",
+    "test:resources": "node --experimental-strip-types --test extensions/pi-gd-ui/sections/*.test.ts extensions/tests/*.test.ts extensions/pi-ask-user-question/tests/*.test.ts && npm run test:footer-render && npm run test:transcript-render",
     "test:transcript-render": "node --experimental-strip-types extensions/pi-gd-ui/transcript.render-check.ts",
     "test:footer-render": "node --experimental-strip-types extensions/pi-gd-ui/footer.render-check.ts",
     "test:wizard": "python3 -B scripts/toolkit-wizard.test.py",
@@ -47,10 +47,8 @@
   "pi": {
     "extensions": [
       "./extensions/pi-gd-ui/index.ts",
-      "./extensions/pi-favorites-cycle/index.ts",
       "./extensions/pi-provider-usage/index.ts",
       "./extensions/pi-session-autoname/index.ts",
-      "./extensions/pi-cache-observer/index.ts",
       "./extensions/pi-ask-user-question/index.ts",
       "./extensions/pi-next-prompt/index.ts"
     ]

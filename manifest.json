@@ -13,16 +13,6 @@
       ]
     },
     {
-      "id": "favorites-cycle",
-      "kind": "extensions",
-      "path": "extensions/pi-favorites-cycle/index.ts",
-      "legacy": [],
-      "previousPaths": [
-        "dotfiles/extensions/favorites-cycle.ts",
-        "dotfiles/extensions/gd-favorites-cycle/index.ts"
-      ]
-    },
-    {
       "id": "provider-usage",
       "kind": "extensions",
       "path": "extensions/pi-provider-usage/index.ts",
@@ -53,16 +43,6 @@
       ]
     },
     {
-      "id": "cache-observer",
-      "kind": "extensions",
-      "path": "extensions/pi-cache-observer/index.ts",
-      "legacy": ["extensions/pi-cache-observer/index.ts"],
-      "previousPaths": [
-        "dotfiles/extensions/pi-cache-observer/index.ts",
-        "dotfiles/extensions/gd-cache-observer/index.ts"
-      ]
-    },
-    {
       "id": "ask-user-question",
       "kind": "extensions",
       "path": "extensions/pi-ask-user-question/index.ts",
@@ -79,7 +59,7 @@
     {
       "id": "model-pick",
       "source": "npm:pi-model-pick",
-      "description": "Searchable model picker with favorites and recents; use with favorites-cycle for Ctrl+P"
+      "description": "Searchable model picker with favorites and recents"
     },
     {
       "id": "workflow",
