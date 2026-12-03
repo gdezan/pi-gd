@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Footer } from "../pi-gd-ui/footer.ts";
 import { fetchAntigravityUsage } from "./antigravity.ts";
-import { fetchClaudeUsage } from "./claude.ts";
+import { fetchClaudeUsage, parseClaudeHeaders } from "./claude.ts";
 import { fetchCursorUsage, retryCursorKeychain } from "./cursor.ts";
 import { fetchOpenaiPlanPayload } from "./openai.ts";
 import { USAGE_POPUP_WIDTH, UsagePopup } from "./popup.ts";
@@ -578,13 +578,13 @@ const PROVIDERS: ProviderSpec[] = [
       return value;
     },
   },
-  // Display-only observer: Claude Code is a separate login, so it never
-  // matches ctx.model — the popup shows it, the footer cannot.
+  // Quota belongs to Claude Code's own login, which pi-claude-bridge drives.
   {
     id: "claude",
     name: "Claude",
-    providers: [],
+    providers: ["claude-bridge"],
     fetch: () => fetchClaudeUsage(),
+    parseHeaders: parseClaudeHeaders,
   },
   {
     id: "opencode-go",
