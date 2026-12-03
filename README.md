@@ -19,7 +19,8 @@ run `node setup.mjs` from PowerShell (`bootstrap.sh` is Bash-only).
 
 Setup inspects `~/.pi/agent` (or `PI_CODING_AGENT_DIR`), deploys custom resources to
 `~/.pi/agent/pi-gd`, prompts for packages and bundled extensions, previews all writes, and applies
-nothing on an unchanged rerun.
+nothing on an unchanged rerun. Selected extensions with their own `package.json` dependencies, such
+as `pi-gd-ui`, get them installed from the committed lockfile with `npm ci`.
 
 > [!IMPORTANT]
 > If `~/.pi` is an existing checkout of this repo, clone into a separate directory—do not pull this
@@ -27,13 +28,13 @@ nothing on an unchanged rerun.
 
 ## Extensions
 
-| Extension                                                           | What it does                                                                                                                               | Commands & shortcuts                                                                                             |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| [`pi-gd-ui`](extensions/pi-gd-ui/index.ts)                          | Powerline footer plus pi-polish-style transcript: folded tool groups with status dots, colored edit diffs, orange working line, `❯` prompt | `Ctrl+O` or a click expands tool groups; `/footer` toggles only the footer, `/footer-statuses`, `/footer-health` |
-| [`pi-provider-usage`](extensions/pi-provider-usage/index.ts)        | Read-only quota meters (Cursor, Codex, OpenAI, Claude Code, OpenCode Go, xAI, Copilot, Antigravity, DeepSeek)                              | `/usage`, `/usage refresh`                                                                                       |
-| [`pi-session-autoname`](extensions/pi-session-autoname/index.ts)    | Background session naming via shared utility model                                                                                         | `/autoname`, `/autoname model`                                                                                   |
-| [`pi-next-prompt`](extensions/pi-next-prompt/index.ts)              | Next-prompt suggestions in the editor or transcript (including T3 Code, Pi 1.4.0+)                                                         | `/next-prompt` (`on`/`off`/`auto`/`editor`/`transcript`), `Tab` / `Right` to accept in editor                    |
-| [`pi-ask-user-question`](extensions/pi-ask-user-question/README.md) | Sequential `ask_user_question` tool and reply extractor                                                                                    | `/answer`                                                                                                        |
+| Extension                                                           | What it does                                                                                                                                                         | Commands & shortcuts                                                                                             |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| [`pi-gd-ui`](extensions/pi-gd-ui/README.md)                         | Powerline footer and a pi-polish-style chat: `❯` prompts, `●` replies, folded tool groups with status dots, Shiki-highlighted edit diffs, and an orange working line | `Ctrl+O` or a click expands tool groups; `/footer` toggles only the footer, `/footer-statuses`, `/footer-health` |
+| [`pi-provider-usage`](extensions/pi-provider-usage/index.ts)        | Read-only quota meters (Cursor, Codex, OpenAI, Claude Code, OpenCode Go, xAI, Copilot, Antigravity, DeepSeek)                                                        | `/usage`, `/usage refresh`                                                                                       |
+| [`pi-session-autoname`](extensions/pi-session-autoname/index.ts)    | Background session naming via shared utility model                                                                                                                   | `/autoname`, `/autoname model`                                                                                   |
+| [`pi-next-prompt`](extensions/pi-next-prompt/index.ts)              | Next-prompt suggestions in the editor or transcript (including T3 Code, Pi 1.4.0+)                                                                                   | `/next-prompt` (`on`/`off`/`auto`/`editor`/`transcript`), `Tab` / `Right` to accept in editor                    |
+| [`pi-ask-user-question`](extensions/pi-ask-user-question/README.md) | Sequential `ask_user_question` tool and reply extractor                                                                                                              | `/answer`                                                                                                        |
 
 Curated third-party packages (`model-pick`, `plannotator`, `cursor`, `claude-bridge`, `fff`,
 `web-search`, `browser`, `observational-memory`) live in [`manifest.json`](manifest.json)—run
@@ -131,6 +132,7 @@ available in the current session.
 
 ```sh
 npm install
+npm ci --prefix extensions/pi-gd-ui   # pi-gd-ui runtime dependencies (Shiki)
 npm run lint
 npm run format:check
 npm test
