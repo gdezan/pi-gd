@@ -1,33 +1,27 @@
 /**
- * Token I/O + cost section.
+ * Session cost section.
  *
- * Renders: ↑12.4k ↓3.2k $0.042
+ * Renders: $0.042
  *
- * Accumulates from all assistant messages in the current session branch.
+ * Token counts live in the working line and the turn summary instead.
  */
 
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import type { FooterSectionVariant, Section } from "../types.ts";
-import { accumulateSessionStats, fmtCost, fmtTokens } from "../renderers.ts";
+import type { Section } from "../types.ts";
+import { accumulateSessionStats, fmtCost } from "../renderers.ts";
 
 export function createTokensSection(): Section {
   return {
     id: "pi-footer:tokens",
     align: "right",
     order: 10,
-    variants: ["compact", "minimal"],
+    variants: ["compact"],
 
-    render(ctx: ExtensionContext, theme: Theme, variant: FooterSectionVariant): string {
-      const entries = ctx.sessionManager.getBranch();
-      const stats = accumulateSessionStats(entries);
-      const tokenColor = stats.input === 0 && stats.output === 0 ? "muted" : "success";
-      const tokenText = theme.fg(
-        tokenColor,
-        `↑${fmtTokens(stats.input)} ↓${fmtTokens(stats.output)}`,
+    render(ctx: ExtensionContext, theme: Theme): string {
+      return theme.fg(
+        "muted",
+        fmtCost(accumulateSessionStats(ctx.sessionManager.getBranch()).cost),
       );
-
-      if (variant === "minimal") return tokenText;
-      return `${tokenText} ${theme.fg("muted", fmtCost(stats.cost))}`;
     },
   };
 }

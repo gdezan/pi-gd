@@ -289,8 +289,9 @@ await check("a failed search marks its group, while prose and edits keep their r
   await grouped.batch([edit], { continued: true, prose: "Now change the file." });
   const lines = nonblank(grouped.render(100));
   assert.equal(lines[0], "● Read 2 files, searched 1 pattern · 1 failed");
-  assert.equal(lines[1], "Now change the file.");
-  assert.match(lines[2], /^● Update changed\.txt$/);
+  assert.equal(lines[1], '└ Search "missing" — search failed: permission denied');
+  assert.equal(lines[2], "Now change the file.");
+  assert.match(lines[3], /^● Update changed\.txt$/);
   grouped.expand(true);
   const tree = nonblank(grouped.render(100)).join("\n");
   assert.ok(tree.includes('Search "missing"'), "expanded tree names the failed search");

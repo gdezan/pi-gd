@@ -877,11 +877,22 @@ export async function registerTranscript(pi: ExtensionAPI): Promise<void> {
       return oneLine([head, theme.fg("dim", `  └ ${active.label}`), ...latest]);
     }
     const mark = failed ? theme.fg("error", `${MARK} `) : "  ";
-    return clickable(
-      group,
-      oneLine([mark + theme.fg("dim", summary(group, false))], failNote),
-      context.expanded,
-    );
+    const head = mark + theme.fg("dim", summary(group, false));
+    const firstFailed = group.members.find((m) => m.error);
+    const reason = firstFailed
+      ? resultText(firstFailed.result)
+          .split("\n")
+          .map((line) =>
+            stripTerminalSequences(line)
+              .replace(/\p{Cc}/gu, " ")
+              .trim(),
+          )
+          .find(Boolean)
+      : undefined;
+    const detail = firstFailed
+      ? [theme.fg("error", `  └ ${firstFailed.label}${reason ? ` — ${reason}` : ""}`)]
+      : [];
+    return clickable(group, oneLine([head, ...detail], failNote), context.expanded);
   };
 
   const status = (context: {
