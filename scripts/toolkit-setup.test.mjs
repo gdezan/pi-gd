@@ -346,6 +346,25 @@ test("local extension selection controls bundled load paths and is reusable", as
   ]);
 });
 
+test("renamed extension IDs keep saved and explicit selections", async (t) => {
+  const f = fixture(t);
+  await f.run(["--skip-packages", "--extensions", "local"]);
+  const manifest = json(join(f.root, "manifest.json"));
+  manifest.resources[1].id = "renamed";
+  manifest.resources[1].previousIds = ["local"];
+  f.put("manifest.json", manifest);
+  await f.run(["--skip-packages"]);
+  assert.deepEqual(json(join(f.agentDir, "toolkit-state.json")).selectedExtensions, ["renamed"]);
+  assert.deepEqual(json(join(f.agentDir, "settings.json")).packages, [
+    { source: "pi-gd", extensions: ["-extensions/demo.ts"] },
+  ]);
+  await f.run(["--skip-packages", "--extensions", "local,demo"]);
+  assert.deepEqual(json(join(f.agentDir, "toolkit-state.json")).selectedExtensions, [
+    "renamed",
+    "demo",
+  ]);
+});
+
 test("extension selection validates IDs and rejects conflicting selection flags", async (t) => {
   const f = fixture(t);
   await assert.rejects(

@@ -2,7 +2,8 @@
   "version": 1,
   "resources": [
     {
-      "id": "footer",
+      "id": "gd-ui",
+      "previousIds": ["footer"],
       "kind": "extensions",
       "path": "extensions/pi-gd-ui/index.ts",
       "legacy": ["extensions/pi-footer/index.ts"],

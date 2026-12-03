@@ -115,15 +115,19 @@ function selectionIds(options, state, manifest) {
 function extensionSelectionIds(options, state, manifest) {
   const extensions = manifest.resources.filter((resource) => resource.kind === "extensions");
   const all = extensions.map((resource) => resource.id);
+  const current = (id) =>
+    extensions.find((resource) => resource.previousIds?.includes(id))?.id ?? id;
   if (options.extensions !== undefined) {
-    const ids = [...new Set(options.extensions.split(",").map((id) => id.trim()))];
+    const ids = [...new Set(options.extensions.split(",").map((id) => current(id.trim())))];
     if (ids.some((id) => !id))
       throw new Error("Empty toolkit extension selection: use --skip-extensions instead");
     return ids;
   }
   if (options["all-extensions"]) return all;
   if (options["skip-extensions"]) return [];
-  return (state.selectedExtensions ?? all).filter((id) => all.includes(id));
+  return [...new Set((state.selectedExtensions ?? all).map(current))].filter((id) =>
+    all.includes(id),
+  );
 }
 
 function checkSelection(ids, manifest) {

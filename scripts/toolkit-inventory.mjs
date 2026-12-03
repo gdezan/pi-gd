@@ -58,6 +58,9 @@ export function validateToolkitResources(manifest, files) {
       !resource.legacy.every(safePath) ||
       (resource.previousPaths !== undefined &&
         (!Array.isArray(resource.previousPaths) || !resource.previousPaths.every(safePath))) ||
+      (resource.previousIds !== undefined &&
+        (!Array.isArray(resource.previousIds) ||
+          !resource.previousIds.every((id) => /^[a-z][a-z0-9-]*$/.test(id)))) ||
       (resource.packageName !== undefined && typeof resource.packageName !== "string")
     ) {
       throw new Error(
