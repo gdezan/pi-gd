@@ -1,0 +1,23 @@
+{
+  "name": "@local/pi-gd-ui",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Footer, transcript and chat styling for Pi",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@shikijs/langs": "4.6.0",
+    "@shikijs/themes": "4.6.0",
+    "diff": "9.0.0",
+    "shiki": "4.6.0"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}

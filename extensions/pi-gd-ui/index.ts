@@ -34,8 +34,8 @@ import { createModelSection } from "./sections/model.ts";
 
 export { Footer } from "./footer.ts";
 
-export default function (pi: ExtensionAPI) {
-  registerTranscript(pi);
+export default async function (pi: ExtensionAPI) {
+  await registerTranscript(pi);
   registerChrome(pi);
   let enabled = true;
   let showStatuses = false;

@@ -103,8 +103,8 @@ async function harness(enabled: boolean, history: unknown[] = []) {
   const runtime = createExtensionRuntime();
   const eventBus = createEventBus();
   const extension = await loadExtensionFromFactory(
-    (pi: ExtensionAPI) => {
-      if (enabled) registerTranscript(pi);
+    async (pi: ExtensionAPI) => {
+      if (enabled) await registerTranscript(pi);
     },
     cwd,
     eventBus,
