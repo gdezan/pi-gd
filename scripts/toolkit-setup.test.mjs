@@ -880,7 +880,7 @@ test(
         "--agent-dir",
         target,
         "--packages",
-        "web-search,workflow",
+        "web-search,claude-bridge",
         "--repair",
       ],
       {
@@ -899,7 +899,7 @@ test(
     assert.deepEqual(
       calls.map((call) => call.args),
       [
-        ["install", "git:git@github.com:gdezan/pi-workflow", "--no-approve"],
+        ["install", "npm:pi-claude-bridge", "--no-approve"],
         ["install", "npm:pi-web-search@1.2.3", "--no-approve"],
       ],
     );

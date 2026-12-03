@@ -35,7 +35,7 @@ nothing on an unchanged rerun.
 | [`pi-next-prompt`](extensions/pi-next-prompt/index.ts)              | Next-prompt suggestions in the editor or transcript (including T3 Code, Pi 1.4.0+)                                                         | `/next-prompt` (`on`/`off`/`auto`/`editor`/`transcript`), `Tab` / `Right` to accept in editor                    |
 | [`pi-ask-user-question`](extensions/pi-ask-user-question/README.md) | Sequential `ask_user_question` tool and reply extractor                                                                                    | `/answer`                                                                                                        |
 
-Curated third-party packages (`model-pick`, `workflow`, `plannotator`, `cursor`, `blackhole`, `fff`,
+Curated third-party packages (`model-pick`, `plannotator`, `cursor`, `claude-bridge`, `fff`,
 `web-search`, `browser`, `observational-memory`) live in [`manifest.json`](manifest.json)—run
 `node setup.mjs --list-packages` to inspect sources.
 

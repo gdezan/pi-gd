@@ -62,11 +62,6 @@
       "description": "Searchable model picker with favorites and recents"
     },
     {
-      "id": "workflow",
-      "source": "git:git@github.com:gdezan/pi-workflow",
-      "description": "Personal workflow tools; requires GitHub SSH access"
-    },
-    {
       "id": "plannotator",
       "source": "npm:@plannotator/pi-extension",
       "description": "Interactive plan and code review"
@@ -77,9 +72,9 @@
       "description": "Cursor SDK provider integration; requires local authentication"
     },
     {
-      "id": "blackhole",
-      "source": "npm:pi-blackhole",
-      "description": "Session context and recall tools"
+      "id": "claude-bridge",
+      "source": "npm:pi-claude-bridge",
+      "description": "Claude Code as a model provider via the Agent SDK; requires the `claude` CLI signed in"
     },
     {
       "id": "fff",
