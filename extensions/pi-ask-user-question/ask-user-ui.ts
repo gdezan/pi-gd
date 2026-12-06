@@ -63,8 +63,8 @@ export async function runTuiQuestionnaire(
         overlayOptions: {
           anchor: "bottom-center",
           width: "100%",
-          maxHeight: "70%",
-          margin: { left: 0, right: 0, bottom: 1 },
+          maxHeight: `${OVERLAY_MAX_HEIGHT * 100}%`,
+          margin: { left: 0, right: 0, bottom: OVERLAY_MARGIN_BOTTOM },
         },
         onHandle: (handle) => {
           overlayHandle = handle;
@@ -97,11 +97,12 @@ class AskQuestionnaireOverlay implements Component, Focusable {
   private multiSelection = new Set<string>();
   private cachedLines: string[] | undefined;
   private cachedWidth = 0;
+  private cachedMaxHeight = 0;
   private readonly editor: Editor;
   private focusedValue = false;
 
   constructor(
-    private readonly tui: { requestRender(): void },
+    private readonly tui: { requestRender(): void; terminal?: { rows: number } },
     private readonly theme: AskUserTheme,
     private readonly questionnaire: AskQuestionnaire,
     private readonly done: (result: QuestionnaireRunResult) => void,
@@ -134,7 +135,37 @@ class AskQuestionnaireOverlay implements Component, Focusable {
 
   render(width: number): string[] {
     const renderWidth = Math.max(1, width);
-    if (this.cachedLines && this.cachedWidth === renderWidth) return this.cachedLines;
+    const maxHeight = this.maxHeight();
+    if (this.cachedLines && this.cachedWidth === renderWidth && this.cachedMaxHeight === maxHeight)
+      return this.cachedLines;
+    const lines = this.fitToHeight(renderWidth, maxHeight);
+    this.cachedLines = lines;
+    this.cachedWidth = renderWidth;
+    this.cachedMaxHeight = maxHeight;
+    return lines;
+  }
+
+  /** Pi cuts overlay rows past maxHeight, so shrink the context, then option descriptions, first. */
+  private fitToHeight(renderWidth: number, maxHeight: number): string[] {
+    const full = this.composeLines(renderWidth, Infinity, false);
+    if (full.length <= maxHeight) return full;
+    const roomy = maxHeight - this.composeLines(renderWidth, 0, false).length;
+    if (this.questionnaire.context && roomy >= MIN_CONTEXT_LINES)
+      return this.composeLines(renderWidth, roomy, false);
+    const compactRoom = maxHeight - this.composeLines(renderWidth, 0, true).length;
+    return this.composeLines(renderWidth, compactRoom, true);
+  }
+
+  private maxHeight(): number {
+    const rows = this.tui.terminal?.rows;
+    if (!rows) return Infinity;
+    return Math.max(
+      1,
+      Math.min(Math.floor(rows * OVERLAY_MAX_HEIGHT), rows - OVERLAY_MARGIN_BOTTOM),
+    );
+  }
+
+  private composeLines(renderWidth: number, contextLimit: number, compact: boolean): string[] {
     const lines: string[] = [];
     const currentQuestion = this.currentQuestion();
     const options = currentQuestion ? this.displayOptions(currentQuestion) : [];
@@ -142,11 +173,7 @@ class AskQuestionnaireOverlay implements Component, Focusable {
     const addPrefixed = prefixedWriter(lines, renderWidth);
 
     this.renderHeader(lines, renderWidth);
-    if (this.questionnaire.context) {
-      for (const paragraph of this.questionnaire.context.split("\n"))
-        addPrefixed("  ", this.theme.fg("text", paragraph));
-      lines.push("");
-    }
+    this.renderContext(lines, renderWidth, contextLimit);
     this.renderTabs(lines, addPrefixed);
 
     if (this.isReviewTab()) {
@@ -156,7 +183,7 @@ class AskQuestionnaireOverlay implements Component, Focusable {
       addPrefixed("  ", this.theme.fg("text", currentQuestion.question));
       if (currentQuestion.description)
         addPrefixed("  ", this.theme.fg("muted", currentQuestion.description));
-      lines.push("");
+      if (!compact) lines.push("");
       if (this.editing) {
         addPrefixed("  ", this.theme.fg("muted", "Your answer"));
         for (const line of this.editor.render(Math.max(1, renderWidth - 4)))
@@ -164,13 +191,13 @@ class AskQuestionnaireOverlay implements Component, Focusable {
         lines.push("");
         addPrefixed("  ", this.theme.fg("dim", "Enter save · Esc back"));
       } else if (currentQuestion.options.some((option) => option.preview)) {
-        this.renderOptionsWithPreview(lines, options, renderWidth);
+        this.renderOptionsWithPreview(lines, options, renderWidth, compact);
       } else {
-        this.renderOptions(lines, options, addPrefixed);
+        this.renderOptions(lines, options, addPrefixed, compact);
       }
     }
 
-    lines.push("");
+    if (!compact) lines.push("");
     if (!this.editing) {
       const help = this.isReviewTab()
         ? "Tab/←→ navigate · Enter submit · Esc cancel"
@@ -180,9 +207,33 @@ class AskQuestionnaireOverlay implements Component, Focusable {
       addPrefixed("  ", this.theme.fg("dim", help));
     }
     lines.push(this.theme.fg("accent", "─".repeat(renderWidth)));
-    this.cachedLines = lines;
-    this.cachedWidth = renderWidth;
     return lines;
+  }
+
+  private renderContext(lines: string[], renderWidth: number, limit: number): void {
+    const context = this.questionnaire.context;
+    if (!context || limit < 1) return;
+    if (limit < MIN_CONTEXT_LINES) {
+      const oneLine = context.replace(/\s+/g, " ");
+      lines.push(this.theme.fg("muted", truncateToWidth(`  ${oneLine}`, renderWidth, "…")));
+      return;
+    }
+    const wrapped: string[] = [];
+    const addPrefixed = prefixedWriter(wrapped, renderWidth);
+    for (const paragraph of context.split("\n"))
+      addPrefixed("  ", this.theme.fg("text", paragraph));
+    const textRoom = limit - 1;
+    if (wrapped.length <= textRoom) {
+      lines.push(...wrapped, "");
+      return;
+    }
+    const hint =
+      this.collapseKey === "off"
+        ? "… the full context is in the chat above this form"
+        : `… the full context is in the chat; press ${this.collapseKey} to hide this form`;
+    lines.push(...wrapped.slice(0, textRoom - 1));
+    lines.push(this.theme.fg("dim", truncateToWidth(`  ${hint}`, renderWidth, "…")));
+    lines.push("");
   }
 
   invalidate(): void {
@@ -457,6 +508,7 @@ class AskQuestionnaireOverlay implements Component, Focusable {
     lines: string[],
     options: DisplayOption[],
     addPrefixed: (prefix: string, text: string) => void,
+    compact: boolean,
   ): void {
     const question = this.currentQuestion();
     for (let index = 0; index < options.length; index++) {
@@ -479,6 +531,7 @@ class AskQuestionnaireOverlay implements Component, Focusable {
         ? this.theme.bg("selectedBg", this.theme.fg("text", ` ${labelText} `))
         : this.theme.fg(color, labelText);
       addPrefixed("  ", label);
+      if (compact && !active) continue;
       addPrefixed(
         "     ",
         this.theme.fg(option.kind === "option" ? "muted" : "dim", option.description),
@@ -490,6 +543,7 @@ class AskQuestionnaireOverlay implements Component, Focusable {
     lines: string[],
     options: DisplayOption[],
     renderWidth: number,
+    compact: boolean,
   ): void {
     const selected = options[this.selectedIndex];
     const sideBySide = renderWidth >= PREVIEW_SIDE_BY_SIDE_MIN_WIDTH;
@@ -497,7 +551,7 @@ class AskQuestionnaireOverlay implements Component, Focusable {
       ? Math.min(PREVIEW_LIST_MAX_WIDTH, Math.floor(renderWidth * 0.4))
       : renderWidth;
     const listLines: string[] = [];
-    this.renderOptions(listLines, options, prefixedWriter(listLines, listWidth));
+    this.renderOptions(listLines, options, prefixedWriter(listLines, listWidth), compact);
     if (!sideBySide) {
       lines.push(...listLines, "");
       for (const line of this.renderPreviewBox(selected, renderWidth - 2)) lines.push(`  ${line}`);
@@ -563,6 +617,9 @@ type DisplayOption = {
   preview?: string;
 };
 
+const OVERLAY_MAX_HEIGHT = 0.7;
+const OVERLAY_MARGIN_BOTTOM = 1;
+const MIN_CONTEXT_LINES = 3;
 const PREVIEW_SIDE_BY_SIDE_MIN_WIDTH = 90;
 const PREVIEW_LIST_MAX_WIDTH = 48;
 const PREVIEW_MAX_LINES = 24;
