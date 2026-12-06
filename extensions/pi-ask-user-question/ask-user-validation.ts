@@ -80,6 +80,13 @@ export function validateAskQuestionnaire(input: AskQuestionnaireInput): Validati
       );
     }
 
+    let questionDescription: string | undefined;
+    if (rawQuestion.description !== undefined) {
+      const description = requireText(rawQuestion.description, `${path}.description`);
+      if (!description.ok) return description;
+      questionDescription = description.value;
+    }
+
     const idValue = rawQuestion.id === undefined ? `question-${questionIndex + 1}` : rawQuestion.id;
     const id = requireText(idValue, `${path}.id`);
     if (!id.ok) return id;
@@ -126,19 +133,35 @@ export function validateAskQuestionnaire(input: AskQuestionnaireInput): Validati
         );
       }
       optionLabels.add(label.value);
-      options.push({ label: label.value, description: description.value });
+      const option: AskOptionInput = { label: label.value, description: description.value };
+      if (rawOption.preview !== undefined) {
+        if (rawQuestion.multiSelect === true) {
+          return validationError(
+            "preview_on_multi_select",
+            `Ask user validation failed: ${optionPath}.preview is only supported on single-select questions; remove it or set ${path}.multiSelect to false.`,
+          );
+        }
+        const preview = requirePreview(rawOption.preview, `${optionPath}.preview`);
+        if (!preview.ok) return preview;
+        option.preview = preview.value;
+      }
+      options.push(option);
     }
 
     questions.push({
       id: id.value,
       question: question.value,
       header: header.value,
+      ...(questionDescription === undefined ? {} : { description: questionDescription }),
       options,
       multiSelect: rawQuestion.multiSelect ?? false,
     });
   }
 
-  return { ok: true, questionnaire: { questions } };
+  if (input.context === undefined) return { ok: true, questionnaire: { questions } };
+  const context = requireText(input.context, "context");
+  if (!context.ok) return context;
+  return { ok: true, questionnaire: { context: context.value, questions } };
 }
 
 function requireText(
@@ -159,6 +182,17 @@ function requireText(
     );
   }
   return { ok: true, value: trimmed };
+}
+
+// Previews keep their surrounding whitespace: T3 Code matches the dialog text against the raw
+// tool arguments, and diagrams depend on leading spaces.
+function requirePreview(
+  value: unknown,
+  path: string,
+): { ok: true; value: string } | { ok: false; error: string; message: string } {
+  const checked = requireText(value, path);
+  if (!checked.ok) return checked;
+  return { ok: true, value: (value as string).replace(/\r\n/g, "\n").replace(/\r/g, "") };
 }
 
 function validationError(

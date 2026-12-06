@@ -10,8 +10,23 @@ at the same time.
 - Registers the sequential `ask_user_question` tool.
 - Prompts the agent to explain decision context and trade-offs before opening a questionnaire, and
   to make each question self-contained.
+- Accepts an optional top-level `context` argument with the findings, recommendation, and
+  trade-offs. The dialog shows it above the questions, the chat transcript shows it under the tool
+  call, and RPC hosts such as T3 Code get it as a notification.
+- Blocks an `ask_user_question` call that has neither `context` nor visible text in its assistant
+  message. Claude models often draft their explanation inside thinking, which the user cannot see;
+  the rejection tells the agent to retry with `context`.
 - Supports one to eight questions, single-select, multi-select, freeform answers, explicit Skip,
   review/submit for multi-question prompts, and RPC dialogs.
+- In RPC hosts, single-select questions use the dialog format of
+  `@juicesharp/rpiv-ask-user-question`, so T3 Code shows them as native question cards with a
+  custom-answer box. In RPC hosts, typing "Skip" skips a question. Multi-select questions are a text
+  input where the user types option numbers, because Pi's RPC dialogs have no multi-select.
+- Supports the optional fields Claude Code's AskUserQuestion has: `description` on a question
+  (helper text under it) and `preview` on an option of a single-select question (a diagram, mockup,
+  code snippet, or config example). The terminal dialog shows the highlighted option's preview in a
+  box beside the options, or below them in narrow panes. RPC hosts get previews in the select title,
+  the format T3 Code displays, and descriptions as a notification.
 - Emits `herdr:blocked` while a questionnaire is waiting for input and clears it in `finally`.
 - Escape cancels the entire questionnaire and returns a terminating tool result.
 - Uses runtime validation with repairable field paths and generous safety limits rather than

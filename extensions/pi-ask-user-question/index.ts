@@ -32,19 +32,27 @@ export const ASK_USER_QUESTION_TOOL_NAME = "ask_user_question";
 export const ANSWER_COMMAND_NAME = "answer";
 export const HERDR_BLOCKED_EVENT = "herdr:blocked";
 
-const TOOL_DESCRIPTION = `Ask the user one or more structured questions during execution. Use this when you need concrete decisions before continuing. Before calling this tool, explain the relevant findings, your recommendation, and the trade-offs needed to decide. Make each question and its options understandable without relying on an explanation after the tool returns.
+const TOOL_DESCRIPTION = `Ask the user one or more structured questions during execution. Use this when you need concrete decisions before continuing. The user must see the relevant findings, your recommendation, and the trade-offs needed to decide. Put them in the context argument, or write them as visible response text before the call in the same message. Text inside your thinking is hidden from the user and does not count, so a call with neither context nor visible text is rejected. Make each question and its options understandable without relying on an explanation after the tool returns.
 
-Ask one to eight questions in a single call. Each question needs two to four authored options, and every question also gets Type something and Skip actions automatically. Use multiSelect when more than one authored option can be selected. Escape cancels the entire questionnaire and stops the current agent run.`;
+Ask one to eight questions in a single call. Each question needs two to four authored options, and every question also gets Type something and Skip actions automatically. Use multiSelect when more than one authored option can be selected. Escape cancels the entire questionnaire and stops the current agent run.
+
+Optional question description: one or two lines of helper text under the question, such as the finding or constraint the answer depends on. It supplements your visible explanation; it does not replace it.
+
+Optional option preview: use it when the user must compare concrete artifacts, such as ASCII diagrams of a layout or architecture, UI mockups, code snippets showing different implementations, or configuration examples. The preview of the highlighted option is shown as plain monospace text beside the option list, so keep lines under about 70 characters and do not rely on Markdown rendering. Previews work only on single-select questions. Do not add previews when labels and descriptions are enough.`;
 
 const DEFAULT_PROMPT_SNIPPET =
   "Ask the user up to 8 structured questions when requirements are ambiguous";
 const DEFAULT_PROMPT_GUIDELINES = [
   "Use ask_user_question whenever the user's request is underspecified and you cannot proceed without concrete decisions.",
-  "Before calling ask_user_question, write the decision-relevant context, recommendation, and trade-offs in your assistant message. Make each question self-contained; do not save the explanation needed to answer it for after the questionnaire.",
+  "When calling ask_user_question, give the decision-relevant findings, recommendation, and trade-offs in its `context` argument or as visible response text before the call. Thinking is hidden from the user and does not count.",
+  "Make each question self-contained: do not refer to steps, options, or plans that the user has not seen in visible text.",
   "Group related clarifying questions into one call. Ask one to eight questions, with two to four distinct options per question.",
   "Every option requires a useful description. Do not author Type something or Skip options; those actions are added automatically.",
   "Use multiSelect when multiple authored options may be selected. Treat cancellation as a hard stop and do not guess the user's answer.",
 ];
+
+const MISSING_VISIBLE_CONTEXT_REASON =
+  "The questionnaire was not shown. Your message contained only thinking blocks and this tool call, so the user saw none of your explanation; text you drafted while thinking is not visible, even when it reads like a reply. Call ask_user_question again and put the findings, recommendation, and trade-offs the user needs in its `context` argument.";
 
 const EXTRACTION_SYSTEM_PROMPT = `You extract actionable questions from a completed assistant message.
 Return JSON only, with this exact shape:
@@ -125,9 +133,11 @@ export default function registerAskUserQuestion(pi: ExtensionAPI): void {
     },
     renderCall(args, theme) {
       const count = Array.isArray(args.questions) ? args.questions.length : 0;
+      const context = typeof args.context === "string" ? args.context.trim() : "";
       return new Text(
         theme.fg("toolTitle", theme.bold("ask_user_question ")) +
-          theme.fg("muted", `${count} question${count === 1 ? "" : "s"}`),
+          theme.fg("muted", `${count} question${count === 1 ? "" : "s"}`) +
+          (context ? `\n${theme.fg("text", context)}` : ""),
         0,
         0,
       );
@@ -150,6 +160,18 @@ export default function registerAskUserQuestion(pi: ExtensionAPI): void {
       });
       return new Text(lines.join("\n"), 0, 0);
     },
+  });
+
+  pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName !== ASK_USER_QUESTION_TOOL_NAME) return;
+    const context = (event.input as { context?: unknown }).context;
+    if (typeof context === "string" && context.trim()) return;
+    const message = findAssistantMessageWithToolCall(
+      ctx.sessionManager.getBranch(),
+      event.toolCallId,
+    );
+    if (!message || assistantTextContent(message).trim()) return;
+    return { block: true, reason: MISSING_VISIBLE_CONTEXT_REASON };
   });
 
   pi.registerCommand(ANSWER_COMMAND_NAME, {
@@ -385,6 +407,21 @@ function hasSuccessfulAskUserResultForAssistant(
     }
   }
   return false;
+}
+
+function findAssistantMessageWithToolCall(
+  branch: ReturnType<ExtensionContext["sessionManager"]["getBranch"]>,
+  toolCallId: string,
+) {
+  for (let index = branch.length - 1; index >= 0; index--) {
+    const entry = branch[index];
+    if (entry.type !== "message" || entry.message.role !== "assistant") continue;
+    const hasCall = entry.message.content.some(
+      (part) => part.type === "toolCall" && part.id === toolCallId,
+    );
+    if (hasCall) return entry.message;
+  }
+  return undefined;
 }
 
 function findLastAssistantMessage(

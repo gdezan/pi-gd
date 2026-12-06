@@ -85,3 +85,43 @@ test("rejects an oversized total payload", () => {
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.error, "payload_too_large");
 });
+
+test("keeps preview indentation and rejects previews on multi-select questions", () => {
+  const preview = "\r\n  ┌──┐\r\n  └──┘\r\n";
+  const accepted = validateAskQuestionnaire({
+    questions: [
+      {
+        ...validQuestion,
+        options: [{ ...validQuestion.options[0], preview }, validQuestion.options[1]],
+      },
+    ],
+  });
+  assert.equal(accepted.ok, true);
+  if (accepted.ok)
+    assert.equal(accepted.questionnaire.questions[0].options[0].preview, "\n  ┌──┐\n  └──┘\n");
+
+  const rejected = validateAskQuestionnaire({
+    questions: [
+      {
+        ...validQuestion,
+        multiSelect: true,
+        options: [{ ...validQuestion.options[0], preview }, validQuestion.options[1]],
+      },
+    ],
+  });
+  assert.equal(rejected.ok, false);
+  if (!rejected.ok) assert.equal(rejected.error, "preview_on_multi_select");
+});
+
+test("keeps questionnaire context and rejects an empty one", () => {
+  const accepted = validateAskQuestionnaire({
+    context: "  WSL stops when idle. I recommend a logon task.  ",
+    questions: [validQuestion],
+  });
+  assert.equal(accepted.ok, true);
+  if (accepted.ok)
+    assert.equal(accepted.questionnaire.context, "WSL stops when idle. I recommend a logon task.");
+  const empty = validateAskQuestionnaire({ context: "  ", questions: [validQuestion] });
+  assert.equal(empty.ok, false);
+  if (!empty.ok) assert.match(empty.message, /context must not be empty/);
+});

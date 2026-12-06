@@ -14,6 +14,7 @@ export type AskQuestionInput = {
   id?: string;
   question: string;
   header: string;
+  description?: string;
   options: AskOptionInput[];
   multiSelect?: boolean;
 };
@@ -21,9 +22,11 @@ export type AskQuestionInput = {
 export type AskOptionInput = {
   label: string;
   description: string;
+  preview?: string;
 };
 
 export type AskQuestionnaireInput = {
+  context?: string;
   questions: AskQuestionInput[];
 };
 
@@ -31,6 +34,7 @@ export type AskQuestion = {
   id: string;
   question: string;
   header: string;
+  description?: string;
   options: AskOptionInput[];
   multiSelect: boolean;
   /** Internal `/answer` fallback marker: selecting the first authored row opens freeform input. */
@@ -38,6 +42,8 @@ export type AskQuestion = {
 };
 
 export type AskQuestionnaire = {
+  /** Findings, recommendation, and trade-offs shown above the questions. */
+  context?: string;
   questions: AskQuestion[];
 };
 

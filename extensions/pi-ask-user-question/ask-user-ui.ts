@@ -8,6 +8,7 @@ import {
   type Component,
   type Focusable,
   type OverlayHandle,
+  truncateToWidth,
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
@@ -95,6 +96,7 @@ class AskQuestionnaireOverlay implements Component, Focusable {
   private readonly answers = new Map<string, AskQuestionAnswer>();
   private multiSelection = new Set<string>();
   private cachedLines: string[] | undefined;
+  private cachedWidth = 0;
   private readonly editor: Editor;
   private focusedValue = false;
 
@@ -131,29 +133,20 @@ class AskQuestionnaireOverlay implements Component, Focusable {
   }
 
   render(width: number): string[] {
-    if (this.cachedLines) return this.cachedLines;
     const renderWidth = Math.max(1, width);
+    if (this.cachedLines && this.cachedWidth === renderWidth) return this.cachedLines;
     const lines: string[] = [];
     const currentQuestion = this.currentQuestion();
     const options = currentQuestion ? this.displayOptions(currentQuestion) : [];
 
-    const addWrapped = (text: string) => {
-      lines.push(...wrapTextWithAnsi(text, renderWidth));
-    };
-    const addPrefixed = (prefix: string, text: string) => {
-      const prefixWidth = visibleWidth(prefix);
-      if (prefixWidth >= renderWidth) {
-        addWrapped(`${prefix}${text}`);
-        return;
-      }
-      const wrapped = wrapTextWithAnsi(text, renderWidth - prefixWidth);
-      const continuation = " ".repeat(prefixWidth);
-      for (let index = 0; index < wrapped.length; index++) {
-        lines.push(`${index === 0 ? prefix : continuation}${wrapped[index]}`);
-      }
-    };
+    const addPrefixed = prefixedWriter(lines, renderWidth);
 
     this.renderHeader(lines, renderWidth);
+    if (this.questionnaire.context) {
+      for (const paragraph of this.questionnaire.context.split("\n"))
+        addPrefixed("  ", this.theme.fg("text", paragraph));
+      lines.push("");
+    }
     this.renderTabs(lines, addPrefixed);
 
     if (this.isReviewTab()) {
@@ -161,6 +154,8 @@ class AskQuestionnaireOverlay implements Component, Focusable {
     } else if (currentQuestion) {
       addPrefixed("  ", this.theme.fg("accent", this.theme.bold(currentQuestion.header)));
       addPrefixed("  ", this.theme.fg("text", currentQuestion.question));
+      if (currentQuestion.description)
+        addPrefixed("  ", this.theme.fg("muted", currentQuestion.description));
       lines.push("");
       if (this.editing) {
         addPrefixed("  ", this.theme.fg("muted", "Your answer"));
@@ -168,6 +163,8 @@ class AskQuestionnaireOverlay implements Component, Focusable {
           lines.push(`  ${line}`);
         lines.push("");
         addPrefixed("  ", this.theme.fg("dim", "Enter save · Esc back"));
+      } else if (currentQuestion.options.some((option) => option.preview)) {
+        this.renderOptionsWithPreview(lines, options, renderWidth);
       } else {
         this.renderOptions(lines, options, addPrefixed);
       }
@@ -184,6 +181,7 @@ class AskQuestionnaireOverlay implements Component, Focusable {
     }
     lines.push(this.theme.fg("accent", "─".repeat(renderWidth)));
     this.cachedLines = lines;
+    this.cachedWidth = renderWidth;
     return lines;
   }
 
@@ -404,6 +402,7 @@ class AskQuestionnaireOverlay implements Component, Focusable {
         kind: "option" as const,
         label: option.label,
         description: option.description,
+        preview: option.preview,
       })),
       {
         kind: "custom" as const,
@@ -487,6 +486,48 @@ class AskQuestionnaireOverlay implements Component, Focusable {
     }
   }
 
+  private renderOptionsWithPreview(
+    lines: string[],
+    options: DisplayOption[],
+    renderWidth: number,
+  ): void {
+    const selected = options[this.selectedIndex];
+    const sideBySide = renderWidth >= PREVIEW_SIDE_BY_SIDE_MIN_WIDTH;
+    const listWidth = sideBySide
+      ? Math.min(PREVIEW_LIST_MAX_WIDTH, Math.floor(renderWidth * 0.4))
+      : renderWidth;
+    const listLines: string[] = [];
+    this.renderOptions(listLines, options, prefixedWriter(listLines, listWidth));
+    if (!sideBySide) {
+      lines.push(...listLines, "");
+      for (const line of this.renderPreviewBox(selected, renderWidth - 2)) lines.push(`  ${line}`);
+      return;
+    }
+    const boxWidth = renderWidth - listWidth - 2;
+    const box = this.renderPreviewBox(selected, boxWidth);
+    for (let index = 0; index < Math.max(listLines.length, box.length); index++) {
+      const left = truncateToWidth(listLines[index] ?? "", listWidth, "", true);
+      lines.push(`${left}  ${box[index] ?? ""}`);
+    }
+  }
+
+  private renderPreviewBox(option: DisplayOption | undefined, width: number): string[] {
+    const border = (value: string) => this.theme.fg("borderMuted", value);
+    const innerWidth = Math.max(1, width - 4);
+    const title = truncateToWidth(` ${option?.label ?? "Preview"} `, Math.max(1, width - 5), "…");
+    const top = `${border("┌─")}${this.theme.fg("accent", title)}${border("─".repeat(Math.max(0, width - 3 - visibleWidth(title))) + "┐")}`;
+    const body = option?.preview
+      ? previewLines(option.preview)
+      : [this.theme.fg("dim", "No preview for this option.")];
+    const shown = body.slice(0, PREVIEW_MAX_LINES);
+    if (body.length > shown.length)
+      shown.push(this.theme.fg("dim", `… ${body.length - shown.length} more lines`));
+    const rows = shown.map(
+      (line) => `${border("│")} ${truncateToWidth(line, innerWidth, "…", true)} ${border("│")}`,
+    );
+    return [top, ...rows, border(`└${"─".repeat(Math.max(0, width - 2))}┘`)];
+  }
+
   private renderReview(lines: string[], addPrefixed: (prefix: string, text: string) => void): void {
     addPrefixed("  ", this.theme.fg("accent", this.theme.bold("Review your answers")));
     lines.push("");
@@ -519,7 +560,35 @@ type DisplayOption = {
   kind: "option" | "custom" | "skipped";
   label: string;
   description: string;
+  preview?: string;
 };
+
+const PREVIEW_SIDE_BY_SIDE_MIN_WIDTH = 90;
+const PREVIEW_LIST_MAX_WIDTH = 48;
+const PREVIEW_MAX_LINES = 24;
+
+function prefixedWriter(lines: string[], width: number) {
+  return (prefix: string, text: string) => {
+    const prefixWidth = visibleWidth(prefix);
+    if (prefixWidth >= width) {
+      lines.push(...wrapTextWithAnsi(`${prefix}${text}`, width));
+      return;
+    }
+    const wrapped = wrapTextWithAnsi(text, width - prefixWidth);
+    const continuation = " ".repeat(prefixWidth);
+    for (let index = 0; index < wrapped.length; index++)
+      lines.push(`${index === 0 ? prefix : continuation}${wrapped[index]}`);
+  };
+}
+
+// Lines are truncated rather than wrapped so diagrams and code keep their alignment.
+function previewLines(preview: string): string[] {
+  const lines = preview.replace(/\t/g, "    ").replace(/\s+$/, "").split("\n");
+  while (lines.length > 0 && lines[0].trim() === "") lines.shift();
+  if (lines.length >= 2 && /^\s*```/.test(lines[0]) && /^\s*```\s*$/.test(lines.at(-1)!))
+    return lines.slice(1, -1);
+  return lines;
+}
 
 function formatAnswer(answer: AskQuestionAnswer): string {
   if (answer.kind === "skipped") return "Skipped explicitly";
