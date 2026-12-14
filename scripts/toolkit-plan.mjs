@@ -9,6 +9,7 @@ import {
 } from "./toolkit-files.mjs";
 import {
   findToolkitPackage,
+  mergeToolkitDefaults,
   mergeToolkitPreferences,
   readToolkitJson,
   registerToolkitPackage,
@@ -387,6 +388,14 @@ export function planToolkitSetup({
       } else if (entry === instructions) entry.owned = true;
       else nextSettings = registerToolkitPackage(nextSettings, entry.source, agentDir);
     }
+  }
+  for (const entry of packages) {
+    if (entry.action !== "conflict" && entry.settings)
+      nextSettings = mergeToolkitDefaults(
+        nextSettings,
+        entry.settings,
+        options["apply-preferences"],
+      );
   }
   const migrations = planLegacyMigrations({
     root,

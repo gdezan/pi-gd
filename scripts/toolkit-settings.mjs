@@ -52,6 +52,17 @@ export function validateToolkitManifest(manifest) {
     ) {
       throw new Error("Invalid toolkit package: expected id, npm/git source, and description");
     }
+    if (
+      entry.settings !== undefined &&
+      (!isObject(entry.settings) ||
+        Object.entries(entry.settings).some(
+          ([key, value]) => SHARED_PREFERENCE_KEYS.has(key) || !isObject(value),
+        ))
+    ) {
+      throw new Error(
+        `Invalid toolkit package settings: ${entry.id} must map its own config keys to objects`,
+      );
+    }
     const identity = toolkitPackageIdentity(entry.source, "/");
     if (ids.has(entry.id) || sources.has(identity)) {
       throw new Error(`Duplicate toolkit package: ${entry.id}`);
@@ -105,6 +116,11 @@ export function mergeToolkitPreferences(settings, preferences, overwrite = false
   for (const key of Object.keys(preferences)) {
     if (!SHARED_PREFERENCE_KEYS.has(key)) throw new Error(`Unmanaged toolkit preference: ${key}`);
   }
+  return mergeToolkitDefaults(settings, preferences, overwrite);
+}
+
+/** Fill missing keys from defaults; overwriting existing values requires explicit opt-in. */
+export function mergeToolkitDefaults(settings, defaults, overwrite = false) {
   function merge(current, defaults) {
     const result = structuredClone(current);
     for (const [key, value] of Object.entries(defaults)) {
@@ -113,7 +129,7 @@ export function mergeToolkitPreferences(settings, preferences, overwrite = false
     }
     return result;
   }
-  return merge(settings, preferences);
+  return merge(settings, defaults);
 }
 
 /** Register the owned package without replacing any machine-local package entries. */

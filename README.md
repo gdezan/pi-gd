@@ -55,7 +55,8 @@ Common flags (run `node setup.mjs --help` for the full CLI):
 - `--repair` — reinstall missing or broken selected packages.
 - `--replace-legacy` — back up and replace differing legacy resources listed in `manifest.json`.
 - `--replace-config` — update the shared instruction block without prompting; keeps local text.
-- `--apply-preferences` — overwrite shared keys from [`preferences.json`](preferences.json).
+- `--apply-preferences` — overwrite shared keys from [`preferences.json`](preferences.json) and the
+  `settings` of selected packages in [`manifest.json`](manifest.json).
 - `--skip-packages` — update local resources and preferences only.
 - `--json` — emit one JSON receipt (implies `--non-interactive`; pair with explicit flags or saved
   choices and `--conflicts keep` if needed).
@@ -73,12 +74,12 @@ PI_CODING_AGENT_DIR="$HOME/.local/share/pi-gd-preview" pi
 
 ## Customization
 
-| File                                   | Purpose                                                               |
-| -------------------------------------- | --------------------------------------------------------------------- |
-| [`manifest.json`](manifest.json)       | Package checklist, bundled extensions, legacy migration paths         |
-| [`preferences.json`](preferences.json) | Default theme, compaction, and TUI settings (fills missing keys only) |
-| [`APPEND_SYSTEM.md`](APPEND_SYSTEM.md) | Shared system instructions                                            |
-| `~/.pi/agent/toolkit-keep.json`        | Optional `{"keep": ["extensions/..."]}` paths to hide from cleanup    |
+| File                                   | Purpose                                                                            |
+| -------------------------------------- | ---------------------------------------------------------------------------------- |
+| [`manifest.json`](manifest.json)       | Package checklist and default settings, bundled extensions, legacy migration paths |
+| [`preferences.json`](preferences.json) | Default theme, compaction, and TUI settings (fills missing keys only)              |
+| [`APPEND_SYSTEM.md`](APPEND_SYSTEM.md) | Shared system instructions                                                         |
+| `~/.pi/agent/toolkit-keep.json`        | Optional `{"keep": ["extensions/..."]}` paths to hide from cleanup                 |
 
 ### System instructions (`APPEND_SYSTEM.md`)
 

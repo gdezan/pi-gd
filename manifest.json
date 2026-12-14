@@ -95,7 +95,18 @@
     {
       "id": "observational-memory",
       "source": "npm:pi-observational-memory",
-      "description": "Tiered compaction with observations and reflections; memory workers run on the session model"
+      "description": "Tiered compaction with observations and reflections; memory workers run on the session model",
+      "settings": {
+        "observational-memory": {
+          "compactAfterTokensMode": "ratio",
+          "compactAfterTokensRatio": 0.4,
+          "compactAfterTokens": 125000,
+          "reflectAfterTokens": 30000,
+          "observationsPoolMaxTokens": 30000,
+          "observationsPoolTargetTokens": 20000,
+          "showWorkerNotifications": false
+        }
+      }
     }
   ]
 }

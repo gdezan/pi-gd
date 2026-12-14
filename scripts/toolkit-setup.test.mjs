@@ -327,6 +327,23 @@ test("explicit selection preserves installed pins and filters and is reusable", 
   assert.deepEqual(f.installed, [["npm:one@1.2.3", f.agentDir]]);
 });
 
+test("package settings are seeded only for selected packages and keep local values", async (t) => {
+  const f = fixture(t);
+  const manifest = json(join(f.root, "manifest.json"));
+  manifest.packages[0].settings = { one: { quiet: true, level: 1 } };
+  f.put("manifest.json", manifest);
+  await f.run();
+  assert.equal(json(join(f.agentDir, "settings.json")).one, undefined);
+  writeJson(join(f.agentDir, "settings.json"), { one: { level: 2 } });
+  await f.run(["--packages", "one"]);
+  assert.deepEqual(json(join(f.agentDir, "settings.json")).one, { level: 2, quiet: true });
+  await f.run(["--packages", "one", "--apply-preferences"]);
+  assert.deepEqual(json(join(f.agentDir, "settings.json")).one, { level: 1, quiet: true });
+  manifest.packages[0].settings = { theme: {} };
+  f.put("manifest.json", manifest);
+  await assert.rejects(f.run(), /Invalid toolkit package settings/);
+});
+
 test("local extension selection controls bundled load paths and is reusable", async (t) => {
   const f = fixture(t);
   await f.run(["--skip-packages", "--extensions", "demo"]);
