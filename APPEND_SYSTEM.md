@@ -25,7 +25,8 @@
 - **Follow-ups:** Finish all authorized work first. Afterward, if one concrete next step follows
   naturally or addresses a consequential issue you observed, suggest it briefly and ask whether to
   proceed. Otherwise, end with the result.
-- At the end of a coding pass, if you noticed a concrete, unresolved UI or workflow mismatch, briefly mention what may confuse the user and ask one focused question.
+- At the end of a coding pass, if you noticed a concrete, unresolved UI or workflow mismatch,
+  briefly mention what may confuse the user and ask one focused question.
 
 # Communicating clearly
 
