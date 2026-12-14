@@ -130,11 +130,8 @@ export function saveUtilityModelConfig(
   writeUtilitySettings(path, mergeUtilityModelSettings(readUtilitySettingsFile(path), config));
 }
 
-export const NEXT_PROMPT_MODES = ["auto", "editor", "transcript"] as const;
-export type NextPromptMode = (typeof NEXT_PROMPT_MODES)[number];
-
 export function saveNextPromptSettings(
-  update: { enabled?: boolean; mode?: NextPromptMode },
+  update: { enabled: boolean },
   path = join(getAgentDir(), "settings.json"),
 ): void {
   const settings = readUtilitySettingsFile(path);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -10,13 +10,14 @@ import { fileURLToPath } from "node:url";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
 test(
-  "RPC publishes copyable suggestions before settlement without adding model messages",
+  "RPC mode leaves suggestions to the host and makes no utility-model request",
   { timeout: 30_000 },
   async (t) => {
     const base = mkdtempSync(join(tmpdir(), "pi-next-prompt-rpc-"));
     const agent = join(base, "agent");
     mkdirSync(agent);
     const settings = join(agent, "settings.json");
+    const log = join(base, "utility.log");
     writeFileSync(
       settings,
       JSON.stringify({ utilityModel: { model: "utility-test/utility", thinkingLevel: "low" } }),
@@ -50,6 +51,7 @@ test(
           HOME: base,
           PI_CODING_AGENT_DIR: agent,
           PI_OFFLINE: "1",
+          PI_UTILITY_TEST_LOG: log,
           PI_TELEMETRY: "0",
         },
       },
@@ -80,69 +82,22 @@ test(
         if (done(event, id)) return records;
       }
     }
-    const command = (text) =>
-      send({ type: "prompt", message: text }, (e, id) => e.type === "response" && e.id === id);
-    const prompt = () =>
-      send(
-        { type: "prompt", message: "Please fix the settings bug" },
-        (e) => e.type === "agent_settled",
-      );
-    const suggestions = (records) =>
-      records
-        .filter(
-          (e) =>
-            e.type === "extension_ui_request" &&
-            e.method === "notify" &&
-            e.message.startsWith("Next:"),
-        )
-        .map((e) => e.message);
-    const expected = ["Next: Yes, implement the fix"];
-    assert.deepEqual(suggestions(await prompt()), expected);
-    const messages = await send(
-      { type: "get_messages" },
-      (e, id) => e.type === "response" && e.id === id,
+    const records = await send(
+      { type: "prompt", message: "Please fix the settings bug" },
+      (e) => e.type === "agent_settled",
     );
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    const utilityKinds = existsSync(log)
+      ? readFileSync(log, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line).kind)
+      : [];
+    assert.ok(utilityKinds.includes("conversation"), "fixture conversation ran");
+    assert.ok(!utilityKinds.includes("suggestion"), "no suggestion request in RPC mode");
     assert.deepEqual(
-      messages
-        .at(-1)
-        .data.messages.map((m) => m.role)
-        .filter((role) => role !== "system"),
-      ["user", "assistant"],
+      records.filter((e) => e.type === "extension_ui_request" && e.method === "notify"),
+      [],
     );
-    let useResponse = false;
-    let useSettled = false;
-    const used = await send({ type: "prompt", message: "/use-next-prompt" }, (e, id) => {
-      if (e.type === "response" && e.id === id) useResponse = true;
-      if (e.type === "agent_settled") useSettled = true;
-      return useResponse && useSettled;
-    });
-    const userMessages = used.filter((e) => e.type === "message_end" && e.message.role === "user");
-    assert.equal(userMessages.length, 1);
-    const content = userMessages[0].message.content;
-    assert.equal(
-      typeof content === "string" ? content : content.map((part) => part.text).join(""),
-      "Yes, implement the fix",
-    );
-    await command("/next-prompt editor");
-    assert.deepEqual(suggestions(await prompt()), []);
-    const unavailable = await command("/use-next-prompt");
-    assert.ok(
-      unavailable.some(
-        (e) =>
-          e.type === "extension_ui_request" &&
-          e.method === "notify" &&
-          e.message === "No next prompt available.",
-      ),
-    );
-    assert.ok(!unavailable.some((e) => e.type === "agent_start"));
-    await command("/next-prompt transcript");
-    assert.deepEqual(suggestions(await prompt()), expected);
-    await command("/next-prompt off");
-    assert.deepEqual(suggestions(await prompt()), []);
-    await command("/next-prompt on");
-    assert.deepEqual(suggestions(await prompt()), expected);
-    await command("/next-prompt auto");
-    assert.equal(JSON.parse(readFileSync(settings, "utf8")).nextPrompt.mode, "auto");
-    assert.deepEqual(suggestions(await prompt()), expected);
   },
 );
