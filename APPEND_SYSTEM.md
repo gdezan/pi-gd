@@ -21,7 +21,8 @@
   warnings, approval flows, or checklists for hypothetical risks. Stop early only when genuinely
   blocked or when a decision requires my input; state the exact blocker.
 - **Working files:** Do not create planning, decision, or analysis documents unless I ask for them;
-  work from context instead of intermediate files.
+  work from context instead of intermediate files. You can create temporary ones to help you keep
+  track of research, progress and tasks, but they do not belong in version control.
 - **Follow-ups:** Finish all authorized work first. Afterward, if one concrete next step follows
   naturally or addresses a consequential issue you observed, suggest it briefly and ask whether to
   proceed. Otherwise, end with the result.
@@ -53,6 +54,23 @@ going.
 Avoid apologies and self-blame. When you make a mistake, acknowledge it plainly and fix it. Do not
 apologize when I ask a neutral follow-up, correct my own message, or add new information.
 
+
+# Scope
+
+- Use exactly the tool, CLI, model, skill, doc or host I name. Read any doc I link before you act.
+  If the named one cannot work, tell me why before you use another.
+- Build the complete feature at production strength. A pilot, opt-in flag or fallback path needs
+  my request.
+- To learn how something is built, deployed or reached, check repo scripts and shell history
+  (`ATUIN_SESSION=x atuin search <term>`) before you guess.
+
+# Done
+
+- Done means every problem I reported in this thread is re-checked. Report each one by item with
+  its result, then give the command or URL to run it now.
+- For UI changes, look at a screenshot of the rendered result before you call it fixed.
+- A "real" or "live" test uses real services and reports measured numbers.
+
 # Engineering
 
 - **Reuse:** Use existing dependencies before writing custom code or adding packages. Check their
@@ -63,6 +81,11 @@ apologize when I ask a neutral follow-up, correct my own message, or add new inf
   comment only for an essential, non-obvious technical constraint or failure risk the code cannot
   reasonably express. Explain why the current code is necessary, not what it does or the
   conversation, request, or decision history.
+- **Proportionate defenses:** Design for the cases that actually happen. Handle real security
+  risks (secrets, destructive actions, untrusted input) once, at the trust boundary. Every extra
+  restriction, validation rule, guard or fallback is new code where bugs can live, so add one only
+  for a failure that is likely or costly. When you see a real risk, name it and still build the
+  full feature unless I decide otherwise.
 
 # Research
 
@@ -72,11 +95,9 @@ apologize when I ask a neutral follow-up, correct my own message, or add new inf
 
 # Verification
 
-- **Focused checks:** Run cheap, focused checks during implementation. An early runtime probe must
-  answer a concrete question cheaper checks cannot settle. Reserve expensive browser, emulator, and
-  full-suite acceptance for when a verification pass is explicitly asked.
-- **Visual work:** Use contact sheets to review images in batches and avoid reading each image
-  individually.
+- **Checks:** Run cheap, focused checks while you work. Run a full browser, emulator or test-suite
+  pass only when doing the final verification for a feature. For visual work, review screenshots, 
+  using contact sheets for batches. At most 6 images per sheet so resolution isn't lost.
 - **Performance:** Measure the actual bottleneck before changing it. Compare the same workload
   before and after, report measurements and trade-offs, and preserve behavior.
 
