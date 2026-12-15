@@ -95,7 +95,7 @@
     {
       "id": "observational-memory",
       "source": "npm:pi-observational-memory",
-      "description": "Tiered compaction with observations and reflections; memory workers run on the session model",
+      "description": "Tiered compaction with observations and reflections; memory workers can use a separate model set in its settings",
       "settings": {
         "observational-memory": {
           "compactAfterTokensMode": "ratio",
