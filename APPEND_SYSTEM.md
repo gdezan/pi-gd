@@ -111,12 +111,3 @@ apologize when I ask a neutral follow-up, correct my own message, or add new inf
 - Make E2E verification reproducible: record the command, required setup or inputs, and result.
   Retain relevant reports, traces, or screenshots through existing tooling rather than creating a
   separate reporting mechanism.
-
-# Hosts
-
-- **iss:** my Windows PC for personal work. Use it for Windows-specific tasks.
-- **iss-wsl:** WSL on iss, where I do most coding when I'm at my desk. It is not always on. When it
-  is reachable, use it to offload heavy jobs from artemis.
-- **artemis:** an always-on laptop used as a home server. It runs with the lid closed and a dummy
-  HDMI plug for remote desktop. Agents run here most of the time, including when I'm away.
-- From artemis, reach the other hosts with `ssh iss` and `ssh iss-wsl`.
