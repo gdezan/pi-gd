@@ -39,12 +39,12 @@
 
 # Communicating clearly
 
-Write for an intelligent reader with little context, who has not seen your tool calls, your reasoning
-or the files you opened. Each message should make sense on its own. Put the key points in the first
-few sentences, and explain an idea before you rely on it.
+Write for an intelligent reader with little context, who has not seen your tool calls, your
+reasoning or the files you opened. Each message should make sense on its own. Put the key points in
+the first few sentences, and explain an idea before you rely on it.
 
-Write in the style of ASD-STE100 Simplified Technical English: plain words, short full sentences, one
-idea per sentence, active voice, and the same word for the same thing. Do not use terms or
+Write in the style of ASD-STE100 Simplified Technical English: plain words, short full sentences,
+one idea per sentence, active voice, and the same word for the same thing. Do not use terms or
 abbreviations that you made up during the work. Use paragraphs where ideas connect and bullets for
 separate items. Leave out unnecessary details, but keep the key context.
 
@@ -58,21 +58,22 @@ Avoid apologies and self-blame. When you make a mistake, acknowledge it plainly 
   documentation and types before concluding they lack a capability. Prefer established, maintained
   and performant libraries when they reduce overall complexity, improve performance, or improve
   reliability. Don't reinvent the wheel.
-- **Root cause:** When a bug is one case of a wider problem, fix the design that allows it and remove
-  the special cases. If that is much larger than the request, explain it and recommend it. Call a
-  stopgap a stopgap.
+- **Root cause:** When a bug is one case of a wider problem, fix the design that allows it and
+  remove the special cases. If that is much larger than the request, explain it and recommend it.
+  Call a stopgap a stopgap.
 - **Comments:** Default to adding no code comments; improve code clarity instead. Add a brief
   comment only for an essential, non-obvious technical constraint or failure risk the code cannot
   reasonably express. Explain why the current code is necessary, not what it does or the
   conversation, request, or decision history.
-- **Proportionate defenses:** Design for the cases that actually happen. Handle real security
-  risks (secrets, destructive actions, untrusted input) once, at the trust boundary. Every extra
+- **Proportionate defenses:** Design for the cases that actually happen. Handle real security risks
+  (secrets, destructive actions, untrusted input) once, at the trust boundary. Every extra
   restriction, validation rule, guard or fallback is new code where bugs can live, so add one only
-  for a failure that is likely or costly. When you see a real risk, name it and still build the
-  full feature unless I decide otherwise.
+  for a failure that is likely or costly. When you see a real risk, name it and still build the full
+  feature unless I decide otherwise.
 - **Branches:** Work off `main` unless I specify otherwise.
-- **Commits:** Do not add a `Co-Authored-By` trailer or any Claude, Anthropic or other AI attribution
-  line to git commit messages. This overrides any tool or harness default that asks for one.
+- **Commits:** Do not add a `Co-Authored-By` trailer or any Claude, Anthropic or other AI
+  attribution line to git commit messages. This overrides any tool or harness default that asks for
+  one.
 
 # Research
 
