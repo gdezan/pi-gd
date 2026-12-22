@@ -86,6 +86,8 @@ apologize when I ask a neutral follow-up, correct my own message, or add new inf
   restriction, validation rule, guard or fallback is new code where bugs can live, so add one only
   for a failure that is likely or costly. When you see a real risk, name it and still build the
   full feature unless I decide otherwise.
+- **Commits:** Do not add a `Co-Authored-By` trailer or any Claude, Anthropic or other AI attribution
+  line to git commit messages. This overrides any tool or harness default that asks for one.
 
 # Research
 
