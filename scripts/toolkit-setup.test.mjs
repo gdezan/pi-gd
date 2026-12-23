@@ -904,7 +904,7 @@ test(
       `#!${process.execPath}\n` +
         `const fs = require('node:fs');\n` +
         `fs.appendFileSync(process.env.FAKE_PI_LOG, JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),agentDir:process.env.PI_CODING_AGENT_DIR,sessions:process.env.PI_CODING_AGENT_SESSION_DIR})+'\\n');\n` +
-        `const path=require('node:path'); const source=process.argv[2]==='update'?process.argv[4]:process.argv[3]; const name=source.replace(/^npm:/,'').replace(/@[^@/]+$/,''); const dest=source.startsWith('npm:')?path.join(process.cwd(),'npm/node_modules',name):path.join(process.cwd(),'git/github.com/gdezan/pi-workflow'); fs.mkdirSync(dest,{recursive:true}); fs.writeFileSync(path.join(dest,'package.json'),JSON.stringify({name:source,version:'1.2.3'}));\n`,
+        `const path=require('node:path'); const source=process.argv[2]==='update'?process.argv[4]:process.argv[3]; const name=source.replace(/^npm:/,'').replace(/@[^@/]+$/,''); const dest=source.startsWith('npm:')?path.join(process.cwd(),'npm/node_modules',name):path.join(process.cwd(),'git',source.slice(4)); fs.mkdirSync(dest,{recursive:true}); fs.writeFileSync(path.join(dest,'package.json'),JSON.stringify({name:source,version:'1.2.3'}));\n`,
       { mode: 0o755 },
     );
     const pinned = { source: "npm:pi-web-search@1.2.3", extensions: [] };
@@ -916,7 +916,7 @@ test(
         "--agent-dir",
         target,
         "--packages",
-        "web-search,claude-bridge",
+        "web-search,claude-code",
         "--repair",
       ],
       {
@@ -935,7 +935,7 @@ test(
     assert.deepEqual(
       calls.map((call) => call.args),
       [
-        ["install", "npm:pi-claude-bridge", "--no-approve"],
+        ["install", "git:github.com/earendil-works/pi-claude-code", "--no-approve"],
         ["install", "npm:pi-web-search@1.2.3", "--no-approve"],
       ],
     );

@@ -36,7 +36,7 @@ as `pi-gd-ui`, get them installed from the committed lockfile with `npm ci`.
 | [`pi-next-prompt`](extensions/pi-next-prompt/index.ts)              | Next-prompt ghost text in the terminal editor (Pi 1.4.0+); T3 Code suggests prompts itself                                                                           | `/next-prompt` (`on`/`off`), `Tab` / `Right` to accept in editor                                                 |
 | [`pi-ask-user-question`](extensions/pi-ask-user-question/README.md) | Sequential `ask_user_question` tool and reply extractor                                                                                                              | `/answer`                                                                                                        |
 
-Curated third-party packages (`model-pick`, `plannotator`, `cursor`, `claude-bridge`, `fff`,
+Curated third-party packages (`model-pick`, `plannotator`, `cursor`, `claude-code`, `fff`,
 `web-search`, `browser`, `observational-memory`) live in [`manifest.json`](manifest.json)—run
 `node setup.mjs --list-packages` to inspect sources.
 
@@ -120,6 +120,10 @@ suggestion request.
 
 ### Provider usage notes
 
+- **Claude Code (`claude-code/*`)**: select `claude-code` in setup, run `claude auth login`, then
+  start Pi and check `/claude-code-status`. The quota meter uses the same CLI login. If migrating
+  from `pi-claude-bridge`, reselect your Claude models under `claude-code/` before running
+  `pi remove npm:pi-claude-bridge`. Setup does not uninstall other providers.
 - **OpenAI shared plan (`openai/*`)**: pairs `/login openai` with Pi's `openai-codex` login (or
   `$CODEX_HOME/auth.json` / `~/.codex/auth.json`) for the same account; clears the meter if
   verification fails.

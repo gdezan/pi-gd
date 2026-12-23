@@ -73,9 +73,9 @@
       "description": "Cursor SDK provider integration; requires local authentication"
     },
     {
-      "id": "claude-bridge",
-      "source": "npm:pi-claude-bridge",
-      "description": "Claude Code as a model provider via the Agent SDK; requires the `claude` CLI signed in"
+      "id": "claude-code",
+      "source": "git:github.com/earendil-works/pi-claude-code",
+      "description": "Claude subscription via the official Claude Code CLI; requires claude auth login"
     },
     {
       "id": "fff",

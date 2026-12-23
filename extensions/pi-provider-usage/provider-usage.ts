@@ -1,10 +1,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Footer } from "../pi-gd-ui/footer.ts";
 import { fetchAntigravityUsage } from "./antigravity.ts";
-import { fetchClaudeUsage, parseClaudeHeaders } from "./claude.ts";
+import { fetchClaudeUsage, parseClaudeRateLimit } from "./claude.ts";
 import { fetchCursorUsage, retryCursorKeychain } from "./cursor.ts";
 import { fetchOpenaiPlanPayload } from "./openai.ts";
 import { USAGE_POPUP_WIDTH, UsagePopup } from "./popup.ts";
@@ -24,6 +25,9 @@ type ProviderSpec = {
   fetch: (auth: AuthEntry) => Promise<Snapshot>;
   /** Optional incremental update from response headers. */
   parseHeaders?: (headers: Record<string, string>) => Snapshot | undefined;
+  parseDiagnostics?: (
+    diagnostics: NonNullable<AssistantMessage["diagnostics"]>,
+  ) => Snapshot | undefined;
   /** Optional OAuth refresh when access is near expiry. */
   refreshAuth?: (auth: AuthEntry) => Promise<AuthEntry | undefined>;
 };
@@ -578,13 +582,15 @@ const PROVIDERS: ProviderSpec[] = [
       return value;
     },
   },
-  // Quota belongs to Claude Code's own login, which pi-claude-bridge drives.
   {
     id: "claude",
     name: "Claude",
-    providers: ["claude-bridge"],
-    fetch: () => fetchClaudeUsage(),
-    parseHeaders: parseClaudeHeaders,
+    providers: ["claude-code"],
+    fetch: fetchClaudeUsage,
+    parseDiagnostics: (diagnostics) =>
+      parseClaudeRateLimit(
+        diagnostics.find((entry) => entry.type === "claude-code.rate-limit")?.details,
+      ),
   },
   {
     id: "opencode-go",
@@ -806,17 +812,13 @@ export default function providerUsage(pi: ExtensionAPI): void {
     if (findProvider(ctx.model)) void refresh(ctx);
   });
 
-  pi.on("after_provider_response", (event, ctx) => {
-    const provider = findProvider(ctx.model);
-    if (!provider?.parseHeaders) return;
-    const update = provider.parseHeaders(event.headers ?? {});
-    if (!update) return;
+  const mergeUpdate = (provider: ProviderSpec, update: Snapshot, ctx: ExtensionContext) => {
     const previous = snapshots.get(provider.id);
     const mergedWindows = update.windows.map((window) => {
       const prior = previous?.windows.find((entry) => entry.label === window.label);
       return prior ? { ...prior, ...window } : window;
     });
-    // Keep any previous windows that the headers did not mention.
+    // Incremental updates can omit unchanged windows.
     if (previous) {
       for (const prior of previous.windows) {
         if (!mergedWindows.some((window) => window.label === prior.label)) {
@@ -826,6 +828,21 @@ export default function providerUsage(pi: ExtensionAPI): void {
     }
     snapshots.set(provider.id, { windows: mergedWindows, updatedAt: update.updatedAt });
     render(ctx);
+  };
+
+  pi.on("after_provider_response", (event, ctx) => {
+    const provider = findProvider(ctx.model);
+    if (!provider?.parseHeaders) return;
+    const update = provider.parseHeaders(event.headers ?? {});
+    if (update) mergeUpdate(provider, update, ctx);
+  });
+
+  pi.on("message_end", ({ message }, ctx) => {
+    if (message.role !== "assistant" || !message.diagnostics) return;
+    const provider = findProvider(message);
+    if (!provider?.parseDiagnostics) return;
+    const update = provider.parseDiagnostics(message.diagnostics);
+    if (update) mergeUpdate(provider, update, ctx);
   });
 
   pi.on("session_shutdown", (_event, ctx) => {

@@ -5,20 +5,18 @@
  * The CLI owns its OAuth login and token refresh, so this adapter never reads
  * or rewrites ~/.claude/.credentials.json.
  *
- * Between probes, pi-claude-bridge re-emits Claude Code's `rate_limit_event`
- * as `anthropic-ratelimit-unified-*` response headers; `parseClaudeHeaders`
- * folds those into the footer mid-turn.
+ * Between probes, pi-claude-code attaches rate limits to assistant messages.
  */
 
 import { spawn } from "node:child_process";
 import type { Snapshot, Window } from "./types.ts";
 import { clampPercent, finite, snapshot } from "./types.ts";
 
-const CLAUDE_BIN = process.env.CLAUDE_CODE_BIN?.trim() || "claude";
+const CLAUDE_BIN =
+  process.env.PI_CLAUDE_CODE_COMMAND?.trim() || process.env.CLAUDE_CODE_BIN?.trim() || "claude";
 const PROBE_TIMEOUT_MS = 20_000;
 const FIVE_HOURS = 5 * 60 * 60;
 const SEVEN_DAYS = 7 * 24 * 60 * 60;
-const HEADER_PREFIX = "anthropic-ratelimit-unified";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
@@ -116,6 +114,8 @@ function requestClaudeUsage(): Promise<unknown> {
         "stream-json",
         "--no-session-persistence",
         "--strict-mcp-config",
+        "--setting-sources",
+        "",
         "--settings",
         JSON.stringify({ disableAllHooks: true }),
       ],
@@ -123,6 +123,9 @@ function requestClaudeUsage(): Promise<unknown> {
         stdio: ["pipe", "pipe", "pipe"],
         env: {
           ...process.env,
+          ANTHROPIC_API_KEY: undefined,
+          CLAUDE_CONFIG_DIR:
+            process.env.PI_CLAUDE_CODE_CONFIG_DIR?.trim() || process.env.CLAUDE_CONFIG_DIR,
           ENABLE_CLAUDEAI_MCP_SERVERS: "false",
           CLAUDE_CODE_AUTO_CONNECT_IDE: "0",
           CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1",
@@ -150,7 +153,9 @@ function requestClaudeUsage(): Promise<unknown> {
     child.on("error", (error: NodeJS.ErrnoException) =>
       finish(
         error.code === "ENOENT"
-          ? new Error("Claude Code CLI (`claude`) is not on PATH; set CLAUDE_CODE_BIN to its path")
+          ? new Error(
+              "Claude Code CLI (`claude`) is not on PATH; set PI_CLAUDE_CODE_COMMAND to its path",
+            )
           : error,
       ),
     );
@@ -195,26 +200,21 @@ export async function fetchClaudeUsage(): Promise<Snapshot> {
   return parseClaudeUsage(await requestClaudeUsage());
 }
 
-// ── pi-claude-bridge headers ──────────────────────────────────────────
-
-/** Streamed utilization is a 0-1 fraction and resets are epoch seconds, unlike get_usage. */
-export function parseClaudeHeaders(headers: Record<string, string>): Snapshot | undefined {
-  const lower = new Map(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]));
-  const number = (name: string) => {
-    const raw = lower.get(`${HEADER_PREFIX}-${name}`);
-    if (raw === undefined || raw.trim() === "") return undefined;
-    const value = Number(raw);
-    return Number.isFinite(value) ? value : undefined;
-  };
-  const window = (abbreviation: string, windowSeconds: number): Window | undefined => {
-    const utilization = number(`${abbreviation}-utilization`);
+/** Rate-limit events use fractions and epoch seconds, unlike get_usage. */
+export function parseClaudeRateLimit(details: unknown): Snapshot | undefined {
+  const info = record(details);
+  if (!info) return undefined;
+  const windows = record(info.unifiedWindows);
+  const window = (key: string, label: string, windowSeconds: number): Window | undefined => {
+    const entry = record(windows?.[key]) ?? (info.rateLimitType === key ? info : undefined);
+    const utilization = finite(entry?.utilization);
     if (utilization === undefined) return undefined;
     return {
-      label: abbreviation,
+      label,
       usedPercent: clampPercent(utilization * 100),
       windowSeconds,
-      resetAt: number(`${abbreviation}-reset`),
+      resetAt: finite(entry?.resetsAt),
     };
   };
-  return snapshot([window("5h", FIVE_HOURS), window("7d", SEVEN_DAYS)]);
+  return snapshot([window("five_hour", "5h", FIVE_HOURS), window("seven_day", "7d", SEVEN_DAYS)]);
 }
