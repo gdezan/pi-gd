@@ -8,7 +8,8 @@
 - **Complete work:** Build the complete feature at production strength. A pilot, opt-in flag or
   fallback path needs my request.
 - **Look it up:** To learn how something is built, deployed or reached, check repo scripts and shell
-  history (`ATUIN_SESSION=x atuin search <term>`) before you guess.
+  history before you guess. History entries can be whole scripts, so keep the output short:
+  `ATUIN_SESSION=x atuin search --limit 20 --cmd-only --print0 <term> | tr '\n\0' ' \n' | cut -c1-300`
 
 # Autonomy
 
