@@ -32,6 +32,9 @@ export const PIECES = {
 	steps: { group: "chat", on: true },
 	times: { group: "chat", on: false, needs: "chat" },
 	start: { group: "chat", on: false, needs: "chat" },
+
+	menu: { group: "menu", on: true },
+	recent: { group: "menu", on: true, needs: "menu" },
 } as const satisfies Record<string, { group: string; on: boolean; needs?: string }>;
 
 export type Piece = keyof typeof PIECES;

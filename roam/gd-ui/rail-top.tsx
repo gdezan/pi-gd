@@ -3,6 +3,7 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	EditSquareIcon,
 	homePath,
+	SearchIcon,
 	useLinkHref,
 	useLocate,
 	useMessages,
@@ -11,10 +12,11 @@ import {
 import type { RailModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { CommandMenuButton } from "@earendil-works/pi-roam/v1/web/commands";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
+import { useOpenCommands } from "./command-menu.tsx";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import styles from "./rail.module.css";
-import { Collapse, HomeMark } from "./rail-controls.tsx";
+import { Collapse, HomeMark, RailButton } from "./rail-controls.tsx";
 
 /** The coding app's own address of its start screen, before the place a new session starts at. */
 const START = "~new";
@@ -29,11 +31,23 @@ export function RailTop({ model }: { readonly model: RailModel }) {
 			<div className={styles.top}>
 				{home ? <HomeMark side="bottom" /> : null}
 				<span className={styles.gap} />
-				{search ? <CommandMenuButton tipSide="bottom" /> : null}
+				{search ? <Search /> : null}
 				<Collapse collapsed={false} />
 			</div>
 			<NewSession model={model} />
 		</div>
+	);
+}
+
+/** Opens the command menu; Pi Roam's own button where its own menu stays. */
+function Search() {
+	const { t } = useMessages(messages);
+	const open = useOpenCommands();
+	if (open === undefined) return <CommandMenuButton tipSide="bottom" />;
+	return (
+		<RailButton data-command-menu-button="" label={t("menuSearch")} onClick={open} side="bottom">
+			<SearchIcon />
+		</RailButton>
 	);
 }
 

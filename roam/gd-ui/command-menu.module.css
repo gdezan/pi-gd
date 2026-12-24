@@ -1,0 +1,149 @@
+/* The command menu: every page of it, Pi Roam's own too, in small rows on one quiet panel. It opens with a key many times
+ * a day, so nothing of it moves. */
+
+.page {
+	display: contents;
+}
+
+.line {
+	display: grid;
+	align-items: center;
+}
+
+.line > * {
+	grid-area: 1 / 1;
+	min-inline-size: 0;
+}
+
+.line > [data-command-row]:has(~ .end:not(:empty)) {
+	padding-inline-end: 76px;
+}
+
+.lead,
+.end {
+	pointer-events: none;
+}
+
+.lead {
+	display: grid;
+	place-items: center;
+	inline-size: 16px;
+	margin-inline-start: 10px;
+}
+
+.end {
+	justify-self: end;
+	margin-inline-end: 12px;
+	color: var(--gd-text-quiet);
+	font: 400 12px / 16px var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+}
+
+.keys {
+	font: inherit;
+}
+
+.nothing {
+	margin: 0;
+	padding: 18px 10px;
+	color: var(--gd-text-quiet);
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) {
+	inset-block-start: 14vh;
+	max-inline-size: 600px;
+	max-block-size: min(480px, 72vh);
+	border-color: var(--gd-line-strong);
+	border-radius: 14px;
+	background: light-dark(oklch(100% 0 0), oklch(24.5% 0 0));
+	font: 400 13.5px / 20px var(--semantic-font-family-ui);
+	transition: none;
+}
+
+:root[data-gd-ui~="menu"] :has(> [data-command-menu]:not([data-swipe-direction])) > * {
+	transition: none;
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) form {
+	position: relative;
+	gap: 10px;
+	min-block-size: 46px;
+	padding: 0 16px;
+	border-color: var(--gd-line);
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) form svg {
+	inline-size: 18px;
+	block-size: 18px;
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) input {
+	font: 400 15px / 22px var(--semantic-font-family-ui);
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) input::placeholder {
+	color: var(--gd-text-quiet);
+}
+
+/* Escape and a press beside the panel close it. Its button stays for the keyboard and for those who listen. */
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-close]:not(:focus-visible) {
+	position: absolute;
+	inset-inline-end: 12px;
+	opacity: 0;
+	pointer-events: none;
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-chip] {
+	block-size: 24px;
+	border-color: transparent;
+	border-radius: 7px;
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	font: 400 13px / 20px var(--semantic-font-family-ui);
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [role="listbox"] {
+	gap: 0;
+	padding: 6px;
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-group] {
+	gap: 0;
+}
+
+:root[data-gd-ui~="menu"]
+	[data-command-menu]:not([data-swipe-direction])
+	[data-command-group]
+	> :first-child:not([data-command-row]) {
+	padding: 10px 10px 4px;
+	color: var(--gd-text-quiet);
+	font: 400 12px / 16px var(--semantic-font-family-ui);
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [role="option"] {
+	min-block-size: 34px;
+	padding: 7px 10px;
+	border-radius: 8px;
+	color: var(--gd-text);
+	font: 400 13.5px / 20px var(--semantic-font-family-ui);
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-row] {
+	gap: 10px;
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-row] svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+:root[data-gd-ui~="menu"]
+	[data-command-menu]:not([data-swipe-direction])
+	[data-command-row]
+	> [aria-hidden="true"]:first-child {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-hint] {
+	color: var(--gd-text-quiet);
+}

@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web/coding";
 import { PaneTab, PaneTabBar } from "@earendil-works/pi-roam/v1/web/layout";
 import { ComposerFooterView, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { CommandMenuHold } from "./command-menu.tsx";
 import "./composer.module.css";
 import { ComposerFooter, ComposerTray } from "./composer-row.tsx";
 import { GdUiKind } from "./contract.ts";
@@ -37,6 +38,7 @@ export default defineFacet((host, self) => {
 	composerPart(self, { slot: "controls", part: gdUiPlugin.id("tray"), component: ComposerTray });
 	pageHold(self, PressWatch);
 	pageHold(self, FollowLook);
+	pageHold(self, CommandMenuHold);
 	self.contribute(Translations, messages.translations);
 
 	// A part whose piece is off isn't contributed, so Pi Roam draws its own.

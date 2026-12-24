@@ -1,4 +1,5 @@
 import { bool, editor, method, obj, opt, participant, type Static, viewer } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { messages } from "./messages.ts";
 import { PIECE_NAMES, type Piece } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
@@ -8,7 +9,7 @@ const each = <T>(value: () => T) =>
 
 export const LookValue = obj(each(() => bool()));
 
-/** Switches turned by hand. Only these are kept, so a piece added later starts as the design has it. */
+/** Switches to turn; those left out stay. */
 export const LookChange = obj(each(() => opt(bool())));
 export type LookChange = Static<typeof LookChange>;
 
@@ -26,4 +27,11 @@ export const GdUiKind = gdUiPlugin.thing("look", {
 		},
 	},
 	seed: { name: "gd-ui", input: {} },
+});
+
+/** Every session a person may see, the one last worked in first. */
+export const RecentSessions = gdUiPlugin.selection("recent-sessions", {
+	kinds: [SessionWorkspace],
+	depth: "below",
+	sort: [{ by: "touchedAt", dir: "desc" }],
 });

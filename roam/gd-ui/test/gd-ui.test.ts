@@ -35,6 +35,10 @@ const visible = (selector: string) =>
 	page.browser.evaluate<number>(
 		`[...document.querySelectorAll('${selector}')].filter((element) => element.checkVisibility()).length`,
 	);
+async function press(key: string, windowsVirtualKeyCode: number, modifiers = 0): Promise<void> {
+	for (const type of ["rawKeyDown", "keyUp"])
+		await page.browser.call("Input.dispatchKeyEvent", { type, key, windowsVirtualKeyCode, modifiers });
+}
 const shot = (name: string) => page.browser.screenshot(join(SHOTS, `gd-ui-${name}.png`));
 async function started(message: string): Promise<void> {
 	await page.browser.click(START);
@@ -82,6 +86,51 @@ it("draws the design, with every control still in reach", { skip: BROWSER_SKIP }
 	assert.deepEqual(browser.errors, []);
 });
 
+it(
+	"opens the command menu on recent sessions, and finds sessions and commands in it",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		await opened(DESKTOP, "dark");
+		const { browser } = page;
+		const menu = "[data-command-menu]";
+		const chosen = (title: string) =>
+			browser.wait(
+				`document.querySelector('${menu} [data-highlighted]')?.textContent.includes(${JSON.stringify(title)})`,
+			);
+		for (const message of ["Water the plants", "Feed the cat"]) {
+			await browser.wait(`document.querySelector('${START}') !== null`);
+			await started(message);
+			await browser.wait(`document.querySelector("[data-pane-title]")?.textContent.includes("${message}")`);
+			await press("k", 75, 2);
+			await browser.wait(`document.querySelector('[data-gd-menu] [role=option]') !== null`);
+			if (message === "Feed the cat") break;
+			await browser.type(`${menu} input`, "new session");
+			await chosen("New session");
+			await browser.enter();
+		}
+		await chosen("Water the plants");
+		await shot("6-menu");
+		await press("Backspace", 8);
+		assert.equal(await visible(menu), 1, "Backspace in the empty field leaves the menu open");
+
+		await browser.type(`${menu} input`, "change model");
+		await chosen("Change model");
+		await browser.enter();
+		await browser.wait(`document.querySelector('${menu} [data-command-chip]') !== null`);
+		// Pi Roam focuses the field again a moment after it draws the page; a key pressed before that is lost.
+		await browser.wait(`document.activeElement.matches('${menu} input')`);
+		await press("Backspace", 8);
+		await browser.wait("document.querySelector('[data-gd-menu]') !== null");
+
+		await browser.type(`${menu} input`, "plants");
+		await chosen("Water the plants");
+		await browser.enter();
+		await browser.wait(`document.querySelector("[data-pane-title]")?.textContent.includes("Water the plants")`);
+		assert.equal(await visible(menu), 0);
+		assert.deepEqual(browser.errors, []);
+	},
+);
+
 it("gives Pi Roam's own part back when its piece is turned off", { skip: BROWSER_SKIP }, async () => {
 	await opened(DESKTOP, "light");
 	const { browser } = page;
@@ -101,6 +150,7 @@ it("gives Pi Roam's own part back when its piece is turned off", { skip: BROWSER
 	};
 	await flip("archive");
 	await flip("box");
+	await flip("menu");
 	await shot("4-settings");
 
 	await page.open(new URL(settings).pathname + new URL(settings).search);
@@ -110,6 +160,9 @@ it("gives Pi Roam's own part back when its piece is turned off", { skip: BROWSER
 	await browser.wait(`document.querySelector("[data-composer-footer] [data-providers-model-trigger]") !== null`);
 	assert.equal(await visible("[data-composer-footer] [data-sessions-location]"), 1);
 	assert.equal(await visible("[data-gd-new]"), 1, "the other pieces stay");
+	await press("k", 75, 2);
+	await browser.wait("document.querySelector('[data-command-menu] [role=option]') !== null");
+	assert.equal(await visible("[data-gd-menu]"), 0, "the command menu is Pi Roam's own");
 	assert.deepEqual(browser.errors, []);
 });
 

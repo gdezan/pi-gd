@@ -28,6 +28,8 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 	steps: ["Steps in place", "A run's steps unfold under its line, not in a view of their own."],
 	times: ["Message times", "The time in your own messages."],
 	start: ["Start of conversation", "The line above the first message."],
+	menu: ["Compact command menu", "What Ctrl+K opens: small rows, the commands in groups, and no animation."],
+	recent: ["Recent sessions first", "The sessions you last worked in, at the top before you type."],
 };
 
 export const PIECES_FOR_AGENTS = `Each is true or false. ${PIECE_NAMES.map((piece) => {
