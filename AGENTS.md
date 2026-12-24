@@ -31,6 +31,11 @@ or read with a tool. If a person can click a star to favorite a model, an agent 
 adds, removes and lists favorites. This applies to new plugins and to every control added to an
 existing one.
 
+- **T3 Code:** Many features here also exist in T3 Code, and its source is public:
+  <https://github.com/pingdotgg/t3code>. Before you design or fix a feature, clone that repository
+  and search it for the feature. When T3 Code has it, port it: the same behavior, prompts and edge
+  cases, and a design as close as Pi Roam allows. In your report, name the T3 Code files you
+  followed, and each difference with its reason.
 - **Storage:** Decide this first. Keep state that a person can change in a thing
   (`plugin.thing(...)`), with the ticks that let agents read and change it. Pi Roam preferences
   (`plugin.preference(...)`) refuse agents, so a feature stored there can never have a tool.
