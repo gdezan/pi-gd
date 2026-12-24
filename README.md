@@ -135,9 +135,10 @@ suggestion request.
 Plugins for Pi Roam, the desktop and web app, live in [`roam/`](roam). `setup.mjs` does not touch
 them.
 
-| Plugin                                            | What it does                                                                                       |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [`text-generator`](roam/text-generator/README.md) | Session naming and next-prompt ghost text, the Pi Roam counterpart of `autoname` and `next-prompt` |
+| Plugin                                              | What it does                                                                                       |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [`text-generator`](roam/text-generator/README.md)   | Session naming and next-prompt ghost text, the Pi Roam counterpart of `autoname` and `next-prompt` |
+| [`favorite-models`](roam/favorite-models/README.md) | Stars in the model picker, which lists only your favorites until you search                        |
 
 ```sh
 npm run roam:deploy   # Copy every plugin to ~/.config/pi/plugins, then press Apply on Pi's Plugins page
