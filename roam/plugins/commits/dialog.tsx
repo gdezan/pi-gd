@@ -33,6 +33,7 @@ import { useSmoothHeight } from "./motion.ts";
 import {
 	DialogOf,
 	type Mode,
+	REPOSITORY,
 	type Review,
 	ReviewOf,
 	useCommits,
@@ -94,7 +95,7 @@ function OpenDialog({ session, onClosed }: { readonly session: SessionId; readon
 }
 
 function Loaded({ session, onClose }: { readonly session: SessionId; readonly onClose: () => void }) {
-	const held = useCommits(session);
+	const held = useCommits(session, REPOSITORY);
 	return held?.can.send === undefined ? (
 		<Waiting onClose={onClose} />
 	) : (

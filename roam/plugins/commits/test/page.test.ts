@@ -14,6 +14,7 @@ import {
 	TEST_MODEL_PROVIDER,
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
+import { assertButtonsReached, tap } from "../../../test/pointer.ts";
 import { COMMITS, type Folder, GENERATOR, hook, newFolder, over } from "./world.ts";
 
 const GD_UI = join(COMMITS, "..", "gd-ui");
@@ -72,9 +73,10 @@ async function opened(
 	drafts: readonly string[],
 	colorScheme: "light" | "dark",
 	viewport: Viewport = DESKTOP,
+	look: readonly string[] = [GD_UI],
 ): Promise<void> {
 	page = await openPage(
-		{ plugins: [COMMITS, GENERATOR, GD_UI, TEST_MODEL_PROVIDER], as: owner, viewport, colorScheme },
+		{ plugins: [COMMITS, GENERATOR, ...look, TEST_MODEL_PROVIDER], as: owner, viewport, colorScheme },
 		context,
 	);
 	const w = await over(page.server, page.as, drafts);
@@ -232,10 +234,10 @@ it("shows what a hook refused, and keeps the words for the next try", { skip: BR
 });
 
 it(
-	"opens from the command menu on a phone, and lets a person write what the model didn't",
+	"opens from the command menu on a phone without gd-ui, and lets a person write what the model didn't",
 	{ skip: BROWSER_SKIP },
 	async () => {
-		await opened(["I'd rather not."], "light", PHONE);
+		await opened(["I'd rather not."], "light", PHONE, []);
 		const { browser } = page;
 		await browser.wait("document.querySelector('[data-composer-field]') !== null");
 		await browser.click("[data-composer-field] [role=textbox]");
@@ -256,3 +258,47 @@ it(
 		assert.deepEqual(browser.errors, []);
 	},
 );
+
+it("says Push beside a phone's tabs, where Commit is an icon", { skip: BROWSER_SKIP }, async () => {
+	await opened(["I'd rather not."], "dark", { ...PHONE, width: 320 });
+	const { browser } = page;
+	const button = '[data-gd-phone-head] [data-commits-button=""]';
+	const looks = () =>
+		browser.evaluate<{ width: number; icon: string }>(`(() => {
+			const button = document.querySelector('${button}');
+			return { width: button.getBoundingClientRect().width, icon: button.querySelector("svg").innerHTML };
+		})()`);
+	await seen(button);
+	await tap(browser, "[data-coding-add]");
+	await tap(browser, '[data-coding-add-item="pi.files.pane"]');
+	await seen("[data-pane-tab][data-active] [data-pane-close]");
+	const commit = await looks();
+	assert.equal(await text(button), "Commit…");
+	folder.git("add", ".");
+	folder.git("commit", "--quiet", "-m", "Care");
+	await browser.reload();
+	await browser.wait(`document.querySelector('${button}')?.textContent.startsWith("Open")`);
+	const pull = await looks();
+	await shot("10-open-pull");
+	await tap(browser, button);
+	await tap(browser, "[data-commits-more]");
+	await tap(browser, '[data-commits-up-to="push"]');
+	await browser.escape();
+	await browser.wait(`${CLOSED} && document.querySelector('${button}')?.textContent === "Push"`);
+	const push = await looks();
+	assert.ok(commit.width < 40 && push.width > 50, `Commit is ${commit.width}px wide, Push ${push.width}px`);
+	assert.equal(new Set([commit.icon, pull.icon, push.icon]).size, 3);
+	await assertButtonsReached(browser, "[data-gd-phone-head]", [
+		"[data-commits-button]",
+		"[data-coding-add]",
+		"[data-pane-group-menu]",
+	]);
+	await shot("11-push");
+	await tap(browser, button);
+	await browser.wait(`document.querySelector('${button}') === null`);
+	assert.equal(
+		folder.git("ls-remote", folder.git("config", "remote.origin.pushurl").trim(), "main").split("\t")[0],
+		folder.git("rev-parse", "main").trim(),
+	);
+	assert.deepEqual(browser.errors, []);
+});

@@ -6,14 +6,20 @@ import {
 	CodingRailSections,
 	CodingScreenTitle,
 	RailFootView,
+	SessionStripView,
 } from "@earendil-works/pi-roam/v1/web/coding";
 import { PaneTab, PaneTabBar } from "@earendil-works/pi-roam/v1/web/layout";
 import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
-import { ComposerFooterView, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
+import {
+	ComposerFooterView,
+	type ComposerPart,
+	ComposerParts,
+	composerPart,
+} from "@earendil-works/pi-roam/v1/web/transcript";
 import { citationsWeb } from "./citations/web.tsx";
 import { CommandMenuHold } from "./command-menu.tsx";
 import "./composer.module.css";
-import { ComposerFooter, ComposerTray } from "./composer-row.tsx";
+import { ComposerFooter, ComposerHold, ComposerTray } from "./composer-row.tsx";
 import { GdUiKind } from "./contract.ts";
 import { PressWatch } from "./entrance.ts";
 import { ModelPickerView } from "./favorite-models/model-picker.tsx";
@@ -21,6 +27,7 @@ import { favoriteModelsWeb } from "./favorite-models/web.tsx";
 import "./ground.module.css";
 import { FollowLook, lookNow, watchLook } from "./look.tsx";
 import { messages } from "./messages.ts";
+import { PhoneHead } from "./phone-head.tsx";
 import type { Look } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { providerUsageWeb } from "./provider-usage/web.tsx";
@@ -41,7 +48,7 @@ export default defineFacet((host, self) => {
 		configuration: true,
 		settings: { component: GdUiSettings, read: SETTINGS_READ },
 	});
-	composerPart(self, { slot: "controls", part: gdUiPlugin.id("tray"), component: ComposerTray });
+	composerPart(self, { slot: "below", part: gdUiPlugin.id("composer"), component: ComposerHold });
 	pageHold(self, PressWatch);
 	pageHold(self, FollowLook);
 	pageHold(self, CommandMenuHold);
@@ -54,16 +61,19 @@ export default defineFacet((host, self) => {
 	contribute(host, gdUiPlugin.id("parts"), (parts) => {
 		const replaced = parts.writable(replacements(lookNow()));
 		const sections = parts.writable(railSections(lookNow()));
+		const tray = parts.writable(trayParts(lookNow()));
 		parts.open(
 			async () =>
 				watchLook(() => {
 					replaced.set(replacements(lookNow()));
 					sections.set(railSections(lookNow()));
+					tray.set(trayParts(lookNow()));
 				}),
 			(stop) => stop(),
 		);
 		parts.contribute(Components, replaced);
 		parts.contribute(CodingRailSections, sections);
+		parts.contribute(ComposerParts, tray);
 	});
 });
 
@@ -79,11 +89,15 @@ const replacements = (look: Look) => [
 				componentOf(CodingScreenTitle, ScreenTitle, { replaces: true }),
 				componentOf(PaneTabBar, ViewTabs, { replaces: true }),
 				componentOf(PaneTab, ViewTab, { replaces: true }),
+				componentOf(SessionStripView, PhoneHead, { replaces: true }),
 			]
 		: []),
 	...(look.box ? [componentOf(ComposerFooterView, ComposerFooter, { replaces: true })] : []),
 	...(look.favorites ? [componentOf(ModelPicker, ModelPickerView, { replaces: true })] : []),
 ];
+
+const trayParts = (look: Look): readonly ComposerPart[] =>
+	look.box ? [{ slot: "controls", part: gdUiPlugin.id("tray"), component: ComposerTray }] : [];
 
 const railSections = (look: Look): readonly CodingRailSection[] =>
 	look.sidebar

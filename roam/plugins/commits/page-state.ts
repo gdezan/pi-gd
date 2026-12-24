@@ -38,10 +38,11 @@ export const WatchedRun = page.pageSlot<string>("watched", { initial: "" });
 /** Whether a header shows the commit button, and with it how far a run is. */
 export const ButtonShown = page.pageSlot<boolean>("button", { initial: false });
 
-const READ = ["repository", "run"] as const;
+export const REPOSITORY = ["repository", "run"] as const;
+export const RUN = ["run"] as const;
 
-export function useCommits(session: SessionId) {
-	const hold = useHeld(SessionCommits, { session }, READ);
+export function useCommits<R extends typeof REPOSITORY | typeof RUN>(session: SessionId, read: R) {
+	const hold = useHeld(SessionCommits, { session }, read);
 	return hold.kind === "ready" ? hold.held : undefined;
 }
 

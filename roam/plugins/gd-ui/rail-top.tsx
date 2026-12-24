@@ -13,17 +13,26 @@ import type { RailModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { CommandMenuButton } from "@earendil-works/pi-roam/v1/web/commands";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useOpenCommands } from "./command-menu.tsx";
+import { drawer } from "./drawer.ts";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import styles from "./rail.module.css";
 import { Collapse, HomeMark, RailButton } from "./rail-controls.tsx";
 import { START } from "./session-acts.ts";
 
-/** The sidebar's head: home, search and collapse, then New session. A phone's drawer keeps its own. */
+/** The sidebar's head: home, search and collapse, then New session; in a phone's drawer all on one line. */
 export function RailTop({ model }: { readonly model: RailModel }) {
 	const home = useShows("home");
 	const search = useShows("search");
-	if (useNarrowViewport()) return null;
+	if (useNarrowViewport())
+		return (
+			<div className={`${styles.head} ${styles.line}`} data-gd-rail-top="">
+				{home ? <HomeMark side="bottom" /> : null}
+				<NewSession model={model} />
+				{/* A phone has no Ctrl+K, so Search stays with its switch off. */}
+				<Search />
+			</div>
+		);
 	return (
 		<div className={styles.head} data-gd-rail-top="">
 			<div className={styles.top}>
@@ -41,9 +50,14 @@ export function RailTop({ model }: { readonly model: RailModel }) {
 function Search() {
 	const { t } = useMessages(messages);
 	const open = useOpenCommands();
-	if (open === undefined) return <CommandMenuButton tipSide="bottom" />;
+	const close = drawer.use();
+	if (open === undefined) return <CommandMenuButton onPress={close} tipSide="bottom" />;
+	const press = () => {
+		close?.();
+		open();
+	};
 	return (
-		<RailButton data-command-menu-button="" label={t("menuSearch")} onClick={open} side="bottom">
+		<RailButton data-command-menu-button="" label={t("menuSearch")} onClick={press} side="bottom">
 			<SearchIcon />
 		</RailButton>
 	);

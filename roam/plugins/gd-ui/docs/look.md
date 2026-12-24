@@ -55,6 +55,17 @@ any other value.
 Examples to match: the command menu (`command-menu.module.css`), the Commit dialog (`../commits`) and the question card
 (`../questions`).
 
+## On a phone
+
+Below 48rem, Pi Roam's phone width:
+
+- **Surfaces:** the bar and the drawer are ground, and one sheet with 14 px top corners fills the rest.
+- **Rows:** 40 px high, a session's two lines 57 px. Names are 15 px, facts 13 px.
+- **Controls:** 34 to 40 px, and never under 24 px. What a pointer reveals stays in sight, or goes in a row's ⋯.
+- **Fields:** text of 16 px or more, as a phone zooms in on less.
+- **A header's button:** gd-ui puts `data-gd-brief` around the buttons beside a session's tabs. A button there shows its icon
+  alone and keeps its words for screen readers, unless it acts at once: Commits' Push stays named.
+
 ## affectUI as a reference
 
 [affectUI](https://www.affectui.com) is the reference for how a part is shaped, when gd-ui has none like it. Its colors stay

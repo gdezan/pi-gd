@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- On a phone with all plugins on, the icon stays in the message box, and **Orchestrate** is in the command menu and
+  opens the menu. The menu also opens when another plugin's buttons push the icon behind Pi Roam's ⋯.
 - The whole change is reviewed once all its code is merged, not each subagent's part.
 - Small work gets one worker and one review round, and larger work gets research or design only for open questions.
 - Dependent work starts once the part it needs is settled. Subagents run only the tests their edit can affect, with time

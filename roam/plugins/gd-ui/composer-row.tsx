@@ -1,4 +1,4 @@
-import { createPortal, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
+import { createPortal } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps, ComposerFooterViewProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect, useRef, useState } from "react";
 import styles from "./composer.module.css";
@@ -6,17 +6,18 @@ import { OfflineNotice } from "./continue-on.tsx";
 import { useShows } from "./look.tsx";
 import { StepsInPlace } from "./steps-in-place.tsx";
 
+/** The room inside the message box, between Attach and Send, that a session's footer moves into. */
+export const ComposerTray = () => <span className={styles.tray} data-gd-tray="" />;
+
 /**
- * The room inside the message box, between Attach and Send, that a session's footer moves into. One part with the steps:
- * a phone shows two parts' buttons and puts the rest behind a ⋯.
+ * What gd-ui does at every message box, none of it a button. A part below the box: a phone has two places beside Send,
+ * which the tray and one more part take, and counts a part there whether or not it draws anything.
  */
-export function ComposerTray(props: ComposerButtonProps) {
+export function ComposerHold(props: ComposerButtonProps) {
 	const box = useShows("box");
-	if (useNarrowViewport()) return null;
+	if (props.where.session === undefined) return box ? <BesideStartModel /> : null;
 	return (
 		<>
-			{box ? <span className={styles.tray} data-gd-tray="" /> : null}
-			{box && props.where.session === undefined ? <BesideStartModel /> : null}
 			<StepsInPlace {...props} />
 			<OfflineNotice where={props.where} />
 		</>
@@ -28,29 +29,25 @@ const BesideModel = () => <span className={styles.besideModel} data-gd-beside-mo
 
 /** The same on the start screen, whose footer is Pi Roam's own. */
 function BesideStartModel() {
-	const here = useRef<HTMLSpanElement>(null);
-	const [footer, setFooter] = useState<Element | null>(null);
-	useLayoutEffect(() => {
-		setFooter(here.current?.closest("[data-composer]")?.querySelector("[data-composer-footer]") ?? null);
-	}, []);
-	return (
-		<>
-			<span hidden ref={here} />
-			{footer === null ? null : createPortal(<BesideModel />, footer)}
-		</>
-	);
+	const [footer, setFooter] = useState<Element>();
+	if (footer !== undefined) return createPortal(<BesideModel />, footer);
+	const find = (here: HTMLElement | null) => {
+		const box = here?.closest("[data-composer-below]")?.parentElement;
+		const found = box?.querySelector("[data-composer-footer]");
+		if (found) setFooter(found);
+	};
+	return <span hidden ref={find} />;
 }
 
-/** The session composer's footer, drawn inside its message box; below it, as built in, on a phone. */
+/** The session composer's footer, drawn inside its message box; below it, as built in, where there is no tray. */
 export function ComposerFooter(props: ComposerFooterViewProps) {
 	const { BuiltIn, pickers, location, figures } = props;
-	const narrow = useNarrowViewport();
 	const folder = useShows("folder");
 	const place = useRef<HTMLSpanElement>(null);
 	const [tray, setTray] = useState<Element | null>(null);
 	useLayoutEffect(() => {
-		setTray(narrow ? null : (place.current?.closest("[data-composer]")?.querySelector("[data-gd-tray]") ?? null));
-	}, [narrow]);
+		setTray(place.current?.closest("[data-composer]")?.querySelector("[data-gd-tray]") ?? null);
+	}, []);
 	return (
 		<>
 			<span data-gd-footer={tray === null ? undefined : ""} hidden ref={place} />

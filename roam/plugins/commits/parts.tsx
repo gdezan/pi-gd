@@ -51,6 +51,23 @@ export function PullIcon() {
 	);
 }
 
+/** What is here going up to the remote. */
+export function PushIcon() {
+	return (
+		<svg
+			aria-hidden="true"
+			fill="none"
+			height="16"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			viewBox="0 0 16 16"
+			width="16"
+		>
+			<path d="M3 2.5h10M8 13.5v-8M4.75 8.5 8 5.25l3.25 3.25" strokeLinecap="round" strokeLinejoin="round" />
+		</svg>
+	);
+}
+
 export const Spinner = () => <span aria-hidden="true" className={styles.spinner} />;
 
 export function Tool({
@@ -98,7 +115,10 @@ export function PullLink({ pull }: { readonly pull: NonNullable<Run["pull"]> }) 
 	const { t } = useMessages(messages);
 	return (
 		<a className={styles.pullLink} data-commits-pull="" href={pull.url} rel="noreferrer" target="_blank">
-			{t("viewPull", pull.number)}
+			<span className={styles.headerIcon}>
+				<PullIcon />
+			</span>
+			<span className={styles.headerWords}>{t("viewPull", pull.number)}</span>
 			<OpenInNewIcon />
 		</a>
 	);

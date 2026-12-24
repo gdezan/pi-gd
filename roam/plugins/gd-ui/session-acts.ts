@@ -6,6 +6,7 @@ import { homePath, useAction, useLinkHref, useLinks, useMessages } from "@earend
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { type RefObject, useMemo, useRef } from "react";
 import { cell } from "./cell.ts";
+import { drawer } from "./drawer.ts";
 import { snoozing } from "./look.tsx";
 import { messages } from "./messages.ts";
 import { whenOf } from "./standing.ts";
@@ -84,6 +85,8 @@ export function useSessionActs(list: RefObject<HTMLElement | null>) {
 			for (const { id, from } of gone) leftFrom.set(id, from);
 			leaving.set(new Set([...leaving.now(), ...ids]));
 			if (was === undefined) return undefined;
+			// The drawer's history entry goes first, so that what opens takes the place of the session that left.
+			drawer.now()?.();
 			if (next !== undefined) open(next as WorkspaceId);
 			else {
 				const { links: now } = latest.current;

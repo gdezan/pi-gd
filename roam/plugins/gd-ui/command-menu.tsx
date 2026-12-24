@@ -1,6 +1,6 @@
 // The command menu's first page: recent sessions, then the commands in groups; typing searches both at once. Pi Roam
 // draws the panel, its field and every page after this one. Its command that opens the menu is answered here with this
-// page; it stays Pi Roam's own on a phone and with the piece off.
+// page; it stays Pi Roam's own with the piece off.
 import {
 	type MessageData,
 	PI_WORKSPACE,
@@ -17,7 +17,6 @@ import {
 	useLinks,
 	useMessages,
 	useMessageText,
-	useNarrowViewport,
 	useRegistry,
 	useSelection,
 	useWorkspace,
@@ -67,9 +66,8 @@ function closeMenu(): boolean {
 /** Opens the menu on this page, as a control elsewhere does; `undefined` where Pi Roam's own page stays. */
 export function useOpenCommands(): (() => void) | undefined {
 	const on = useShows("menu");
-	const narrow = useNarrowViewport();
 	const menu = useRegistry(CommandMenu);
-	if (!on || narrow || menu === undefined) return undefined;
+	if (!on || menu === undefined) return undefined;
 	return () => menu.open(<FirstPage focused={null} />);
 }
 
@@ -79,19 +77,17 @@ const opener = () => commandsAt(null).find(({ command }) => command === OpenMenu
 /** Answers the command that opens the menu, for the page's life. */
 export function CommandMenuHold() {
 	const on = useShows("menu");
-	const narrow = useNarrowViewport();
 	const version = useCommandsVersion();
 	const own = useRef<ReturnType<typeof opener>>(undefined);
 	const [turn, setTurn] = useState(0);
-	const answers = on && !narrow;
 	// The newest handler of a command is the one that runs, and Pi Roam's may come after this one: then this one goes
 	// and comes again.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `version` is what tells that the handlers changed
 	useEffect(() => {
-		if (answers && own.current !== opener()) setTurn((now) => now + 1);
-	}, [answers, version]);
+		if (on && own.current !== opener()) setTurn((now) => now + 1);
+	}, [on, version]);
 	const pi = usePi();
-	if (!answers) return null;
+	if (!on) return null;
 	return (
 		<>
 			<Handler key={turn} own={own} />
@@ -232,7 +228,7 @@ function SessionRow({ row }: { readonly row: SelectionRow }) {
 	);
 }
 
-function Status({ row }: { readonly row: SelectionRow }) {
+export function Status({ row }: { readonly row: Parameters<typeof markOf>[0] }) {
 	const status = markOf(row);
 	return status === "working" ? <WorkingMark working /> : <SessionMark reason={reasonOf(row)} status={status} />;
 }

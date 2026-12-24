@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- On a phone with all plugins on, the suggested prompt shows again as grey text, and Regenerate session name is in
+  the command menu.
 - `TextWriter`: other plugins can have the text generator write a text.
 - Next prompt suggestions come from the session's own model with the whole conversation, asked with T3 Code's
   instruction, not from the small model reading the last six messages. Their cost counts in the session.

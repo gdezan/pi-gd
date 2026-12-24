@@ -2,11 +2,11 @@
 import { Button } from "@earendil-works/elanor-react";
 import { useAction, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import type { SessionPartProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useEffect, useEffectEvent } from "react";
+import { type ReactNode, useEffect, useEffectEvent } from "react";
 import styles from "./commits.module.css";
 import { messages } from "./messages.ts";
-import { ButtonShown, DialogOf, useCommits, useUpTo, WatchedRun } from "./page-state.ts";
-import { CommitIcon, PullLink, Spinner } from "./parts.tsx";
+import { ButtonShown, DialogOf, REPOSITORY, useCommits, useUpTo, WatchedRun } from "./page-state.ts";
+import { CommitIcon, PullIcon, PullLink, PushIcon, Spinner } from "./parts.tsx";
 import { reachable, refusalOf } from "./reach.ts";
 import { progressWords } from "./run-words.ts";
 
@@ -15,7 +15,7 @@ const FRESH_MS = 5_000;
 
 export function CommitButton({ session }: SessionPartProps) {
 	const { t } = useMessages(messages);
-	const held = useCommits(session);
+	const held = useCommits(session, REPOSITORY);
 	const send = held?.can.send;
 	const { upTo } = useUpTo();
 	const [, openDialog] = usePageSlot(DialogOf);
@@ -59,7 +59,7 @@ export function CommitButton({ session }: SessionPartProps) {
 				iconStart={<Spinner />}
 				pending
 			>
-				{progressWords(t, run)}
+				<span className={styles.headerWords}>{progressWords(t, run)}</span>
 			</Button>
 		);
 	const { pull, dirty } = repository;
@@ -67,26 +67,28 @@ export function CommitButton({ session }: SessionPartProps) {
 	const told = run !== undefined && run.id === watched && run.state === "done" && run.pull !== null;
 	const link = pull === null || told ? null : <PullLink pull={pull} />;
 	if (send === undefined) return link;
-	const button = (words: string, press: () => void) => (
+	const button = (icon: ReactNode, words: ReactNode, press: () => void) => (
 		<Button
 			className={styles.headerButton}
 			data-commits-button=""
 			density="compact"
 			hierarchy="secondary"
-			iconStart={<CommitIcon />}
+			iconStart={icon}
 			onClick={press}
 			pending={pushing.pending}
 		>
 			{words}
 		</Button>
 	);
-	if (dirty) return button(t("commit"), () => openDialog(session));
+	const brief = (words: string) => <span className={styles.headerWords}>{words}</span>;
+	if (dirty) return button(<CommitIcon />, brief(t("commit")), () => openDialog(session));
 	const opens =
 		refusalOf(repository, "pull", 0) === undefined &&
 		(repository.ahead === 0 ? !repository.onBase : reachable(repository, upTo, 0) === "pull");
-	if (opens) return button(t("openPull"), () => openDialog(session));
+	if (opens) return button(<PullIcon />, brief(t("openPull")), () => openDialog(session));
 	if (refusalOf(repository, "push", 0) !== undefined) return link;
-	return button(t("push"), () =>
+	// It runs at once, with no dialog, so it always says so.
+	return button(<PushIcon />, t("push"), () =>
 		pushing.run(async (ctx) => {
 			const found = await send.changes({}, ctx);
 			if (found.kind === "none") return;

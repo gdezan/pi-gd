@@ -1,7 +1,9 @@
 import { InboxIcon, SettingsIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useSharedPhoneBar } from "@earendil-works/pi-roam/v1/web/chrome";
 import type { RailFootModel } from "@earendil-works/pi-roam/v1/web/coding";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { RailAccount } from "./account.tsx";
+import { drawer } from "./drawer.ts";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import { UsageButtonView } from "./provider-usage/usage-button.tsx";
@@ -13,29 +15,35 @@ import { UndoBar } from "./undo.tsx";
 export function RailFoot({ model }: { readonly model: RailFootModel }) {
 	const { t } = useMessages(messages);
 	const { frame, settings, inbox, things } = model;
-	const drawer = frame.kind === "drawer";
+	const inDrawer = frame.kind === "drawer";
+	const close = inDrawer ? frame.close : undefined;
+	const nameInMenu = useSharedPhoneBar();
 	const compact = frame.kind === "sidebar" && frame.collapsed;
 	const side = compact ? "inline-end" : "top";
 	const turn = TURN[things.shown];
 	const account = useShows("account");
-	const inboxShown = useShows("inbox") || drawer;
-	const thingsShown = useShows("things") || drawer;
+	// A phone has no Ctrl+K, so Inbox stays with its switch off.
+	const inboxShown = useShows("inbox") || inDrawer;
+	const thingsShown = useShows("things");
 	const usage = useShows("usage");
 	const { shown, show } = things;
 	useEffect(() => {
 		if (!thingsShown && shown !== "none") show("none");
 	}, [thingsShown, shown, show]);
+	useLayoutEffect(() => {
+		drawer.set(close);
+		return () => drawer.set(undefined);
+	}, [close]);
 	return (
 		<div
 			className={styles.foot}
 			data-coding-rail-foot=""
 			data-compact={compact ? "" : undefined}
-			data-drawer={drawer ? "" : undefined}
+			data-drawer={inDrawer ? "" : undefined}
 		>
-			{drawer || compact ? null : <UndoBar />}
-			{drawer ? <HomeMark side={side} /> : null}
-			{account && !drawer && !compact ? <RailAccount compact={false} /> : null}
-			{drawer ? null : <span className={styles.gap} />}
+			{compact ? null : <UndoBar />}
+			{account && !compact && !nameInMenu ? <RailAccount compact={false} /> : null}
+			<span className={styles.gap} />
 			{usage ? <UsageButtonView side={side} /> : null}
 			{inbox === undefined || !inboxShown ? null : (
 				<RailButton

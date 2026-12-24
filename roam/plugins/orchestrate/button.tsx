@@ -1,6 +1,8 @@
-// The message box's button: an icon, lit while orchestration is on, that opens the menu to switch and set it up.
+// The message box's button, an icon lit while orchestration is on, and the menu it opens to switch and set it up. The
+// menu is a part of its own below the box: a phone may put the button behind its More, which unmounts it once pressed.
 import { Switch } from "@earendil-works/elanor-react";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type Command,
@@ -30,15 +32,36 @@ export const OpenOrchestration: Command = {
 	icon: OrchestrateIcon,
 };
 
-export function Orchestrate({ where }: ComposerButtonProps) {
+type Handle = ReturnType<typeof Popover.createHandle>;
+
+/** What ties a message box's button to its menu: the box's parts share its `where`. */
+const handles = new WeakMap<MentionWhere, Handle>();
+
+function handleOf(where: MentionWhere): Handle {
+	const handle = handles.get(where) ?? Popover.createHandle();
+	handles.set(where, handle);
+	return handle;
+}
+
+export function OrchestrateButton({ where }: ComposerButtonProps) {
+	const handle = handleOf(where);
 	return (
 		<Beside>
 			{where.session === undefined ? (
-				<BeforeSession workspace={where.workspace} />
+				<StartButton handle={handle} />
 			) : (
-				<InSession key={where.session} session={where.session} />
+				<SessionButton handle={handle} key={where.session} session={where.session} />
 			)}
 		</Beside>
+	);
+}
+
+export function OrchestratePanel({ where }: ComposerButtonProps) {
+	const handle = handleOf(where);
+	return where.session === undefined ? (
+		<BeforeSession handle={handle} workspace={where.workspace} />
+	) : (
+		<InSession handle={handle} key={where.session} session={where.session} />
 	);
 }
 
@@ -63,8 +86,18 @@ function Beside({ children }: { readonly children: ReactNode }) {
 	);
 }
 
+function StartButton({ handle }: { readonly handle: Handle }) {
+	const next = useNext();
+	return next === undefined ? null : <Trigger handle={handle} on={next.chosen.on} />;
+}
+
+function SessionButton({ handle, session }: { readonly handle: Handle; readonly session: SessionId }) {
+	const mode = useSessionMode(session);
+	return mode === undefined ? null : <Trigger handle={handle} on={mode.chosen.on} running={mode.running.length} />;
+}
+
 /** On the start screen, what is chosen waits for the session that is started next. */
-function BeforeSession({ workspace }: { readonly workspace: WorkspaceId }) {
+function BeforeSession({ handle, workspace }: { readonly handle: Handle; readonly workspace: WorkspaceId }) {
 	const next = useNext();
 	const action = useAction(next?.held);
 	const offered = useSessionModels(workspace, "new");
@@ -75,6 +108,7 @@ function BeforeSession({ workspace }: { readonly workspace: WorkspaceId }) {
 		<OrchestrationMenu
 			chosen={chosen}
 			error={action.error}
+			handle={handle}
 			models={offered.kind === "ready" ? offered.rows : undefined}
 			onReset={() => choose({ ...chosen, roles: {} })}
 			onRoles={(change) => choose({ ...chosen, roles: { ...chosen.roles, ...change } })}
@@ -85,22 +119,30 @@ function BeforeSession({ workspace }: { readonly workspace: WorkspaceId }) {
 
 const SUBAGENTS = ["subagents"] as const;
 
-function InSession({ session }: { readonly session: SessionId }) {
+/** A session's orchestration and its subagents at work, where the person is shown it. */
+function useSessionMode(session: SessionId) {
 	const held = useOrchestration(session);
-	const action = useAction(held);
-	const offered = useSessionModels(session, "own");
 	const agent = useSessionAgent(session, SUBAGENTS);
 	const running =
 		agent.kind === "ready" ? agent.held.data.subagents.rows.filter(({ run }) => run.kind === "busy") : [];
 	const send = held?.can.send;
 	const chosen = held?.data.chosen;
-	if (chosen === undefined || chosen === null || (send === undefined && !chosen.on)) return null;
+	if (chosen === undefined || chosen === null || (send === undefined && !chosen.on)) return undefined;
+	return { held, send, chosen, running };
+}
+
+function InSession({ handle, session }: { readonly handle: Handle; readonly session: SessionId }) {
+	const mode = useSessionMode(session);
+	const action = useAction(mode?.held);
+	const offered = useSessionModels(session, "own");
+	if (mode === undefined) return null;
+	const { send, chosen, running } = mode;
 	return (
 		<OrchestrationMenu
 			chosen={chosen}
 			error={action.error}
+			handle={handle}
 			models={offered.kind === "ready" ? offered.rows : undefined}
-			running={running.length}
 			{...(send === undefined
 				? {}
 				: {
@@ -115,9 +157,9 @@ function InSession({ session }: { readonly session: SessionId }) {
 }
 
 type MenuProps = {
+	readonly handle: Handle;
 	readonly chosen: Chosen;
 	readonly models: ModelPickerProps["models"];
-	readonly running?: number;
 	readonly error?: string | undefined;
 	/** Each is left out where the reader may not change it. */
 	readonly onSwitch?: (on: boolean) => void;
@@ -126,33 +168,25 @@ type MenuProps = {
 	readonly children?: (close: () => void) => ReactNode;
 };
 
-/** The icon and its menu, where orchestration is switched and the roles get their models. */
-function OrchestrationMenu({ chosen, models, running = 0, error, onSwitch, onRoles, onReset, children }: MenuProps) {
+/** The menu where orchestration is switched and the roles get their models. */
+function OrchestrationMenu({ handle, chosen, models, error, onSwitch, onRoles, onReset, children }: MenuProps) {
 	const { t } = useMessages(messages);
 	// Held here, so the menu opens at its full height.
 	const defaults = useDefaults();
 	const saving = useAction(defaults);
 	const popup = usePopup();
-	useCommand(OpenOrchestration, () => popup.onOpenChange(true));
+	useCommand(OpenOrchestration, () => {
+		const open = () => popup.onOpenChange(true);
+		// Pi Roam runs a pick of its command menu before the menu's step back in history lands, and a popup open by
+		// then closes with that step. The current entry is still the menu's until it does.
+		if (history.state?.roamSheet === undefined) open();
+		else addEventListener("popstate", open, { once: true });
+	});
 	const { on } = chosen;
-	const label = !on ? t("off") : running === 0 ? t("on") : t("onWith", running);
 	const own = hasRoles(chosen.roles);
 	const edit = defaults?.can.edit;
 	return (
-		<Popover.Root popup={popup}>
-			<Popover.Trigger
-				render={
-					<button
-						aria-label={label}
-						className={styles.button}
-						data-orchestrate={on ? "on" : "off"}
-						title={label}
-						type="button"
-					/>
-				}
-			>
-				<OrchestrateIcon />
-			</Popover.Trigger>
+		<Popover.Root handle={handle} popup={popup}>
 			<Popover.Portal>
 				<Popover.Positioner align="start" side="top" sideOffset={8}>
 					<Popover.Popup className={styles.panel} data-orchestrate-panel="">
@@ -206,6 +240,35 @@ function OrchestrationMenu({ chosen, models, running = 0, error, onSwitch, onRol
 				</Popover.Positioner>
 			</Popover.Portal>
 		</Popover.Root>
+	);
+}
+
+function Trigger({
+	handle,
+	on,
+	running = 0,
+}: {
+	readonly handle: Handle;
+	readonly on: boolean;
+	readonly running?: number;
+}) {
+	const { t } = useMessages(messages);
+	const label = !on ? t("off") : running === 0 ? t("on") : t("onWith", running);
+	return (
+		<Popover.Trigger
+			handle={handle}
+			render={
+				<button
+					aria-label={label}
+					className={styles.button}
+					data-orchestrate={on ? "on" : "off"}
+					title={label}
+					type="button"
+				/>
+			}
+		>
+			<OrchestrateIcon />
+		</Popover.Trigger>
 	);
 }
 

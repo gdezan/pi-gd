@@ -1,0 +1,196 @@
+/* What a phone draws its own way (below 48rem): the bar and the drawer on the ground, one sheet under the bar, the
+ * session's head over its views. The rest of gd-ui's sheets hold at every width. */
+
+/* Pi Roam leaves this room over a session without its own strip of tabs. */
+[data-coding-session]:has([data-gd-phone-head]) {
+	padding-block-start: 0;
+}
+
+.head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 2px;
+	box-sizing: border-box;
+	block-size: 44px;
+	min-inline-size: 0;
+	padding-inline: 8px 6px;
+}
+
+:root:not([data-gd-ui~="sheets"]) .head {
+	border-block-end: 1px solid var(--gd-line);
+}
+
+/* The session's name over its tabs, where the bar has none. */
+.named {
+	display: flex;
+	align-items: center;
+	block-size: 36px;
+	margin-block-end: -4px;
+	padding-inline: 8px;
+}
+
+.head [data-gd-place]:only-child {
+	flex: 0 1 auto;
+	max-inline-size: 100%;
+}
+
+/* A finger scrolls the tabs; nothing drags them. Only the one shown can be closed, as in Pi Roam's own strip. */
+.head [data-pane-tab] {
+	block-size: 32px;
+	max-inline-size: 11rem;
+	touch-action: pan-x;
+}
+
+.head [data-pane-tab][data-active] {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.head [data-pane-tab]:not([data-active]) [data-pane-close],
+.head [data-pane-tab] [role="tab"] > [aria-hidden] {
+	display: none;
+}
+
+.head [data-strip] {
+	mask-image: linear-gradient(
+		to right,
+		transparent,
+		#000 var(--fade-start, 0px),
+		#000 calc(100% - var(--fade-end, 0px)),
+		transparent
+	);
+}
+
+.head [data-strip][data-before] {
+	--fade-start: 20px;
+}
+
+.head [data-strip][data-after] {
+	--fade-end: 20px;
+}
+
+.head [data-pane-tab] :is(button, [role="tab"]) {
+	font-size: 14px;
+	-webkit-touch-callout: none;
+	user-select: none;
+}
+
+.head [data-pane-group-menu],
+.add.add {
+	position: relative;
+	inline-size: 34px;
+	block-size: 34px;
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+
+.parts {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.dot {
+	position: absolute;
+	inset-block-start: 6px;
+	inset-inline-end: 6px;
+	inline-size: 6px;
+	block-size: 6px;
+	border-radius: 50%;
+	background: var(--semantic-color-icon-information);
+}
+
+.choices {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+/* The session's name in the bar: all of the bar's height for a finger. */
+.name {
+	display: flex;
+	min-inline-size: 0;
+}
+
+.name > button {
+	block-size: 40px;
+	padding-inline: 4px;
+	font-size: 16px;
+}
+
+[data-title-bar] h1:has(> .name) {
+	align-self: center;
+	align-items: center;
+	overflow: visible;
+}
+
+@media (width < 48rem) {
+	:root[data-gd-ui~="sheets"] [data-coding-app="phone"],
+	:root[data-gd-ui~="sheets"]:has([data-coding-app="phone"]) :is([data-frame], header[data-title-bar]) {
+		border-color: transparent;
+		background: var(--gd-ground);
+	}
+
+	:root[data-gd-ui~="sheets"] [data-coding-app="phone"] > main {
+		overflow: clip;
+		border-radius: 14px 14px 0 0;
+		background: var(--semantic-color-background-canvas);
+		box-shadow: 0 0 0 1px var(--gd-line);
+	}
+
+	:root[data-gd-ui~="sheets"] [data-coding-drawer-kept] {
+		--semantic-color-background-canvas: var(--gd-ground);
+		border-color: var(--gd-line);
+		background: var(--gd-ground);
+	}
+
+	:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept] {
+		--semantic-dimension-radius-small: 9px;
+		--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
+		--row-font: 15px / 22px var(--semantic-font-family-ui);
+		padding-block-end: max(6px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	}
+
+	:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept] [data-coding-item-of="place"] > div:first-child {
+		padding-inline-end: 4px;
+	}
+
+	:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept] [data-coding-item-of="place"] > div:first-child > a {
+		font-size: 13.5px;
+	}
+
+	:root[data-gd-ui~="sidebar"]
+		[data-coding-drawer-kept]
+		:is(
+			[data-coding-section="gdezan.gd-ui.need-you"],
+			[data-coding-section="gdezan.gd-ui.sessions"]
+		)[data-coding-section] {
+		margin-block-start: 0;
+	}
+
+	:root[data-gd-ui~="sidebar"]
+		[data-coding-drawer-kept]
+		[data-coding-item-of="place"]
+		> div:first-child:has(> [data-coding-fold]) {
+		min-block-size: 40px;
+	}
+
+	/* The menu's rows: a session keeps its project's name whole, and a phone presses no keys. */
+	[data-gd-menu] [data-command-label]:has(+ [data-command-hint]) {
+		flex: 0 1 auto;
+		min-inline-size: 0;
+	}
+
+	[data-gd-menu] [data-command-hint] {
+		flex: none;
+		max-inline-size: 35%;
+	}
+
+	[data-gd-menu] kbd {
+		display: none;
+	}
+
+	/* Text under 16px would make a phone zoom in on the field. */
+	:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-message] {
+		font: 400 16px / 24px var(--semantic-font-family-ui);
+	}
+}

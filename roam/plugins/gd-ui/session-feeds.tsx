@@ -11,6 +11,9 @@ import { cell, put } from "./cell.ts";
 import { hostName } from "./look.tsx";
 import type { Ask } from "./standing.ts";
 
+/** Whether the sidebar draws the session list, whose rows follow all of this. */
+export const listed = cell(false);
+
 export const asks = cell<ReadonlyMap<string, Ask>>(new Map());
 
 export type MachineSeen = {
@@ -171,6 +174,50 @@ export function CheckoutFeed({
 		return () => aborted.abort();
 	}, [ready, key, turn]);
 	return null;
+}
+
+type AtWork = { readonly id: string; readonly facts: { readonly attention: unknown } };
+
+/** Follows the folders `sessions` work in, each through one of them; with `place`, theirs, tells where it has copies. */
+export function FoldersFeed({
+	sessions,
+	place,
+}: {
+	readonly sessions: readonly AtWork[];
+	readonly place?: WorkspaceId;
+}) {
+	const where = locations.use();
+	const folders = [
+		...Map.groupBy(
+			sessions.flatMap(({ id, facts }) => {
+				const at = where.get(id);
+				return at === undefined ? [] : [{ id, at, working: facts.attention === "working" }];
+			}),
+			({ at }) => keyOf(at),
+		),
+	];
+	const key = folders.map(([folder]) => folder).join("\n\n");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `key` says when the folders differ.
+	useEffect(() => {
+		if (place !== undefined)
+			put(
+				checkoutsAt,
+				place,
+				folders.map(([, [first]]) => first!.at),
+			);
+	}, [place, key]);
+	return folders.map(([folder, there]) => (
+		<CheckoutFeed
+			at={there[0]!.at}
+			key={folder}
+			session={there[0]!.id as SessionId}
+			// Changes as a run there starts or ends, which is when its files may differ.
+			turn={there
+				.map(({ id, working }) => `${id}:${working}`)
+				.sort()
+				.join()}
+		/>
+	));
 }
 
 const folderOf = (root: string) => root.split(/[\\/]/).at(-1)!.toLowerCase();

@@ -355,6 +355,13 @@
 	}
 }
 
+/* On a narrow phone the counts say enough, and the tabs need the room. */
+@media (width < 360px) {
+	.changes:has(.added, .removed) svg {
+		display: none;
+	}
+}
+
 @media (forced-colors: active) {
 	.tab[data-active],
 	.changes.changes[aria-pressed="true"] {

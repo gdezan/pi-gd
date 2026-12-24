@@ -13,6 +13,26 @@ export async function hover(browser: Browser, selector: string): Promise<void> {
 	await moveTo(browser, at!);
 }
 
+/**
+ * Puts a finger on the first element `selector` matches and lifts it (touch emulated: a phone's viewport), once it shows,
+ * stands still and nothing covers it.
+ */
+export async function tap(browser: Browser, selector: string): Promise<void> {
+	await browser.wait(`(() => {
+		const e = document.querySelector(${JSON.stringify(selector)});
+		if (e === null || e.disabled) return false;
+		e.scrollIntoView({ block: "nearest", inline: "nearest" });
+		const { x, y, width, height } = e.getBoundingClientRect();
+		const at = [x + width / 2, y + height / 2];
+		const reached = width > 0 && height > 0 && e.contains(document.elementFromPoint(...at));
+		if (!reached || window.tapped?.at !== at.join()) window.tapped = { at: at.join(), since: performance.now() };
+		return reached && performance.now() - window.tapped.since > 60;
+	})()`);
+	const touchPoints = await browser.evaluate<readonly Point[]>(points(selector, [0.5], [0.5]));
+	await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+	await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
 /** Points at `row`, which shows its buttons, and presses `button`. */
 export async function press(browser: Browser, row: string, button: string): Promise<void> {
 	await hover(browser, row);

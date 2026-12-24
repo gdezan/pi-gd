@@ -1,33 +1,30 @@
 /* The message box holds everything: what is written, the model, how full the context is, and Send. */
 
-:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer] {
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer] {
 	--gd-box: light-dark(oklch(100% 0 0), oklch(26% 0 0));
 	--composer-prompt-padding: 8px;
 }
 
-:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer] [data-composer-field][data-composer-field] {
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer] [data-composer-field][data-composer-field] {
 	border-color: var(--gd-line);
 	border-radius: 15px;
 	background: var(--gd-box);
 	box-shadow: 0 6px 20px -12px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.45));
 }
 
-:root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
-	[data-composer]
-	[data-composer-field][data-composer-field]:focus-within {
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer] [data-composer-field][data-composer-field]:focus-within {
 	border-color: var(--gd-line-strong);
 }
 
-:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer-field] [data-message] {
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-message] {
 	font: 400 15px / 22px var(--semantic-font-family-ui);
 }
 
-:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer-field] [data-message]::before {
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-message]::before {
 	color: var(--gd-text-quiet);
 }
 
-:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer-field] > :has(> [data-composer-attach]) {
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] > :has(> [data-composer-attach]) {
 	--semantic-dimension-size-medium: 28px;
 	--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
 	gap: 4px;
@@ -35,17 +32,14 @@
 }
 
 :root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
+	[data-coding-app]
 	[data-composer-field]
 	> :has(> [data-composer-attach])
 	> [data-composer-attach] {
 	border-radius: 7px;
 }
 
-:root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
-	[data-composer-field]
-	:is([data-composer-send], [data-composer-stop]) {
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] :is([data-composer-send], [data-composer-stop]) {
 	border-radius: 50%;
 	background: var(--gd-text);
 	color: var(--semantic-color-background-canvas);
@@ -55,20 +49,13 @@
 		transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-:root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
-	[data-composer-field]
-	:is([data-composer-send], [data-composer-stop])
-	svg {
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] :is([data-composer-send], [data-composer-stop]) svg {
 	inline-size: 18px;
 	block-size: 18px;
 	color: inherit;
 }
 
-:root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
-	[data-composer-field]
-	[data-composer-send]:is([data-disabled], :disabled) {
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-composer-send]:is([data-disabled], :disabled) {
 	background: var(--semantic-color-background-fill-ghost-neutral-active);
 	color: var(--gd-text-quiet);
 	opacity: 1;
@@ -76,7 +63,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
 	:root[data-gd-ui~="box"][data-gd-ui~="motion"]
-		[data-coding-app="desktop"]
+		[data-coding-app]
 		[data-composer-field]
 		:is([data-composer-send], [data-composer-stop]):active:not([data-disabled], :disabled) {
 		transform: scale(0.97);
@@ -125,7 +112,7 @@
 
 /* The model and its thinking level read as one: "Claude Opus 5.5 Medium ⌄". */
 :root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
+	[data-coding-app]
 	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
 	[data-providers-picker] {
 	block-size: 28px;
@@ -136,7 +123,7 @@
 }
 
 :root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
+	[data-coding-app]
 	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
 	[data-providers-picker]
 	* {
@@ -145,21 +132,21 @@
 }
 
 :root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
+	[data-coding-app]
 	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
 	:has(> [data-providers-picker]) {
 	gap: 0;
 }
 
 :root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
+	[data-coding-app]
 	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
 	[data-providers-thinking] {
 	color: var(--gd-text-quiet);
 }
 
 :root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
+	[data-coding-app]
 	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
 	[data-providers-thinking]
 	> span {
@@ -169,7 +156,7 @@
 }
 
 :root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
+	[data-coding-app]
 	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
 	[data-providers-thinking]
 	> span::after {
@@ -182,18 +169,23 @@
 }
 
 :root[data-gd-ui~="box"]:not([data-gd-ui~="provider"])
-	[data-coding-app="desktop"]
+	[data-coding-app]
 	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
 	[data-providers-name]
 	+ span {
 	display: none;
 }
 
-:root[data-gd-ui~="box"]:not([data-gd-ui~="share"]) [data-coding-app="desktop"] [data-coding-here-share],
+:root[data-gd-ui~="box"]:not([data-gd-ui~="share"]) [data-coding-app] [data-coding-here-share],
 :root[data-gd-ui~="box"]:not([data-gd-ui~="tour"])
-	[data-coding-app="desktop"]
+	[data-coding-app]
 	[data-coding-start-composer]
 	[data-composer-below] {
+	display: none;
+}
+
+/* Parts below the box that only keep a place in it, hidden, take no room there. */
+[data-composer-below]:not(:has(> * > :not([hidden]))) {
 	display: none;
 }
 
@@ -221,6 +213,20 @@
 .details [data-figure="context"] [data-figure-value],
 :root:not([data-gd-ui~="cost"]) .details [data-figure="cost"],
 :root:not([data-gd-ui~="context"]) .details [data-figure="context"] {
+	display: none;
+}
+
+/* Beside a model's name a narrow phone has room for the ring alone. */
+@media (width < 48rem) {
+	@container (inline-size < 22rem) {
+		.details [data-figure="cost"] {
+			display: none;
+		}
+	}
+}
+
+/* The tray where another plugin's buttons push it behind Pi Roam's ⋯. */
+[data-composer-more-popup] > :has(> [data-gd-tray]) {
 	display: none;
 }
 
@@ -264,7 +270,7 @@
 }
 
 /* A new session's box has a footer of its own, its pickers alone: they go up beside Attach. Where it works goes below. */
-:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-coding-start-composer] [data-composer-footer] {
+:root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] [data-composer-footer] {
 	position: relative;
 	z-index: 1;
 	display: flex;
@@ -276,38 +282,30 @@
 	pointer-events: none;
 }
 
-:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-coding-start-composer] [data-composer-footer] > * {
+:root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] [data-composer-footer] > * {
 	pointer-events: auto;
 }
 
 /* The start screen: the mark, the question, the box, then where it works. */
-:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-coding-start-composer] {
+:root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] {
 	gap: 0;
 }
 
-:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-coding-start-composer] > :has(> [data-coding-start-places]) {
+:root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] > :has(> [data-coding-start-places]) {
 	display: contents;
 }
 
-:root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
-	[data-coding-start-composer]
-	> :has(> [data-coding-start-places])
-	> * {
+:root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] > :has(> [data-coding-start-places]) > * {
 	align-self: center;
 }
 
-:root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
-	[data-coding-start-composer]
-	> :has(> [data-coding-start-places])
-	> svg {
+:root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] > :has(> [data-coding-start-places]) > svg {
 	inline-size: 40px;
 	block-size: 40px;
 }
 
 :root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
+	[data-coding-app]
 	[data-coding-start-composer]
 	> :has(> [data-coding-start-places])
 	> :is(h1, h2, h3) {
@@ -317,7 +315,7 @@
 }
 
 :root[data-gd-ui~="box"]
-	[data-coding-app="desktop"]
+	[data-coding-app]
 	[data-coding-start-composer]
 	[data-coding-start-places][data-coding-start-places] {
 	order: 1;

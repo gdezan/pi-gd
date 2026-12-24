@@ -2,7 +2,7 @@ import { Button } from "@earendil-works/elanor-react";
 import { type SessionId, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { Vcs } from "@earendil-works/pi-roam/v1/vcs";
-import { CallSplitIcon, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { CallSplitIcon, useAction, useHeld, useMessages, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
 import { useSessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import type { PaneId } from "@earendil-works/pi-roam/v1/web/layout";
 import { useConversationLocation, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -12,7 +12,7 @@ import { messages } from "./messages.ts";
 import styles from "./view-tabs.module.css";
 
 const { part } = ChangesPaneToken;
-const PANE = `side:${part}` as PaneId;
+export const CHANGES = `side:${part}` as PaneId;
 const NOTHING = [] as const;
 const CONVERSATIONS = ["conversations"] as const;
 
@@ -21,7 +21,7 @@ export type Repository = { readonly branch: string; readonly added: number; read
 /** Whether the session's area offers the Changes view, and whether it is open: neither without a version control plugin. */
 export function useChangesView() {
 	const tabs = useSessionTabs();
-	const open = tabs?.views.some((view) => view.pane === PANE) === true;
+	const open = tabs?.views.some((view) => view.pane === CHANGES) === true;
 	return { open, offered: open || tabs?.entries.some((entry) => entry.part === part) === true };
 }
 
@@ -30,18 +30,20 @@ export function ChangesButton({ repository }: { readonly repository: Repository 
 	const { t } = useMessages(messages);
 	const tabs = useSessionTabs();
 	const { open } = useChangesView();
+	const narrow = useNarrowViewport();
 	if (tabs === undefined) return null;
 	const { added, removed } = repository;
 	const press = () => {
 		if (!open) return tabs.open({ kind: "part", part });
 		// A group's body names the view it shows: behind another tab, a press brings the changes forward first.
-		const inSight = tabs.area.current?.querySelector(`[data-pane="${CSS.escape(PANE)}"]`) != null;
-		return inSight ? tabs.close([PANE]) : tabs.show(PANE);
+		const inSight =
+			tabs.shown === CHANGES || tabs.area.current?.querySelector(`[data-pane="${CSS.escape(CHANGES)}"]`) != null;
+		return inSight ? tabs.close([CHANGES]) : tabs.show(CHANGES);
 	};
 	return (
 		<Button
 			aria-label={t("changesLines", added, removed)}
-			aria-pressed={open}
+			aria-pressed={narrow ? tabs.shown === CHANGES : open}
 			className={styles.changes}
 			data-gd-changes=""
 			density="compact"

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The button is in gd-ui's session header on a phone too. Commit, Open PR and Push have an icon each.
+- On a phone, the plugin no longer takes one of the two places for buttons beside Send.
 - Titles follow Conventional Commits, unless your global, project or repository rules say otherwise.
 - A calmer dialog in gd-ui's look: the commits on a trail to their pull request, with the kind of change as a tag, and
   files and descriptions folded under them.

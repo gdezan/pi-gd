@@ -1,6 +1,13 @@
 import { IconButton, Tabs } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { CloseIcon, ContextMenu, useMessages, usePopup, useRegistry } from "@earendil-works/pi-roam/v1/web";
+import {
+	CloseIcon,
+	ContextMenu,
+	useMessages,
+	useNarrowViewport,
+	usePopup,
+	useRegistry,
+} from "@earendil-works/pi-roam/v1/web";
 import {
 	type PaneId,
 	PaneTab,
@@ -20,7 +27,7 @@ import { useSessionAround, useSessionName } from "./session-name.tsx";
 import { SessionTitle } from "./session-title.tsx";
 import styles from "./view-tabs.module.css";
 
-const CHAT = "transcript" as PaneId;
+export const CHAT = "transcript" as PaneId;
 const MIDDLE_BUTTON = 1;
 
 /** A sheet's head: its views as tabs, or the session's own name for the chat alone, then the tools. */
@@ -45,10 +52,7 @@ export function ViewTabs(props: PaneTabBarProps) {
 
 function ChatHead(props: PaneTabBarProps & { readonly session: SessionId }) {
 	const { session, tabs } = props;
-	const changes = useChangesView();
-	const repository = useRepository(session, changes.offered);
-	const touched = repository !== undefined && repository.added + repository.removed > 0;
-	const shown = useShows("changes") && repository !== undefined && (touched || changes.open);
+	const { repository, changes } = useHeadChanges(session);
 	const title =
 		tabs.length === 1 && tabs[0] !== undefined ? (
 			<span {...tabs[0].mark} className={styles.crumbs}>
@@ -57,17 +61,26 @@ function ChatHead(props: PaneTabBarProps & { readonly session: SessionId }) {
 		) : undefined;
 	const facts = (
 		<>
-			{shown ? <ChangesButton repository={repository} /> : null}
+			{changes}
 			<HeaderParts session={session} />
 		</>
 	);
 	return <Head {...props} facts={facts} title={title} />;
 }
 
+/** The session's repository, and the button for its changes where there is something to see. */
+export function useHeadChanges(session: SessionId) {
+	const { open, offered } = useChangesView();
+	const repository = useRepository(session, offered);
+	const touched = repository !== undefined && repository.added + repository.removed > 0;
+	const shown = useShows("changes") && repository !== undefined && (touched || open);
+	return { repository, changes: shown ? <ChangesButton repository={repository} /> : undefined };
+}
+
 const MAIN = ["main"] as const;
 
 /** What other plugins add to a session's header, which Pi Roam's own Coding screen has no place for. */
-function HeaderParts({ session }: { readonly session: SessionId }) {
+export function HeaderParts({ session }: { readonly session: SessionId }) {
 	const agent = useSessionAgent(session, MAIN);
 	const conversation = agent.kind === "ready" ? agent.held.data.main : null;
 	const parts = useRegistry(SessionParts);
@@ -79,24 +92,30 @@ function HeaderParts({ session }: { readonly session: SessionId }) {
 	);
 }
 
-function Head({
+export function Head({
 	tabs,
 	insertBefore,
 	end,
 	actions,
 	title,
 	facts,
-}: PaneTabBarProps & { readonly title?: ReactNode; readonly facts?: ReactNode }) {
+	listed = tabs,
+}: Omit<PaneTabBarProps, "band" | "focused"> & {
+	readonly title?: ReactNode;
+	readonly facts?: ReactNode;
+	/** The tabs of the menu, where the strip leaves some out. */
+	readonly listed?: readonly PaneTabModel[];
+}) {
 	const { t } = useMessages(messages);
 	const strip = useRef<HTMLDivElement>(null);
 	const addView = useShows("addView");
-	const active = tabs.find((tab) => tab.active);
+	const active = listed.find((tab) => tab.active);
 	const insert = <span className={styles.insert} data-pane-insert="" />;
 	return (
 		<>
 			{title === undefined ? (
 				<Tabs.Root className={styles.tabs} value={active?.pane ?? null}>
-					<div className={styles.strip} ref={strip}>
+					<div className={styles.strip} data-strip="" ref={strip}>
 						<Tabs.List aria-label={t("views")} className={styles.list}>
 							{tabs.map((tab, index) => (
 								<Fragment key={tab.pane}>
@@ -128,7 +147,7 @@ function Head({
 							actions.show(pane);
 						}}
 						shown={active.pane}
-						tabs={tabs}
+						tabs={listed}
 					/>
 				)}
 			</div>
@@ -140,6 +159,8 @@ function Head({
 export function ViewTab({ tab, index, tabs, actions }: PaneTabProps) {
 	const { t } = useMessages(messages);
 	const popup = usePopup();
+	// A phone's bar names the session over its views.
+	const narrow = useNarrowViewport();
 	const { pane, icon: Icon } = tab;
 	return (
 		<ContextMenu.Root popup={popup}>
@@ -170,7 +191,7 @@ export function ViewTab({ tab, index, tabs, actions }: PaneTabProps) {
 							<Icon />
 						</span>
 					)}
-					{pane === CHAT ? (
+					{pane === CHAT && !narrow ? (
 						<ChatTitle fallback={tab.title} />
 					) : (
 						<span className={styles.title} data-pane-title="">

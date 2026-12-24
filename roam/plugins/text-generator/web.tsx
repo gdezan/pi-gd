@@ -18,7 +18,7 @@ export default defineFacet((_host, self) => {
 		configuration: true,
 		settings: { component: TextGeneratorSettings, read: SETTINGS_READ },
 	});
-	composerPart(self, { slot: "controls", part: textGeneratorPlugin.id("next-prompt"), component: NextPrompt });
+	composerPart(self, { slot: "below", part: textGeneratorPlugin.id("next-prompt"), component: NextPrompt });
 	command(self, RegenerateName);
 	pageHold(self, MenuHost);
 	self.contribute(CodingRailActions, [RegenerateInMenu]);

@@ -21,6 +21,9 @@ export function CitationChip(props: ChipProps<Citation>) {
 	);
 }
 
+// A tap would focus the composer, which grows on a phone and moves the button away before its click.
+const keepFocus = (event: MouseEvent) => event.preventDefault();
+
 function DraftChip({ subject, label }: ChipProps<Citation>) {
 	const actions = Composer.useActions<MentionChip>();
 	const { t } = useMessages(messages);
@@ -43,6 +46,7 @@ function DraftChip({ subject, label }: ChipProps<Citation>) {
 					data-cite-edit=""
 					aria-label={`${t("edit")}: ${label}`}
 					title={subject.quote}
+					onMouseDown={keepFocus}
 					onClick={(e) => press(e, false)}
 				>
 					<span className={styles.label}>{label}</span>
@@ -52,6 +56,7 @@ function DraftChip({ subject, label }: ChipProps<Citation>) {
 					type="button"
 					data-cite-remove=""
 					aria-label={`${t("remove")}: ${label}`}
+					onMouseDown={keepFocus}
 					onClick={(e) => press(e, true)}
 				>
 					<CloseIcon />

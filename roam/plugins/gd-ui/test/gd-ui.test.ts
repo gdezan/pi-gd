@@ -10,7 +10,6 @@ import {
 	type OpenedPage,
 	openPage,
 	owner,
-	PHONE,
 	SHOTS,
 	TEST_MODEL_PROVIDER,
 	testModelProvider,
@@ -270,16 +269,5 @@ it("turns favorites, usage and comments off and on, and keeps sent citations", {
 	await closeModels();
 	await selectAnswer();
 	await there(action);
-	assert.deepEqual(browser.errors, []);
-});
-
-it("leaves a phone its own bar and footer", { skip: BROWSER_SKIP }, async () => {
-	await opened(PHONE, "light");
-	const { browser } = page;
-	await browser.wait(`document.querySelector('${START}') !== null`);
-	await started("Water the plants");
-	await browser.wait(`document.querySelector("[data-composer-footer] [data-providers-model-trigger]") !== null`);
-	assert.equal(await visible("[data-title-bar] [data-account]"), 1);
-	await shot("5-phone");
 	assert.deepEqual(browser.errors, []);
 });

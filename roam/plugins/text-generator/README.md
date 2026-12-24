@@ -51,8 +51,9 @@ the Editor role there and `suggestion` the Viewer role; `session-text.ts` checks
   itself runs on the chosen model: Pi Roam gives plugins no way to authorize any other request to it.
 - The calls that write names and other texts are not counted in the session's cost. Suggestions are.
 - Pi Roam has no supported place for text inside the message box. `next-prompt.tsx` and `next-prompt.module.css` mark
-  the composer's own text element (`[data-message]`, `[data-empty]`). If an update renames those, suggestions stop
-  showing and the composer is otherwise unaffected.
+  the composer's own text element (`[data-message]`, `[data-empty]`) and put the button in its field
+  (`[data-composer-field]`, found beside `[data-composer-below]`). If an update renames those, suggestions stop showing
+  and the composer is otherwise unaffected.
 
 ## Work on it
 

@@ -17,7 +17,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
-import { assertButtonsReached } from "../../../../test/pointer.ts";
+import { assertButtonsReached, tap } from "../../../../test/pointer.ts";
 import { openShop, type Shop } from "../../../../test/shop.ts";
 
 const BOX = "[data-composer] [data-message]";
@@ -53,7 +53,7 @@ let browser: Browser;
 let session: SessionId;
 afterEach(() => world?.close());
 
-async function open(look: "wide-dark" | "narrow-light"): Promise<void> {
+async function open(look: "wide-dark" | "narrow-light", answer = SCRIPT[0]!): Promise<void> {
 	world = await openShop([join(import.meta.dirname, "../..")]);
 	const { page, pi, shop } = world;
 	browser = page.browser;
@@ -61,7 +61,11 @@ async function open(look: "wide-dark" | "narrow-light"): Promise<void> {
 		await browser.size(PHONE);
 		await browser.colorScheme("light");
 	}
-	const provider = await testModelProvider(page.server, { workspace: shop, by: page.as, script: SCRIPT }, context);
+	const provider = await testModelProvider(
+		page.server,
+		{ workspace: shop, by: page.as, script: [answer, SCRIPT[1]!] },
+		context,
+	);
 	session = await page.server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		const by = { kind: "person", person: page.as.person } as const;
@@ -280,6 +284,71 @@ it("sends a passage of fenced code as the entire reply, with no comment", { skip
 	assert.deepEqual((await received()).citations, [{ quote: CODE, comment: "" }]);
 	await preview("narrow-light", CODE, "");
 	assert.equal(await count(SENT), 1);
+});
+
+it("keeps the comment editor whole on a phone with its keyboard up", { skip: BROWSER_SKIP }, async () => {
+	await open("narrow-light", [SCRIPT[0], ...Array<string>(8).fill(DETAIL)].join("\n\n"));
+	const up = () => browser.size({ ...PHONE, height: 480 });
+	/** Selects the paragraphs `from` to `to` where they are on the screen, and opens the editor on them. */
+	const comment = async (from: number, to = from) => {
+		await browser.evaluate(`(() => {
+			const lines = document.querySelectorAll('${ANSWER} p');
+			getSelection().removeAllRanges();
+			getSelection().setBaseAndExtent(lines[${from}], 0, lines[${to}], lines[${to}].childNodes.length);
+		})()`);
+		await browser.click(`${ACTION} button`);
+	};
+	/** The answer's paragraphs that show whole, the transcript being at its end. */
+	const shown = () =>
+		browser.evaluate<readonly number[]>(
+			`[...document.querySelectorAll('${ANSWER} p')].flatMap((line, at) => {
+				const { top, height } = line.getBoundingClientRect();
+				return line.contains(document.elementFromPoint(40, top + 2)) && line.contains(document.elementFromPoint(40, top + height - 2)) ? [at] : [];
+			})`,
+		);
+	const whole = async (when: string) => {
+		await browser.wait(
+			`document.querySelector('${PANEL}')?.getAnimations({ subtree: true }).length === 0 && getComputedStyle(document.querySelector('${PANEL}')).opacity === "1"`,
+		);
+		// The popover follows its anchor a frame later.
+		await new Promise((done) => setTimeout(done, 300));
+		const cut = await browser.evaluate<readonly string[]>(
+			`${JSON.stringify([PANEL, EDITOR, SAVE, CANCEL])}.flatMap((selector) => {
+				const { top, right, bottom, left } = document.querySelector(selector).getBoundingClientRect();
+				return top >= 0 && left >= 0 && bottom <= innerHeight && right <= innerWidth
+					? []
+					: [selector + " from " + Math.round(top) + " to " + Math.round(bottom)];
+			})`,
+		);
+		assert.deepEqual(cut, [], when);
+	};
+	const cancel = async () => {
+		await browser.click(CANCEL);
+		await gone(EDITOR);
+	};
+
+	await comment((await shown())[0]!);
+	await up();
+	await whole("the keyboard scrolls the passage away");
+	await shot("short-keyboard");
+	await cancel();
+
+	for (const edge of [0, -1]) {
+		await comment((await shown()).at(edge)!);
+		await whole(`at the ${edge === 0 ? "top" : "bottom"} edge`);
+		await cancel();
+	}
+
+	await comment(1, (await shown()).at(-1)!);
+	await whole("on a long passage");
+	await browser.type(EDITOR, FIRST);
+	await browser.enter();
+	await saved();
+	// A finger: CDP's mouse sends no tap.
+	await tap(browser, `${CHIP} ${EDIT}`);
+	await whole("editing a long passage");
+	await shot("short-long-edit");
+	assert.deepEqual(browser.errors, []);
 });
 
 it(

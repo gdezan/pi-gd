@@ -32,6 +32,7 @@ import {
 	owner,
 	TEST_MODEL_PROVIDER,
 	testModelProvider,
+	type Viewport,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { DESK_OFF, Desk } from "./desk/contract.ts";
@@ -44,6 +45,8 @@ export const EXPORT = "Export notes as CSV, with a column for each tag and each 
 export const QUESTION = "Should I keep the old JSON files after the import?";
 /** The second machine's name. */
 export const DESK = "artemis";
+/** What the model answers when asked for `GAPS`'s next prompt. */
+export const NEXT = "Run the tests";
 
 export type Shop = {
 	readonly page: OpenedPage;
@@ -53,13 +56,23 @@ export type Shop = {
 	/** On this machine alone, with `EXPORT`. */
 	readonly notes: WorkspaceId;
 	readonly sessions: Readonly<Record<string, SessionId>>;
+	/** Starts one more session in `workspace`, in `folder` or else the clone on that machine. */
+	readonly start: (
+		workspace: WorkspaceId,
+		name: string,
+		on: "here" | "desk",
+		script: readonly string[],
+		folder?: string,
+	) => Promise<SessionId>;
+	/** One more project, with no session. */
+	readonly project: (name: string) => Promise<WorkspaceId>;
 	/** Takes the desk off, as a computer that sleeps. */
 	readonly deskOff: () => Promise<void>;
 	readonly close: () => Promise<void>;
 };
 
 /** Opens the shop's page with `plugins`, by their folders; the caller closes it. */
-export async function openShop(plugins: readonly string[]): Promise<Shop> {
+export async function openShop(plugins: readonly string[], viewport: Viewport = DESKTOP): Promise<Shop> {
 	const page = await openPage(
 		{
 			plugins: [
@@ -69,7 +82,7 @@ export async function openShop(plugins: readonly string[]): Promise<Shop> {
 				TEST_MODEL_PROVIDER,
 			],
 			as: owner,
-			viewport: DESKTOP,
+			viewport,
 			colorScheme: "dark",
 		},
 		context,
@@ -96,33 +109,51 @@ async function fill(page: OpenedPage): Promise<Omit<Shop, "page" | "close">> {
 		const { thing: desk } = await makeThing(things, Desk, { workspace: pi, name: DESK, input: {}, by }, ctx);
 		const devices = await ctx.get(ThingsList, { workspace: pi, kind: ThisDevice.name, from: "" });
 		const [device] = (await until(devices.list, ({ rows }) => rows.length > 0, within("this device", ctx)))!.rows;
-		const project = async (name: string) => {
-			const input = { folder: ids.folder(folders.here), private: true };
-			return (await makeWorkspace(things, Project, { workspace: pi, name, input, by }, ctx)).workspace;
-		};
+		const project = (name: string) =>
+			server.host.root(async (own) => {
+				const input = { folder: ids.folder(folders.here), private: true };
+				const at = await own.get(Things, {});
+				return (await makeWorkspace(at, Project, { workspace: pi, name, input, by }, own)).workspace;
+			}, context);
 		const shop = await project("shop");
 		const notes = await project("Field notes from every tide station we run");
 
 		const sessions: Record<string, SessionId> = {};
 		const here = { machine: device!.thing as MachineId, folder: ids.folder(folders.here) };
 		const there = { machine: desk as MachineId, folder: ids.folder(folders.desk) };
-		const session = async (
+		const make = async (
+			ctx: Ctx,
 			workspace: WorkspaceId,
 			name: string,
 			location: typeof here,
 			script: readonly string[],
 		) => {
+			const things = await ctx.get(Things, {});
 			const provider = await testModelProvider(server, { workspace, by: page.as, script, name }, context);
 			const input = {
 				model: { provider, model: ids.model("faux-1"), thinking: "off" },
 				location: { kind: "folder", location },
 			} as const;
 			const made = await makeWorkspace(things, SessionWorkspace, { workspace, name, input, by }, ctx);
-			sessions[name] = sessionOf(made.workspace);
-			await say(page, sessions[name], "Go on.");
+			const session = sessionOf(made.workspace);
+			await say(page, session, "Go on.");
+			return session;
+		};
+		const session = async (
+			workspace: WorkspaceId,
+			name: string,
+			location: typeof here,
+			script: readonly string[],
+		) => {
+			sessions[name] = await make(ctx, workspace, name, location, script);
+		};
+		const start: Shop["start"] = (workspace, name, on, script, folder) => {
+			const at = on === "here" ? here : there;
+			const location = folder === undefined ? at : { ...at, folder: ids.folder(folder) };
+			return server.host.root((own) => make(own, workspace, name, location, script), context);
 		};
 		await session(shop, CERTIFICATES, here, ["Rotated."]);
-		await session(shop, GAPS, here, ["Done."]);
+		await session(shop, GAPS, here, ["Done.", NEXT]);
 		await session(shop, OUTAGES, here, ["Fixed."]);
 		const options = [{ label: "Keep" }, { label: "Delete" }];
 		const asks = { context: "The import is done.", questions: [{ question: QUESTION, options }] };
@@ -141,7 +172,7 @@ async function fill(page: OpenedPage): Promise<Omit<Shop, "page" | "close">> {
 				await machineHome(pi, there.machine, own).catch(() => undefined);
 			}, context);
 		};
-		return { pi, shop, notes, sessions, deskOff };
+		return { pi, shop, notes, sessions, start, project, deskOff };
 	}, context);
 }
 

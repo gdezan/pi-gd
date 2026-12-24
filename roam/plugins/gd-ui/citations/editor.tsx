@@ -54,6 +54,8 @@ export function Editor({
 					side={id ? "top" : "bottom"}
 					sideOffset={7}
 					collisionPadding={10}
+					// The keyboard can scroll the anchor off the screen while the field has the focus.
+					sticky
 				>
 					<Popover.Popup
 						data-cite-editor=""

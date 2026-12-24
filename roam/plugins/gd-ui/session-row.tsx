@@ -2,15 +2,27 @@
 // of what the session needs before its name, and below it where it works and when it last did something.
 import { Button } from "@earendil-works/elanor-react";
 import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
-import { ArchiveIcon, CloudOffIcon, Menu, SheetFrame, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	ArchiveIcon,
+	ChoiceRow,
+	CloudOffIcon,
+	ForumIcon,
+	Menu,
+	RowList,
+	RowSheet,
+	SheetFrame,
+	useMessages,
+	useNarrowViewport,
+} from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ComponentProps, createContext, memo, type ReactNode, useContext, useState } from "react";
+import { type ComponentProps, createContext, memo, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { AlarmIcon, AlarmOffIcon, HelpIcon, SnoozeIcon } from "./icons.tsx";
 import { snoozing } from "./look.tsx";
 import { Where } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
+import { gdUiPlugin } from "./plugin.ts";
 import { Tip } from "./rail-controls.tsx";
 import { howOf, type Listed, type Move, type SessionActs } from "./session-acts.ts";
 import { asks, LocationFeed, locations, machines, useNow } from "./session-feeds.tsx";
@@ -61,7 +73,16 @@ export function StandingSign({ row, standing }: { readonly row: SessionRowOf; re
 
 function RowSign({ row }: { readonly row: RailRow }) {
 	const standing = useContext(Stands);
-	return row.kind === "workspace" ? <StandingSign row={row} standing={standing} /> : null;
+	if (row.kind !== "workspace") return null;
+	return (
+		<>
+			<StandingSign row={row} standing={standing} />
+			{/* The head of a phone's sheet always has an icon. */}
+			<span className={styles.inSheet}>
+				<ForumIcon />
+			</span>
+		</>
+	);
 }
 
 /** `model` with a session's row led by its sign, and nothing after its name. */
@@ -97,6 +118,14 @@ export const SessionItem = memo(function SessionItem({
 	const reason = row.presence.kind === "present" ? reasonOf(row.presence) : undefined;
 	const helpers = subagentsAtWork(session.facts);
 	const call = standing === "asks" ? ask?.text : standing === "failed" ? reason : undefined;
+	const narrow = useNarrowViewport();
+	const [picksSnooze, setPicksSnooze] = useState(false);
+	const snooze = () => {
+		if (standing === "snoozed") acts.wake(id);
+		// The menu closes with this call, and would take a sheet opened over it along.
+		else setTimeout(() => setPicksSnooze(true));
+	};
+	const menu = useRowMenu(model, session, acts, move, narrow && edit !== undefined ? snooze : undefined);
 	return (
 		<li
 			className={styles.item}
@@ -108,7 +137,7 @@ export const SessionItem = memo(function SessionItem({
 			data-gd-standing={standing}
 		>
 			<Stands value={standing}>
-				<RailRowView model={model} row={row} />
+				<RailRowView model={menu} row={row} />
 			</Stands>
 			<a className={styles.facts} href={model.linkOf(row)} tabIndex={-1}>
 				{place === undefined ? null : (
@@ -136,28 +165,144 @@ export const SessionItem = memo(function SessionItem({
 					</span>
 				)}
 			</a>
-			<span className={styles.acts}>
-				{edit === undefined ? null : standing === "snoozed" ? (
-					<RowButton data-gd-wake="" label={t("wakeNow")} onClick={() => acts.wake(id)}>
-						<AlarmOffIcon />
-					</RowButton>
-				) : (
-					<Snooze acts={acts} session={session} />
-				)}
-				{move === undefined ? null : (
-					<RowButton
-						data-gd-archive=""
-						label={t("archiveNow")}
-						onClick={(event) => acts.archive([session], move, standing === "working", howOf(event))}
-					>
-						<ArchiveIcon />
-					</RowButton>
-				)}
-			</span>
+			{narrow ? (
+				picksSnooze && <SnoozeSheet acts={acts} onClose={() => setPicksSnooze(false)} session={session} />
+			) : (
+				<span className={styles.acts}>
+					{edit === undefined ? null : standing === "snoozed" ? (
+						<RowButton data-gd-wake="" label={t("wakeNow")} onClick={() => acts.wake(id)}>
+							<AlarmOffIcon />
+						</RowButton>
+					) : (
+						<Snooze acts={acts} session={session} />
+					)}
+					{move === undefined ? null : (
+						<RowButton
+							data-gd-archive=""
+							label={t("archiveNow")}
+							onClick={(event) => acts.archive([session], move, standing === "working", howOf(event))}
+						>
+							<ArchiveIcon />
+						</RowButton>
+					)}
+				</span>
+			)}
 			<LocationFeed session={id as SessionId} />
 		</li>
 	);
 });
+
+const ARCHIVE = "pi.coding.archive";
+
+/**
+ * Pi Roam's menu for a row that shows no Archive of its own, with one that can be undone. With `snooze`, that is first:
+ * a phone's row has no button for it either.
+ */
+function useRowMenu(
+	model: RailModel,
+	session: Session,
+	acts: SessionActs,
+	move: Move | undefined,
+	snooze: (() => void) | undefined,
+): RailModel {
+	const narrow = useNarrowViewport();
+	const [hovers] = useState(() => matchMedia("(hover: hover)").matches);
+	const latest = useRef({ session, move, snooze });
+	latest.current = { session, move, snooze };
+	const snoozed = session.standing === "snoozed";
+	const snoozes = snooze !== undefined;
+	return useMemo<RailModel>(() => {
+		if (hovers && !narrow) return model;
+		const first: MenuItem = {
+			id: gdUiPlugin.id("snooze"),
+			title: messages.message(snoozed ? "wakeNow" : "snoozeMenu"),
+			icon: snoozed ? AlarmOffIcon : SnoozeIcon,
+			danger: false,
+			kind: "run",
+			run: async () => latest.current.snooze?.(),
+		};
+		const archive = async () => {
+			const { session: now, move: moves } = latest.current;
+			if (moves !== undefined) acts.archive([now], moves, now.standing === "working", "pointer");
+		};
+		const { menus } = model;
+		return {
+			...model,
+			menus: {
+				...menus,
+				menu: (row, levels) => {
+					const menu = menus.menu(row, levels);
+					if (menu.kind !== "ready") return menu;
+					return {
+						...menu,
+						items: snoozes ? [first, ...menu.items] : menu.items,
+						end: menu.end.map((item) =>
+							item.id === ARCHIVE && item.kind === "run" ? { ...item, run: archive } : item,
+						),
+					};
+				},
+			},
+		};
+	}, [hovers, narrow, model, acts, snoozed, snoozes]);
+}
+
+type MenuItem = Extract<ReturnType<RailModel["menus"]["menu"]>, { kind: "ready" }>["items"][number];
+
+function SnoozeSheet({
+	session,
+	acts,
+	onClose,
+}: {
+	readonly session: Session;
+	readonly acts: SessionActs;
+	readonly onClose: () => void;
+}) {
+	const { t, locale } = useMessages(messages);
+	const [now] = useState(Date.now);
+	const [picking, setPicking] = useState(false);
+	const picked = useRef<EpochMs>(undefined);
+	const goesOn = useRef(false);
+	if (picking) return <PickTime acts={acts} onClose={onClose} session={session} />;
+	return (
+		<RowSheet
+			data={{ "data-gd-snooze-sheet": "" }}
+			Icon={SnoozeIcon}
+			line={session.name}
+			onClose={() => {
+				// The sheet ends too as the one for a time takes its place.
+				if (goesOn.current) return;
+				onClose();
+				if (picked.current !== undefined) acts.snooze(session, picked.current, "pointer");
+			}}
+			title={t("snooze")}
+		>
+			{({ close }) => (
+				<RowList>
+					{presets(now).map(({ label, until }) => (
+						<ChoiceRow
+							Icon={undefined}
+							end={<span className={styles.when}>{whenOf(until, now, locale)}</span>}
+							key={label}
+							name={t(label)}
+							onChoose={() => {
+								picked.current = until;
+								close();
+							}}
+						/>
+					))}
+					<ChoiceRow
+						Icon={undefined}
+						name={t("pickTime")}
+						onChoose={() => {
+							goesOn.current = true;
+							setPicking(true);
+						}}
+					/>
+				</RowList>
+			)}
+		</RowSheet>
+	);
+}
 
 function Snooze({ session, acts }: { readonly session: Session; readonly acts: SessionActs }) {
 	const { t, locale } = useMessages(messages);

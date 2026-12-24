@@ -12,6 +12,7 @@ one for the pull request, with the files and descriptions folded under them. All
   its ⋯. When one commit fits, the dialog says why.
 - **Leave out what is still in flight**: uncheck a commit, or a file in it. It stays in your files, uncommitted, and the
   pull request's text and branch name no longer mention that commit.
+- **On a phone** the button is an icon beside the session's tabs. **Push** keeps its word there: it runs at once.
 - **How far to go**: the arrow beside the main button chooses between Commit, Commit & push, and Commit & open PR. The
   choice is kept. From the base branch, a pull request gets a new branch of its own.
 - **Write again** asks for other words. Ctrl+Enter runs from any field.
@@ -72,8 +73,8 @@ agents can already run `git`; anyone who may write to a session may commit in it
 ## Limits
 
 - Pull requests need a GitHub remote, and `gh` signed in on the session's machine.
-- The header's button needs `gd-ui`'s session header: Pi Roam's own Coding screen has no place for one. Without it, and on a
-  phone, use Commit changes in the command menu.
+- The header's button needs `gd-ui`'s session header: Pi Roam's own Coding screen has no place for one. Without it, use
+  Commit changes in the command menu.
 - The dialog is about the main conversation's repository, not a subagent's.
 - A run starts by unstaging, so what you had staged by hand and left out is back to unstaged.
 - Lock files, generated files, renamed files and files with more than 30 separate changes go into a commit whole. More than

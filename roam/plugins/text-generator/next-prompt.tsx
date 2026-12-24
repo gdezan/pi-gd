@@ -3,11 +3,12 @@
 //
 // A composer part gets no say in the field's placeholder, so the suggestion is an attribute on the field's text
 // (`[data-message]`) that `next-prompt.module.css` draws in the placeholder's place. Without those marks nothing shows
-// and the composer works as ever.
+// and the composer works as ever. The part sits below the box and puts its button in the field: a phone shows two
+// parts beside Send and mounts the rest only while its More is open.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { plugin, useCommand, useHeld, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import { createPortal, plugin, useCommand, useHeld, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SessionText } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./next-prompt.module.css";
@@ -35,6 +36,7 @@ function InSession({ where, insert, focus, session }: ComposerButtonProps & { re
 			: undefined;
 	const text = suggestion?.text;
 	const answer = suggestion?.answer;
+	const [field, setField] = useState<HTMLElement>();
 	const button = useRef<HTMLButtonElement>(null);
 	const latest = useRef({ insert, focus });
 	latest.current = { insert, focus };
@@ -46,7 +48,6 @@ function InSession({ where, insert, focus, session }: ComposerButtonProps & { re
 
 	const label = text === undefined ? undefined : t("suggested", text);
 	useEffect(() => {
-		const field = button.current?.closest<HTMLElement>("[data-composer-field]");
 		const prompt = field?.querySelector<HTMLElement>("[data-message]");
 		if (!field || !prompt || text === undefined || answer === undefined || label === undefined) return;
 		prompt.setAttribute("data-next-prompt", text);
@@ -76,10 +77,18 @@ function InSession({ where, insert, focus, session }: ComposerButtonProps & { re
 			prompt.removeEventListener("keydown", onKey, true);
 			field.removeEventListener("click", onClick, true);
 		};
-	}, [text, answer, label, dismiss]);
+	}, [field, text, answer, label, dismiss]);
 
+	if (field === undefined) {
+		const find = (here: HTMLElement | null) => {
+			const box = here?.closest("[data-composer-below]")?.parentElement;
+			const found = box?.querySelector<HTMLElement>("[data-composer-field]");
+			if (found) setField(found);
+		};
+		return <span hidden ref={find} />;
+	}
 	if (text === undefined) return null;
-	return (
+	return createPortal(
 		<button
 			aria-label={t("useSuggestion")}
 			className={styles.accept}
@@ -94,6 +103,7 @@ function InSession({ where, insert, focus, session }: ComposerButtonProps & { re
 		>
 			<span className={styles.key}>{t("tab")}</span>
 			<span className={styles.touch}>{t("use")}</span>
-		</button>
+		</button>,
+		field,
 	);
 }

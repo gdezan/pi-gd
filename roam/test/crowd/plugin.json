@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.crowd",
+	"version": "0.1.0",
+	"title": "Crowd",
+	"description": "Another plugin's two buttons in the message box, which leave a phone no room there for any other.",
+	"requires": ["pi.transcript"]
+}

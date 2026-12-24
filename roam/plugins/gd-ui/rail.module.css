@@ -27,11 +27,11 @@
 	margin-block: 0;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail] {
+:root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-rail] {
 	gap: 0;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail-actions] {
+:root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-rail-actions] {
 	position: sticky;
 	inset-block-start: -4px;
 	z-index: 2;
@@ -68,6 +68,7 @@
 }
 
 .top svg,
+.line svg,
 .foot svg {
 	inline-size: 18px;
 	block-size: 18px;
@@ -99,6 +100,30 @@
 	color: var(--semantic-color-icon-secondary);
 }
 
+/* The same on one line, for a phone. */
+.line {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding-block-start: 4px;
+}
+
+.line > .new {
+	flex: 1;
+	block-size: 40px;
+	font-size: 15px;
+}
+
+.line > .mark,
+.line > button {
+	inline-size: 40px;
+	block-size: 40px;
+}
+
+:root[data-gd-ui~="newMenu"] .line {
+	padding-inline-end: 40px;
+}
+
 .new[aria-current] {
 	background: var(--semantic-color-background-fill-ghost-neutral-active);
 }
@@ -110,27 +135,35 @@
 }
 
 :root[data-gd-ui~="sidebar"]
-	[data-coding-sidebar]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-rail-actions]
 	> :has(> [data-coding-new]):not(:hover:not(:has([data-coding-new-more]:hover))) {
 	background: none;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail-actions] > :has(> [data-coding-new]) {
+:root[data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-rail-actions]
+	> :has(> [data-coding-new]) {
 	position: absolute;
 	inset-block-end: 11px;
 	inset-inline-end: 0;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-new-more][data-coding-new-more] {
+:root[data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-new-more][data-coding-new-more] {
 	opacity: 1;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-section] {
+:root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-section] {
 	margin-block-start: 14px;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-item] > div:first-child {
+:root[data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-item]
+	> div:first-child {
 	min-block-size: 32px;
 	padding-inline: calc(
 			10px +
@@ -142,21 +175,29 @@
 		10px;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-item] > div:first-child > a {
+:root[data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-item]
+	> div:first-child
+	> a {
 	font: 400 var(--row-font);
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-item] > div:first-child > a[data-active] {
+:root[data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-item]
+	> div:first-child
+	> a[data-active] {
 	color: var(--gd-text);
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-session-time] {
+:root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-session-time] {
 	color: var(--gd-text-quiet);
 }
 
 /* A place labels its group: its name, then its fold where its folder was. */
 :root[data-gd-ui~="sidebar"]
-	[data-coding-sidebar]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-places]
 	> nav
 	> ul
@@ -165,7 +206,7 @@
 }
 
 :root[data-gd-ui~="sidebar"]
-	[data-coding-sidebar]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-item-of="place"]
 	> div:first-child:has(> [data-coding-fold]) {
 	grid-template-columns: fit-content(calc(100% - 5rem)) minmax(0, 1fr) auto;
@@ -173,12 +214,16 @@
 	min-block-size: 28px;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-item-of="place"] > div:first-child > a {
+:root[data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-item-of="place"]
+	> div:first-child
+	> a {
 	font: 400 12.5px / 20px var(--semantic-font-family-ui);
 }
 
 :root[data-gd-ui~="sidebar"]
-	[data-coding-sidebar]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-item-of="place"]
 	> div:first-child
 	> a:not([data-active]) {
@@ -186,7 +231,7 @@
 }
 
 :root[data-gd-ui~="sidebar"]
-	[data-coding-sidebar]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-item-of="place"]
 	> div:first-child
 	> [data-coding-fold] {
@@ -194,12 +239,16 @@
 	justify-self: start;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-item-of="place"] > div:first-child > :last-child {
+:root[data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-item-of="place"]
+	> div:first-child
+	> :last-child {
 	order: 2;
 }
 
 :root[data-gd-ui~="sidebar"]
-	[data-coding-sidebar]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-item-of="place"]
 	[data-coding-fold]
 	> span:not([aria-hidden]) {
@@ -207,7 +256,7 @@
 }
 
 :root[data-gd-ui~="sidebar"]
-	[data-coding-sidebar]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-item-of="place"]
 	[data-coding-fold]
 	> span[aria-hidden] {
@@ -217,7 +266,7 @@
 
 @media (hover: hover) {
 	:root[data-gd-ui~="sidebar"]
-		[data-coding-sidebar]
+		:is([data-coding-sidebar], [data-coding-drawer-kept])
 		[data-coding-item-of="place"]
 		> div:first-child:not(:hover)
 		> [data-coding-fold][aria-expanded="true"]:not(:focus-visible)
@@ -227,7 +276,7 @@
 }
 
 :root[data-gd-ui~="sidebar"]
-	[data-coding-sidebar]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-item]
 	> div:first-child:has([data-session-mark="unread"])
 	> a {
@@ -236,12 +285,12 @@
 }
 
 /* A failed session is a sign, not one more dot. */
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-session-mark="failed"] {
+:root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-session-mark="failed"] {
 	inline-size: 16px;
 	block-size: 16px;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-session-mark="failed"] > span {
+:root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-session-mark="failed"] > span {
 	inline-size: 16px;
 	block-size: 16px;
 	border-radius: 0;
@@ -249,13 +298,13 @@
 }
 
 /* Archive stands above the foot: the boxes around it take the sidebar's height, and it holds there over a long list. */
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail-scroll] {
+:root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-rail-scroll] {
 	display: flex;
 	flex-direction: column;
 }
 
 :root[data-gd-ui~="sidebar"]
-	[data-coding-sidebar]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	:is(
 		[data-coding-rail-scroll] > div,
 		[data-coding-rail],
@@ -269,7 +318,7 @@
 	flex-direction: column;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-archive] {
+:root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-archive] {
 	position: sticky;
 	inset-block-end: 0;
 	z-index: 2;
@@ -283,7 +332,7 @@
 
 /* With the sessions by activity, the tree around Archive is empty, so its whole section has to hold there. */
 :root[data-gd-ui~="sidebar"]
-	[data-coding-sidebar]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-browse]:has([data-gd-sessions])
 	> [data-coding-section]:has([data-coding-archive]) {
 	position: sticky;
@@ -294,12 +343,15 @@
 	background: var(--semantic-color-background-canvas);
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-archived] {
+:root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-archived] {
 	min-block-size: 0;
 	overflow-y: auto;
 }
 
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-archive] [data-coding-archive-fold] {
+:root[data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-archive]
+	[data-coding-archive-fold] {
 	padding-inline-start: 10px;
 	color: var(--gd-text-quiet);
 	font: 400 var(--row-font);
@@ -331,12 +383,13 @@
 }
 
 .foot[data-drawer] {
-	padding-inline: calc(var(--rail-inset) + var(--semantic-dimension-space-gap-small));
-	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	gap: 2px;
+	padding-inline: 16px 8px;
 }
 
-.foot[data-drawer] > :first-child {
-	margin-inline-end: auto;
+.foot[data-drawer] > button {
+	inline-size: 40px;
+	block-size: 40px;
 }
 
 .account {
@@ -390,9 +443,19 @@
 }
 
 /* Search and New are in the head; what is left of Pi Roam's New is its ⋯, beside New session. */
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail-actions] > [data-command-menu-button],
-:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail-actions] [data-coding-new],
-:root[data-gd-ui~="sidebar"]:not([data-gd-ui~="newMenu"]) [data-coding-sidebar] [data-coding-new-more],
-:root[data-gd-ui~="sidebar"]:not([data-gd-ui~="archive"]) [data-coding-sidebar] [data-coding-archive] {
+:root[data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-rail-actions]
+	> [data-command-menu-button],
+:root[data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-rail-actions]
+	[data-coding-new],
+:root[data-gd-ui~="sidebar"]:not([data-gd-ui~="newMenu"])
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-new-more],
+:root[data-gd-ui~="sidebar"]:not([data-gd-ui~="archive"])
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-archive] {
 	display: none;
 }

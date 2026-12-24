@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import styles from "./commits.module.css";
 import type { Run } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { ButtonShown, DialogOf, useCommits, WatchedRun } from "./page-state.ts";
+import { ButtonShown, DialogOf, RUN, useCommits, WatchedRun } from "./page-state.ts";
 import { Branch, CommitIcon, PullLink, Spinner, Tool } from "./parts.tsx";
 import { commitsPlugin } from "./plugin.ts";
 import { madeCount, progressWords, resultWords } from "./run-words.ts";
@@ -33,7 +33,7 @@ export function CommitsInSession({ where }: ComposerButtonProps) {
 }
 
 function InSession({ session }: { readonly session: SessionId }) {
-	const held = useCommits(session);
+	const held = useCommits(session, RUN);
 	const [, openDialog] = usePageSlot(DialogOf);
 	const [watched, watch] = usePageSlot(WatchedRun, session);
 	const [button] = usePageSlot(ButtonShown, session);

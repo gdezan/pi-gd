@@ -127,6 +127,7 @@
 .add {
 	display: flex;
 	opacity: 0;
+	pointer-events: none;
 }
 
 .button {
@@ -262,7 +263,8 @@
 	position: absolute;
 	inset-block-start: 4px;
 	inset-inline-end: 30px;
-	z-index: 2;
+	/* Under the sidebar's sticky head, which the list scrolls beneath. */
+	z-index: 1;
 	display: flex;
 	opacity: 0;
 	pointer-events: none;
@@ -376,8 +378,181 @@
 	}
 
 	.head:hover .signs {
-		opacity: 0;
+		visibility: hidden;
 	}
+}
+
+/* Where nothing hovers there is nothing to reveal the buttons with, so they stay. Archive is also in the row's ⋯. */
+@media (hover: none), (width < 48rem) {
+	.head .add,
+	.acts {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.item > .acts > [data-gd-archive] {
+		display: none;
+	}
+
+	.list .item.item.item.item > div:first-child {
+		padding-inline-end: 60px;
+	}
+
+	.shelf:has(> .acts) > .shelfFold {
+		padding-inline-end: 34px;
+	}
+
+	/* A project's name ends before its buttons. */
+	.head[data-coding-item] {
+		--gd-buttons-room: 5.5rem;
+	}
+
+	.head[data-coding-item]:has([data-gd-shared]) {
+		--gd-buttons-room: 7rem;
+	}
+
+	.list .head.head.head > div:first-child:has(> [data-coding-fold]) {
+		grid-template-columns: fit-content(calc(100% - var(--gd-buttons-room))) minmax(0, 1fr) auto;
+	}
+
+	/* The signs of a folded part take a line of their own: there may be any number of them. */
+	.head > .signs {
+		position: static;
+		flex-wrap: wrap;
+		padding: 0 10px 4px;
+	}
+
+	.head > .end {
+		inset-block-end: auto;
+		block-size: 28px;
+	}
+}
+
+/* A phone's drawer: rows for a finger, whose ⋯ holds every act of a session. */
+@media (width < 48rem) {
+	.project + .project,
+	.rows + .places {
+		margin-block-start: 6px;
+	}
+
+	.pinned {
+		margin-block-end: 6px;
+	}
+
+	.needYou {
+		block-size: 40px;
+		font-size: 15px;
+	}
+
+	.label,
+	.shelfFold {
+		block-size: 40px;
+		font-size: 13.5px;
+	}
+
+	.list .item.item.item.item > div:first-child {
+		min-block-size: 31px;
+		padding-block-start: 8px;
+		padding-inline-end: 46px;
+	}
+
+	.facts {
+		padding: 0 46px 8px 30px;
+		font-size: 13px;
+	}
+
+	.list .item.item.item [data-coding-more] {
+		inset-block-start: 9px;
+		inset-inline-end: -4px;
+	}
+
+	.list [data-coding-more] {
+		inline-size: 40px;
+		block-size: 40px;
+	}
+
+	.end {
+		inset-inline-end: 44px;
+	}
+
+	.end .button,
+	.shelf .button {
+		inline-size: 36px;
+		block-size: 36px;
+	}
+
+	.button > svg {
+		inline-size: 18px;
+		block-size: 18px;
+	}
+
+	.shelf:has(> .acts) > .shelfFold {
+		padding-inline-end: 46px;
+	}
+
+	.head[data-coding-item] {
+		--gd-buttons-room: 7rem;
+	}
+
+	.head[data-coding-item]:has([data-gd-shared]) {
+		--gd-buttons-room: 9.5rem;
+	}
+
+	.head > .end {
+		block-size: 40px;
+	}
+
+	.pick > input {
+		font-size: 16px;
+	}
+
+	.undo[data-page] {
+		position: fixed;
+		/* Under the bar and the session's head. */
+		inset-block: calc(var(--titlebar-area-y, 0px) + var(--titlebar-area-height, 52px) + 52px) auto;
+		z-index: 10;
+	}
+}
+
+.list .inSheet,
+.inSheet:not(:first-child) {
+	display: none;
+}
+
+.when {
+	color: var(--gd-text-quiet);
+	font-variant-numeric: tabular-nums;
+}
+
+/* How many other sessions wait, beside what opens a phone's sidebar. */
+.waiting {
+	display: grid;
+	place-items: center;
+	min-inline-size: 28px;
+	block-size: 40px;
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+}
+
+.waiting > span {
+	min-inline-size: 22px;
+	box-sizing: border-box;
+	padding-inline: 6px;
+	border-radius: 11px;
+	background: color-mix(in oklab, var(--semantic-color-icon-information) 18%, transparent);
+	color: var(--semantic-color-icon-information);
+	font: 600 13px / 22px var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+}
+
+.waiting:focus-visible {
+	outline: none;
+}
+
+.waiting:focus-visible > span {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
 }
 
 /* Menus */

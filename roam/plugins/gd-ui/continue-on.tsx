@@ -1,15 +1,33 @@
-import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { createPortal, ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { PI_WORKSPACE, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	createPortal,
+	ErrorLine,
+	useAction,
+	useMessages,
+	useSelection,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
 import { useConversationLocation, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect, useRef, useState } from "react";
+import { RecentSessions } from "./contract.ts";
 import { useCheckoutWords } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
-import { checkouts, checkoutsAt, keyOf, machines } from "./session-feeds.tsx";
+import {
+	checkouts,
+	checkoutsAt,
+	FoldersFeed,
+	keyOf,
+	LocationFeed,
+	listed,
+	MachinesFeed,
+	machines,
+} from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
 import { useSessionPlace } from "./session-name.tsx";
 
 const NOTHING = [] as const;
+const INFO = ["info"] as const;
 
 /** Where a session works, and the other copies of its project it can go on in: its conversation moves, no file does. */
 function useElsewhere(session: SessionId) {
@@ -64,7 +82,40 @@ export function ContinueOn({ session }: { readonly session: SessionId }) {
 
 /** Over the message box while the session's machine can't be reached: what stays there, and where to go on. */
 export function OfflineNotice({ where: { session } }: Pick<ComposerButtonProps, "where">) {
-	return session === undefined ? null : <InSession session={session} />;
+	const isListed = listed.use();
+	return session === undefined ? null : (
+		<>
+			{isListed ? null : <Feeds session={session} />}
+			<InSession session={session} />
+		</>
+	);
+}
+
+/** What the session list reads, where the sidebar doesn't draw it: the machines and the copies of the project. */
+function Feeds({ session }: { readonly session: SessionId }) {
+	const pi = useWorkspace(PI_WORKSPACE, INFO);
+	const place = useSessionPlace(session);
+	return (
+		<>
+			{pi.kind === "ready" ? <MachinesFeed root={pi.held.data.info.workspace} /> : null}
+			{place === undefined ? null : <PlaceFeeds place={place} />}
+		</>
+	);
+}
+
+function PlaceFeeds({ place }: { readonly place: WorkspaceId }) {
+	const recent = useSelection(RecentSessions, { workspace: place });
+	// The selection reaches into nested projects, whose folders are not copies of this place.
+	const rows = recent.kind === "ready" ? recent.rows.filter(({ parent }) => parent === place) : NOTHING;
+	const sessions = rows.map((facts) => ({ id: facts.row, facts }));
+	return (
+		<>
+			{sessions.map(({ id }) => (
+				<LocationFeed key={id} session={id as SessionId} />
+			))}
+			<FoldersFeed place={place} sessions={sessions} />
+		</>
+	);
 }
 
 function InSession({ session }: { readonly session: SessionId }) {

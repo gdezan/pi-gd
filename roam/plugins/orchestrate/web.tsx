@@ -1,7 +1,7 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { command, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { composerPart, entryRenderer } from "@earendil-works/pi-roam/v1/web/transcript";
-import { OpenOrchestration, Orchestrate } from "./button.tsx";
+import { OpenOrchestration, OrchestrateButton, OrchestratePanel } from "./button.tsx";
 import { OrchestrationKind } from "./contract.ts";
 import { Switched } from "./entry.ts";
 import { OrchestrateIcon } from "./icon.tsx";
@@ -18,7 +18,8 @@ export default defineFacet((_host, self) => {
 		configuration: true,
 		settings: { component: OrchestrationSettings, read: SETTINGS_READ },
 	});
-	composerPart(self, { slot: "controls", part: orchestratePlugin.id("button"), component: Orchestrate });
+	composerPart(self, { slot: "controls", part: orchestratePlugin.id("button"), component: OrchestrateButton });
+	composerPart(self, { slot: "below", part: orchestratePlugin.id("panel"), component: OrchestratePanel });
 	entryRenderer(self, Switched, SwitchedMarker);
 	command(self, OpenOrchestration);
 	self.contribute(Translations, messages.translations);

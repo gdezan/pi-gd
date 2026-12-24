@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- gd-ui has a phone form: the session list, its ⋯ with Snooze and an Archive you can undo, a header with the views,
+  Changes and other plugins' buttons, the session's name with its menu in the bar, how many other sessions need you,
+  one message box and the command menu. Settings says where a piece differs there.
+- On a phone, gd-ui and one more button fit beside Send. The offline notice with **Continue on** shows there, and also
+  where the sidebar has no session list.
+- No empty space is left under the message box.
+- Without hover, as on a tablet or a phone on its side, a session's row shows Snooze or Wake, a project its +, and the
+  quiet line its Archive. Archive in the row's ⋯ can be undone there.
+- The comment editor stays on screen when the keyboard scrolls the quoted text away, and a citation's pencil and × work
+  on the first tap on a phone.
 - Took over the Favorite models, Provider usage and Citations plugins, each with its own switch: Favorite models,
   Provider usage and Comment on a selection. Saved favorites, sent citations and the agent tools stay as they were.
   Deploying gd-ui removes the three old plugin folders.

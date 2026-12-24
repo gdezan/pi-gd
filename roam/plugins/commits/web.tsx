@@ -19,7 +19,7 @@ export default defineFacet((_host, self) => {
 		settings: { component: CommitsSettings, read: SETTINGS_READ },
 	});
 	self.contribute(SessionParts, [{ slot: "header", part: commitsPlugin.id("button"), component: CommitButton }]);
-	composerPart(self, { slot: "controls", part: commitsPlugin.id("in-session"), component: CommitsInSession });
+	composerPart(self, { slot: "below", part: commitsPlugin.id("in-session"), component: CommitsInSession });
 	command(self, OpenCommit);
 	pageHold(self, CommitDialog);
 	self.contribute(Translations, messages.translations);

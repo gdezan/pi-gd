@@ -1,7 +1,7 @@
 // The sidebar's sessions by activity: what waits for you, the pinned ones, then every project with its busiest sessions
-// and one line for the quiet and the snoozed ones. Archive stays Pi Roam's own, after it; so does the whole sidebar on a
-// phone and while it shows all things.
-import { type Context, Pi, type SelectionRow, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+// and one line for the quiet and the snoozed ones. Archive stays Pi Roam's own, after it; so does the whole list while it
+// shows all things.
+import { type Context, Pi, type SelectionRow, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -15,16 +15,18 @@ import {
 	useSelection,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
+import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { type HeldLevel, type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { cell, put } from "./cell.ts";
+import { cell } from "./cell.ts";
 import { PINNED, PinnedSessions, RecentSessions } from "./contract.ts";
 import { ArrowForwardIcon } from "./icons.tsx";
 import { snoozing } from "./look.tsx";
 import { CopyMenu, SharedFiles } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
+import { gdUiPlugin } from "./plugin.ts";
 import { howOf, leaving, leftFrom, type SessionActs, settle, useSessionActs, useShown } from "./session-acts.ts";
-import { AsksFeed, asks, CheckoutFeed, checkoutsAt, keyOf, locations, MachinesFeed, useNow } from "./session-feeds.tsx";
+import { AsksFeed, asks, checkoutsAt, FoldersFeed, listed, MachinesFeed, useNow } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
 import { RowButton, type Session, SessionItem, type SessionRowOf, StandingSign, sessionModel } from "./session-row.tsx";
 import { useSlides } from "./slides.ts";
@@ -32,7 +34,7 @@ import { calls, type Facts, RANK, type Standing, standingOf } from "./standing.t
 
 type SectionProps = { readonly root: WorkspaceId; readonly model: RailModel };
 
-const useDrawn = (model: RailModel) => !useNarrowViewport() && model.thingsShown !== "all";
+const useDrawn = (model: RailModel) => model.thingsShown !== "all";
 
 const FOLDED = "gdezan.gd-ui.folded";
 const folded = cell<ReadonlySet<string>>(rememberedFolds());
@@ -78,22 +80,33 @@ function Waiting({ root }: { readonly root: WorkspaceId }) {
 	const shown = useShown();
 	const standing = useStandingOf();
 	const gone = leaving.use();
+	const narrow = useNarrowViewport();
 	const sessions = useSelection(RecentSessions, { workspace: root });
 	const rows = sessions.kind === "ready" ? sessions.rows : [];
 	const waiting = rows.filter((row) => !gone.has(row.row) && calls(standing(row.row, row)));
+	const others = waiting.filter(({ row }) => row !== shown);
+	const next = () => {
+		const at = waiting.findIndex(({ row }) => row === shown);
+		acts.show(waiting[(at + 1) % waiting.length]!.row as WorkspaceId);
+	};
 	return (
 		<>
 			<AsksFeed />
+			{narrow && others.length > 0 ? (
+				<TitleBarItem id={gdUiPlugin.id("waiting")}>
+					<button
+						aria-label={t("needYou", others.length)}
+						className={styles.waiting}
+						data-gd-waiting={others.length}
+						onClick={next}
+						type="button"
+					>
+						<span>{others.length}</span>
+					</button>
+				</TitleBarItem>
+			) : null}
 			{waiting.length === 0 ? null : (
-				<button
-					className={styles.needYou}
-					data-gd-need-you={waiting.length}
-					onClick={() => {
-						const at = waiting.findIndex(({ row }) => row === shown);
-						acts.show(waiting[(at + 1) % waiting.length]!.row as WorkspaceId);
-					}}
-					type="button"
-				>
+				<button className={styles.needYou} data-gd-need-you={waiting.length} onClick={next} type="button">
 					{t("needYou", waiting.length)}
 					<ArrowForwardIcon />
 				</button>
@@ -121,6 +134,10 @@ function Projects({ root, model }: SectionProps) {
 	const pinned = pins.kind === "ready" ? pins.rows : NONE;
 	const drawn = useMemo(() => sessionModel(model), [model]);
 	useWakeOnUse(rows, pinned, acts);
+	useLayoutEffect(() => {
+		listed.set(true);
+		return () => listed.set(false);
+	}, []);
 	useSlides(list);
 	const shared = { acts, drawn, model, recent: rows };
 	return (
@@ -397,32 +414,6 @@ function useSorted(rows: readonly SessionRowOf[], from: string) {
 	};
 }
 
-/** The folders `sessions` work in, each with one of them to read it through. */
-function useFolders(sessions: readonly Session[]) {
-	const where = locations.use();
-	return [
-		...new Map(
-			sessions.flatMap(({ id }) => {
-				const at = where.get(id);
-				return at === undefined ? [] : [[keyOf(at), { at, session: id }] as const];
-			}),
-		).values(),
-	];
-}
-
-function FolderFeeds({
-	folders,
-	sessions,
-}: {
-	readonly folders: ReturnType<typeof useFolders>;
-	readonly sessions: readonly Session[];
-}) {
-	const where = locations.use();
-	return folders.map(({ at, session }) => (
-		<CheckoutFeed at={at} key={keyOf(at)} session={session as SessionId} turn={turnOf(sessions, where, at)} />
-	));
-}
-
 /** The line that holds the sessions out of the way, and `children`, which it opens. */
 function Shelf({
 	of,
@@ -468,7 +459,6 @@ function Pinned({
 	const open = !folded.use().has(PINS);
 	const rows = useMemo(() => pinned.map(rowOf), [pinned]);
 	const { sessions, busy, quiet, snoozed } = useSorted(rows, PINS);
-	const folders = useFolders(open ? sessions : []);
 	const signs = open ? [] : busy.filter(({ standing }) => RANK[standing] < RANK.recent);
 	if (sessions.length === 0) return null;
 	const items = (of: readonly Session[], list: "here" | "snoozed") =>
@@ -484,7 +474,7 @@ function Pinned({
 			</div>
 			{open ? (
 				<ul className={styles.rows}>
-					<FolderFeeds folders={folders} sessions={sessions} />
+					<FoldersFeed sessions={sessions} />
 					{items([...busy, ...quiet], "here")}
 					<Shelf of={PINS} words={snoozed.length === 0 ? [] : [t("snoozedCount", snoozed.length)]}>
 						{(shelf) => (shelf ? items(snoozed, "snoozed") : null)}
@@ -540,23 +530,13 @@ function Rows({
 	const { sessions, busy, quiet, snoozed } = useSorted(own, place);
 	const held = useWorkspace(place, NOTHING);
 	const move = held.kind === "ready" ? held.held.can.move : undefined;
-	const folders = useFolders(sessions);
-	const key = folders.map(({ at }) => keyOf(at)).join("\n\n");
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `key` says when the folders differ.
-	useEffect(() => {
-		put(
-			checkoutsAt,
-			place,
-			folders.map(({ at }) => at),
-		);
-	}, [place, key]);
 	const items = (of: readonly Session[], list: "here" | "quiet" | "snoozed") =>
 		of.map((session) => (
 			<SessionItem acts={acts} key={session.id} list={list} model={drawn} move={move} session={session} />
 		));
 	return (
 		<ul className={styles.rows}>
-			<FolderFeeds folders={folders} sessions={sessions} />
+			<FoldersFeed place={place} sessions={sessions} />
 			{items(busy, "here")}
 			<Shelf
 				act={
@@ -581,14 +561,3 @@ function Rows({
 		</ul>
 	);
 }
-
-/** Changes whenever a run at `at` starts or ends, which is when its files may differ. */
-const turnOf = (sessions: readonly Session[], where: ReadonlyMap<string, Location>, at: Location) =>
-	sessions
-		.filter(({ id }) => {
-			const own = where.get(id);
-			return own !== undefined && keyOf(own) === keyOf(at);
-		})
-		.map(({ id, facts }) => `${id}:${facts.attention === "working"}`)
-		.sort()
-		.join();

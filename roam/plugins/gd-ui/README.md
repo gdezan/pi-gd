@@ -1,6 +1,6 @@
 # gd-ui
 
-A calmer look for Pi Roam's Coding app on a desktop, made of pieces you turn on and off one by one.
+A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pieces you turn on and off one by one.
 
 - **Sheets on a ground**: each view of a session (the chat, Changes, Files, a terminal) is a rounded sheet on a darker
   ground. Drag the gap between two sheets to resize them.
@@ -29,7 +29,22 @@ A calmer look for Pi Roam's Coding app on a desktop, made of pieces you turn on 
 - **[Provider usage](docs/provider-usage.md)**: how much you have used of your providers' limits, beside Inbox.
 - **[Comments on answers](docs/citations.md)**: select text in an agent's answer to quote it in your reply.
 
-A phone keeps Pi Roam's own layout. Favorite models, provider usage and comments work there too.
+## On a phone
+
+- **Drawer**: the same list. A row's ⋯ holds everything for that session: Snooze or Wake first, then Pi Roam's own
+  items, with an Archive you can undo. Undo shows in the drawer, or under the bar once it is closed.
+- **Bar**: how many other sessions need you, which opens the next one, and the session's name, which opens Rename, Share,
+  Settings and Archive. You are at the drawer's foot.
+- **Session header**: the project, the lines changed, what other plugins add, and +. With more views open it has their
+  tabs, and the lines changed stand for the Changes tab. A second press closes it.
+- **One sheet** under the bar in place of several, and **one message box**, whose text is large enough that a phone
+  doesn't zoom in on it.
+
+In the bar shared with Radius, that bar's own menu keeps your profile and the Inbox, and the session's name is in its
+header.
+
+Where nothing hovers, as on a tablet or a phone on its side, a session's row shows Snooze or Wake, and Archive is in its
+⋯.
 
 ## Settings
 
@@ -92,7 +107,7 @@ the session's folder.
 - Two copies count as one repository when their folders have the same name.
 - A new session with a machine picked from + is made at once, empty. Pi Roam's start screen takes no machine from a link.
 - A failure says what Pi Roam keeps of it, which is a short reason. After a day it is quiet, with the others.
-- With all things shown in the sidebar, and on a phone, Pi Roam draws its own list. Archive is always its own.
+- With all things shown in the sidebar, Pi Roam draws its own list. Archive is always its own.
 - A pin is a person's own mark, which Pi Roam keeps from agents, so they have no tool for it.
 - Pi Roam names no API for most of its look, so the style sheets find its elements by their `data-…` attributes. After a
   Pi Roam update that renames one, that part falls back to Pi Roam's own look. The rest is replaced through Pi Roam's
