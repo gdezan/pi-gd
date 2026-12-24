@@ -23,3 +23,25 @@ installed Pi files.
 When diagnosing terminal corruption, distinguish our extension code from external writers. Attribute
 the problem to Pi core only with a matching GitHub issue and local evidence; a stack trace appearing
 in Pi's input area alone is not enough.
+
+# Building Pi Roam plugins
+
+Every plugin in `roam/` has agent parity: whatever a person can do or see in its UI, an agent can do
+or read with a tool. If a person can click a star to favorite a model, an agent has a tool that
+adds, removes and lists favorites. This applies to new plugins and to every control added to an
+existing one.
+
+- **Storage:** Decide this first. Keep state that a person can change in a thing
+  (`plugin.thing(...)`), with the ticks that let agents read and change it. Pi Roam preferences
+  (`plugin.preference(...)`) refuse agents, so a feature stored there can never have a tool.
+- **One implementation:** The UI and the tool call the same method, so they cannot drift apart.
+- **Tools:** Declare them with `thingTools` in the plugin's `worker.ts`. Before you write one, read
+  "I want an agent tool for my kind" and "I want to test an agent tool" in Pi Roam's recipes: doc
+  `pi:recipes`, or `docs/recipes.md` in the installed `@earendil-works/pi-roam` package.
+- **Done:** List every control and every value the UI shows, and match each one to a tool. Each tool
+  has a test that calls it as an agent does: through `testHarness`, or a real session on a
+  `testServer` when the tool reaches a session's worker. The plugin's README lists its tools.
+
+State of the view itself, such as an open menu or the scroll position, needs no tool. If Pi Roam
+reserves an action for people, such as a sign-in, report it to gdezan and list it under Limits in
+the plugin's README.
