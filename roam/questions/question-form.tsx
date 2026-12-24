@@ -1,6 +1,5 @@
 // The questions as a person answers them: in the card above the message box, and in the Inbox's and a card's sheet.
 
-import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { announce, Button } from "@earendil-works/elanor-react";
 import {
 	ArrowUpwardIcon,
@@ -45,7 +44,7 @@ export function QuestionForm(props: Props) {
 	return canAnswer || refreshing || pending ? <OpenQuestions {...props} /> : null;
 }
 
-function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer, decline }: Props) {
+function OpenQuestions({ request, input, canAnswer, pending, failed, answer, decline }: Props) {
 	const { t } = useMessages(messages);
 	const docked = useContext(DockedContext);
 	const draft = useDraft(request, input);
@@ -219,7 +218,6 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 			<section aria-label={t("requestTitle")} className={styles.card} data-question-card="" ref={card}>
 				<MessageInstead answer={answer} canAnswer={canAnswer} />
 				<div className={styles.head}>
-					<span className={styles.badge}>{t("needsYou")}</span>
 					<span className={styles.topic}>{t("waiting", questions.length)}</span>
 					<button className={styles.link} data-question-show="" onClick={() => fold(false)} type="button">
 						{t("show")}
@@ -269,7 +267,6 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 		>
 			{heads ? <MessageInstead answer={answer} canAnswer={canAnswer} /> : null}
 			<div className={styles.head}>
-				{heads ? <span className={styles.badge}>{t("needsYou")}</span> : null}
 				<span className={styles.topic}>{question.header}</span>
 				{several ? (
 					<span className={styles.pager}>
@@ -308,11 +305,6 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 				{dismiss}
 			</div>
 			<div className={styles.body} key={at}>
-				{heads && why !== "" ? (
-					<div className={styles.context} data-question-context="">
-						<Markdown text={why} />
-					</div>
-				) : null}
 				<p className={styles.question} id={heading}>
 					{question.question}
 					{question.multiSelect === true ? <span className={styles.hint}>{t("chooseSeveral")}</span> : null}

@@ -69,22 +69,13 @@
 	padding-inline: 6px 2px;
 }
 
-.badge,
 .tag {
 	flex: none;
 	padding-inline: 6px;
 	border-radius: 5px;
-	font: 500 11px / 18px var(--semantic-font-family-ui);
-}
-
-.badge {
-	background: var(--semantic-color-background-fill-secondary-warning);
-	color: var(--semantic-color-text-on-secondary-fill-warning);
-}
-
-.tag {
 	background: var(--active);
 	color: var(--quiet);
+	font: 500 11px / 18px var(--semantic-font-family-ui);
 }
 
 .topic {
@@ -169,22 +160,6 @@
 	min-block-size: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
-}
-
-.context {
-	flex: none;
-	max-block-size: 160px;
-	padding: 4px 6px;
-	overflow-y: auto;
-	color: light-dark(oklch(38% 0 0), oklch(78% 0 0));
-	font: 400 var(--row);
-}
-
-.context :not(code, code *, pre) {
-	color: inherit;
-	font-family: inherit;
-	font-size: inherit;
-	line-height: inherit;
 }
 
 .question {
@@ -413,13 +388,6 @@
 	}
 }
 
-/* On a phone the topic needs the badge's room beside the pager. */
-@container question-card (inline-size < 420px) {
-	.head:has(.pager) .badge {
-		display: none;
-	}
-}
-
 .own {
 	display: flex;
 	flex: none;
@@ -519,7 +487,23 @@
 	display: none;
 }
 
+/* Reads as the agent's own text in the transcript. */
+.context {
+	--semantic-typography-prose-primary-font-family: var(--semantic-typography-ui-primary-font-family);
+	--semantic-typography-prose-secondary-font-family: var(--semantic-typography-ui-secondary-font-family);
+
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
 .recap {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.recap dl {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;

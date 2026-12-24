@@ -5,7 +5,6 @@ const questions = (count: number) => (count === 1 ? "a question" : `${count} que
 export const messages = questionsPlugin.messages({
 	en: {
 		requestTitle: "Question",
-		needsYou: "Needs you",
 		waiting: (count: number) => `${count === 1 ? "1 question" : `${count} questions`} waiting`,
 		later: "Later",
 		show: "Show",

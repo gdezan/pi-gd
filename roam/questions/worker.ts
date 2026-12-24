@@ -65,8 +65,8 @@ function askTool(open: () => OpenHarness | undefined) {
 			context: opt(
 				described(
 					str({ min: 1, max: CONTEXT_MAX }),
-					"What the person needs to decide, in short Markdown, shown above the questions: findings, your " +
-						"recommendation, trade-offs. Needed when your message has no text before this call.",
+					"What the person needs to decide, in short Markdown, shown in the transcript before the questions: " +
+						"findings, your recommendation, trade-offs. Needed when your message has no text before this call.",
 				),
 			),
 			questions: Questions,

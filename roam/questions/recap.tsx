@@ -1,7 +1,10 @@
-// The question in the transcript: hidden while its card above the message box asks it, then what came of it.
+// The question in the transcript: what the agent said it rests on, then what came of it. The card above the message box
+// asks it meanwhile.
+import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { Button } from "@earendil-works/elanor-react";
 import { checkValue } from "@earendil-works/pi-roam/v1";
 import { type RequestFormProps, useMessages, usePageSlot, useRequest } from "@earendil-works/pi-roam/v1/web";
+import type { ReactNode } from "react";
 import { Answered, type Asked } from "./contract.ts";
 import { ShownInDock } from "./draft.ts";
 import { messages } from "./messages.ts";
@@ -11,10 +14,22 @@ type Props = RequestFormProps<Asked, Answered>;
 
 export function Recap(props: Props) {
 	const { t } = useMessages(messages);
-	const { request, status, canAnswer, openSheet } = props;
+	const { request, status, why, compact, canAnswer, openSheet } = props;
 	const [docked] = usePageSlot(ShownInDock, request);
-	if (status !== "open") return <Settled {...props} status={status} />;
-	if (docked) return <span data-question-docked="" hidden />;
+	// Outside the transcript, Pi Roam shows `why` itself.
+	const context =
+		compact && why !== "" ? (
+			<div className={styles.context} data-question-context="">
+				<Markdown text={why} />
+			</div>
+		) : null;
+	if (status !== "open") return <Settled {...props} context={context} status={status} />;
+	if (docked)
+		return context === null ? (
+			<span data-question-docked="" hidden />
+		) : (
+			<div data-question-recap="short">{context}</div>
+		);
 	return canAnswer ? (
 		<Button className={styles.open} data-gd-solid="" density="compact" onClick={openSheet}>
 			{t("answer")}
@@ -29,7 +44,8 @@ function Settled({
 	status,
 	mine,
 	compact,
-}: Props & { readonly status: Exclude<Props["status"], "open"> }) {
+	context,
+}: Props & { readonly status: Exclude<Props["status"], "open">; readonly context: ReactNode }) {
 	const { t } = useMessages(messages);
 	const { shown, settled } = useRequest(mine ? undefined : request);
 	const result = shown?.outcome?.kind === "resolved" ? shown.outcome.result : undefined;
@@ -44,19 +60,22 @@ function Settled({
 					? undefined
 					: t("answeredBy", by);
 	return (
-		<dl className={styles.recap} data-question-recap={compact ? "short" : ""}>
-			{questions.map(({ question }, at) => {
-				const { selected = [], text } = answered?.replies[at] ?? {};
-				return (
-					<div key={question}>
-						{compact || questions.length > 1 ? <dt>{question}</dt> : null}
-						{[...selected, ...(text === undefined ? [] : [text])].map((word) => (
-							<dd key={word}>{word}</dd>
-						))}
-					</div>
-				);
-			})}
-			{note === undefined ? null : <dd data-note="">{note}</dd>}
-		</dl>
+		<div className={styles.recap} data-question-recap={compact ? "short" : ""}>
+			{context}
+			<dl>
+				{questions.map(({ question }, at) => {
+					const { selected = [], text } = answered?.replies[at] ?? {};
+					return (
+						<div key={question}>
+							{compact || questions.length > 1 ? <dt>{question}</dt> : null}
+							{[...selected, ...(text === undefined ? [] : [text])].map((word) => (
+								<dd key={word}>{word}</dd>
+							))}
+						</div>
+					);
+				})}
+				{note === undefined ? null : <dd data-note="">{note}</dd>}
+			</dl>
+		</div>
 	);
 }

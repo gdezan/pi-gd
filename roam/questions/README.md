@@ -9,6 +9,7 @@ The agent asks you something and waits. Its questions show in a card above the m
 - Previews: small ones show as tiles side by side, larger ones beside the list for the option you point at. A fenced
   code block is colored.
 - Every question has a line for your own words.
+- What the agent says the questions rest on shows in the transcript, not in the card, and stays there with the answer.
 - **Later** folds the card to one line. What you chose stays. **Dismiss** closes every question without an answer, and
   the agent hears that you did.
 

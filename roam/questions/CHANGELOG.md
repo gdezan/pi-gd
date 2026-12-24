@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 - The card uses gd-ui's shared colors, and its main button is neutral.
+- The agent's context moved from the card to the transcript, where it stays with the answer.
+- The card no longer has a "Needs you" badge.
 
 ## [0.1.0]
 

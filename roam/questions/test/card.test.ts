@@ -24,6 +24,8 @@ const OWN = `${CARD} [data-question-own]`;
 const SEND = `${CARD} [data-question-send]`;
 const SHOWN = `${CARD} [data-question-preview]:not([data-waiting])`;
 const BOX = "[data-composer] [data-message]";
+const CONTEXT = "[data-question-context]";
+const WHY = "The queue has to survive a restart.";
 
 const QUEUE: Question = {
 	header: "Ingest pipeline",
@@ -139,6 +141,9 @@ it("answers one question with its number key and gives the focus back", { skip: 
 	await shot("1-single-dark");
 	const above = `document.querySelector('${CARD}').getBoundingClientRect().bottom < document.querySelector('[data-composer]').getBoundingClientRect().top + 8`;
 	assert.equal(await page.browser.evaluate(above), true, "it stands above the message box");
+	await page.browser.wait(`document.querySelector('${CONTEXT}')?.textContent.includes("${WHY}")`);
+	const inCard = `document.querySelector('${CARD}').textContent.includes("${WHY}")`;
+	assert.equal(await page.browser.evaluate(inCard), false, "the transcript says why, not the card");
 	await settled();
 	await press("2");
 	await gone();
@@ -148,7 +153,7 @@ it("answers one question with its number key and gives the focus back", { skip: 
 	const card = await page.browser.evaluate<string>(
 		`document.querySelector("[data-reveal-border]:has([data-question-recap])").innerText`,
 	);
-	assert.deepEqual(card.split(/\n+/), [QUEUE.question, "SQS"], "only the question and the answer");
+	assert.deepEqual(card.split(/\n+/), [WHY, QUEUE.question, "SQS"], "only why, the question and the answer");
 	await shot("2-answered-dark");
 	assert.deepEqual(page.browser.errors, []);
 });
@@ -174,7 +179,7 @@ it("asks several, takes several picks and own words, by keyboard", { skip: BROWS
 	await gone();
 	const [result] = await results(world, session);
 	assert.match(result!, /- Kafka\n2\..*\n {3}- Retries with backoff\n {3}- Metrics\n.*and alerts\n3\..*\n.*ingest$/);
-	await browser.wait(`document.querySelector("[data-question-recap]") !== null`);
+	await browser.wait(`document.querySelector("[data-question-recap]")?.textContent.includes("ingest")`);
 	await shot("5-recap-light");
 	assert.deepEqual(browser.errors, []);
 });
@@ -255,6 +260,34 @@ for (const viewport of [DESKTOP, { ...DESKTOP, width: 700 }])
 				assert.equal(await tops(), before);
 			}
 			await shot(`15-still-${viewport.width}`);
+			assert.deepEqual(browser.errors, []);
+		},
+	);
+
+const LONG = [
+	"The ingest service takes events from 40 clients. Today it writes them straight to Postgres, and a restart drops the ones in flight.",
+	"",
+	"What I found:",
+	"",
+	"- Peak load is **3,200 events a second**, and it doubled in six months.",
+	"- Two consumers already read the same events: billing and the dashboard.",
+	"- `ingest/writer.ts` has no retry, so a slow database loses events too.",
+	"",
+	"I recommend Kafka. It keeps a day of events, so a broken consumer can replay them. It is one more system to run; SQS avoids that but cannot replay.",
+].join("\n");
+
+for (const viewport of [DESKTOP, PHONE])
+	it(
+		`keeps a long reason in the transcript, above the card, ${viewport.width} wide`,
+		{ skip: BROWSER_SKIP },
+		async () => {
+			await opened([asking([QUEUE], LONG), "Done."], { viewport });
+			const { browser } = page;
+			await browser.wait(`document.querySelector('${CONTEXT} li') !== null`);
+			await settled();
+			await shot(`16-long-${viewport.width}`);
+			const clear = `document.querySelector('${CONTEXT}').getBoundingClientRect().bottom <= document.querySelector('${CARD}').getBoundingClientRect().top`;
+			assert.equal(await browser.evaluate(clear), true, "its end shows above the card");
 			assert.deepEqual(browser.errors, []);
 		},
 	);
