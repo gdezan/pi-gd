@@ -140,11 +140,21 @@ them.
 | [`text-generator`](roam/text-generator/README.md)   | Session naming and next-prompt ghost text, the Pi Roam counterpart of `autoname` and `next-prompt` |
 | [`favorite-models`](roam/favorite-models/README.md) | Stars in the model picker, which lists only your favorites until you search                        |
 
+The plugins share one `package.json`, lockfile, TypeScript and Biome setup, all in `roam/`. Every
+folder there with a `plugin.json` is a plugin, so a new one needs no setup of its own. Run these in
+`roam/`:
+
 ```sh
-npm run roam:deploy   # Copy every plugin to ~/.config/pi/plugins, then press Apply on Pi's Plugins page
+npm install --ignore-scripts   # Also installs the Node 26 that Pi Roam needs, for these scripts only
+npm run format
+npm run check
+npm test                       # Every plugin; add -- "<plugin>/test/*.test.ts" for one
+npm run deploy                 # Copy every plugin to ~/.config/pi/plugins, then press Apply on Pi's Plugins page
 ```
 
-Each plugin has its own dependencies, formatter (Biome), checks and tests; run them in its folder.
+The page tests run only with `PI_ROAM_BROWSER_TESTS=1` and `CHROMIUM_BIN=<chrome>`.
+`PI_ROAM_SHOTS=<folder>/` keeps their screenshots. When a plugin has a `contract.ts`, list it under
+`exports` in `roam/package.json`.
 
 ## Development & tests
 

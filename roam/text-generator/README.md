@@ -43,12 +43,9 @@ the Editor role there and `suggestion` the Viewer role; `session-text.ts` checks
 
 ## Work on it
 
-```sh
-npm install --ignore-scripts
-npm run format
-npm run check
-npm test        # needs Node 26: real servers and session workers with a scripted model
-```
+The commands for every plugin are in the repo's `README.md`, under "Pi Roam plugins". To run this plugin's tests alone, in
+`roam/`:
 
-`npm run roam:deploy` in the repo root copies the plugin into the machine's Pi plugins folder; then press Apply on the
-Plugins page.
+```sh
+npm test -- "text-generator/test/*.test.ts"
+```

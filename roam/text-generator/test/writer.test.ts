@@ -1,11 +1,8 @@
 // The text generator on real session workers with a scripted model: what no page shows (work beside a run, the rename
 // against Pi Roam's own first name, a model the session doesn't use). The script's one text answers every request.
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, afterEach, before, beforeEach, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, it } from "node:test";
 import { inspect } from "node:util";
 import {
 	type Ctx,
@@ -38,24 +35,15 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { DEFAULT_SETTINGS, SessionText, type Settings, type SettingsChange, TextGeneratorKind } from "../contract.ts";
 
-const SOURCE = fileURLToPath(new URL("../", import.meta.url));
+const PLUGIN = join(import.meta.dirname, "..");
 const FIRST = "please fix the login bug on safari";
 const WRITTEN = "Safari login bug";
-
-/** The plugin's own files alone: a server refuses one whose `node_modules` holds Pi Roam's plugins. */
-let root: string;
-before(async () => {
-	root = join(await mkdtemp(join(tmpdir(), "text-generator-")), "text-generator");
-	for (const { name } of (await readdir(SOURCE, { withFileTypes: true })).filter((entry) => entry.isFile()))
-		await cp(join(SOURCE, name), join(root, name));
-});
-after(() => rm(join(root, ".."), { recursive: true, force: true }));
 
 let t: TestServer;
 let owner: PagePerson;
 let pi: WorkspaceId;
 beforeEach(async () => {
-	t = await testServer({ plugins: [root, TEST_MODEL_PROVIDER] }, context);
+	t = await testServer({ plugins: [PLUGIN, TEST_MODEL_PROVIDER] }, context);
 	owner = await theOwner(t, context);
 	pi = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 });

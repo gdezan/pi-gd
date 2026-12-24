@@ -2,7 +2,7 @@
 // kept across a page load. The faux provider offers two models each.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { after, afterEach, before, it } from "node:test";
+import { afterEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
@@ -17,22 +17,16 @@ import {
 	testModelProvider,
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
-import { pluginCopy } from "./plugin-copy.ts";
 
+const PLUGIN = join(import.meta.dirname, "..");
 const PROVIDERS = ["Alpha", "Beta", "Gamma"];
 const TRIGGER = "[data-coding-start-composer] [data-providers-model-trigger]";
 const LIST = "[data-providers-models]";
 const SEARCH = "[data-providers-search]";
 
-let copy: Awaited<ReturnType<typeof pluginCopy>>;
-before(async () => {
-	copy = await pluginCopy();
-});
-after(() => copy.remove());
-
 let page: OpenedPage;
 async function opened(viewport: Viewport, colorScheme: "light" | "dark"): Promise<void> {
-	page = await openPage({ plugins: [copy.root, TEST_MODEL_PROVIDER], as: owner, viewport, colorScheme }, context);
+	page = await openPage({ plugins: [PLUGIN, TEST_MODEL_PROVIDER], as: owner, viewport, colorScheme }, context);
 	const pi = await page.server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 	for (const name of PROVIDERS) await testModelProvider(page.server, { workspace: pi, by: page.as, name }, context);
 	await page.open("/?app=pi.coding.app");

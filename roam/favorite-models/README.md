@@ -34,12 +34,9 @@ Every session's agents may change the list. Pi Roam's own tools cover the rest o
 
 ## Work on it
 
-```sh
-npm install --ignore-scripts
-npm run format
-npm run check
-PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=<chrome> npm test   # needs Node 26; PI_ROAM_SHOTS=<folder>/ for the screenshots
-```
+The commands for every plugin are in the repo's `README.md`, under "Pi Roam plugins". To run this plugin's tests alone, in
+`roam/`:
 
-`npm run roam:deploy` in the repo root copies the plugin into the machine's Pi plugins folder; then press Apply on the
-Plugins page.
+```sh
+npm test -- "favorite-models/test/*.test.ts"
+```

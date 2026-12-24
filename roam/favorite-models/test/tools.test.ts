@@ -1,5 +1,6 @@
 // The agents' tools through a real session worker, as a script calls them, by an agent with a new session's own role.
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import {
@@ -13,22 +14,19 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { STARTING_FAVORITES } from "../starting-favorites.ts";
-import { pluginCopy } from "./plugin-copy.ts";
 
-let copy: Awaited<ReturnType<typeof pluginCopy>>;
+const PLUGIN = join(import.meta.dirname, "..");
 let t: TestServer;
 let h: TestHarness;
 beforeEach(async () => {
-	copy = await pluginCopy();
-	t = await testServer({ plugins: [copy.root, TEST_MODEL_PROVIDER] }, context);
-	h = await testHarness(t, { plugins: [copy.root] }, context);
+	t = await testServer({ plugins: [PLUGIN, TEST_MODEL_PROVIDER] }, context);
+	h = await testHarness(t, { plugins: [PLUGIN] }, context);
 });
 afterEach(async () => {
 	try {
 		await h?.close(context);
 	} finally {
 		await t?.close(context);
-		await copy.remove();
 	}
 });
 
