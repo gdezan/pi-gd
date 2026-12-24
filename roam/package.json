@@ -33,7 +33,7 @@
 		"node-win-x64": "26.15.1"
 	},
 	"scripts": {
-		"format": "biome check --write .",
+		"format": "biome check --write",
 		"check": "tsc -p . && biome check --error-on-warnings . && node --import ./windows-links.mjs node_modules/@earendil-works/pi-roam/dist/pi-roam.js plugin check .",
 		"test": "node --disable-warning=ExperimentalWarning --import ./windows-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000",
 		"deploy": "node deploy.mjs"

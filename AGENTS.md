@@ -40,6 +40,11 @@ existing one.
 - **Tools:** Declare them with `thingTools` in the plugin's `worker.ts`. Before you write one, read
   "I want an agent tool for my kind" and "I want to test an agent tool" in Pi Roam's recipes: doc
   `pi:recipes`, or `docs/recipes.md` in the installed `@earendil-works/pi-roam` package.
+- **Shared checkout:** Several sessions edit `roam/` at once. Deploy and format only the plugins you
+  changed, by name. Build a prototype in a folder of its own outside this repository, and delete only
+  that folder.
+- **UI tests:** Open the shop of `roam/test/shop.ts`, a project as untidy as a real one, and call
+  `assertButtonsReached` of `roam/test/pointer.ts` on every kind of row that has buttons.
 - **Done:** List every control and every value the UI shows, and match each one to a tool. Each tool
   has a test that calls it as an agent does: through `testHarness`, or a real session on a
   `testServer` when the tool reaches a session's worker. The plugin's README lists its tools.

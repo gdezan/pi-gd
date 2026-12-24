@@ -150,10 +150,10 @@ folder there with a `plugin.json` is a plugin, so a new one needs no setup of it
 
 ```sh
 npm install --ignore-scripts   # Also installs the Node 26 that Pi Roam needs, for these scripts only
-npm run format
+npm run format -- <plugin>     # Only yours: another session may be at work on the others
 npm run check
 npm test                       # Every plugin; add -- "<plugin>/test/*.test.ts" for one
-npm run deploy                 # Copy every plugin to ~/.config/pi/plugins, then press Apply on Pi's Plugins page
+npm run deploy -- <plugin>...  # Copy the named ones to ~/.config/pi/plugins, then press Apply on Pi's Plugins page
 ```
 
 The page tests run only with `PI_ROAM_BROWSER_TESTS=1` and `CHROMIUM_BIN=<chrome>`.

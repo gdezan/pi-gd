@@ -1,4 +1,5 @@
-// Copies each Pi Roam plugin in this folder into the machine's plugins folder, which every Pi on it loads after Apply.
+// Copies the Pi Roam plugins you name into the machine's plugins folder, which every Pi on it loads after Apply. Only
+// those: the others here may be another session's unfinished work.
 // A copy, not a plugin source: installing a folder as a source needs a symlink, which Windows refuses without Developer
 // Mode, and Pi refuses a repository whose node_modules holds Pi Roam's own plugins.
 import { existsSync } from "node:fs";
@@ -6,15 +7,25 @@ import { cp, mkdir, readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
+const isPlugin = (name) => existsSync(join(import.meta.dirname, name, "plugin.json"));
+const known = (await readdir(import.meta.dirname)).filter(isPlugin);
+const named = process.argv.slice(2);
+const unknown = named.filter((name) => !known.includes(name));
+if (named.length === 0 || unknown.length > 0) {
+	if (unknown.length > 0) console.error(`No such plugin: ${unknown.join(", ")}`);
+	console.error(`Name what to deploy: npm run deploy -- <plugin>...\nPlugins: ${known.join(", ")}`);
+	process.exit(1);
+}
+
 const plugins = join(homedir(), ".config", "pi", "plugins");
 await mkdir(plugins, { recursive: true });
-
-for (const { name } of await readdir(import.meta.dirname, { withFileTypes: true })) {
-	const source = join(import.meta.dirname, name);
-	if (!existsSync(join(source, "plugin.json"))) continue;
+for (const name of named) {
 	const target = join(plugins, name);
 	await rm(target, { recursive: true, force: true });
-	await cp(source, target, { recursive: true, filter: (path) => basename(path) !== "test" });
+	await cp(join(import.meta.dirname, name), target, {
+		recursive: true,
+		filter: (path) => basename(path) !== "test",
+	});
 	console.log(`${name} -> ${target}`);
 }
 console.log("Now press Apply on Pi's Plugins page.");
