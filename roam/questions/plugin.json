@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.questions",
+	"version": "0.1.0",
+	"title": "Questions",
+	"description": "The agent asks you one or more questions in a card above the message box: numbered options, several picks, previews, and your own words.",
+	"icon": "how_to_vote"
+}

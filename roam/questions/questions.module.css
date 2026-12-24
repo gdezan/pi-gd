@@ -1,0 +1,548 @@
+/* The question card: a raised sheet as wide as the message box below it, one line of head, numbered rows, a line for the
+ * person's own words. */
+
+.dock {
+	margin-inline: calc(-1 * var(--transcript-composer-hang-inset, 0px));
+	margin-block-end: calc(-1 * var(--semantic-dimension-space-gap-small));
+}
+
+.card {
+	--line: light-dark(oklch(0% 0 0 / 0.1), oklch(100% 0 0 / 0.11));
+	--quiet: light-dark(oklch(50% 0 0), oklch(68% 0 0));
+	--key: light-dark(oklch(0% 0 0 / 0.055), oklch(100% 0 0 / 0.08));
+	--hover: light-dark(oklch(0% 0 0 / 0.04), oklch(100% 0 0 / 0.055));
+	--chosen: light-dark(oklch(0% 0 0 / 0.07), oklch(100% 0 0 / 0.1));
+	--row: 13px / 20px var(--semantic-font-family-ui);
+	--small: 12px / 16px var(--semantic-font-family-ui);
+
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-primary);
+	font: 400 var(--row);
+	container: question-card / inline-size;
+}
+
+.card :is(button, textarea) {
+	font: inherit;
+}
+
+.dock > .card {
+	max-block-size: min(60svh, 40rem);
+	padding: 6px;
+	border-radius: 14px;
+	background: light-dark(oklch(100% 0 0), oklch(24.5% 0 0));
+	box-shadow:
+		0 0 0 1px var(--line),
+		0 12px 28px -14px light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.6));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.dock > .card {
+		animation: rise 220ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+
+	.body {
+		animation: show 140ms ease-out;
+	}
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translateY(8px);
+	}
+}
+
+@keyframes show {
+	from {
+		opacity: 0;
+	}
+}
+
+.head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	min-block-size: 28px;
+	padding-inline: 6px 2px;
+}
+
+.badge,
+.tag {
+	flex: none;
+	padding-inline: 6px;
+	border-radius: 5px;
+	font: 500 11px / 18px var(--semantic-font-family-ui);
+}
+
+.badge {
+	background: var(--semantic-color-background-fill-secondary-warning);
+	color: var(--semantic-color-text-on-secondary-fill-warning);
+}
+
+.tag {
+	background: var(--key);
+	color: var(--quiet);
+}
+
+.topic {
+	flex: 1 1 0;
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--quiet);
+	font: 400 var(--small);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.pager {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 2px;
+	color: var(--quiet);
+	font: 400 var(--small);
+	font-variant-numeric: tabular-nums;
+}
+
+.page,
+.link,
+.send {
+	position: relative;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--quiet);
+	cursor: pointer;
+	transition:
+		background-color 120ms ease,
+		color 120ms ease;
+}
+
+.page {
+	display: grid;
+	inline-size: 22px;
+	block-size: 22px;
+	border-radius: 6px;
+	place-items: center;
+}
+
+.page svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.card .link {
+	flex: none;
+	block-size: 24px;
+	padding-inline: 8px;
+	border-radius: 6px;
+	font: 500 var(--small);
+}
+
+.link[aria-pressed="true"] {
+	color: var(--semantic-color-text-primary);
+}
+
+.page:disabled,
+.link:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+@media (hover: hover) {
+	:is(.page, .link):hover:not(:disabled) {
+		background: var(--hover);
+		color: var(--semantic-color-text-primary);
+	}
+}
+
+.card :is(.page, .link, .send, .option, .tile):focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -1px;
+}
+
+.body {
+	display: flex;
+	flex: 0 1 auto;
+	flex-direction: column;
+	gap: 4px;
+	min-block-size: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.context {
+	flex: none;
+	max-block-size: 160px;
+	padding: 4px 6px;
+	overflow-y: auto;
+	color: var(--semantic-color-text-secondary);
+	font: 400 var(--row);
+}
+
+.context * {
+	font-size: inherit;
+	line-height: inherit;
+}
+
+.question {
+	flex: none;
+	margin: 0;
+	padding: 4px 6px 2px;
+	font: 500 14px / 20px var(--semantic-font-family-ui);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.hint {
+	margin-inline-start: 8px;
+	color: var(--quiet);
+	font: 400 var(--small);
+	white-space: nowrap;
+}
+
+.rows {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.option,
+.tile {
+	margin: 0;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: inherit;
+	text-align: start;
+	cursor: pointer;
+	transition: background-color 120ms ease;
+}
+
+.option {
+	min-block-size: 32px;
+	padding: 4px 8px 4px 6px;
+}
+
+.line {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	min-inline-size: 0;
+}
+
+.key {
+	display: grid;
+	flex: none;
+	inline-size: 22px;
+	block-size: 22px;
+	border-radius: 6px;
+	background: var(--key);
+	color: var(--quiet);
+	font: 500 var(--small);
+	font-variant-numeric: tabular-nums;
+	place-items: center;
+	transition:
+		background-color 120ms ease,
+		color 120ms ease;
+}
+
+.key svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.key[data-multi] {
+	box-shadow: inset 0 0 0 1px var(--line);
+}
+
+[aria-selected="true"] .key {
+	background: var(--semantic-color-text-primary);
+	box-shadow: none;
+	color: var(--semantic-color-background-canvas);
+}
+
+.text {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	min-inline-size: 0;
+	padding-block-start: 1px;
+	overflow-wrap: anywhere;
+}
+
+.title {
+	font: 500 var(--row);
+}
+
+.summary {
+	color: var(--quiet);
+	font: 400 var(--small);
+}
+
+.line > .tag {
+	margin-block-start: 2px;
+}
+
+:is(.option, .tile)[aria-selected="true"] {
+	background: var(--chosen);
+}
+
+@media (hover: hover) {
+	:is(.option, .tile):hover:not([aria-disabled="true"], [aria-selected="true"]) {
+		background: var(--hover);
+	}
+}
+
+.option:focus-visible:not([aria-selected="true"]),
+.tile:focus-visible:not([aria-selected="true"]) {
+	background: var(--hover);
+}
+
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 4px;
+}
+
+.tiles[data-count="2"] {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tiles[data-count="4"] {
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.tile {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 4px 4px 6px;
+}
+
+.frame {
+	position: relative;
+	display: flex;
+	flex: 1;
+}
+
+.frame > .tag {
+	position: absolute;
+	inset-block-start: 6px;
+	inset-inline-end: 6px;
+	background: light-dark(oklch(93% 0 0), oklch(34% 0 0));
+}
+
+.preview {
+	flex: 1;
+	box-sizing: border-box;
+	min-inline-size: 0;
+	min-block-size: 96px;
+	margin: 0;
+	padding: 10px 12px;
+	overflow: auto;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: light-dark(oklch(97.5% 0 0), oklch(20.5% 0 0));
+	color: var(--semantic-color-text-primary);
+	font: 400 12px / 16px var(--semantic-font-family-code, ui-monospace, monospace);
+	tab-size: 2;
+	white-space: pre;
+}
+
+.frame > .preview {
+	display: grid;
+	overflow: hidden;
+	place-content: center;
+}
+
+.beside {
+	display: grid;
+	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+	gap: 8px;
+	min-block-size: 0;
+}
+
+.beside > .preview {
+	max-block-size: 320px;
+}
+
+@container question-card (inline-size < 520px) {
+	.beside {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.beside > .preview {
+		max-block-size: 200px;
+	}
+}
+
+.own {
+	display: flex;
+	flex: none;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 4px 6px;
+	border-radius: 8px;
+	cursor: text;
+}
+
+.own:has(.field:focus) {
+	background: var(--hover);
+}
+
+.own:has(.field:focus) .key {
+	color: var(--semantic-color-text-primary);
+}
+
+.field {
+	flex: 1;
+	min-inline-size: 0;
+	max-block-size: 120px;
+	margin: 0;
+	padding: 1px 0;
+	border: 0;
+	outline: none;
+	background: none;
+	color: inherit;
+	resize: none;
+	field-sizing: content;
+}
+
+.own[data-open] {
+	margin: 2px 4px;
+	padding: 8px 10px;
+	box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.own[data-open] .field {
+	min-block-size: 40px;
+}
+
+.field::placeholder {
+	color: var(--quiet);
+	opacity: 1;
+}
+
+.send {
+	display: grid;
+	flex: none;
+	inline-size: 22px;
+	block-size: 22px;
+	border-radius: 50%;
+	background: var(--semantic-color-text-primary);
+	color: var(--semantic-color-background-canvas);
+	place-items: center;
+}
+
+.send svg {
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.foot {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	padding: 2px;
+}
+
+.failed {
+	flex: 1;
+	padding-inline-start: 4px;
+	color: var(--semantic-color-text-negative);
+	font: 400 var(--small);
+}
+
+.open {
+	align-self: flex-start;
+}
+
+/* While the card above the message box asks, the transcript's says nothing more. */
+[data-reveal-border]:has(> [data-question-docked]) {
+	display: none;
+}
+
+.recap {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.recap dt {
+	color: var(--semantic-color-text-secondary);
+}
+
+.recap dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+	color: var(--semantic-color-text-primary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+	white-space: pre-wrap;
+}
+
+.recap dd[data-skipped],
+.recapNote {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+/* Fingers: rows a finger high, and a field iOS doesn't zoom into. */
+@media (pointer: coarse) {
+	.card {
+		--row: 15px / 20px var(--semantic-font-family-ui);
+		--small: 13px / 18px var(--semantic-font-family-ui);
+	}
+
+	.option {
+		min-block-size: 44px;
+	}
+
+	.option .line {
+		align-items: center;
+	}
+
+	.own {
+		align-items: center;
+		min-block-size: 44px;
+	}
+
+	.card .field {
+		font-size: 16px;
+	}
+
+	.card :is(.link, .page) {
+		block-size: 32px;
+	}
+
+	.page {
+		inline-size: 32px;
+	}
+
+	:is(.page, .link, .send)::after {
+		position: absolute;
+		inset: -4px;
+		content: "";
+	}
+}
+
+@media (forced-colors: active) {
+	.dock > .card {
+		border: 1px solid;
+	}
+
+	[aria-selected="true"] .key {
+		background: Highlight;
+		color: HighlightText;
+	}
+}

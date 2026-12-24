@@ -1,0 +1,245 @@
+// The card in a real page over a real server: answering by mouse and keyboard, and the look at both widths.
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { afterEach, it } from "node:test";
+import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import {
+	BROWSER_SKIP,
+	DESKTOP,
+	type OpenedPage,
+	openPage,
+	owner,
+	PHONE,
+	SHOTS,
+	TEST_MODEL_PROVIDER,
+	type Viewport,
+} from "@earendil-works/pi-roam/v1/testing";
+import type { Question } from "../contract.ts";
+import { asking, newSession, PLUGIN, results, say, type World } from "./world.ts";
+
+const GD_UI = join(PLUGIN, "..", "gd-ui");
+const CARD = "[data-main-foot] [data-question-card]";
+const OPTION = `${CARD} [data-question-option]`;
+const OWN = `${CARD} [data-question-own]`;
+const SEND = `${CARD} [data-question-send]`;
+const BOX = "[data-composer] [data-message]";
+
+const QUEUE: Question = {
+	header: "Ingest pipeline",
+	question: "Which queue should the ingest service use?",
+	options: [
+		{ label: "Kafka", description: "A durable log, with a day of events to replay", recommended: true },
+		{ label: "SQS", description: "Managed, nothing to run, but no replay" },
+		{ label: "Postgres queue", description: "The database you already have; won't keep up past 5k events a second" },
+	],
+};
+const EXTRAS: Question = {
+	header: "Scope",
+	question: "What goes in the first version?",
+	multiSelect: true,
+	options: [
+		{ label: "Retries with backoff" },
+		{ label: "Dead letters", description: "Failed events wait for a person" },
+		{ label: "Metrics", description: "Lag, throughput, failures" },
+		{ label: "Tracing" },
+	],
+};
+const NAME: Question = { header: "Name", question: "What should the service be called?" };
+const EMPTY: Question = {
+	header: "Client dashboard",
+	question: "Which empty state for the dashboard?",
+	options: [
+		{
+			label: "Illustration",
+			preview: "      .---.\n     ( o o )\n      '---'\n  Nothing here yet\n   [ Add client ]",
+		},
+		{
+			label: "Setup checklist",
+			recommended: true,
+			preview:
+				"Set up your workspace\n=====-------- 1 of 3\n\n(x) Create account\n( ) Add a client\n( ) Send an invoice",
+		},
+		{ label: "Sample data", preview: "        _\n  _    | |  _\n | | _ | | | |\n | || || |_| |\n-+-++-++-+-+--" },
+	],
+};
+const RETRY: Question = {
+	header: "Retry policy",
+	question: "How should a failed event be retried?",
+	options: [
+		{
+			label: "Fixed delay",
+			description: "Simple, but a burst of failures retries all at once",
+			preview:
+				"```ts\nexport async function retry(send: () => Promise<void>) {\n\tfor (let tries = 0; tries < 5; tries++) {\n\t\ttry {\n\t\t\treturn await send();\n\t\t} catch {\n\t\t\tawait sleep(1_000);\n\t\t}\n\t}\n}\n```",
+		},
+		{
+			label: "Backoff with jitter",
+			description: "Spreads the retries out",
+			recommended: true,
+			preview:
+				"```ts\nexport async function retry(send: () => Promise<void>) {\n\tfor (let tries = 0; tries < 5; tries++) {\n\t\ttry {\n\t\t\treturn await send();\n\t\t} catch {\n\t\t\t// 0.5 s, 1 s, 2 s, ... each up to twice as long\n\t\t\tawait sleep(500 * 2 ** tries * (1 + Math.random()));\n\t\t}\n\t}\n}\n```",
+		},
+	],
+};
+
+let page: OpenedPage;
+let world: World;
+let session: SessionId;
+afterEach(() => page?.close(context));
+
+async function opened(
+	script: readonly string[],
+	{
+		viewport = DESKTOP,
+		scheme = "dark",
+		look = true,
+	}: { viewport?: Viewport; scheme?: "dark" | "light"; look?: boolean } = {},
+): Promise<void> {
+	const plugins = [PLUGIN, TEST_MODEL_PROVIDER, ...(look ? [GD_UI] : [])];
+	page = await openPage({ plugins, as: owner, viewport, colorScheme: scheme }, context);
+	world = { server: () => page.server, owner: page.as };
+	session = await newSession(world, script);
+	await page.open(`/w/${session}`);
+	await page.browser.wait(`document.querySelector('${BOX}') !== null`);
+	await say(world, session, "Build the ingest service.");
+	await page.browser.wait(`document.querySelector('${CARD}') !== null`);
+}
+const shot = async (name: string) => {
+	await new Promise((resolve) => setTimeout(resolve, 600));
+	await page.browser.screenshot(join(SHOTS, `questions-${name}.png`));
+};
+const CODES: Readonly<Record<string, number>> = {
+	Enter: 13,
+	Escape: 27,
+	" ": 32,
+	ArrowUp: 38,
+	ArrowDown: 40,
+	ArrowRight: 39,
+};
+async function press(...keys: readonly string[]): Promise<void> {
+	for (const key of keys) {
+		const text = key === "Enter" ? "\r" : key.length === 1 ? key : undefined;
+		const windowsVirtualKeyCode = CODES[key] ?? key.toUpperCase().charCodeAt(0);
+		await page.browser.call("Input.dispatchKeyEvent", { type: "keyDown", key, windowsVirtualKeyCode, text });
+		await page.browser.call("Input.dispatchKeyEvent", { type: "keyUp", key, windowsVirtualKeyCode });
+	}
+}
+const focused = (selector: string) => page.browser.wait(`document.activeElement?.matches(${JSON.stringify(selector)})`);
+/** The card takes keys a moment after it took the focus. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 600));
+const nth = (selector: string, at: number) =>
+	page.browser.evaluate(`document.querySelectorAll(${JSON.stringify(selector)})[${at}].click()`);
+const gone = () => page.browser.wait(`document.querySelector('${CARD}') === null`);
+
+it("answers one question with its number key and gives the focus back", { skip: BROWSER_SKIP }, async () => {
+	await opened([asking([QUEUE]), "Done."]);
+	await focused("[data-question-option]");
+	await shot("1-single-dark");
+	await settled();
+	await press("2");
+	await gone();
+	await focused("[data-message]");
+	assert.match((await results(world, session))[0]!, /- SQS/);
+	await page.browser.wait(`document.querySelector("[data-question-recap]")?.textContent.includes("SQS")`);
+	await shot("2-answered-dark");
+	assert.deepEqual(page.browser.errors, []);
+});
+
+it("asks several, takes several picks and own words, by keyboard", { skip: BROWSER_SKIP }, async () => {
+	await opened([asking([QUEUE, EXTRAS, NAME]), "Done."], { scheme: "light" });
+	const { browser } = page;
+	await focused("[data-question-option]");
+	await settled();
+	await press("1");
+	await browser.wait(`document.querySelector('${CARD}').textContent.includes("2 of 3")`);
+	await focused("[data-question-option]");
+	await press("1", "3", "ArrowDown", "ArrowDown", "a", "n", "d", " ", "a", "l", "e", "r", "t", "s");
+	assert.equal(await browser.evaluate(`document.querySelector('${OWN}').value`), "and alerts");
+	await shot("3-several-light");
+	await press("Enter");
+	await browser.wait(`document.querySelector('${CARD}').textContent.includes("3 of 3")`);
+	await focused("[data-question-own]");
+	await shot("4-written-light");
+	await press("i", "n", "g", "e", "s", "t", "Enter");
+	await focused("[data-question-send]");
+	await press("Enter");
+	await gone();
+	const [result] = await results(world, session);
+	assert.match(result!, /- Kafka\n2\..*\n {3}- Retries with backoff\n {3}- Metrics\n.*and alerts\n3\..*\n.*ingest$/);
+	await browser.wait(`document.querySelector("[data-question-recap]") !== null`);
+	await shot("5-recap-light");
+	assert.deepEqual(browser.errors, []);
+});
+
+it("folds to a line, keeps what was chosen, and unfolds", { skip: BROWSER_SKIP }, async () => {
+	await opened([asking([EXTRAS]), "Done."]);
+	const { browser } = page;
+	await focused("[data-question-option]");
+	await nth(OPTION, 1);
+	await press("Escape");
+	await focused("[data-question-show]");
+	await shot("6-folded-dark");
+	await browser.click(`${CARD} [data-question-show]`);
+	await browser.wait(`document.querySelectorAll('${OPTION}[aria-selected="true"]').length === 1`);
+	await browser.click(SEND);
+	await gone();
+	assert.match((await results(world, session))[0]!, /- Dead letters/);
+	assert.deepEqual(browser.errors, []);
+});
+
+it("shows small previews as tiles and large ones beside the list", { skip: BROWSER_SKIP }, async () => {
+	await opened([asking([EMPTY, RETRY]), "Done."]);
+	const { browser } = page;
+	await browser.wait(`document.querySelectorAll('${OPTION} [data-question-preview]').length === 3`);
+	await shot("7-tiles-dark");
+	await nth(OPTION, 0);
+	await browser.wait(`document.querySelectorAll('${CARD} [data-question-preview]').length === 1`);
+	await browser.wait(`document.querySelector('${CARD} [data-question-preview]').textContent.includes("Math.random")`);
+	await shot("8-beside-dark");
+	await press("ArrowUp");
+	await browser.wait(`!document.querySelector('${CARD} [data-question-preview]').textContent.includes("Math.random")`);
+	await browser.click(`${CARD} [data-question-skip]`);
+	await browser.click(SEND);
+	await gone();
+	assert.match((await results(world, session))[0]!, /- Illustration\n2\..*\n.*Skipped/);
+	assert.deepEqual(browser.errors, []);
+});
+
+it("lets a message in the box stand for the answer", { skip: BROWSER_SKIP }, async () => {
+	await opened([asking([QUEUE]), "Done."], { look: false });
+	const { browser } = page;
+	await shot("9-built-in-look");
+	await browser.click(BOX);
+	await browser.type(BOX, "What does replay cost?");
+	await browser.click("[data-composer-send]");
+	await gone();
+	assert.match((await results(world, session))[0]!, /wrote a message instead/);
+	assert.deepEqual(browser.errors, []);
+});
+
+for (const scheme of ["dark", "light"] as const)
+	it(`fits a phone, ${scheme}`, { skip: BROWSER_SKIP }, async () => {
+		await opened([asking([RETRY, EXTRAS]), "Done."], { viewport: PHONE, scheme });
+		const { browser } = page;
+		await shot(`10-phone-${scheme}`);
+		await browser.click(`${OPTION}[tabindex="-1"]`);
+		await browser.click(SEND);
+		await browser.wait(`document.querySelector('${CARD}').textContent.includes("2 of 2")`);
+		await browser.click(OPTION);
+		await shot(`11-phone-several-${scheme}`);
+		await browser.click(SEND);
+		await gone();
+		assert.match((await results(world, session))[0]!, /- Fixed delay\n2\..*\n {3}- Retries/);
+		assert.deepEqual(browser.errors, []);
+	});
+
+it("asks in the Inbox too", { skip: BROWSER_SKIP }, async () => {
+	await opened([asking([QUEUE, EXTRAS]), "Done."]);
+	const { browser } = page;
+	await browser.click("[data-coding-inbox-entry]");
+	await browser.wait(
+		`document.querySelector("[data-coding-inbox]") !== null || document.body.textContent.includes("2 questions")`,
+	);
+	await shot("12-inbox");
+	assert.deepEqual(browser.errors, []);
+});

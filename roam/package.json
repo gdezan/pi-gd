@@ -5,13 +5,19 @@
 	"type": "module",
 	"chord": {
 		"plugins": [
-			"*"
+			"*",
+			"!test"
 		]
 	},
 	"exports": {
+		"./commits/contract": "./commits/contract.ts",
 		"./favorite-models/contract": "./favorite-models/contract.ts",
 		"./gd-ui/contract": "./gd-ui/contract.ts",
-		"./text-generator/contract": "./text-generator/contract.ts"
+		"./provider-usage/contract": "./provider-usage/contract.ts",
+		"./provider-usage/contract.web": "./provider-usage/contract.web.ts",
+		"./questions/contract": "./questions/contract.ts",
+		"./text-generator/contract": "./text-generator/contract.ts",
+		"./text-generator/contract.worker": "./text-generator/contract.worker.ts"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "^1.10.0"
