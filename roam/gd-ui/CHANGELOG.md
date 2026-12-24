@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Archive stands at the bottom of the sidebar, above its foot, and opens upwards.
+- A press on a project's name folds it. Its + starts a session.
 - Pinned sessions look and work like the others, with their project's name.
 - Sessions by activity: what needs you first, quiet sessions folded, a sign and two lines for each session with its
   machine. Snooze and archive from the row, with Undo. Agents get `snoozed`, `snooze` and `wake`.

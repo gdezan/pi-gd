@@ -215,6 +215,14 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 				data-coding-item={place}
 				data-coding-item-of="place"
 				data-gd-slides={`place ${place}`}
+				onClickCapture={(event) => {
+					const link = (event.target as Element).closest(`a[data-coding-row="${place}"]`);
+					const newTab = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+					if (link === null || newTab || !present) return;
+					event.preventDefault();
+					event.stopPropagation();
+					fold(place, !open);
+				}}
 			>
 				<RailRowView model={head} row={row} />
 				<Signs of={signs} />

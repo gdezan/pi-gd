@@ -91,6 +91,14 @@ it("tells which machine a session is on, and what two copies both changed", { sk
 		`document.querySelector('${LIST} [data-gd-session]:has([data-active]) [data-gd-machine]')?.textContent === "artemis"`,
 	);
 
+	const project = `[data-gd-project="${shop}"]`;
+	const address = await browser.evaluate<string>("location.href");
+	await browser.click(`${project} [data-coding-row="${shop}"]`);
+	await browser.wait(`document.querySelector('${project} [data-gd-session]') === null`);
+	await browser.click(`${project} [data-coding-row="${shop}"]`);
+	await browser.wait(`document.querySelector('${project} [data-gd-session]') !== null`);
+	assert.equal(await browser.evaluate<string>("location.href"), address, "a project's name only folds it");
+
 	await browser.click(`[data-gd-project="${shop}"] [data-coding-fold]`);
 	await browser.wait(`document.querySelector('[data-gd-project="${shop}"] [data-gd-sign="asks"]') !== null`);
 	await browser.click("[data-gd-need-you]");
