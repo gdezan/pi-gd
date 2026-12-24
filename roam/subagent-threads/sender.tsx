@@ -5,13 +5,15 @@ import { ShapesIcon, SmartToyIcon, useMessages } from "@earendil-works/pi-roam/v
 import { type SenderLineProps, useOpenConversation } from "@earendil-works/pi-roam/v1/web/transcript";
 import { messages } from "./messages.ts";
 import { CHECK_NAME } from "./names.ts";
+import { quietTurns } from "./quiet.ts";
 import styles from "./threads.module.css";
 
 export function Sender({ sender }: SenderLineProps) {
 	const { t } = useMessages(messages);
 	const open = useOpenConversation();
 	if (sender.kind === "subagent" && sender.outcome !== undefined) return <span data-subagent-hidden="report" hidden />;
-	if (sender.kind === "plugin" && sender.name === CHECK_NAME) return <span data-subagent-hidden="check" hidden />;
+	if (sender.kind === "plugin" && sender.name === CHECK_NAME)
+		return <span data-subagent-hidden="check" hidden ref={quietTurns} />;
 	return (
 		<Message.Sender data-transcript-sender={sender.kind}>
 			{sender.kind === "person" ? (
@@ -46,3 +48,6 @@ export function Sender({ sender }: SenderLineProps) {
 		</Message.Sender>
 	);
 }
+
+/** `all_well`'s row, which nobody sees: the turn it ended is found by it where the checkpoint's own row is not drawn. */
+export const Well = () => <span hidden ref={quietTurns} />;

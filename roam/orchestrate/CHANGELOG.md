@@ -7,6 +7,7 @@
 - A session started with orchestration on has the instructions from its first request, not its second.
 - The summary of the subagents stands above the message box as without the mode, no longer in the menu.
 - The agent sets checkpoints and ends its turn while subagents work, instead of waiting in a script.
+- A checkpoint where all is well ends with `all_well` and shows nothing.
 
 ## [0.1.0]
 

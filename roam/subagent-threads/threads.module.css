@@ -239,6 +239,12 @@
 	display: none;
 }
 
+/* A quiet checkpoint: its work, as `quiet.ts` marks it, and the sign of its end. */
+[data-subagent-quiet="true"],
+[data-row-key]:has([data-transcript-shown="gdezan__subagent_threads__lines__all_well"]) {
+	display: none;
+}
+
 [data-row-key]:has(+ [data-row-key] [data-subagent-line]):has([data-subagent-line]) {
 	padding-block-end: 2px;
 }

@@ -1,5 +1,6 @@
 // The lines of a session's subagents: one for each time the main agent put one to work. Data only: every facet imports it.
 import {
+	agentTool,
 	arr,
 	bool,
 	type EpochMs,
@@ -22,6 +23,9 @@ import { threadsPlugin } from "./plugin.ts";
 
 // Only a namespace for the tool: the lines are read from the conversations.
 export const ThreadsKind = threadsPlugin.thing("lines", { version: 1, ticks: {} });
+
+/** The tool that ends a checkpoint's turn with nothing to show, by the name agents call it. */
+export const ALL_WELL = agentTool(ThreadsKind.name, "all-well");
 
 /** The longest time to a checkpoint, in minutes. */
 export const CHECK_MAX = 240;

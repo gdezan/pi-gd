@@ -34,7 +34,7 @@ export const threadsTools: KindToolsDeclaration = {
 	instructions:
 		"A subagent's answer wakes you by itself. Don't wait for it, poll it or keep a script open: do other work, and end " +
 		"your turn when none is left. For a look at long work before it ends, set a `check_in` first.",
-	tools: ({ here }) => [activity(here), checkIn(here)],
+	tools: ({ here }) => [activity(here), checkIn(here), allWell()],
 };
 
 const activity = (here: Here) =>
@@ -66,7 +66,8 @@ const checkIn = (here: Here) =>
 		description:
 			"Sets a checkpoint on a subagent and answers at once with its time (ms). If the subagent is still at work then, " +
 			"a message with what it does wakes you; if it ended before, nothing comes, since its answer did. Set it, then end " +
-			"your turn: nothing runs meanwhile. A new one for the same subagent replaces the last.",
+			"your turn: nothing runs meanwhile. A new one for the same subagent replaces the last. Woken by one with all well, " +
+			"set the next and call `all_well` in the same script.",
 		parameters: obj({
 			name: described(str({ min: 1, max: 200 }), "The subagent's name"),
 			minutes: described(num({ min: 0, max: CHECK_MAX }), `Minutes from now, up to ${CHECK_MAX}`),
@@ -80,4 +81,18 @@ const checkIn = (here: Here) =>
 			}, context);
 			return answered({ at });
 		},
+	});
+
+const allWell = () =>
+	defineTool({
+		name: "all-well",
+		scope: "main",
+		description:
+			"Ends a turn that a checkpoint woke you for when all is well and the person needs to know nothing. The turn ends " +
+			"after the script, with no answer, and the transcript shows nothing of it. Call it last, and write no text. If " +
+			"something is wrong or you changed something, end the turn with an answer instead.",
+		parameters: obj({}),
+		structuredOutputSchema: obj({}),
+		replay: "safe",
+		execute: async () => answered({}),
 	});

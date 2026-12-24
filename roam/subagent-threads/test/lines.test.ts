@@ -19,7 +19,13 @@ import { assertButtonsReached } from "../../test/pointer.ts";
 import { type Models, newSession, say } from "./world.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
-const PLUGINS = [PLUGIN, join(PLUGIN, "..", "gd-ui"), join(PLUGIN, "..", "questions"), TEST_MODEL_PROVIDER];
+const PLUGINS = [
+	PLUGIN,
+	join(PLUGIN, "..", "gd-ui"),
+	join(PLUGIN, "..", "questions"),
+	join(PLUGIN, "..", "orchestrate"),
+	TEST_MODEL_PROVIDER,
+];
 
 const REPORT = "One row for each note, 6 tests pass\n\n- `export/csv.ts` writes the file\n- Tags have a column each";
 const SUBAGENTS = {
@@ -35,6 +41,7 @@ const SUBAGENTS = {
 		"Settings has an Export CSV button",
 	],
 	quick: ["Did it"],
+	slow: [callAnswer("bash", { command: "sleep 60" }), "Done"],
 	asker: [
 		callAnswer("ask_user_question", { context: "There are two.", questions: [{ question: "Which one?" }] }),
 		"Did it",
@@ -63,15 +70,14 @@ const script = (models: Models) => [
 	callAnswer("codemode", {
 		// Woken by the checkpoint. The writer ends before the next one.
 		code: `
-			const { check_in, activity } = tools.gdezan.subagent_threads.lines;
+			const { check_in, activity, all_well } = tools.gdezan.subagent_threads.lines;
 			const { now, lines: [writer, button] } = await activity({});
 			const right = writer.state === "working" && writer.checkAt === 0 && writer.model.model === "faux-1"
 				&& writer.activity.args.command === "sleep 12" && button.notes[0].text === "Run only the settings tests.";
 			if (!right) throw new Error(JSON.stringify([now, writer, button]));
 			await check_in({ name: "csv-writer", minutes: 0.2 });
-			return "set";`,
+			await all_well({});`,
 	}),
-	"Still at work.",
 	callAnswer("codemode", {
 		// Woken by the writer's answer.
 		code: `
@@ -94,7 +100,7 @@ async function opened(viewport: Viewport, colorScheme: "dark" | "light", main = 
 	await page.open(address);
 	await page.browser.wait(`document.querySelector('[data-composer] [data-message]') !== null`);
 	await say(world, session, "Add CSV export for notes.");
-	return address;
+	return { address, ask: (text: string) => say(world, session, text) };
 }
 /** The lines as people read them, without their times. */
 const lines = () =>
@@ -107,10 +113,18 @@ const shows = (words: string) =>
 	);
 /** Pi Roam says in the console that a plugin's card stands in for its own. */
 const errors = () => page.browser.errors.filter((text) => !text.startsWith("chord page: Object { kind: host"));
+/** The rows of the transcript a person can see, by their words. */
+const ROWS = `[...document.querySelectorAll('[data-row-key]')]
+	.filter((row) => row.offsetHeight > 0)
+	.map((row) => row.innerText.replace(/\\s+/g, " ").trim())`;
+const rows = () => page.browser.evaluate<readonly string[]>(ROWS);
+/** The checkpoints that reached the conversation, shown or not. */
+const checkpoints = (count: number) =>
+	page.browser.wait(`document.querySelectorAll('[data-subagent-hidden="check"]').length === ${count}`);
 const shot = (name: string) => page.browser.screenshot(join(SHOTS, `subagent-threads-${name}.png`));
 
 it("follows each subagent on one line, from its start to its answer", { skip: BROWSER_SKIP }, async () => {
-	const address = await opened(DESKTOP, "dark");
+	const { address } = await opened(DESKTOP, "dark");
 	const { browser } = page;
 	await shows("Running sleep 12");
 	await shows("Pi: Run only the settings tests.");
@@ -120,7 +134,6 @@ it("follows each subagent on one line, from its start to its answer", { skip: BR
 	await shot("1-working");
 	const running = "document.querySelector('[data-transcript-working]') !== null";
 	assert.equal(await browser.evaluate(running), false, "nothing of the agent runs while it waits");
-	await browser.wait(`document.body.innerText.includes("Still at work.")`);
 	const asks = "asks: Should archived notes be in the export?";
 	await shows(asks);
 	await shows("Place names are quoted");
@@ -155,6 +168,159 @@ it("follows each subagent on one line, from its start to its answer", { skip: BR
 	await new Promise((resolve) => setTimeout(resolve, 4_000));
 	assert.equal(await answers(), before);
 	assert.deepEqual(errors(), []);
+});
+
+it(
+	"leaves out a checkpoint where all is well, and shows one where something is wrong",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		const well = (minutes: number) =>
+			callAnswer("codemode", {
+				code: `
+				const { check_in, all_well } = tools.gdezan.subagent_threads.lines;
+				await check_in({ name: "csv-writer", minutes: ${minutes} });
+				await all_well({});`,
+			});
+		const { address, ask } = await opened(DESKTOP, "dark", (models) => [
+			callAnswer("codemode", {
+				code: `
+				const spawn = tools.pi__subagents__tools__spawn;
+				await spawn({ name: "csv-writer", task: "Write toCsv(notes).", model: ${JSON.stringify(models("slow"))} });
+				await tools.gdezan.subagent_threads.lines.check_in({ name: "csv-writer", minutes: 0.1 });`,
+			}),
+			"It is at work.",
+			callAnswer("bash", { command: "sleep 1" }),
+			well(0.05),
+			well(0.3),
+			callAnswer("bash", { command: "echo stuck" }),
+			"The writer is stuck on its tests.",
+			// Asked for in a turn a person began, it ends nothing.
+			well(4),
+			"Yes, it still is.",
+		]);
+		const { browser } = page;
+		await browser.wait(`document.body.innerText.includes("It is at work.")`);
+		await browser.wait(`document.querySelector('[data-transcript-answer-foot]')?.checkVisibility() === true`);
+		const before = await rows();
+		await browser.evaluate(`void (window.seen = new Set(), (function look() {
+		for (const row of ${ROWS}) window.seen.add(row);
+		window.looking = requestAnimationFrame(look);
+	})())`);
+		await checkpoints(2);
+		await browser.wait(`document.querySelectorAll('[data-transcript-shown$="__all_well"]').length === 2`);
+		await new Promise((resolve) => setTimeout(resolve, 1_000));
+		// A subagent's time counts on.
+		const words = (row: string) => row.replace(/ \d+:\d\d$/, "");
+		const seen = await browser.evaluate<readonly string[]>("cancelAnimationFrame(window.looking), [...window.seen]");
+		assert.deepEqual(
+			[...new Set(seen.map(words))],
+			before.map(words),
+			"nothing of a quiet checkpoint shows, not even for a moment",
+		);
+		await shot("6-well");
+		await page.open(address);
+		await browser.wait(`document.body.innerText.includes("It is at work.")`);
+		await checkpoints(2);
+		assert.equal((await rows()).length, before.length, "nor after a reload");
+		await browser.click("[data-coding-session] [data-orchestrate]");
+		await browser.settled("[data-orchestrate-panel]");
+		await browser.click("[data-orchestrate-panel] [data-orchestrate-switch]");
+		await browser.wait(`document.querySelector('[data-orchestrate-marker]') !== null`);
+		assert.equal((await rows()).length, before.length + 1, "a marker after it shows alone");
+		await page.open(address);
+		await browser.wait(`document.querySelector('[data-orchestrate-marker]') !== null`);
+		await checkpoints(2);
+		assert.equal((await rows()).length, before.length + 1, "also after a reload");
+
+		const problem = `document.body.innerText.includes("The writer is stuck on its tests.")`;
+		await browser.wait(problem);
+		const shown = await rows();
+		assert.equal(shown.length, before.length + 3, "its work and its answer");
+		await browser.wait(`document.querySelectorAll('[data-transcript-answer-foot]').length === 2`);
+		await browser.settled("[data-row-key]:last-child");
+		await shot("7-wrong");
+		await page.open(address);
+		await browser.wait(problem);
+		assert.equal((await rows()).length, shown.length, "after a reload too");
+
+		await ask("Is it still stuck?");
+		await browser.wait(`document.body.innerText.includes("Yes, it still is.")`);
+		assert.equal((await rows()).length, shown.length + 3, "a person's message, the work and the reply");
+		assert.deepEqual(errors(), []);
+	},
+);
+
+const spawned = (models: Models, ...checks: readonly (readonly [name: string, minutes: number])[]) =>
+	callAnswer("codemode", {
+		code: `
+			const { check_in } = tools.gdezan.subagent_threads.lines;
+			for (const [name, minutes] of ${JSON.stringify(checks)}) {
+				await tools.pi__subagents__tools__spawn({ name, task: "Work.", model: ${JSON.stringify(models("slow"))} });
+				await check_in({ name, minutes });
+			}`,
+	});
+
+it("shows the whole of a turn that two checkpoints reached", { skip: BROWSER_SKIP }, async () => {
+	const { address } = await opened(DESKTOP, "dark", (models) => [
+		spawned(models, ["csv-writer", 0.1], ["export-button", 0.13]),
+		"They are at work.",
+		callAnswer("bash", { command: "sleep 5" }),
+		callAnswer("bash", { command: "echo stuck" }),
+		"Both are stuck.",
+	]);
+	const { browser } = page;
+	await browser.wait(`document.querySelectorAll('[data-transcript-answer="final"]').length === 1`);
+	const before = await rows();
+	await browser.wait(`document.body.innerText.includes("Both are stuck.")`);
+	await checkpoints(2);
+	assert.equal((await rows()).length, before.length + 3, "the work at each checkpoint, and the answer");
+	await shot("8-two");
+	await page.open(address);
+	await browser.wait(`document.body.innerText.includes("Both are stuck.")`);
+	assert.equal((await rows()).length, before.length + 3, "also after a reload");
+});
+
+it("shows the work of a checkpoint's turn that a person stopped", { skip: BROWSER_SKIP }, async () => {
+	const { address } = await opened(DESKTOP, "dark", (models) => [
+		spawned(models, ["csv-writer", 0.1]),
+		"It is at work.",
+		callAnswer("bash", { command: "sleep 30" }),
+	]);
+	const { browser } = page;
+	await browser.wait(`document.querySelectorAll('[data-transcript-answer="final"]').length === 1`);
+	const before = await rows();
+	await browser.wait(`document.querySelectorAll('[data-transcript-activity]').length === 2`);
+	await new Promise((resolve) => setTimeout(resolve, 1_000));
+	assert.equal((await rows()).length, before.length, "hidden while it works");
+	await browser.click("[data-composer-stop]");
+	await browser.wait(`document.querySelector('[data-composer-stop]') === null`);
+	await new Promise((resolve) => setTimeout(resolve, 1_000));
+	assert.equal((await rows()).length, before.length + 1, "shown once it is stopped");
+	await shot("9-stopped");
+	await page.open(address);
+	await checkpoints(1);
+	await new Promise((resolve) => setTimeout(resolve, 1_000));
+	assert.equal((await rows()).length, before.length + 1, "also after a reload");
+});
+
+it("hides nothing of a person's request that a checkpoint came into", { skip: BROWSER_SKIP }, async () => {
+	await opened(DESKTOP, "dark", (models) => [
+		spawned(models, ["csv-writer", 0.05]),
+		callAnswer("bash", { command: "sleep 5" }),
+		callAnswer("bash", { command: "sleep 4" }),
+		"All done.",
+	]);
+	const { browser } = page;
+	await checkpoints(1);
+	await browser.wait(`${ROWS}.at(-1).includes("Running sleep 4")`);
+	assert.ok(
+		(await rows()).some((row) => row.includes("Ran sleep 5")),
+		"nor what it did before",
+	);
+	const during = await rows();
+	await browser.wait(`document.body.innerText.includes("All done.")`);
+	assert.equal((await rows()).length, during.length + 1);
+	await shot("10-person");
 });
 
 it("reads on a phone in light", { skip: BROWSER_SKIP }, async () => {

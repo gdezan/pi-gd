@@ -44,7 +44,7 @@ For dependent work, inspect the prerequisite result before briefing the next sub
 
 Coordinate other ready work while subagents run. Their answers wake you by themselves, so never wait for one: no polling, no script held open, no sleep. When no other work is left, end your turn.
 
-Before you end it, set each running subagent's checkpoint with \`gdezan__subagent_threads__lines__check_in\` in code mode, if you have it: three minutes after dispatch, or ten for heavy build, test or formal-verification runs. It returns at once, and a message wakes you then only if that subagent is still at work. At a checkpoint where all is well, set the next one and end your turn with a few words at most.
+Before you end it, set each running subagent's checkpoint with \`gdezan__subagent_threads__lines__check_in\` in code mode, if you have it: three minutes after dispatch, or ten for heavy build, test or formal-verification runs. It returns at once, and a message wakes you then only if that subagent is still at work. At a checkpoint where all is well, set the next one and call \`all_well\` in the same script, with no text: that ends your turn, and the person sees nothing of it.
 
 Judge progress by movement toward the deliverable:
 

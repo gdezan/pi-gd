@@ -60,4 +60,5 @@ export function checkInTask({ settings, line, passed }: Sources) {
 
 const news = (name: string, minutes: number, line: Line | undefined) =>
 	`Checkpoint: ${name} is still at work, ${minutes} minutes after you asked to be woken. What it does now:\n${JSON.stringify(line ?? null)}\n` +
-	"If it progresses, set the next check_in, say so in a few words at most, and end your turn.";
+	"If all is well, set the next check_in and call all_well last in the same script, and write nothing: your turn ends " +
+	"there and the person sees nothing of it. If something is wrong or they should know something, act and tell them.";

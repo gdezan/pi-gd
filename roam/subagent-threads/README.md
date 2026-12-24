@@ -34,6 +34,7 @@ In a session's scripts, under `gdezan__subagent_threads__lines__`:
 | --- | --- |
 | `activity` | Reads the lines: state, activity, model, times, messages, first line of the answer, next checkpoint |
 | `check_in` | Nothing: a person looks when they like. Wakes the main agent in some minutes if a subagent still works then |
+| `all_well` | Nothing: only the agent has checkpoints. Ends a checkpoint's turn with nothing in the transcript |
 
 The main agent alone has them. `activity` also has all the pill says. Pi Roam's own tools, under `pi__subagents__tools__`,
 cover the rest: `answer` for a whole answer, and `stop` for the pill's Stop, with `archive: true` for its Clear.
@@ -44,6 +45,13 @@ A subagent's answer wakes the main agent, so it ends its turn instead of waiting
 stored task (`check-in.ts`) that sleeps until its time. Nothing runs meanwhile. At its time it looks whether the subagent is
 still at work, and only then sends the main agent a message with what it does. The transcript leaves that message out. A new
 time for a subagent replaces the last. Point at a line's time to see when Pi checks on it.
+
+Where all is well, the agent sets the next time and calls `all_well`. That ends its turn with no answer (`all-well.ts`), so
+the session does not become unread, and the transcript shows nothing of the turn. Any other end shows the turn with its work:
+an answer, a failure or a stop. `all_well` is refused once anyone else's message is in the turn.
+
+While a checkpoint's turn runs, its work stays hidden (`quiet.ts`). A message to a subagent and an error show at once. Stop
+and the session's mark in the sidebar show that the agent works. Its answer appears once it is whole.
 
 ## From T3 Code
 
@@ -71,6 +79,14 @@ Different, and why:
   entries, `"pi__subagents__tools__spawn" is contributed twice` and the same for `send`.
 - It has no way to leave out a message row. `threads.module.css` hides a report's row by Pi Roam's own attribute
   (`[data-row-key]`), and `sender.tsx` replaces its sender line. If an update renames the attribute, reports show twice.
+  `quiet.ts` reads the same attribute's keys, so quiet checkpoints would show too.
+- Pi Roam draws at most 100 rows at the end of a conversation, and a quiet checkpoint takes three though it shows none, or
+  more at a higher detail level. After about 32 in a row with nothing else said, the transcript looks empty until the next
+  message.
+- Pi Roam's rows do not say which run they are of. The work of a checkpoint's turn that a person stopped during a tool call
+  shows, but goes once the next checkpoint ends well. When a person stops their own turn so, the next checkpoint's work
+  shows while it runs, and goes once it ends well.
+- A checkpoint's message counts as activity, so the session's time in the sidebar is new, and it moves up among its equals.
 - A message sent to a subagent finds its line by its words. Two that start with the same 80 letters share the first line.
 - Pi Roam's summary also lists archived subagents, with Restore. The pill does not. An archived one opens from its line in
   the transcript, and a message from the main agent restores it.

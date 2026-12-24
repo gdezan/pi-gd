@@ -18,6 +18,7 @@ import {
 	SessionSettings,
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { allWellHooks, EndQuietly } from "./all-well.ts";
 import { ChecksDoc, checkInTask } from "./check-in.ts";
 import { type Line, SessionLines, ThreadsKind } from "./contract.ts";
 import { Follower, type Now } from "./follow.ts";
@@ -82,7 +83,9 @@ export default defineFacet((host, facet) => {
 				);
 			},
 		});
-		self.contribute(HarnessPlugins, [defineExtension({ name: threadsPlugin.id("tasks"), tasks: [CheckIn] })]);
+		self.contribute(HarnessPlugins, [
+			defineExtension({ name: threadsPlugin.id("tasks"), tasks: [CheckIn, EndQuietly], hooks: allWellHooks }),
+		]);
 		self.contribute(LinesNow, lines);
 		self.contribute(EngineNow, {
 			report: (conversation, at) => follower?.report(conversation, at) ?? "",
