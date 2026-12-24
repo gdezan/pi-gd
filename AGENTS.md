@@ -53,6 +53,15 @@ feature keeps the plugin name its data was saved under.
   only that folder.
 - **UI tests:** Open the shop of `roam/test/shop.ts`, a project as untidy as a real one, and call
   `assertButtonsReached` of `roam/test/pointer.ts` on every kind of row that has buttons.
+- **Browser test runs:** Each test takes about 10 seconds, and a wait that never comes true lasts
+  until the test's time limit. While you work, run one test by name, in `roam/`. Run whole files
+  once, when the change is complete.
+
+  ```sh
+  PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=<chrome> npm test -- \
+    --test-timeout=30000 --test-name-pattern="<title>" <file>
+  ```
+
 - **Done:** List every control and every value the UI shows, and match each one to a tool. Each tool
   has a test that calls it as an agent does: through `testHarness`, or a real session on a
   `testServer` when the tool reaches a session's worker. The plugin's README lists its tools.
