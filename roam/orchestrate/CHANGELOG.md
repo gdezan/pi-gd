@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The agent splits the work before it starts subagents: one for each independent part, all at once, and says why when it
+  starts only one.
 - The summary of the subagents stands above the message box as without the mode, no longer in the menu.
 - The agent sets checkpoints and ends its turn while subagents work, instead of waiting in a script.
 
