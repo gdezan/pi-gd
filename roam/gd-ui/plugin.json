@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.gd-ui",
+	"version": "0.1.0",
+	"title": "gd-ui",
+	"description": "A calmer look for Coding, piece by piece: sheets on a ground, a sidebar that reads as a list, and one message box. Each piece has its own switch.",
+	"icon": "layers",
+	"requires": ["pi.coding"]
+}

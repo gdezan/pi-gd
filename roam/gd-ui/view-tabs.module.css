@@ -1,0 +1,363 @@
+/* A sheet's head (view-tabs.tsx): no rule and no box round the tabs. Alone, a view's tab is the sheet's title; beside
+ * others, the one shown is filled. */
+
+.band {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	box-sizing: border-box;
+	block-size: var(--gd-head);
+	min-inline-size: 0;
+	padding-inline: 12px 10px;
+}
+
+/* In the window's top row the head keeps clear of what the host and the chrome lay there, and drags the window. */
+.band[data-top-band] {
+	--app-region: drag;
+	padding-left: max(12px, var(--band-clear-left, 0px));
+	padding-right: max(10px, var(--band-clear-right, 0px));
+}
+
+.tabs {
+	display: flex;
+	flex: 1 1 auto;
+	min-inline-size: 0;
+}
+
+.strip {
+	display: flex;
+	min-inline-size: 0;
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+	scrollbar-width: none;
+}
+
+.strip::-webkit-scrollbar {
+	display: none;
+}
+
+.list {
+	flex: none;
+	flex-wrap: nowrap;
+	gap: 2px;
+	max-inline-size: 100%;
+	border: 0;
+}
+
+.tab {
+	--app-region: no-drag;
+	position: relative;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	block-size: 30px;
+	max-inline-size: 15rem;
+	border-radius: 8px;
+	color: var(--semantic-color-text-secondary);
+	touch-action: none;
+	transition:
+		background-color 120ms ease,
+		color 120ms ease;
+}
+
+/* The view chosen changes at once: tabs are switched too often, and by key, for a fade. */
+.tab[data-active] {
+	color: var(--semantic-color-text-primary);
+	transition: none;
+}
+
+.band:not([data-pane-solo]) .tab[data-active] {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+@media (hover: hover) {
+	.band:not([data-pane-solo]) .tab:hover:not([data-active]) {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+		color: var(--semantic-color-text-primary);
+	}
+}
+
+.tab:has(> .tabButton:focus-visible) {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-ring));
+}
+
+.tabButton.tabButton {
+	display: flex;
+	align-items: center;
+	align-self: stretch;
+	gap: 7px;
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0 10px;
+	outline: none;
+	color: inherit;
+	cursor: pointer;
+	font: 400 13px / 20px var(--semantic-font-family-ui);
+}
+
+.tabButton.tabButton::after {
+	content: none;
+}
+
+.tabButton:not(:last-child) {
+	padding-inline-end: 4px;
+}
+
+.icon {
+	display: inline-flex;
+	flex: none;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.icon svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.crumbs {
+	--app-region: no-drag;
+	display: flex;
+	align-items: center;
+	min-inline-size: 0;
+}
+
+.crumb {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	flex: 0 1 auto;
+	min-inline-size: 0;
+	block-size: 28px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 7px;
+	background: none;
+	color: var(--gd-text);
+	font: 550 14px / 20px var(--semantic-font-family-ui);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.crumb.place {
+	flex: none;
+	max-inline-size: 40%;
+	overflow: hidden;
+	color: var(--gd-text-quiet);
+	font-weight: 400;
+	text-overflow: ellipsis;
+}
+
+.crumb[data-popup-open] {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--gd-text);
+}
+
+.crumb > svg {
+	flex: none;
+	inline-size: 16px;
+	block-size: 16px;
+	color: var(--gd-text-quiet);
+	opacity: 0;
+}
+
+.crumb:is(:focus-visible, [data-popup-open]) > svg {
+	opacity: 1;
+}
+
+.crumb:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+}
+
+@media (hover: hover) {
+	.crumb:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+		color: var(--gd-text);
+	}
+
+	.crumb:hover > svg {
+		opacity: 1;
+	}
+}
+
+@media (hover: none) {
+	.crumb > svg {
+		opacity: 1;
+	}
+}
+
+.slash {
+	color: var(--gd-line-strong);
+}
+
+.facts {
+	display: grid;
+	justify-items: start;
+	gap: 6px;
+	min-inline-size: 12rem;
+	font: 400 13px / 20px var(--semantic-font-family-ui);
+}
+
+.facts [data-sessions-location] {
+	color: var(--gd-text);
+}
+
+.factsTitle {
+	color: var(--gd-text-quiet);
+	font: 400 12px / 16px var(--semantic-font-family-ui);
+}
+
+.branch {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--semantic-color-text-secondary);
+}
+
+.branch svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.title {
+	flex: 0 1 auto;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tab[data-active] .title {
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.tab[data-pane-pending] .title {
+	font-style: italic;
+}
+
+.hidden {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.trail {
+	display: grid;
+	flex: none;
+	place-items: center;
+	margin-inline-end: 4px;
+}
+
+.trail > * {
+	grid-area: 1 / 1;
+}
+
+.trail:not(:has(.close)) {
+	margin-inline-end: 10px;
+}
+
+.unseen {
+	inline-size: 7px;
+	block-size: 7px;
+	border-radius: 50%;
+	background: var(--semantic-color-icon-information);
+}
+
+@media (hover: hover) {
+	.tab:not(:hover, :focus-within):is(:not([data-active]), :has(.unseen)) .close {
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.tab:is(:hover, :focus-within) .trail:has(.close) > .unseen {
+		opacity: 0;
+	}
+}
+
+.insert {
+	align-self: center;
+	flex: none;
+	inline-size: 2px;
+	block-size: 20px;
+	border-radius: 2px;
+	background: var(--semantic-color-border-primary);
+}
+
+.tools {
+	--app-region: no-drag;
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+}
+
+.tools svg {
+	inline-size: 18px;
+	block-size: 18px;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.tools .changes svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+/* Without sheets a line still parts the head from the view. */
+:root:not([data-gd-ui~="sheets"]) .band {
+	border-block-end: 1px solid var(--gd-line);
+}
+
+.changes.changes {
+	gap: 6px;
+	min-block-size: 28px;
+	border-radius: 8px;
+	padding-inline: 8px;
+	color: var(--semantic-color-text-secondary);
+	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.changes.changes[aria-pressed="true"] {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+	color: var(--semantic-color-text-primary);
+}
+
+.changesWord:not(:last-child) {
+	margin-inline-end: 2px;
+}
+
+.added,
+.removed {
+	font-size: 0.875em;
+}
+
+.added {
+	color: var(--semantic-color-text-positive);
+}
+
+.added + .removed {
+	margin-inline-start: 5px;
+}
+
+.removed {
+	color: var(--semantic-color-text-negative);
+}
+
+@container (inline-size < 26rem) {
+	.changesWord {
+		display: none;
+	}
+}
+
+@media (forced-colors: active) {
+	.tab[data-active],
+	.changes.changes[aria-pressed="true"] {
+		outline: 1px solid Highlight;
+	}
+}

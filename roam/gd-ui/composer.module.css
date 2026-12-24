@@ -1,0 +1,312 @@
+/* The message box holds everything: what is written, the model, how full the context is, and Send. */
+
+:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer] {
+	--gd-box: light-dark(oklch(100% 0 0), oklch(26% 0 0));
+	--composer-prompt-padding: 8px;
+}
+
+:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer] [data-composer-field][data-composer-field] {
+	border-color: var(--gd-line);
+	border-radius: 15px;
+	background: var(--gd-box);
+	box-shadow: 0 6px 20px -12px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.45));
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	[data-composer]
+	[data-composer-field][data-composer-field]:focus-within {
+	border-color: var(--gd-line-strong);
+}
+
+:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer-field] [data-message] {
+	font: 400 15px / 22px var(--semantic-font-family-ui);
+}
+
+:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer-field] [data-message]::before {
+	color: var(--gd-text-quiet);
+}
+
+:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer-field] > :has(> [data-composer-attach]) {
+	--semantic-dimension-size-medium: 28px;
+	--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
+	gap: 4px;
+	padding: 0 3px 3px;
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	[data-composer-field]
+	> :has(> [data-composer-attach])
+	> [data-composer-attach] {
+	border-radius: 7px;
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	[data-composer-field]
+	:is([data-composer-send], [data-composer-stop]) {
+	border-radius: 50%;
+	background: var(--gd-text);
+	color: var(--semantic-color-background-canvas);
+	transition:
+		background-color 120ms ease,
+		color 120ms ease,
+		transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	[data-composer-field]
+	:is([data-composer-send], [data-composer-stop])
+	svg {
+	inline-size: 18px;
+	block-size: 18px;
+	color: inherit;
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	[data-composer-field]
+	[data-composer-send]:is([data-disabled], :disabled) {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+	color: var(--gd-text-quiet);
+	opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:root[data-gd-ui~="box"][data-gd-ui~="motion"]
+		[data-coding-app="desktop"]
+		[data-composer-field]
+		:is([data-composer-send], [data-composer-stop]):active:not([data-disabled], :disabled) {
+		transform: scale(0.97);
+	}
+}
+
+.tray {
+	display: flex;
+	flex: 1 1 0;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-inline-size: 0;
+}
+
+.tray:empty {
+	display: none;
+}
+
+.pickers,
+.details {
+	display: flex;
+	align-items: center;
+	min-inline-size: 0;
+}
+
+.pickers {
+	flex: 0 1 auto;
+}
+
+.details {
+	flex: none;
+	gap: 2px;
+}
+
+/* The model and its thinking level read as one: "Claude Opus 5.5 Medium ⌄". */
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
+	[data-providers-picker] {
+	block-size: 28px;
+	padding-inline: 6px;
+	border-radius: 7px;
+	color: var(--semantic-color-text-secondary);
+	font: 400 13px / 20px var(--semantic-font-family-ui);
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
+	[data-providers-picker]
+	* {
+	color: inherit;
+	font: inherit;
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
+	:has(> [data-providers-picker]) {
+	gap: 0;
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
+	[data-providers-thinking] {
+	color: var(--gd-text-quiet);
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
+	[data-providers-thinking]
+	> span {
+	display: inline-flex;
+	align-items: center;
+	text-transform: capitalize;
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
+	[data-providers-thinking]
+	> span::after {
+	content: "";
+	inline-size: 14px;
+	block-size: 14px;
+	margin-inline-start: 4px;
+	background: currentcolor;
+	mask: url("./chevron.svg") center / contain no-repeat;
+}
+
+:root[data-gd-ui~="box"]:not([data-gd-ui~="provider"])
+	[data-coding-app="desktop"]
+	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
+	[data-providers-name]
+	+ span {
+	display: none;
+}
+
+:root[data-gd-ui~="box"]:not([data-gd-ui~="share"]) [data-coding-app="desktop"] [data-coding-here-share],
+:root[data-gd-ui~="box"]:not([data-gd-ui~="tour"])
+	[data-coding-app="desktop"]
+	[data-coding-start-composer]
+	[data-composer-below] {
+	display: none;
+}
+
+/* Nothing else in the footer: no empty row below the box. */
+[data-composer-footer]:has(> [data-gd-footer]):not(:has(> :not([data-gd-footer]))) {
+	display: none;
+}
+
+/* The figures rest as one ring, the context's; the cost shows beside it while the pointer or the keyboard is there, and
+ * the cache's part joins the context's popover, as Pi Roam does wherever it hides that figure. */
+.details [data-composer-figures] {
+	align-items: center;
+	flex-direction: row-reverse;
+	margin: 0;
+}
+
+.details [data-figure] {
+	align-items: center;
+	block-size: 28px;
+	padding-inline: 6px;
+	border-radius: 7px;
+}
+
+.details [data-figure="cache"],
+.details [data-figure="context"] [data-figure-value],
+:root:not([data-gd-ui~="cost"]) .details [data-figure="cost"],
+:root:not([data-gd-ui~="context"]) .details [data-figure="context"] {
+	display: none;
+}
+
+@media (hover: hover) {
+	:root[data-gd-ui~="context"] .details [data-figure="cost"] {
+		opacity: 0;
+		transition: opacity 120ms ease;
+	}
+
+	:root[data-gd-ui~="context"]
+		.details
+		[data-composer-figures]:is(:hover, :has(:focus-visible, [data-popup-open]))
+		[data-figure="cost"] {
+		opacity: 1;
+	}
+}
+
+/* Without a typed attr() a ring can't know its share, and Pi Roam's own bar stays. */
+@supports (rotate: attr(x deg)) {
+	.details [role="meter"] {
+		--used: calc(attr(aria-valuenow deg, 0deg) * 3.6);
+		--ring: var(--semantic-color-text-secondary);
+		inline-size: 14px;
+		block-size: 14px;
+		border-radius: 50%;
+		background: conic-gradient(var(--ring) max(var(--used), 10deg), var(--gd-line-strong) 0);
+		mask: radial-gradient(closest-side, transparent 68%, #000 72%);
+	}
+
+	.details [role="meter"][data-semantic="warning"] {
+		--ring: var(--semantic-color-border-warning);
+	}
+
+	.details [role="meter"][data-semantic="negative"] {
+		--ring: var(--semantic-color-border-negative);
+	}
+
+	.details [role="meter"] > * {
+		display: none;
+	}
+}
+
+/* A new session's box has a footer of its own, its pickers alone: they go up beside Attach. Where it works goes below. */
+:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-coding-start-composer] [data-composer-footer] {
+	position: relative;
+	z-index: 1;
+	block-size: 28px;
+	margin-block: -45px 17px;
+	margin-inline: 34px 48px;
+	pointer-events: none;
+}
+
+:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-coding-start-composer] [data-composer-footer] > * {
+	pointer-events: auto;
+}
+
+/* The start screen: the mark, the question, the box, then where it works. */
+:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-coding-start-composer] {
+	gap: 0;
+}
+
+:root[data-gd-ui~="box"] [data-coding-app="desktop"] [data-coding-start-composer] > :has(> [data-coding-start-places]) {
+	display: contents;
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	[data-coding-start-composer]
+	> :has(> [data-coding-start-places])
+	> * {
+	align-self: center;
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	[data-coding-start-composer]
+	> :has(> [data-coding-start-places])
+	> svg {
+	inline-size: 40px;
+	block-size: 40px;
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	[data-coding-start-composer]
+	> :has(> [data-coding-start-places])
+	> :is(h1, h2, h3) {
+	margin-block: 18px 18px;
+	font-size: 21px;
+	line-height: 28px;
+}
+
+:root[data-gd-ui~="box"]
+	[data-coding-app="desktop"]
+	[data-coding-start-composer]
+	[data-coding-start-places][data-coding-start-places] {
+	order: 1;
+	margin-block-start: -4px;
+	font-size: 13px;
+}

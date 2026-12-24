@@ -139,6 +139,7 @@ them.
 | --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | [`text-generator`](roam/text-generator/README.md)   | Session naming and next-prompt ghost text, the Pi Roam counterpart of `autoname` and `next-prompt` |
 | [`favorite-models`](roam/favorite-models/README.md) | Stars in the model picker, which lists only your favorites until you search                        |
+| [`gd-ui`](roam/gd-ui/README.md)                     | A calmer look for Coding in pieces you turn on and off: sheets, sidebar, header, message box       |
 
 The plugins share one `package.json`, lockfile, TypeScript and Biome setup, all in `roam/`. Every
 folder there with a `plugin.json` is a plugin, so a new one needs no setup of its own. Run these in

@@ -1,0 +1,350 @@
+/* The sidebar as a list: its head, the projects as labels over their sessions, and its foot. */
+
+:root[data-gd-ui~="sidebar"]
+	[data-coding-app="desktop"]
+	[data-coding-sidebar][data-coding-sidebar][data-coding-sidebar] {
+	--semantic-dimension-radius-small: 8px;
+	--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
+	--row-font: 13.5px / 20px var(--semantic-font-family-ui);
+	padding-block-end: 0;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar]:not([data-collapsed], [style*="--rail-width"]) {
+	--rail-width: 272px;
+}
+
+/* Collapsed, New and Search keep one place whether or not the screen beside them has a head. */
+:root[data-gd-ui~="sidebar"]
+	[data-coding-app="desktop"]
+	[data-coding-sidebar][data-coding-sidebar][data-coding-sidebar][data-collapsed] {
+	padding-block-start: 14px;
+}
+
+:root[data-gd-ui~="sidebar"]
+	[data-coding-app="desktop"]
+	[data-coding-sidebar][data-coding-sidebar][data-coding-sidebar][data-collapsed]
+	> :is([data-coding-title-row], [data-coding-title-row] + *) {
+	margin-block: 0;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail] {
+	gap: 0;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail-actions] {
+	position: sticky;
+	inset-block-start: -4px;
+	z-index: 2;
+	background: var(--semantic-color-background-canvas);
+	padding-block-end: 6px;
+}
+
+.head {
+	order: -1;
+}
+
+.top {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	block-size: 52px;
+	padding-inline: 8px 2px;
+}
+
+.gap {
+	flex: 1;
+}
+
+.mark,
+.collapse {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: var(--semantic-dimension-size-small);
+	block-size: var(--semantic-dimension-size-small);
+	margin: 0;
+	border-radius: 6px;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.top svg,
+.foot svg {
+	inline-size: 18px;
+	block-size: 18px;
+}
+
+.mark:focus-visible,
+.account:focus-visible,
+.new:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.new {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	block-size: 34px;
+	padding-inline: 10px;
+	border-radius: 9px;
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--gd-text);
+	font: 500 13.5px / 20px var(--semantic-font-family-ui);
+	text-decoration: none;
+	transition: background-color 120ms ease;
+}
+
+.new > svg {
+	inline-size: 18px;
+	block-size: 18px;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.new[aria-current] {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+@media (hover: hover) {
+	.new:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-active);
+	}
+}
+
+:root[data-gd-ui~="sidebar"]
+	[data-coding-sidebar]
+	[data-coding-rail-actions]
+	> :has(> [data-coding-new]):not(:hover:not(:has([data-coding-new-more]:hover))) {
+	background: none;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail-actions] > :has(> [data-coding-new]) {
+	position: absolute;
+	inset-block-end: 11px;
+	inset-inline-end: 0;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-new-more][data-coding-new-more] {
+	opacity: 1;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-section] {
+	margin-block-start: 14px;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-item] > div:first-child {
+	min-block-size: 32px;
+	padding-inline: calc(
+			10px +
+			min(1, var(--rail-depth, 0)) *
+			12px +
+			max(0, var(--rail-depth, 0) - 1) *
+			var(--rail-step, 0px)
+		)
+		10px;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-item] > div:first-child > a {
+	font: 400 var(--row-font);
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-item] > div:first-child > a[data-active] {
+	color: var(--gd-text);
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-session-time] {
+	color: var(--gd-text-quiet);
+}
+
+/* A place labels its group: its name, then its fold where its folder was. */
+:root[data-gd-ui~="sidebar"]
+	[data-coding-sidebar]
+	[data-coding-places]
+	> nav
+	> ul
+	> [data-coding-item-of="place"]:not(:first-child) {
+	margin-block-start: 14px;
+}
+
+:root[data-gd-ui~="sidebar"]
+	[data-coding-sidebar]
+	[data-coding-item-of="place"]
+	> div:first-child:has(> [data-coding-fold]) {
+	grid-template-columns: fit-content(calc(100% - 5rem)) minmax(0, 1fr) auto;
+	column-gap: 0;
+	min-block-size: 28px;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-item-of="place"] > div:first-child > a {
+	font: 400 12.5px / 20px var(--semantic-font-family-ui);
+}
+
+:root[data-gd-ui~="sidebar"]
+	[data-coding-sidebar]
+	[data-coding-item-of="place"]
+	> div:first-child
+	> a:not([data-active]) {
+	color: var(--gd-text-quiet);
+}
+
+:root[data-gd-ui~="sidebar"]
+	[data-coding-sidebar]
+	[data-coding-item-of="place"]
+	> div:first-child
+	> [data-coding-fold] {
+	order: 1;
+	justify-self: start;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-item-of="place"] > div:first-child > :last-child {
+	order: 2;
+}
+
+:root[data-gd-ui~="sidebar"]
+	[data-coding-sidebar]
+	[data-coding-item-of="place"]
+	[data-coding-fold]
+	> span:not([aria-hidden]) {
+	display: none;
+}
+
+:root[data-gd-ui~="sidebar"]
+	[data-coding-sidebar]
+	[data-coding-item-of="place"]
+	[data-coding-fold]
+	> span[aria-hidden] {
+	display: inline-flex;
+	scale: 0.75;
+}
+
+@media (hover: hover) {
+	:root[data-gd-ui~="sidebar"]
+		[data-coding-sidebar]
+		[data-coding-item-of="place"]
+		> div:first-child:not(:hover)
+		> [data-coding-fold][aria-expanded="true"]:not(:focus-visible)
+		> span[aria-hidden] {
+		opacity: 0;
+	}
+}
+
+:root[data-gd-ui~="sidebar"]
+	[data-coding-sidebar]
+	[data-coding-item]
+	> div:first-child:has([data-session-mark="unread"])
+	> a {
+	color: var(--gd-text);
+	font-weight: 550;
+}
+
+/* A failed session is a sign, not one more dot. */
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-session-mark="failed"] {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-session-mark="failed"] > span {
+	inline-size: 16px;
+	block-size: 16px;
+	border-radius: 0;
+	mask: url("./failed.svg") center / contain no-repeat;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-archive] {
+	margin-block-start: 14px;
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-archive] [data-coding-archive-fold] {
+	padding-inline-start: 10px;
+	color: var(--gd-text-quiet);
+	font: 400 var(--row-font);
+}
+
+.foot {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-block-size: 44px;
+	padding-inline: 18px 12px;
+}
+
+.collapse[aria-expanded="false"]:not(:hover, :active) {
+	background: transparent;
+}
+
+.foot[data-compact] {
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	inline-size: 48px;
+	padding-inline: 0;
+	padding-block-end: 14px;
+}
+
+.foot[data-compact] > .gap {
+	display: none;
+}
+
+.foot[data-drawer] {
+	padding-inline: calc(var(--rail-inset) + var(--semantic-dimension-space-gap-small));
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+.foot[data-drawer] > :first-child {
+	margin-inline-end: auto;
+}
+
+.account {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-inline-size: 0;
+	min-block-size: var(--semantic-dimension-size-medium);
+	border-radius: 6px;
+	color: var(--semantic-color-text-secondary);
+	font: 400 13px / 20px var(--semantic-font-family-ui);
+	text-decoration: none;
+	transition: color 120ms ease;
+}
+
+.account > span:first-child {
+	inline-size: 22px;
+	block-size: 22px;
+	background: rgb(234 182 93);
+	color: oklch(25% 0.04 80);
+	font-size: 11px;
+	font-weight: 700;
+}
+
+.account > span:last-child:not(:first-child) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+@media (hover: hover) {
+	.account:hover {
+		color: var(--semantic-color-text-primary);
+	}
+}
+
+.inbox {
+	position: relative;
+	display: inline-flex;
+}
+
+.waiting {
+	position: absolute;
+	inset-block-start: 1px;
+	inset-inline-end: 1px;
+	inline-size: 6px;
+	block-size: 6px;
+	border-radius: 50%;
+	background: var(--semantic-color-icon-information);
+	box-shadow: 0 0 0 2px var(--semantic-color-background-canvas);
+}
+
+/* Search and New are in the head; what is left of Pi Roam's New is its ⋯, beside New session. */
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail-actions] > [data-command-menu-button],
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail-actions] [data-coding-new],
+:root[data-gd-ui~="sidebar"]:not([data-gd-ui~="newMenu"]) [data-coding-sidebar] [data-coding-new-more],
+:root[data-gd-ui~="sidebar"]:not([data-gd-ui~="archive"]) [data-coding-sidebar] [data-coding-archive] {
+	display: none;
+}

@@ -1,0 +1,135 @@
+/* The page's softer corners, then the coding app's ground and the sheets on it. Each rule belongs to one piece of the
+ * look, named on the page's root (look.tsx). Pi Roam's elements are reached by their data attributes, the names its own
+ * tests use; its class names are private. */
+
+:root:root {
+	--gd-ground: light-dark(oklch(95.6% 0 0), oklch(17% 0 0));
+	--gd-line: light-dark(oklch(0% 0 0 / 0.09), oklch(100% 0 0 / 0.08));
+	--gd-line-strong: light-dark(oklch(0% 0 0 / 0.15), oklch(100% 0 0 / 0.13));
+	--gd-text: color-mix(in oklab, var(--semantic-color-text-primary) 92%, var(--semantic-color-background-canvas));
+	--gd-text-quiet: light-dark(oklch(52% 0 0), oklch(66% 0 0));
+	--gd-gap: 8px;
+	--gd-head: 48px;
+}
+
+:root:root[data-gd-ui~="corners"] {
+	--semantic-dimension-radius-small: 0.375rem;
+	--semantic-dimension-radius-medium: 0.625rem;
+	--semantic-dimension-radius-large: 0.875rem;
+	--semantic-shadow-popup:
+		0 10px 30px -8px light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.55)), 0 2px 6px -2px
+		light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.4));
+}
+
+/* Menus, popovers and dialogs stand off the page they lie on. */
+@media (width >= 48rem) {
+	:root[data-gd-ui~="corners"] [data-base-ui-portal] {
+		--semantic-color-background-canvas: light-dark(oklch(100% 0 0), oklch(25.5% 0 0));
+	}
+}
+
+@media (prefers-contrast: more) {
+	:root:root {
+		--gd-line: var(--semantic-color-border-primary);
+		--gd-line-strong: var(--semantic-color-border-primary);
+		--gd-text-quiet: var(--semantic-color-text-secondary);
+	}
+}
+
+:root[data-gd-ui~="sheets"] [data-coding-app="desktop"] {
+	background: var(--gd-ground);
+}
+
+:root[data-gd-ui~="sheets"] [data-coding-app="desktop"] > main {
+	margin: var(--gd-gap) var(--gd-gap) var(--gd-gap) 0;
+}
+
+/* A screen that is no session is one sheet; a session's views are a sheet each. */
+:root[data-gd-ui~="sheets"] [data-coding-app="desktop"] > main:not(:has([data-coding-area])),
+:root[data-gd-ui~="sheets"]
+	[data-coding-app="desktop"]
+	[data-coding-area]
+	[data-pane-group]:not([data-pane-body] [data-pane-group]) {
+	overflow: clip;
+	border-radius: 12px;
+	background: var(--semantic-color-background-canvas);
+	box-shadow:
+		0 0 0 1px var(--gd-line),
+		0 1px 3px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.45));
+}
+
+/* No bar above it to rule off. */
+:root[data-gd-ui~="sheets"] [data-coding-app="desktop"] > main [data-coding-title-row] {
+	border: 0;
+}
+
+/* The layout keeps the window's top row free and lifts the top heads into it: the whole sheet goes up with its head. */
+:root:is([data-gd-ui~="sheets"], [data-gd-ui~="header"])
+	[data-coding-app="desktop"]
+	[data-title-row="up"]
+	[data-pane-group]:has(> [data-top-band]) {
+	margin-block-start: calc(-1 * var(--title-row-block-size, 0px));
+}
+
+:root:is([data-gd-ui~="sheets"], [data-gd-ui~="header"])
+	[data-coding-app="desktop"]
+	[data-title-row="up"]
+	[data-pane-group]
+	> [data-top-band] {
+	margin-block-start: 0;
+}
+
+/* The gap between two sheets is their divider. */
+:root[data-gd-ui~="sheets"] [data-coding-app="desktop"] [data-pane-divider]:not([data-pane-body] [data-pane-divider]) {
+	background: linear-gradient(var(--divider, transparent) 0 0) center / var(--grip) no-repeat;
+}
+
+:root[data-gd-ui~="sheets"]
+	[data-coding-app="desktop"]
+	[data-pane-divider][data-direction="row"]:not([data-pane-body] [data-pane-divider]) {
+	--grip: 2px 32px;
+	inline-size: var(--gd-gap);
+}
+
+:root[data-gd-ui~="sheets"]
+	[data-coding-app="desktop"]
+	[data-pane-divider][data-direction="column"]:not([data-pane-body] [data-pane-divider]) {
+	--grip: 32px 2px;
+	block-size: var(--gd-gap);
+}
+
+:root[data-gd-ui~="sheets"] [data-coding-app="desktop"] [data-pane-divider]:hover {
+	--divider: var(--semantic-color-border-primary);
+}
+
+:root[data-gd-ui~="sheets"] [data-coding-app="desktop"] [data-pane-divider]:focus-visible {
+	--divider: var(--semantic-color-focus-ring);
+}
+
+/* The sidebar is the ground itself. */
+:root[data-gd-ui~="sheets"]
+	[data-coding-app="desktop"]
+	[data-coding-sidebar][data-coding-sidebar][data-coding-sidebar] {
+	--semantic-color-background-canvas: var(--gd-ground);
+	border: 0;
+	background: var(--gd-ground);
+}
+
+:root[data-gd-ui~="sheets"] [data-coding-app="desktop"] [data-coding-splitter]:not(:hover, :focus-visible) {
+	background: transparent;
+}
+
+/* The chrome's own items, on the sheets' heads instead of the window's edge. */
+:root[data-gd-ui~="sheets"]:has([data-coding-app="desktop"]) header[data-title-bar][data-top-bar="row"] {
+	margin-block-start: calc(var(--gd-gap) + (var(--gd-head) - var(--title-row-block-size, var(--gd-head))) / 2);
+}
+
+/* In the desktop apps the bar is a row of its own above the page: it is ground too, and the sheets start right below. */
+:root[data-gd-ui~="sheets"]:has([data-coding-app="desktop"]) header[data-title-bar][data-top-bar="desktop"] {
+	border-color: transparent;
+	background: var(--gd-ground);
+}
+
+:root[data-gd-ui~="sheets"]:has(header[data-title-bar][data-top-bar="desktop"]) [data-coding-app="desktop"] > main {
+	margin-block-start: 0;
+}

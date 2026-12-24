@@ -10,6 +10,7 @@
 	},
 	"exports": {
 		"./favorite-models/contract": "./favorite-models/contract.ts",
+		"./gd-ui/contract": "./gd-ui/contract.ts",
 		"./text-generator/contract": "./text-generator/contract.ts"
 	},
 	"peerDependencies": {

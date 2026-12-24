@@ -1,0 +1,61 @@
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	EditSquareIcon,
+	homePath,
+	useLinkHref,
+	useLocate,
+	useMessages,
+	useNarrowViewport,
+} from "@earendil-works/pi-roam/v1/web";
+import type { RailModel } from "@earendil-works/pi-roam/v1/web/coding";
+import { CommandMenuButton } from "@earendil-works/pi-roam/v1/web/commands";
+import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
+import { useShows } from "./look.tsx";
+import { messages } from "./messages.ts";
+import styles from "./rail.module.css";
+import { Collapse, HomeMark } from "./rail-controls.tsx";
+
+/** The coding app's own address of its start screen, before the place a new session starts at. */
+const START = "~new";
+
+/** The sidebar's head: home, search and collapse, then New session. A phone's drawer keeps its own. */
+export function RailTop({ model }: { readonly model: RailModel }) {
+	const home = useShows("home");
+	const search = useShows("search");
+	if (useNarrowViewport()) return null;
+	return (
+		<div className={styles.head} data-gd-rail-top="">
+			<div className={styles.top}>
+				{home ? <HomeMark side="bottom" /> : null}
+				<span className={styles.gap} />
+				{search ? <CommandMenuButton tipSide="bottom" /> : null}
+				<Collapse collapsed={false} />
+			</div>
+			<NewSession model={model} />
+		</div>
+	);
+}
+
+/** Starts a session in the project shown; with none shown, where the sidebar starts. */
+function NewSession({ model }: { readonly model: RailModel }) {
+	const { t } = useMessages(messages);
+	const route = useRoute();
+	const target = route.kind === "target" ? route.target : undefined;
+	const located = useLocate(target);
+	const path = located.kind === "ready" ? located.path : [];
+	const place = path.findLast((row) => row.kind !== SessionWorkspace.name)?.workspace ?? model.root;
+	const starting = route.kind !== "unknown" && route.piece[0] === START;
+	const href = useLinkHref();
+	return (
+		<a
+			aria-current={starting ? "page" : undefined}
+			className={styles.new}
+			data-gd-new=""
+			href={href(homePath([START, place], CodingApp))}
+		>
+			<EditSquareIcon />
+			{t("newSession")}
+		</a>
+	);
+}

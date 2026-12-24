@@ -1,0 +1,198 @@
+/* The conversation: a narrower measure, softer bubbles, outlined code, and a run's line that says how long it took. */
+
+:root[data-gd-ui~="chat"] [data-coding-app="desktop"] > main:has([data-coding-area], [data-coding-start-composer]) {
+	--semantic-dimension-size-max-width-content-medium: 696px;
+}
+
+:root[data-gd-ui~="chat"] [data-coding-app="desktop"] [data-transcript] {
+	--semantic-typography-primary: 400 15px / 24px var(--semantic-font-family-ui);
+	--semantic-typography-primary-font-size: 15px;
+	--semantic-typography-primary-line-height: 24px;
+	--semantic-typography-prose-primary: 400 15px / 24px var(--semantic-font-family-prose);
+	--semantic-typography-prose-primary-font-size: 15px;
+	--semantic-typography-prose-primary-line-height: 24px;
+}
+
+:root[data-gd-ui~="chat"] [data-coding-app="desktop"] [data-transcript-user] > div:first-child {
+	padding: 9px 14px;
+	border-radius: 14px;
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--gd-text);
+	font: 400 15px / 22px var(--semantic-font-family-ui);
+}
+
+:root[data-gd-ui~="chat"] [data-coding-app="desktop"] [data-transcript-user] > div:first-child p {
+	font: inherit;
+}
+
+:root[data-gd-ui~="chat"]:not([data-gd-ui~="times"])
+	[data-coding-app="desktop"]
+	[data-transcript-user]
+	> div:first-child
+	> :has(> time),
+:root[data-gd-ui~="chat"]:not([data-gd-ui~="times"])
+	[data-coding-app="desktop"]
+	[data-transcript-user]
+	> div:first-child
+	p::after {
+	display: none;
+}
+
+:root[data-gd-ui~="chat"]:not([data-gd-ui~="start"]) [data-coding-app="desktop"] [data-transcript-edge="start"] {
+	visibility: hidden;
+}
+
+:root[data-gd-ui~="chat"] [data-coding-app="desktop"] [data-transcript-markdown] {
+	color: var(--gd-text);
+}
+
+:root[data-gd-ui~="chat"]
+	[data-coding-app="desktop"]
+	[data-transcript-answer]
+	[data-code-snippet][data-variant="block"] {
+	border: 1px solid var(--gd-line);
+	border-radius: 10px;
+	background: transparent;
+}
+
+:root[data-gd-ui~="chat"] [data-coding-app="desktop"] [data-transcript-activity] {
+	margin-block: -6px;
+	color: var(--semantic-color-text-secondary);
+	font: 400 13px / 20px var(--semantic-font-family-ui);
+}
+
+:root[data-gd-ui~="chat"] [data-coding-app="desktop"] [data-transcript-activity]::before {
+	border-radius: 10px;
+}
+
+/* A finished run: "Worked for 1m 36s ›", then what it did while pointed at, unfolded, or where something failed. */
+:root[data-gd-ui~="worked"] [data-coding-app="desktop"] [data-transcript-activity][data-value="done"] {
+	justify-content: flex-start;
+	gap: 8px;
+}
+
+:root[data-gd-ui~="worked"] [data-coding-app="desktop"] [data-transcript-activity][data-value="done"]::before {
+	content: none;
+}
+
+:root[data-gd-ui~="worked"] [data-coding-app="desktop"] [data-transcript-activity][data-value="done"] > :last-child {
+	order: -1;
+	color: inherit;
+	font: inherit;
+}
+
+:root[data-gd-ui~="worked"]
+	[data-coding-app="desktop"]
+	[data-transcript-activity][data-value="done"]
+	> :last-child
+	> span::before {
+	content: var(--gd-worked-for);
+}
+
+/* Hidden at rest unless something failed. */
+:root[data-gd-ui~="worked"]
+	[data-coding-app="desktop"]
+	[data-transcript-activity][data-value="done"]
+	> :not(:last-child) {
+	transition: opacity 140ms ease;
+}
+
+:root[data-gd-ui~="worked"]
+	[data-coding-app="desktop"]
+	[data-transcript-activity][data-value="done"]:not(
+		:hover,
+		:focus-visible,
+		[data-gd-unfolded],
+		[aria-expanded="true"],
+		:has([data-current] [data-semantic="negative"])
+	)
+	> :not(:last-child) {
+	opacity: 0;
+}
+
+[data-transcript-activity] > :last-child > svg {
+	transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+[data-transcript-activity][data-gd-unfolded] > :last-child > svg {
+	transform: rotate(90deg);
+}
+
+:root:not([data-gd-ui~="motion"]) [data-transcript-activity] > :last-child > svg {
+	transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	[data-transcript-activity] > :last-child > svg {
+		transition: none;
+	}
+}
+
+/* The steps unfolded under their line: Pi Roam's steps view, one quiet row each. */
+.steps {
+	display: grid;
+	grid-template-rows: 0fr;
+	opacity: 0;
+	transition:
+		grid-template-rows 200ms cubic-bezier(0.23, 1, 0.32, 1),
+		opacity 140ms ease;
+}
+
+.steps[data-open] {
+	grid-template-rows: 1fr;
+	opacity: 1;
+}
+
+.steps[data-at-once] {
+	transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.steps {
+		transition: opacity 140ms ease;
+	}
+}
+
+.steps > div {
+	min-block-size: 0;
+	min-inline-size: 0;
+	overflow: hidden;
+}
+
+.steps [data-transcript-steps] {
+	--semantic-typography-ui-primary-font-size: 13px;
+	--semantic-typography-ui-secondary-font-size: 13px;
+	margin-block: 2px 6px;
+	padding: 0 0 0 10px;
+	border-inline-start: 1px solid var(--gd-line-strong);
+}
+
+.steps [data-step] {
+	padding-block-end: 0;
+}
+
+.steps.steps [data-step]::before {
+	content: none;
+}
+
+.steps [data-step] > :first-child button > :first-child {
+	flex-direction: row;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.steps [data-step] > :first-child button > :first-child > :first-child {
+	flex: none;
+	max-inline-size: 100%;
+}
+
+.steps [data-step] > :first-child button > :not(:first-child) {
+	color: var(--gd-text-quiet);
+}
+
+/* The way into a step shows where the pointer or the keyboard is. */
+@media (hover: hover) {
+	.steps [data-step] > :first-child button:not(:hover, :focus-visible, [data-panel-open]) > svg:last-child {
+		opacity: 0;
+	}
+}
