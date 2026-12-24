@@ -2,6 +2,7 @@ import { createPortal, useNarrowViewport } from "@earendil-works/pi-roam/v1/web"
 import type { ComposerButtonProps, ComposerFooterViewProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect, useRef, useState } from "react";
 import styles from "./composer.module.css";
+import { OfflineNotice } from "./continue-on.tsx";
 import { useShows } from "./look.tsx";
 import { StepsInPlace } from "./steps-in-place.tsx";
 
@@ -16,6 +17,7 @@ export function ComposerTray(props: ComposerButtonProps) {
 		<>
 			{box ? <span className={styles.tray} data-gd-tray="" /> : null}
 			<StepsInPlace {...props} />
+			<OfflineNotice where={props.where} />
 		</>
 	);
 }

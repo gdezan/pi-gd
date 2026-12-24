@@ -6,6 +6,14 @@ A calmer look for Pi Roam's Coding app on a desktop, made of pieces you turn on 
   ground. Drag the gap between two sheets to resize them.
 - **Sidebar as a list**: New session, then projects as labels with their sessions under them, and you, the Inbox and
   Settings at the foot.
+- **Sessions by activity**: in each project, what needs you comes first, then what is working, unread and recent. Sessions
+  untouched for a day fold into "2 quiet". A sign says how a session stands; below its name are its machine, its question
+  or failure, and when it last did something. "2 need you" at the top opens those one after another.
+- **Snooze and archive**: buttons on a session's row, each with Undo for six seconds. A snoozed session comes back at its
+  time, or sooner if it asks something or fails; a run that finishes doesn't bring it back. Right click has the rest.
+- **One project on several machines**: a branch shows where it isn't the main one, a triangle says that two copies changed
+  the same file, and the project's + asks which machine a new session starts on. While a machine is offline its sessions
+  offer to continue on another one; so does the project's name in the session's header.
 - **Session header**: the project and the session's name. The project opens where the session works and its branch; the
   name opens Rename, Share, Settings and Archive. Beside them, the lines changed, and what other
   plugins add to a session's header.
@@ -30,9 +38,10 @@ makes a project too.
 
 ## Motion
 
-A view you open with the pointer slides in from the side it opens on (220 ms), and a run's steps unfold (200 ms), which a
-second press reverses midway. With reduced motion both only fade. Nothing moves when you use a key, open the command menu, close a view or switch
-sessions: people do those too often. The Motion switch turns all of it off.
+A view you open with the pointer slides in from the side it opens on (220 ms), a run's steps unfold (200 ms), which a
+second press reverses midway, and rows close up when you archive or snooze one with the pointer (200 ms). With reduced
+motion the first two only fade, and rows don't move. Nothing moves when you use a key, open the command menu, close a
+view or switch sessions: people do those too often. The Motion switch turns all of it off.
 
 ## Agent tools
 
@@ -42,14 +51,26 @@ In a session's scripts, under `gdezan__gd_ui__look__`:
 | --- | --- |
 | `config` | Reads the switches in Settings → gd-ui |
 | `configure` | Turns switches on or off |
+| `snoozed` | Reads which sessions are snoozed, and until when |
+| `snooze` | Snoozes a session, for some minutes or until a time |
+| `wake` | Ends a snooze |
 
-Every session's agents may change them. The other controls are ones Pi Roam already has, with its own tools: a session's
-name, model, thinking level, folder and archiving (`pi__sessions__session`). The command menu lists sessions, which
+Every session's agents may change them. What a session needs is in Pi Roam's own tools:
+`pi__things__workspace__workspaces` says which are working or failed, `pi__things__workspace__requests` what they ask, and
+`pi__things__workspace__archive` archives one. The other controls are ones Pi Roam already has, with its own tools: a session's
+name, model, thinking level, machine, folder and archiving (`pi__sessions__session`). The command menu lists sessions, which
 `pi__things__workspace` finds too, and Pi Roam's own commands. The lines changed are `git diff --numstat` in
 the session's folder.
 
 ## Limits
 
+- Snoozes are the whole Pi's, not one person's: Pi Roam keeps personal marks out of agents' reach. Snooze for yourself
+  only where you are the only one in a Pi.
+- Continuing on another machine moves the conversation. Changed files stay where they are until you push them.
+- Two copies count as one repository when their folders have the same name.
+- A new session with a machine picked from + is made at once, empty. Pi Roam's start screen takes no machine from a link.
+- A failure says what Pi Roam keeps of it, which is a short reason. After a day it is quiet, with the others.
+- With all things shown in the sidebar, and on a phone, Pi Roam draws its own list. Pinned and Archive are always its own.
 - Pi Roam names no API for most of its look, so the style sheets find its elements by their `data-…` attributes. After a
   Pi Roam update that renames one, that part falls back to Pi Roam's own look. The rest is replaced through Pi Roam's
   documented extension points.

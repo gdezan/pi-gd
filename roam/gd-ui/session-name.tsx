@@ -1,4 +1,4 @@
-import { Pi, type SessionId } from "@earendil-works/pi-roam/v1";
+import { Pi, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { useLocate, useNames } from "@earendil-works/pi-roam/v1/web";
 import { type RefObject, useLayoutEffect, useState } from "react";
 
@@ -10,6 +10,12 @@ export function useSessionAround(element: RefObject<HTMLElement | null>): Sessio
 		setSession(frame?.dataset.codingSession as SessionId | undefined);
 	}, [element]);
 	return session;
+}
+
+/** The place a session is in; `undefined` until it is found. */
+export function useSessionPlace(session: SessionId): WorkspaceId | undefined {
+	const located = useLocate({ kind: "workspace", workspace: session });
+	return located.kind === "ready" ? located.path.at(-2)?.workspace : undefined;
 }
 
 /** A session's name and the place it is in; no place for one at Global. */

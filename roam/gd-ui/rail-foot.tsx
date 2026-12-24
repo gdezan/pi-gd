@@ -6,6 +6,7 @@ import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import styles from "./rail.module.css";
 import { Collapse, HomeMark, RailButton } from "./rail-controls.tsx";
+import { UndoBar } from "./undo.tsx";
 
 /** The provider-usage plugin's button, by its name (its `contract.web.ts`); nothing implements it while that is off. */
 const UsageButton = plugin("gdezan.provider-usage").component<{ readonly side: "top" | "inline-end" }>("button");
@@ -33,6 +34,7 @@ export function RailFoot({ model }: { readonly model: RailFootModel }) {
 			data-compact={compact ? "" : undefined}
 			data-drawer={drawer ? "" : undefined}
 		>
+			{drawer || compact ? null : <UndoBar />}
 			{drawer ? <HomeMark side={side} /> : null}
 			{account && !drawer && !compact ? <RailAccount compact={false} /> : null}
 			{drawer ? null : <span className={styles.gap} />}

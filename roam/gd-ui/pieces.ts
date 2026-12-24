@@ -14,6 +14,7 @@ export const PIECES = {
 	newMenu: { group: "sidebar", on: false, needs: "sidebar" },
 	archive: { group: "sidebar", on: false, needs: "sidebar" },
 	things: { group: "sidebar", on: false, needs: "sidebar" },
+	activity: { group: "sidebar", on: true, needs: "sidebar" },
 
 	header: { group: "header", on: true },
 	changes: { group: "header", on: true, needs: "header" },

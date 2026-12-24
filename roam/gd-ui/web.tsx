@@ -22,6 +22,7 @@ import { gdUiPlugin } from "./plugin.ts";
 import "./rail.module.css";
 import { RailFoot } from "./rail-foot.tsx";
 import { RailTop } from "./rail-top.tsx";
+import { NeedYou, SessionList } from "./session-list.tsx";
 import { GdUiSettings, SETTINGS_READ } from "./settings.tsx";
 import { ScreenTitle, TitleBar } from "./title-bar.tsx";
 import "./transcript.module.css";
@@ -76,4 +77,15 @@ const replacements = (look: Look) => [
 ];
 
 const railSections = (look: Look): readonly CodingRailSection[] =>
-	look.sidebar ? [{ slot: "header", part: gdUiPlugin.id("top"), order: 0, component: RailTop }] : [];
+	look.sidebar
+		? [
+				{ slot: "header", part: gdUiPlugin.id("top"), order: 0, component: RailTop },
+				// Around Pi Roam's own Pinned (10) and before its Places (50), whose tree the list stands in for.
+				...(look.activity
+					? ([
+							{ slot: "body", part: gdUiPlugin.id("need-you"), order: 5, component: NeedYou },
+							{ slot: "body", part: gdUiPlugin.id("sessions"), order: 49, component: SessionList },
+						] as const)
+					: []),
+			]
+		: [];

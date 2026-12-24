@@ -60,3 +60,30 @@ it("reads the look and turns pieces on and off", async () => {
 	assert.deepEqual(after, changed);
 	assert.match(refusal, /at least one piece/);
 });
+
+it("snoozes a session, lists it and wakes it", async () => {
+	const { until, listed, woken, refusal } = await script<{
+		until: string;
+		listed: { sessions: { session: string; until: string; ended: boolean }[] };
+		woken: { sessions: unknown[] };
+		refusal: string;
+	}>(`
+		const look = tools.gdezan.gd_ui.look;
+		const { until } = await look.snooze({ session: "s1", minutes: 90 });
+		await look.snooze({ session: "s2", until: "2100-01-01T09:00:00Z" });
+		const listed = await look.snoozed({});
+		await look.wake({ session: "s1" });
+		await look.wake({ session: "s2" });
+		const woken = await look.snoozed({});
+		const refusal = await look.snooze({ session: "s1", until: "2001-01-01T09:00:00Z" }).then(() => "none", String);
+		return { until, listed, woken, refusal };
+	`);
+	const minutes = (Date.parse(until) - Date.now()) / 60_000;
+	assert.ok(minutes > 88 && minutes <= 90, until);
+	assert.deepEqual(listed.sessions, [
+		{ session: "s1", until, ended: false },
+		{ session: "s2", until: "2100-01-01T09:00:00.000Z", ended: false },
+	]);
+	assert.deepEqual(woken.sessions, []);
+	assert.match(refusal, /future/);
+});

@@ -1,6 +1,7 @@
-import { bool, defineFacet, map } from "@earendil-works/pi-roam/v1";
+import { hostname } from "node:os";
+import { bool, defineFacet, type EpochMs, invalid, map } from "@earendil-works/pi-roam/v1";
 import { serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { GdUiKind, RecentSessions } from "./contract.ts";
+import { GdUiKind, RecentSessions, Snooze } from "./contract.ts";
 import { lookOf } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
 
@@ -13,15 +14,36 @@ const Stored = gdUiPlugin.thingValue(GdUiKind, "chosen", {
 	migrate: (old) => old as Record<string, boolean>,
 });
 
+const Snoozes = gdUiPlugin.thingValue(GdUiKind, "snoozes", { version: 1, schema: map(Snooze), empty: {} });
+
+/** How long an ended snooze nobody looked at is kept: its session may be gone. */
+const KEPT_MS = 30 * 86_400_000;
+
 export default defineFacet((host) => {
 	serveSelections(host, [RecentSessions]);
 	thingServer(host, GdUiKind, {
-		values: [Stored],
+		values: [Stored, Snoozes],
 		implement: ({ thing, self }) => {
 			const stored = Stored.at(self, thing);
+			const snoozes = Snoozes.at(self, thing);
 			return {
 				look: () => self.derive([stored.value], ([chosen]) => lookOf(chosen)),
+				snoozes: () => snoozes.value,
+				host: () => self.derive([], () => hostname().toLowerCase()),
 				change: (change, ctx) => stored.update((now) => ({ ...now, ...change }), ctx),
+				snooze: ({ session, until }, ctx) => {
+					const at = Date.now() as EpochMs;
+					if (until <= at) throw invalid("args", "gd-ui: a snooze ends in the future");
+					return snoozes.update(
+						(now) => ({
+							...Object.fromEntries(Object.entries(now).filter(([, each]) => each.until > at - KEPT_MS)),
+							[session]: { until, at },
+						}),
+						ctx,
+					);
+				},
+				wake: ({ session }, ctx) =>
+					snoozes.update((now) => Object.fromEntries(Object.entries(now).filter(([id]) => id !== session)), ctx),
 			};
 		},
 	});

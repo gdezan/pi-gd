@@ -1,0 +1,113 @@
+import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { createPortal, ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useConversationLocation, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
+import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useCheckoutWords } from "./machine-words.tsx";
+import { messages } from "./messages.ts";
+import { checkouts, checkoutsAt, keyOf, machines } from "./session-feeds.tsx";
+import styles from "./session-list.module.css";
+import { useSessionPlace } from "./session-name.tsx";
+
+const NOTHING = [] as const;
+
+/** Where a session works, and the other copies of its project it can go on in: its conversation moves, no file does. */
+function useElsewhere(session: SessionId) {
+	const place = useSessionPlace(session);
+	const where = useConversationLocation(session, undefined);
+	const at = where.kind === "ready" ? (where.chosen ?? undefined) : undefined;
+	const copies = checkoutsAt.use().get(place ?? "") ?? NOTHING;
+	const seen = machines.use();
+	const agent = useSessionAgent(session, NOTHING);
+	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
+	const action = useAction(configure);
+	const others =
+		at === undefined || configure === undefined
+			? []
+			: copies.flatMap((copy) => {
+					const machine = seen.get(copy.machine);
+					if (machine === undefined || machine.off || copy.machine === at.machine) return [];
+					const go = () => void action.run((ctx) => configure.moveLocation({ location: copy }, ctx));
+					return [{ at: copy, name: machine.name, go }];
+				});
+	return { at, machine: seen.get(at?.machine ?? ""), others, error: action.error };
+}
+
+export function ContinueOn({ session }: { readonly session: SessionId }) {
+	const { t } = useMessages(messages);
+	const words = useCheckoutWords();
+	const known = checkouts.use();
+	const { others, error } = useElsewhere(session);
+	if (others.length === 0) return null;
+	return (
+		<div className={styles.elsewhere}>
+			{others.map(({ at, name, go }) => {
+				const checkout = known.get(keyOf(at));
+				return (
+					<button
+						className={styles.go}
+						data-gd-continue-on={at.machine}
+						key={keyOf(at)}
+						onClick={go}
+						type="button"
+					>
+						{t("continueOn", name)}
+						<span className={styles.copyState}>{checkout === undefined ? at.folder : words(checkout)}</span>
+					</button>
+				);
+			})}
+			<span className={styles.copyState}>{t("filesStay")}</span>
+			<ErrorLine text={error} />
+		</div>
+	);
+}
+
+/** Over the message box while the session's machine can't be reached: what stays there, and where to go on. */
+export function OfflineNotice({ where: { session } }: Pick<ComposerButtonProps, "where">) {
+	return session === undefined ? null : <InSession session={session} />;
+}
+
+function InSession({ session }: { readonly session: SessionId }) {
+	const { at, machine, others, error } = useElsewhere(session);
+	const { t } = useMessages(messages);
+	const off = machine?.off === true;
+	const probe = useRef<HTMLSpanElement>(null);
+	const [dock, setDock] = useState<HTMLElement>();
+	// Pi Roam has no slot over the message box: the notice goes where the box itself is placed.
+	useLayoutEffect(() => {
+		const foot = probe.current?.closest("[data-main-foot]");
+		let composer = foot?.querySelector("[data-composer]");
+		if (!off || !foot || !composer) return;
+		while (composer.parentElement !== foot) composer = composer.parentElement as Element;
+		const made = document.createElement("div");
+		foot.insertBefore(made, composer);
+		setDock(made);
+		return () => {
+			made.remove();
+			setDock(undefined);
+		};
+	}, [off]);
+	const changed = checkouts.use().get(at === undefined ? "" : keyOf(at))?.files.length ?? 0;
+	return (
+		<>
+			<span hidden ref={probe} />
+			{dock === undefined || !off
+				? null
+				: createPortal(
+						<output className={styles.offline} data-gd-offline="">
+							<span>
+								{t("isOffline", machine.name)}
+								{changed === 0 ? "" : ` ${t("offlineFiles", changed)}`}
+							</span>
+							{others.map(({ at: copy, name, go }) => (
+								<button className={styles.act} key={keyOf(copy)} onClick={go} type="button">
+									{t("continueOn", name)}
+								</button>
+							))}
+							<ErrorLine text={error} />
+						</output>,
+						dock,
+					)}
+		</>
+	);
+}

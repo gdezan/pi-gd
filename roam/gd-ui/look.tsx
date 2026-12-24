@@ -3,9 +3,22 @@
 import { idOf, PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
 import { useMessages, useThing, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
-import { GdUiKind } from "./contract.ts";
+import { cell } from "./cell.ts";
+import { GdUiKind, type Snooze } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { type Look, lookOf, PIECE_NAMES, type Piece, shows } from "./pieces.ts";
+
+type Edit = HeldThing["can"]["edit"];
+type HeldThing = Extract<ReturnType<typeof useThing<typeof GdUiKind, typeof LOOK>>, { kind: "ready" }>["held"];
+
+/** The snoozed sessions, and the calls that change them where the person may. */
+export const snoozing = cell<{ readonly snoozes: Readonly<Record<string, Snooze>>; readonly edit: Edit }>({
+	snoozes: {},
+	edit: undefined,
+});
+
+/** The name of the computer Pi runs on, which Pi Roam calls "This device". */
+export const hostName = cell<string | undefined>(undefined);
 
 const REMEMBERED = "gdezan.gd-ui.look";
 
@@ -49,7 +62,7 @@ function mark(): void {
 if (typeof document !== "undefined") mark();
 
 const INFO = ["info"] as const;
-const LOOK = ["look"] as const;
+const LOOK = ["look", "snoozes", "host"] as const;
 
 /** Follows the settings for the page's life. */
 export function FollowLook() {
@@ -60,13 +73,21 @@ export function FollowLook() {
 	const row = listed.kind === "ready" ? listed.rows[0] : undefined;
 	const thing = at === undefined || row === undefined ? undefined : idOf(GdUiKind, row);
 	const hold = useThing(GdUiKind, at ?? PI_WORKSPACE, thing, LOOK);
-	const next = hold.kind === "ready" ? hold.held.data.look : undefined;
+	const held = hold.kind === "ready" ? hold.held : undefined;
+	const next = held?.data.look;
+	const snoozes = held?.data.snoozes;
+	const edit = held?.can.edit;
+	const host = held?.data.host;
 	const workedFor = JSON.stringify(`${t("workedFor")} `);
 	useLayoutEffect(() => {
 		if (next === undefined) return;
 		setLook(next);
 		mark();
 	}, [next]);
+	useLayoutEffect(() => {
+		snoozing.set({ snoozes: snoozes ?? {}, edit });
+	}, [snoozes, edit]);
+	useLayoutEffect(() => hostName.set(host), [host]);
 	useEffect(() => {
 		const root = document.documentElement;
 		mark();

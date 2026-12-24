@@ -16,6 +16,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useOpenCommandMenu } from "@earendil-works/pi-roam/v1/web/commands";
 import { PlacePage, SessionLocation, usePlaceActs } from "@earendil-works/pi-roam/v1/web/sessions";
+import { ContinueOn } from "./continue-on.tsx";
 import { messages } from "./messages.ts";
 import { useSessionName } from "./session-name.tsx";
 import styles from "./view-tabs.module.css";
@@ -60,6 +61,7 @@ export function SessionTitle({
 											{t("where")}
 										</Popover.Title>
 										<SessionLocation session={session} />
+										<ContinueOn session={session} />
 										{branch === undefined || branch === "" ? null : (
 											<span className={styles.branch} title={t("branch")}>
 												<CallSplitIcon />

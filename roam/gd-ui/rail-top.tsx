@@ -17,9 +17,7 @@ import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import styles from "./rail.module.css";
 import { Collapse, HomeMark, RailButton } from "./rail-controls.tsx";
-
-/** The coding app's own address of its start screen, before the place a new session starts at. */
-const START = "~new";
+import { START } from "./session-acts.ts";
 
 /** The sidebar's head: home, search and collapse, then New session. A phone's drawer keeps its own. */
 export function RailTop({ model }: { readonly model: RailModel }) {

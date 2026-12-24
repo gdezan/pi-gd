@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Sessions by activity: what needs you first, quiet sessions folded, a sign and two lines for each session with its
+  machine. Snooze and archive from the row, with Undo. Agents get `snoozed`, `snooze` and `wake`.
+- For a project on several machines: its branch, the files two copies both changed, new sessions on a chosen machine, and
+  going on elsewhere while one is offline.
 - Ctrl+K opens a compact command menu: recent sessions first, commands in groups, one search over both. Two switches:
   Compact command menu, and Recent sessions first.
 - The session header shows what other plugins add to one (`SessionParts`), such as Commits' button.

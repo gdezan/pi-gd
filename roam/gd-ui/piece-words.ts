@@ -13,6 +13,10 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 	newMenu: ["More to make", "A ⋯ beside New session, for a project or a thing."],
 	archive: ["Archive", "What you archived, at the end of the list."],
 	things: ["Things", "The layers button, and the things it lists under each place."],
+	activity: [
+		"Sessions by activity",
+		"In each project, what needs you first and quiet sessions folded. Each row says its machine and time.",
+	],
 	header: ["Session name on its sheet", "The project and session name in place of the Chat tab."],
 	changes: ["Changes", "Lines added and removed, opening the diff."],
 	addView: ["Add a view", "The + for files, terminals and changes."],

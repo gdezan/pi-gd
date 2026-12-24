@@ -151,6 +151,7 @@ it("gives Pi Roam's own part back when its piece is turned off", { skip: BROWSER
 	await flip("archive");
 	await flip("box");
 	await flip("menu");
+	await flip("activity");
 	await shot("4-settings");
 
 	await page.open(new URL(settings).pathname + new URL(settings).search);
@@ -160,6 +161,11 @@ it("gives Pi Roam's own part back when its piece is turned off", { skip: BROWSER
 	await browser.wait(`document.querySelector("[data-composer-footer] [data-providers-model-trigger]") !== null`);
 	assert.equal(await visible("[data-composer-footer] [data-sessions-location]"), 1);
 	assert.equal(await visible("[data-gd-new]"), 1, "the other pieces stay");
+	assert.equal(await visible("[data-gd-sessions]"), 0);
+	assert.ok(
+		(await visible("[data-coding-places] [data-coding-item-of=session]")) > 0,
+		"the sessions are Pi Roam's own",
+	);
 	await press("k", 75, 2);
 	await browser.wait("document.querySelector('[data-command-menu] [role=option]') !== null");
 	assert.equal(await visible("[data-gd-menu]"), 0, "the command menu is Pi Roam's own");

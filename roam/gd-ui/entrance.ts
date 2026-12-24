@@ -23,9 +23,9 @@ export function PressWatch() {
 	return null;
 }
 
-const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
+export const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
 export const moves = () => shows(lookNow(), "motion");
-const stillness = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const stillness = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * Brings a sheet a press opened in from the side it opens on. Not the ones a session shows as it opens, and not one
