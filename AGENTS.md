@@ -4,8 +4,8 @@ Limit extension changes to local extension resources maintained in this project,
 `extensions/pi-gd-ui/`. These are our source files, not externally installed extension packages. See
 `package.json` and `manifest.json` for the resource declarations and external package list.
 
-Pi Roam plugins in `roam/` are ours too. They run in Pi Roam, not in the terminal, and must not be
-listed in `manifest.json` or `package.json`'s `pi.extensions`.
+Pi Roam plugins in `roam/plugins/` are ours too. They run in Pi Roam, not in the terminal, and must
+not be listed in `manifest.json` or `package.json`'s `pi.extensions`.
 
 Externally installed extension packages are outside this project's change scope, even when gdezan
 owns them. Installing or configuring a package here does not make its source a local resource.
@@ -26,10 +26,10 @@ in Pi's input area alone is not enough.
 
 # Building Pi Roam plugins
 
-Every plugin in `roam/` has agent parity: whatever a person can do or see in its UI, an agent can do
-or read with a tool. If a person can click a star to favorite a model, an agent has a tool that
-adds, removes and lists favorites. This applies to new plugins and to every control added to an
-existing one.
+Every plugin in `roam/plugins/` has agent parity: whatever a person can do or see in its UI, an
+agent can do or read with a tool. If a person can click a star to favorite a model, an agent has a
+tool that adds, removes and lists favorites. This applies to new plugins and to every control added
+to an existing one.
 
 - **T3 Code:** Many features here also exist in T3 Code, and its source is public:
   <https://github.com/pingdotgg/t3code>. Before you design or fix a feature, clone that repository
@@ -40,14 +40,14 @@ existing one.
   (`plugin.thing(...)`), with the ticks that let agents read and change it. Pi Roam preferences
   (`plugin.preference(...)`) refuse agents, so a feature stored there can never have a tool.
 - **One implementation:** The UI and the tool call the same method, so they cannot drift apart.
-- **Look:** Before you draw or restyle UI in any `roam/` plugin, read `roam/gd-ui/docs/look.md`: the
+- **Look:** Before you draw or restyle UI in any plugin, read `roam/plugins/gd-ui/docs/look.md`: the
   shared colors, the panel, the neutral main button, and affectUI as the reference for new shapes.
 - **Tools:** Declare them with `thingTools` in the plugin's `worker.ts`. Before you write one, read
   "I want an agent tool for my kind" and "I want to test an agent tool" in Pi Roam's recipes: doc
   `pi:recipes`, or `docs/recipes.md` in the installed `@earendil-works/pi-roam` package.
 - **Shared checkout:** Several sessions edit `roam/` at once. Deploy and format only the plugins you
-  changed, by name. Build a prototype in a folder of its own outside this repository, and delete only
-  that folder.
+  changed, by name. Build a prototype in a folder of its own outside this repository, and delete
+  only that folder.
 - **UI tests:** Open the shop of `roam/test/shop.ts`, a project as untidy as a real one, and call
   `assertButtonsReached` of `roam/test/pointer.ts` on every kind of row that has buttons.
 - **Done:** List every control and every value the UI shows, and match each one to a tool. Each tool

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import { BROWSER_SKIP, SHOTS } from "@earendil-works/pi-roam/v1/testing";
-import { assertButtonsReached, hover, press } from "../../test/pointer.ts";
-import { CERTIFICATES, EXPORT, GAPS, OUTAGES, openShop, QUESTION, type Shop, STORAGE } from "../../test/shop.ts";
+import { assertButtonsReached, hover, press } from "../../../test/pointer.ts";
+import { CERTIFICATES, EXPORT, GAPS, OUTAGES, openShop, QUESTION, type Shop, STORAGE } from "../../../test/shop.ts";
 
 let opens: Shop;
 afterEach(() => opens?.close());

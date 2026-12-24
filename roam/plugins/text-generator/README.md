@@ -60,5 +60,5 @@ The commands for every plugin are in the repo's `README.md`, under "Pi Roam plug
 `roam/`:
 
 ```sh
-npm test -- "text-generator/test/*.test.ts"
+npm test -- "plugins/text-generator/test/*.test.ts"
 ```

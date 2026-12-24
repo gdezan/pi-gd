@@ -4,9 +4,9 @@ import { join } from "node:path";
 import type { Context, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
-import { TestLogin } from "../../test/logins/contract.ts";
+import { TestLogin } from "../../../test/logins/contract.ts";
 
-export const TEST_LOGINS = join(import.meta.dirname, "../../test/logins");
+export const TEST_LOGINS = join(import.meta.dirname, "../../../test/logins");
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;

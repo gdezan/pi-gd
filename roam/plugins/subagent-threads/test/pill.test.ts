@@ -15,7 +15,7 @@ import {
 	TEST_MODEL_PROVIDER,
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
-import { assertButtonsReached } from "../../test/pointer.ts";
+import { assertButtonsReached } from "../../../test/pointer.ts";
 import { newSession, say } from "./world.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");

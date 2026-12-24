@@ -62,5 +62,5 @@ The commands for every plugin are in the repo's `README.md`, under "Pi Roam plug
 `roam/`:
 
 ```sh
-PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=<chrome> npm test -- "orchestrate/test/*.test.ts"
+PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=<chrome> npm test -- "plugins/orchestrate/test/*.test.ts"
 ```

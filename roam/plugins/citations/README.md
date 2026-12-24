@@ -41,7 +41,7 @@ answers. The agent can use the same words in its own replies.
 In `roam/`, set `CHROMIUM_BIN` to the Chrome or Chromium executable, then run:
 
 ```sh
-PI_ROAM_BROWSER_TESTS=1 PI_ROAM_SHOTS=/tmp/pi-roam-shots/ npm test -- "citations/test/*.test.ts"
+PI_ROAM_BROWSER_TESTS=1 PI_ROAM_SHOTS=/tmp/pi-roam-shots/ npm test -- "plugins/citations/test/*.test.ts"
 ```
 
 The browser tests open the shop with gd-ui and a scripted model. The worker test checks the model input and calls

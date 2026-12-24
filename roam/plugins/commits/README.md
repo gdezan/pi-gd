@@ -88,7 +88,7 @@ The commands for every plugin are in the repo's `README.md`, under "Pi Roam plug
 `roam/`:
 
 ```sh
-npm test -- "commits/test/*.test.ts"
+npm test -- "plugins/commits/test/*.test.ts"
 ```
 
 The look follows gd-ui's panels and affectUI's [Commit Trail](https://www.affectui.com/components/commit-trail) and

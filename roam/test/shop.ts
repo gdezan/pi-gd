@@ -64,7 +64,7 @@ export async function openShop(plugins: readonly string[]): Promise<Shop> {
 		{
 			plugins: [
 				...plugins,
-				join(import.meta.dirname, "..", "questions"),
+				join(import.meta.dirname, "..", "plugins", "questions"),
 				join(import.meta.dirname, "desk"),
 				TEST_MODEL_PROVIDER,
 			],

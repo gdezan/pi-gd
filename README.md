@@ -135,27 +135,27 @@ suggestion request.
 Plugins for Pi Roam, the desktop and web app, live in [`roam/`](roam). `setup.mjs` does not touch
 them.
 
-| Plugin                                                | What it does                                                                                                 |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| [`text-generator`](roam/text-generator/README.md)     | Session naming and next-prompt ghost text, the Pi Roam counterpart of `autoname` and `next-prompt`           |
-| [`favorite-models`](roam/favorite-models/README.md)   | Stars in the model picker, which lists only your favorites until you search                                  |
-| [`gd-ui`](roam/gd-ui/README.md)                       | A calmer look for Coding in pieces you turn on and off: sheets, sidebar, header, message box                 |
-| [`provider-usage`](roam/provider-usage/README.md)     | How much you have used of your providers' limits, beside Inbox in `gd-ui`'s sidebar                          |
-| [`questions`](roam/questions/README.md)               | The agent's questions in a card above the message box: options, several picks, previews                      |
-| [`citations`](roam/citations/README.md)               | Select text or code in an agent's answer and add a quote with an optional comment to your reply              |
-| [`commits`](roam/commits/README.md)                   | Commit, push and open a pull request, as one commit or split, in the text generator's words                  |
-| [`subagent-threads`](roam/subagent-threads/README.md) | Each subagent as one line in the transcript, and a pill above the message box with who works, asks or failed |
-| [`orchestrate`](roam/orchestrate/README.md)           | A mode in which the agent briefs subagents by role, each role on a model you choose                          |
+| Plugin                                                        | What it does                                                                                                 |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [`text-generator`](roam/plugins/text-generator/README.md)     | Session naming and next-prompt ghost text, the Pi Roam counterpart of `autoname` and `next-prompt`           |
+| [`favorite-models`](roam/plugins/favorite-models/README.md)   | Stars in the model picker, which lists only your favorites until you search                                  |
+| [`gd-ui`](roam/plugins/gd-ui/README.md)                       | A calmer look for Coding in pieces you turn on and off: sheets, sidebar, header, message box                 |
+| [`provider-usage`](roam/plugins/provider-usage/README.md)     | How much you have used of your providers' limits, beside Inbox in `gd-ui`'s sidebar                          |
+| [`questions`](roam/plugins/questions/README.md)               | The agent's questions in a card above the message box: options, several picks, previews                      |
+| [`citations`](roam/plugins/citations/README.md)               | Select text or code in an agent's answer and add a quote with an optional comment to your reply              |
+| [`commits`](roam/plugins/commits/README.md)                   | Commit, push and open a pull request, as one commit or split, in the text generator's words                  |
+| [`subagent-threads`](roam/plugins/subagent-threads/README.md) | Each subagent as one line in the transcript, and a pill above the message box with who works, asks or failed |
+| [`orchestrate`](roam/plugins/orchestrate/README.md)           | A mode in which the agent briefs subagents by role, each role on a model you choose                          |
 
 The plugins share one `package.json`, lockfile, TypeScript and Biome setup, all in `roam/`. Every
-folder there with a `plugin.json` is a plugin, so a new one needs no setup of its own. Run these in
-`roam/`:
+folder in `roam/plugins/` with a `plugin.json` is a plugin, so a new one needs no setup of its own.
+Run these in `roam/`:
 
 ```sh
 npm install --ignore-scripts   # Also installs the Node 26 that Pi Roam needs, for these scripts only
-npm run format -- <plugin>     # Only yours: another session may be at work on the others
+npm run format -- plugins/<plugin>  # Only yours: another session may be at work on the others
 npm run check
-npm test                       # Every plugin; add -- "<plugin>/test/*.test.ts" for one
+npm test                       # Every plugin; add -- "plugins/<plugin>/test/*.test.ts" for one
 npm run deploy -- <plugin>...  # Copy the named ones to ~/.config/pi/plugins, then press Apply on Pi's Plugins page
 ```
 

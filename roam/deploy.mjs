@@ -7,8 +7,9 @@ import { cp, mkdir, readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
-const isPlugin = (name) => existsSync(join(import.meta.dirname, name, "plugin.json"));
-const known = (await readdir(import.meta.dirname)).filter(isPlugin);
+const source = join(import.meta.dirname, "plugins");
+const isPlugin = (name) => existsSync(join(source, name, "plugin.json"));
+const known = (await readdir(source)).filter(isPlugin);
 const named = process.argv.slice(2);
 const unknown = named.filter((name) => !known.includes(name));
 if (named.length === 0 || unknown.length > 0) {
@@ -22,7 +23,7 @@ await mkdir(plugins, { recursive: true });
 for (const name of named) {
 	const target = join(plugins, name);
 	await rm(target, { recursive: true, force: true });
-	await cp(join(import.meta.dirname, name), target, {
+	await cp(join(source, name), target, {
 		recursive: true,
 		filter: (path) => basename(path) !== "test",
 	});

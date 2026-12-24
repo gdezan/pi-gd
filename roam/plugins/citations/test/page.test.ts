@@ -17,8 +17,8 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
-import { assertButtonsReached } from "../../test/pointer.ts";
-import { openShop, type Shop } from "../../test/shop.ts";
+import { assertButtonsReached } from "../../../test/pointer.ts";
+import { openShop, type Shop } from "../../../test/shop.ts";
 
 const BOX = "[data-composer] [data-message]";
 const SEND = "[data-composer-send]";
