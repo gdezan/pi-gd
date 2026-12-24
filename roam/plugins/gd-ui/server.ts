@@ -2,8 +2,10 @@ import { hostname } from "node:os";
 import { bool, defineFacet, type EpochMs, invalid, map } from "@earendil-works/pi-roam/v1";
 import { serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { GdUiKind, PinnedSessions, RecentSessions, Snooze } from "./contract.ts";
+import { favoriteModelsServer } from "./favorite-models/server.ts";
 import { lookOf } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
+import { providerUsageServer } from "./provider-usage/server.ts";
 
 /** The switches turned by hand, by piece. A map, as the pieces come and go without another version. */
 const Stored = gdUiPlugin.thingValue(GdUiKind, "chosen", {
@@ -21,6 +23,8 @@ const KEPT_MS = 30 * 86_400_000;
 
 export default defineFacet((host) => {
 	serveSelections(host, [RecentSessions, PinnedSessions]);
+	favoriteModelsServer(host);
+	providerUsageServer(host);
 	thingServer(host, GdUiKind, {
 		values: [Stored, Snoozes],
 		implement: ({ thing, self }) => {

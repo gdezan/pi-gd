@@ -1,9 +1,0 @@
-{
-	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "gdezan.citations",
-	"version": "0.1.0",
-	"title": "Citations",
-	"description": "Select a passage in an agent’s answer and add a quote with an optional comment to your reply.",
-	"icon": "chat_bubble",
-	"requires": ["pi.transcript", "pi.mentions"]
-}

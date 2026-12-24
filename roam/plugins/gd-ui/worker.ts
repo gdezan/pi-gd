@@ -25,8 +25,11 @@ import {
 	type SessionObjects,
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { citationsWorker } from "./citations/worker.ts";
 import { GdUiKind, LookChange, LookValue } from "./contract.ts";
+import { favoriteModelsWorker } from "./favorite-models/worker.ts";
 import { PIECES_FOR_AGENTS } from "./piece-words.ts";
+import { providerUsageWorker } from "./provider-usage/worker.ts";
 
 type Here = SessionObjects["here"];
 
@@ -36,6 +39,9 @@ export default defineFacet((_host, self) => {
 			"gd-ui, the look of Pi Roam's Coding app: read and turn on or off each of its pieces, and snooze sessions in its sidebar.",
 		tools: ({ here }) => [config(here), configure(here), snoozed(here), snooze(here), wake(here)],
 	});
+	favoriteModelsWorker(self);
+	providerUsageWorker(self);
+	citationsWorker(self);
 });
 
 function config(here: Here) {

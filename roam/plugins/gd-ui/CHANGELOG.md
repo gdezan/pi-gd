@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Took over the Favorite models, Provider usage and Citations plugins, each with its own switch: Favorite models,
+  Provider usage and Comment on a selection. Saved favorites, sent citations and the agent tools stay as they were.
+  Deploying gd-ui removes the three old plugin folders.
 - A working session's row says how many of its subagents work.
 - A place beside the model for another plugin's button (`data-gd-beside-model`), which Orchestrate uses.
 - Archive stands at the bottom of the sidebar, above its foot, and opens upwards.

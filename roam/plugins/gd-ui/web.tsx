@@ -8,17 +8,22 @@ import {
 	RailFootView,
 } from "@earendil-works/pi-roam/v1/web/coding";
 import { PaneTab, PaneTabBar } from "@earendil-works/pi-roam/v1/web/layout";
+import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
 import { ComposerFooterView, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { citationsWeb } from "./citations/web.tsx";
 import { CommandMenuHold } from "./command-menu.tsx";
 import "./composer.module.css";
 import { ComposerFooter, ComposerTray } from "./composer-row.tsx";
 import { GdUiKind } from "./contract.ts";
 import { PressWatch } from "./entrance.ts";
+import { ModelPickerView } from "./favorite-models/model-picker.tsx";
+import { favoriteModelsWeb } from "./favorite-models/web.tsx";
 import "./ground.module.css";
 import { FollowLook, lookNow, watchLook } from "./look.tsx";
 import { messages } from "./messages.ts";
 import type { Look } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
+import { providerUsageWeb } from "./provider-usage/web.tsx";
 import "./rail.module.css";
 import { RailFoot } from "./rail-foot.tsx";
 import { RailTop } from "./rail-top.tsx";
@@ -41,6 +46,9 @@ export default defineFacet((host, self) => {
 	pageHold(self, FollowLook);
 	pageHold(self, CommandMenuHold);
 	self.contribute(Translations, messages.translations);
+	favoriteModelsWeb(host, self);
+	providerUsageWeb(host, self);
+	citationsWeb(host, self);
 
 	// A part whose piece is off isn't contributed, so Pi Roam draws its own.
 	contribute(host, gdUiPlugin.id("parts"), (parts) => {
@@ -74,6 +82,7 @@ const replacements = (look: Look) => [
 			]
 		: []),
 	...(look.box ? [componentOf(ComposerFooterView, ComposerFooter, { replaces: true })] : []),
+	...(look.favorites ? [componentOf(ModelPicker, ModelPickerView, { replaces: true })] : []),
 ];
 
 const railSections = (look: Look): readonly CodingRailSection[] =>

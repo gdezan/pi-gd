@@ -31,6 +31,9 @@ agent can do or read with a tool. If a person can click a star to favorite a mod
 tool that adds, removes and lists favorites. This applies to new plugins and to every control added
 to an existing one.
 
+A feature that only changes how Pi looks is a piece of `gd-ui`, not a plugin of its own. A merged
+feature keeps the plugin name its data was saved under.
+
 - **T3 Code:** Many features here also exist in T3 Code, and its source is public:
   <https://github.com/pingdotgg/t3code>. Before you design or fix a feature, clone that repository
   and search it for the feature. When T3 Code has it, port it: the same behavior, prompts and edge

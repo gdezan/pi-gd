@@ -47,7 +47,7 @@ afterEach(() => page?.close(context));
 
 async function opened(viewport: Viewport, colorScheme: "dark" | "light") {
 	const place = viewport === PHONE ? "" : "[data-gd-beside-model] ";
-	const plugins = [PLUGIN, ...["gd-ui", "subagent-threads", "favorite-models"].map(beside), TEST_MODEL_PROVIDER];
+	const plugins = [PLUGIN, ...["gd-ui", "subagent-threads"].map(beside), TEST_MODEL_PROVIDER];
 	page = await openPage({ plugins, as: owner, viewport, colorScheme }, context);
 	const { server, as } = page;
 	const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);

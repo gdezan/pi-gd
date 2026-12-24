@@ -18,9 +18,13 @@ if (named.length === 0 || unknown.length > 0) {
 	process.exit(1);
 }
 
+// What a plugin took over: with a deployed copy of one left beside it, Pi refuses the plugin ("served twice").
+const RETIRED = { "gd-ui": ["citations", "favorite-models", "provider-usage"] };
+
 const plugins = join(homedir(), ".config", "pi", "plugins");
 await mkdir(plugins, { recursive: true });
 for (const name of named) {
+	for (const old of RETIRED[name] ?? []) await rm(join(plugins, old), { recursive: true, force: true });
 	const target = join(plugins, name);
 	await rm(target, { recursive: true, force: true });
 	await cp(join(source, name), target, {

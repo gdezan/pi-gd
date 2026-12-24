@@ -25,15 +25,19 @@ A calmer look for Pi Roam's Coding app on a desktop, made of pieces you turn on 
 - **Quieter conversation**: "Worked for 1m 36s" for a finished run, its steps unfolding under it.
 - **Command menu**: Ctrl+K opens a compact panel with the sessions you last worked in, then the commands in groups.
   Typing searches sessions, projects and commands together.
+- **[Favorite models](docs/favorite-models.md)**: the model picker lists your starred models until you search.
+- **[Provider usage](docs/provider-usage.md)**: how much you have used of your providers' limits, beside Inbox.
+- **[Comments on answers](docs/citations.md)**: select text in an agent's answer to quote it in your reply.
 
-A phone keeps Pi Roam's own layout.
+A phone keeps Pi Roam's own layout. Favorite models, provider usage and comments work there too.
 
 ## Settings
 
 Settings → gd-ui has a switch for every piece, and for what the design leaves out of Pi Roam: the ⋯ beside New session,
 Archive, the things switch, the provider's name, the folder and share icons, the tour, message times and "Start of
 conversation". A piece turned off is not contributed at all, so Pi Roam draws its own. With all of them off, Pi Roam looks
-as it does without the plugin. There is one set for the whole Pi, and open pages follow at once.
+as it does without the plugin, apart from citations already sent, which still show and open. There is one set for the
+whole Pi, and open pages follow at once.
 
 What the design leaves out stays in reach: Ctrl+K has New project, Restore and the things; a new session's "Work…" menu
 makes a project too.
@@ -60,7 +64,17 @@ In a session's scripts, under `gdezan__gd_ui__look__`:
 | `snooze` | Snoozes a session, for some minutes or until a time |
 | `wake` | Ends a snooze |
 
-Every session's agents may change them. What a session needs is in Pi Roam's own tools:
+Favorite models, provider usage and citations have their own tools, listed in their docs above:
+
+| Tools | What a person does instead |
+| --- | --- |
+| `gdezan__favorite_models__favorites__` `list`, `add`, `remove` | Reads and stars models in the picker |
+| `gdezan__provider_usage__usage__` `limits`, `refresh` | Reads the usage card, and presses Check again |
+| `gdezan__citations__sent__` `read` | Reads a sent citation |
+
+All of these stay whatever the switches say, as `snooze` does: a switch only changes what people see.
+
+Every session's agents may use them. What a session needs is in Pi Roam's own tools:
 `pi__things__workspace__workspaces` says which are working or failed, `pi__things__workspace__requests` what they ask, and
 `pi__things__workspace__archive` archives one. The other controls are ones Pi Roam already has, with its own tools: a session's
 name, model, thinking level, machine, folder and archiving (`pi__sessions__session`). The command menu lists sessions, which
@@ -69,6 +83,9 @@ the session's folder.
 
 ## Limits
 
+- Settings still lists **Favorite models** and **Provider usage** as rows of their own: Pi Roam can't remove them, so
+  each says that its switch is in gd-ui.
+- Provider usage shows in the sidebar's foot, so it needs the Sidebar piece.
 - Snoozes are the whole Pi's, not one person's: Pi Roam keeps personal marks out of agents' reach. Snooze for yourself
   only where you are the only one in a Pi.
 - Continuing on another machine moves the conversation. Changed files stay where they are until you push them.
@@ -100,5 +117,5 @@ The commands for every plugin are in the repo's `README.md`, under "Pi Roam plug
 `roam/`:
 
 ```sh
-npm test -- "plugins/gd-ui/test/*.test.ts"
+npm test -- "plugins/gd-ui/**/*.test.ts"
 ```

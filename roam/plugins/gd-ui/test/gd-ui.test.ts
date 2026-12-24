@@ -16,17 +16,17 @@ import {
 	testModelProvider,
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
-import { PIECE_NAMES } from "../pieces.ts";
+import { PIECE_NAMES, type Piece } from "../pieces.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
 const START = "[data-coding-start-composer] [role=textbox]";
 const SHEETS = "[data-pane-group]";
 
 let page: OpenedPage;
-async function opened(viewport: Viewport, colorScheme: "light" | "dark"): Promise<void> {
+async function opened(viewport: Viewport, colorScheme: "light" | "dark", script?: readonly string[]): Promise<void> {
 	page = await openPage({ plugins: [PLUGIN, TEST_MODEL_PROVIDER], as: owner, viewport, colorScheme }, context);
 	const pi = await page.server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
-	await testModelProvider(page.server, { workspace: pi, by: page.as, name: "Faux" }, context);
+	await testModelProvider(page.server, { workspace: pi, by: page.as, name: "Faux", script }, context);
 	await page.open("/?app=pi.coding.app");
 }
 afterEach(() => page?.close(context));
@@ -45,6 +45,23 @@ async function started(message: string): Promise<void> {
 	await page.browser.type(START, message);
 	await page.browser.click("[data-composer-send]");
 	await page.browser.wait(`document.querySelector('[data-transcript]') !== null`);
+}
+
+async function openSettings(): Promise<void> {
+	const { browser } = page;
+	const pi = await page.server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+	await page.open(`/w/${pi}/settings`);
+	const row = `[...document.querySelectorAll("[data-things-row]")].find((each) => each.textContent.includes("gd-ui"))`;
+	await browser.wait(`${row} !== undefined`);
+	await browser.click(`[data-things-row="${await browser.evaluate<string>(`${row}.dataset.thingsRow`)}"]`);
+	await browser.wait(`document.querySelectorAll("[data-gd-switch]").length === ${PIECE_NAMES.length}`);
+}
+async function flip(...pieces: readonly Piece[]): Promise<void> {
+	for (const piece of pieces) {
+		const before = await page.browser.evaluate<string>("document.documentElement.dataset.gdUi");
+		await page.browser.click(`[data-gd-switch="${piece}"]`);
+		await page.browser.wait(`document.documentElement.dataset.gdUi !== ${JSON.stringify(before)}`);
+	}
 }
 
 it("draws the design, with every control still in reach", { skip: BROWSER_SKIP }, async () => {
@@ -137,21 +154,8 @@ it("gives Pi Roam's own part back when its piece is turned off", { skip: BROWSER
 	await browser.wait("document.querySelector('[data-gd-new]') !== null");
 	const settings = await browser.evaluate<string>("location.href");
 
-	const pi = await page.server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
-	await page.open(`/w/${pi}/settings`);
-	const row = `[...document.querySelectorAll("[data-things-row]")].find((each) => each.textContent.includes("gd-ui"))`;
-	await browser.wait(`${row} !== undefined`);
-	await browser.click(`[data-things-row="${await browser.evaluate<string>(`${row}.dataset.thingsRow`)}"]`);
-	await browser.wait(`document.querySelectorAll("[data-gd-switch]").length === ${PIECE_NAMES.length}`);
-	const flip = async (piece: string) => {
-		const before = await browser.evaluate<string>("document.documentElement.dataset.gdUi");
-		await browser.click(`[data-gd-switch="${piece}"]`);
-		await browser.wait(`document.documentElement.dataset.gdUi !== ${JSON.stringify(before)}`);
-	};
-	await flip("archive");
-	await flip("box");
-	await flip("menu");
-	await flip("activity");
+	await openSettings();
+	await flip("archive", "box", "menu", "activity");
 	await shot("4-settings");
 
 	await page.open(new URL(settings).pathname + new URL(settings).search);
@@ -174,6 +178,98 @@ it("gives Pi Roam's own part back when its piece is turned off", { skip: BROWSER
 	await press("k", 75, 2);
 	await browser.wait("document.querySelector('[data-command-menu] [role=option]') !== null");
 	assert.equal(await visible("[data-gd-menu]"), 0, "the command menu is Pi Roam's own");
+	assert.deepEqual(browser.errors, []);
+});
+
+it("turns favorites, usage and comments off and on, and keeps sent citations", { skip: BROWSER_SKIP }, async () => {
+	await opened(DESKTOP, "dark", ["Buffer readings locally.", "I will."]);
+	const { browser } = page;
+	const answer = "[data-transcript-answer=final]:has([data-transcript-answer-foot]) [data-transcript-markdown]";
+	const action = "[data-cite-action]";
+	const editor = "[data-cite-editor] textarea";
+	const sent = '[data-cite-chip="transcript"]';
+	const usage = "[data-coding-rail-foot] [data-provider-usage]";
+	const stars = "[data-providers-models] [data-favorite-star]";
+	const there = (selector: string) => browser.wait(`document.querySelector(${JSON.stringify(selector)}) !== null`);
+	const gone = (selector: string) => browser.wait(`document.querySelector(${JSON.stringify(selector)}) === null`);
+	const selectAnswer = () =>
+		browser.evaluate(`{
+			const range = document.createRange();
+			range.selectNodeContents(document.querySelector('${answer}'));
+			getSelection().removeAllRanges();
+			getSelection().addRange(range);
+		}`);
+	const cite = async (comment: string) => {
+		await selectAnswer();
+		await browser.click(`${action} button`);
+		await browser.settled("[data-cite-editor]");
+		await browser.type(editor, comment);
+		await browser.enter();
+		await gone(editor);
+	};
+	const searchModels = async () => {
+		await browser.click("[data-composer] [data-providers-model-trigger]");
+		await browser.type("[data-providers-search]", "faux");
+		await there("[data-providers-models] [data-providers-model]");
+	};
+	const closeModels = async () => {
+		await browser.escape();
+		await gone("[data-providers-models]");
+	};
+
+	await there(START);
+	await started("Water the plants");
+	await there(answer);
+	const session = await browser.evaluate<string>("location.pathname + location.search");
+	await cite("Keep one day.");
+	await browser.click("[data-composer-send]");
+	await there(sent);
+	await there(usage);
+	await searchModels();
+	await there(stars);
+	await closeModels();
+	// Left in the draft, to be sent while comments are off.
+	await cite("Sent while off.");
+
+	await openSettings();
+	await flip("favorites", "usage", "cite");
+	await shot("7-switched-off");
+	await page.open(session);
+	await there("[data-coding-rail-foot] [data-coding-inbox-entry]");
+	await there(sent);
+	assert.equal(await visible(usage), 0);
+	await searchModels();
+	assert.equal(await visible(stars), 0, "the model picker is Pi Roam's own");
+	await closeModels();
+	await selectAnswer();
+	await browser.evaluate("new Promise((resolve) => setTimeout(resolve, 500))");
+	assert.equal(await visible(action), 0, "a selection offers no comment");
+	await browser.click(sent);
+	await browser.settled("[data-cite-preview]");
+	const preview = await browser.text("[data-cite-preview]");
+	assert.ok(preview.includes("Buffer readings locally.") && preview.includes("Keep one day."), preview);
+	await shot("8-sent-citation");
+	await browser.escape();
+	await gone("[data-cite-preview]");
+	await browser.click("[data-composer-send]");
+	await browser.wait(`document.querySelectorAll('${sent}').length === 2`);
+	// A sent chip is marked "!" when the agent didn't get its citation.
+	assert.equal(
+		await browser.evaluate(
+			`[...document.querySelectorAll('${sent}')].some((chip) => chip.textContent.endsWith("!"))`,
+		),
+		false,
+	);
+
+	await openSettings();
+	await flip("favorites", "usage", "cite");
+	await page.open(session);
+	await there(usage);
+	await searchModels();
+	await there(stars);
+	await closeModels();
+	await selectAnswer();
+	await there(action);
 	assert.deepEqual(browser.errors, []);
 });
 

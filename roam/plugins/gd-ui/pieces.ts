@@ -11,6 +11,7 @@ export const PIECES = {
 	search: { group: "sidebar", on: true, needs: "sidebar" },
 	account: { group: "sidebar", on: true, needs: "sidebar" },
 	inbox: { group: "sidebar", on: true, needs: "sidebar" },
+	usage: { group: "sidebar", on: true, needs: "sidebar" },
 	newMenu: { group: "sidebar", on: false, needs: "sidebar" },
 	archive: { group: "sidebar", on: false, needs: "sidebar" },
 	things: { group: "sidebar", on: false, needs: "sidebar" },
@@ -27,12 +28,14 @@ export const PIECES = {
 	folder: { group: "box", on: false, needs: "box" },
 	share: { group: "box", on: false, needs: "box" },
 	tour: { group: "box", on: false, needs: "box" },
+	favorites: { group: "box", on: true },
 
 	chat: { group: "chat", on: true },
 	worked: { group: "chat", on: true },
 	steps: { group: "chat", on: true },
 	times: { group: "chat", on: false, needs: "chat" },
 	start: { group: "chat", on: false, needs: "chat" },
+	cite: { group: "chat", on: true },
 
 	menu: { group: "menu", on: true },
 	recent: { group: "menu", on: true, needs: "menu" },
