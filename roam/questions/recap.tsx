@@ -16,7 +16,7 @@ export function Recap(props: Props) {
 	if (status !== "open") return <Settled {...props} status={status} />;
 	if (docked) return <span data-question-docked="" hidden />;
 	return canAnswer ? (
-		<Button className={styles.open} density="compact" onClick={openSheet}>
+		<Button className={styles.open} data-gd-solid="" density="compact" onClick={openSheet}>
 			{t("answer")}
 		</Button>
 	) : null;

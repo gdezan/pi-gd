@@ -83,6 +83,11 @@ the session's folder.
 - The context ring needs a browser with typed `attr()` (Chrome 133 or newer); others show Pi Roam's own small bar.
 - A profile is its person's own, so an agent has no way into the settings behind your name.
 
+## Look
+
+[`docs/look.md`](docs/look.md) says how UI in any of our plugins looks: the surfaces, the shared `--gd-` colors, the parts,
+and affectUI as the reference for new shapes.
+
 ## Work on it
 
 The commands for every plugin are in the repo's `README.md`, under "Pi Roam plugins". To run this plugin's tests alone, in

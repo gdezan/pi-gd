@@ -35,6 +35,8 @@ existing one.
   (`plugin.thing(...)`), with the ticks that let agents read and change it. Pi Roam preferences
   (`plugin.preference(...)`) refuse agents, so a feature stored there can never have a tool.
 - **One implementation:** The UI and the tool call the same method, so they cannot drift apart.
+- **Look:** Before you draw or restyle UI in any `roam/` plugin, read `roam/gd-ui/docs/look.md`: the
+  shared colors, the panel, the neutral main button, and affectUI as the reference for new shapes.
 - **Tools:** Declare them with `thingTools` in the plugin's `worker.ts`. Before you write one, read
   "I want an agent tool for my kind" and "I want to test an agent tool" in Pi Roam's recipes: doc
   `pi:recipes`, or `docs/recipes.md` in the installed `@earendil-works/pi-roam` package.

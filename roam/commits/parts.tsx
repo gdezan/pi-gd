@@ -134,6 +134,7 @@ export function ActionButton({
 			<Button
 				className={styles.actionMain}
 				data-commits-run=""
+				data-gd-solid=""
 				density="compact"
 				disabled={disabled}
 				iconStart={pending ? <Spinner /> : undefined}
@@ -150,6 +151,7 @@ export function ActionButton({
 								aria-label={t("more")}
 								className={styles.actionMore}
 								data-commits-more=""
+								data-gd-solid=""
 								density="compact"
 								disabled={pending || drafting}
 							/>

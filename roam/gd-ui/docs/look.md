@@ -1,0 +1,80 @@
+# Look
+
+How UI in our Pi Roam plugins looks, so a new card, dialog or menu belongs beside gd-ui's own. Elanor's defaults alone
+don't: its main button is teal, its dialogs are roomier, and its text is larger.
+
+## Surfaces
+
+| Surface | What it is | Background | Edge |
+| --- | --- | --- | --- |
+| Ground | Behind everything, and the sidebar | `--gd-ground` | none |
+| Sheet | A view of a session | Pi Roam's canvas | `--gd-line` |
+| Panel | What stands above a sheet: a dialog, card, menu or notice | `--gd-panel` | `--gd-line-strong`, `--gd-panel-shadow` |
+
+A panel has 14 px corners, a one-pixel edge, and a plain dim behind it when it is a dialog.
+
+## Colors
+
+`gd-ui/ground.module.css` defines every `--gd-` color once, for light and dark. Each needs Pi Roam's own color behind it,
+for a Pi without gd-ui:
+
+```css
+--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+```
+
+| For | gd-ui | Behind it: `--semantic-color-…` |
+| --- | --- | --- |
+| Text | `--gd-text` | `text-primary` |
+| Facts beside it: counts, times, hints | `--gd-text-quiet` | `text-secondary` |
+| A line inside a surface | `--gd-line` | `border-secondary` |
+| An edge or an outlined control | `--gd-line-strong` | `border-secondary` |
+| A panel | `--gd-panel` | `background-canvas` |
+| Hovered, on a panel | `--gd-panel-hover` | `background-fill-ghost-neutral-hover` |
+| Pressed, chosen, or a chip, on a panel | `--gd-panel-active` | `background-fill-ghost-neutral-active` |
+| Asks for care: a warning, a time that has come | `--gd-warm` | `icon-warning` |
+
+On the ground and on sheets, hovered and pressed are the two `background-fill-ghost-neutral-` colors themselves.
+
+When a color is missing here, add it to `ground.module.css` and to this table. Prefix a plugin's own custom properties
+with what they are for (`--kind-color`): Elanor registers short names such as `--tint` with a type of its own, and drops
+any other value.
+
+## Parts
+
+- **Main button:** one per panel, an Elanor `Button` with `data-gd-solid`. It is neutral, light on dark, as Send is.
+- **Other buttons:** no fill until hovered, or a `--gd-line-strong` outline when they stand alone.
+- **Color:** only for meaning, as a small tint: a kind of change, a warning, lines added and removed. Checks and chosen
+  rows are neutral.
+- **Text:** 13 px on 20 px lines, titles at weight 500, facts at 12 px in the quiet color with tabular numbers. Paths and
+  branch names are in the code font, a branch in a chip.
+- **Rows:** one line each, 32 to 36 px high. What a person needs only sometimes folds under its row.
+- **Controls:** 26 to 28 px high with 6 to 8 px corners; tags and chips 5 px.
+- **Motion:** 120 ms for a hover or a check, 200 ms to unfold, 220 to 240 ms to enter, on
+  `cubic-bezier(0.23, 1, 0.32, 1)`. What a key opens many times a day appears at once. With reduced motion only fades stay.
+
+Examples to match: the command menu (`command-menu.module.css`), the Commit dialog (`../commits`) and the question card
+(`../questions`).
+
+## affectUI as a reference
+
+[affectUI](https://www.affectui.com) is the reference for how a part is shaped, when gd-ui has none like it. Its colors stay
+there; ours are above.
+
+1. Find the closest parts by what they do in its [list of everything](https://www.affectui.com/llms.txt).
+2. Open two or three of them in a browser and look at screenshots, in dark and in the Clean style. The list's one-line
+   descriptions don't show the shape.
+3. Take the shape: what is on a line, what folds, what carries color. Build it from Elanor's components and the parts above.
+
+Components marked Free are open source (MIT), so their code may be read for sizes. Pro ones are a paid product: look at
+their previews only.
+
+| Ours | After |
+| --- | --- |
+| Commit dialog | [Commit Trail](https://www.affectui.com/components/commit-trail), [Email Draft](https://www.affectui.com/components/email-draft) |
+| Question card | [Decision Card](https://www.affectui.com/components/decision-card) |
+| Nothing yet | [Dialog](https://www.affectui.com/components/dialog), [Approval Card](https://www.affectui.com/components/approval-card), [Toaster](https://www.affectui.com/components/toaster), [Agent Plan](https://www.affectui.com/components/agent-plan) |
+
+## Done
+
+Take a screenshot in dark and in light with gd-ui on, with content as long as real content gets. Put it beside the command
+menu: the edge, the corners, the text sizes and the main button match, and every color says something.

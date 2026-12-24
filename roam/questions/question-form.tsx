@@ -358,6 +358,7 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 				<div className={styles.foot}>
 					<Button
 						className={styles.go}
+						data-gd-solid=""
 						data-question-send=""
 						disabled={!isAnswered(choice) || busy}
 						onClick={() => (next === undefined ? send(choices) : draft.go(next))}

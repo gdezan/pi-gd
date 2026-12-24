@@ -55,7 +55,7 @@
 	max-block-size: min(480px, 72vh);
 	border-color: var(--gd-line-strong);
 	border-radius: 14px;
-	background: light-dark(oklch(100% 0 0), oklch(24.5% 0 0));
+	background: var(--gd-panel);
 	font: 400 13.5px / 20px var(--semantic-font-family-ui);
 	transition: none;
 }

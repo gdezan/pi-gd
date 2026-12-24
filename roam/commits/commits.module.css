@@ -12,9 +12,9 @@
 	--text: var(--gd-text, var(--semantic-color-text-primary));
 	--line: var(--gd-line, var(--semantic-color-border-secondary));
 	--line-strong: var(--gd-line-strong, var(--semantic-color-border-primary));
-	--sheet: light-dark(oklch(100% 0 0), oklch(24.5% 0 0));
-	--hover: light-dark(oklch(0% 0 0 / 0.04), oklch(100% 0 0 / 0.05));
-	--active: light-dark(oklch(0% 0 0 / 0.065), oklch(100% 0 0 / 0.085));
+	--panel: var(--gd-panel, var(--semantic-color-background-canvas));
+	--hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--active: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
 	--node: light-dark(oklch(91% 0 0), oklch(36% 0 0));
 	--ui: var(--semantic-font-family-ui);
 	--mono: var(--semantic-typography-code-secondary-font-family);
@@ -146,20 +146,10 @@
 	color: var(--quiet);
 }
 
-/* Neutral, as gd-ui's Send is. */
 .action {
 	display: inline-flex;
 	flex: none;
 	gap: 1px;
-}
-
-.action > .actionMain.actionMain,
-.action > .actionMore.actionMore {
-	--button-fill: var(--text);
-	--button-fill-hover: color-mix(in oklab, var(--text) 88%, var(--sheet));
-	--button-fill-active: color-mix(in oklab, var(--text) 80%, var(--sheet));
-	box-shadow: none;
-	color: var(--sheet);
 }
 
 .action > .actionMain:not(:only-child) {
@@ -200,7 +190,6 @@
 }
 
 .dialog.dialog {
-	--semantic-color-background-canvas: var(--sheet);
 	display: flex;
 	flex-direction: column;
 	gap: 0;
@@ -211,7 +200,7 @@
 	border: 1px solid var(--line-strong);
 	border-radius: 14px;
 	outline: none;
-	background: var(--sheet) padding-box;
+	background: var(--panel) padding-box;
 	box-shadow: 0 24px 48px -16px light-dark(rgb(0 0 0 / 0.24), rgb(0 0 0 / 0.6));
 	color: var(--text);
 	font: 400 13px / 20px var(--ui);
@@ -365,7 +354,7 @@
 
 .check.check:not([data-checked], [data-indeterminate])::before {
 	border-color: light-dark(oklch(72% 0 0), oklch(50% 0 0));
-	background: var(--sheet);
+	background: var(--panel);
 }
 
 .check:active::before {
@@ -731,8 +720,8 @@
 	padding: 9px 10px 9px 12px;
 	border-radius: 12px;
 	border: 1px solid var(--line-strong);
-	background: var(--sheet) padding-box;
-	box-shadow: 0 16px 36px -14px light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.6));
+	background: var(--panel) padding-box;
+	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
 	color: var(--text);
 	font: 400 13px / 20px var(--ui);
 	transition:

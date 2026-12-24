@@ -1,5 +1,6 @@
 // A session's row: Pi Roam's own, so its link, its menu, its rename and its drag are the ones people know, with a sign
 // of what the session needs before its name, and below it where it works and when it last did something.
+import { Button } from "@earendil-works/elanor-react";
 import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
 import { ArchiveIcon, CloudOffIcon, Menu, SheetFrame, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
@@ -220,9 +221,9 @@ function PickTime({
 					type="datetime-local"
 					value={value}
 				/>
-				<button className={styles.act} type="submit">
+				<Button data-gd-solid="" type="submit">
 					{t("snooze")}
-				</button>
+				</Button>
 			</form>
 		</SheetFrame>
 	);

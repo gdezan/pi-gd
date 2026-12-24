@@ -1,7 +1,7 @@
 .card {
-	--track: light-dark(oklch(0% 0 0 / 0.1), oklch(100% 0 0 / 0.11));
+	--track: var(--gd-line-strong, var(--semantic-color-border-secondary));
 	--fill: light-dark(oklch(45% 0 0), oklch(76% 0 0));
-	--quiet: light-dark(oklch(50% 0 0), oklch(68% 0 0));
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	display: grid;
 	gap: 12px;
 	inline-size: min(316px, calc(100vw - 48px));
@@ -109,7 +109,7 @@
 	gap: 8px;
 	margin-block-end: -4px;
 	padding-block-start: 6px;
-	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	border-block-start: 1px solid var(--gd-line, var(--semantic-color-border-secondary));
 	color: var(--quiet);
 }
 

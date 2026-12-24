@@ -1,10 +1,6 @@
 /* The sidebar's sessions by activity: a project's name over its sessions, each a sign, a name, and below them where it
  * works and when it last did something. */
 
-:root {
-	--gd-warm: light-dark(oklch(60% 0.13 70), oklch(80% 0.12 80));
-}
-
 /* The list stands in for the tree of Pi Roam's Places, whose Archive stays. */
 [data-coding-browse]:has([data-gd-sessions])
 	[data-coding-section="pi.coding.places"]
@@ -369,7 +365,7 @@
 	padding-inline: 11px;
 	border: 0;
 	border-radius: 7px;
-	background: var(--semantic-color-background-fill-ghost-neutral-active);
+	background: var(--gd-panel-active);
 	color: var(--gd-text);
 	font: 500 13px / 20px var(--semantic-font-family-ui);
 	cursor: pointer;
@@ -437,7 +433,7 @@
 
 .copiesTitle {
 	margin: 0;
-	font: 550 13px / 20px var(--semantic-font-family-ui);
+	font: 500 13px / 20px var(--semantic-font-family-ui);
 }
 
 .copy {
@@ -480,9 +476,9 @@
 	gap: 8px;
 	padding: 7px 7px 7px 12px;
 	border: 1px solid var(--gd-line-strong);
-	border-radius: 10px;
-	background: light-dark(oklch(100% 0 0), oklch(26% 0 0));
-	box-shadow: var(--semantic-shadow-popup);
+	border-radius: 14px;
+	background: var(--gd-panel);
+	box-shadow: var(--gd-panel-shadow);
 	color: var(--gd-text);
 	font: 400 13px / 20px var(--semantic-font-family-ui);
 	transition:

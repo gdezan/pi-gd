@@ -9,6 +9,8 @@
 - Ctrl+K opens a compact command menu: recent sessions first, commands in groups, one search over both. Two switches:
   Compact command menu, and Recent sessions first.
 - The session header shows what other plugins add to one (`SessionParts`), such as Commits' button.
+- Shared colors for panels and a neutral main button (`data-gd-solid`) for our other plugins, with a guide in
+  `docs/look.md`.
 - The switches you turned are kept by name, so a new version can add pieces without moving the stored ones.
 
 ## [0.1.0]

@@ -8,8 +8,22 @@
 	--gd-line-strong: light-dark(oklch(0% 0 0 / 0.15), oklch(100% 0 0 / 0.13));
 	--gd-text: color-mix(in oklab, var(--semantic-color-text-primary) 92%, var(--semantic-color-background-canvas));
 	--gd-text-quiet: light-dark(oklch(52% 0 0), oklch(66% 0 0));
+	--gd-panel: light-dark(oklch(100% 0 0), oklch(24.5% 0 0));
+	--gd-panel-hover: light-dark(oklch(0% 0 0 / 0.04), oklch(100% 0 0 / 0.05));
+	--gd-panel-active: light-dark(oklch(0% 0 0 / 0.065), oklch(100% 0 0 / 0.085));
+	--gd-panel-shadow: 0 16px 36px -14px light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.6));
+	--gd-warm: light-dark(oklch(60% 0.13 70), oklch(80% 0.12 80));
 	--gd-gap: 8px;
 	--gd-head: 48px;
+}
+
+/* A panel's main button in any plugin, neutral as Send is (docs/look.md). */
+:root [data-gd-solid] {
+	--button-fill: var(--gd-text);
+	--button-fill-hover: color-mix(in oklab, var(--gd-text) 88%, var(--gd-panel));
+	--button-fill-active: color-mix(in oklab, var(--gd-text) 80%, var(--gd-panel));
+	box-shadow: none;
+	color: var(--gd-panel);
 }
 
 :root:root[data-gd-ui~="corners"] {
