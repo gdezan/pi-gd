@@ -91,8 +91,14 @@ async function world(): Promise<Made> {
 		const devices = await ctx.get(ThingsList, { workspace: pi, kind: ThisDevice.name, from: "" });
 		const [device] = (await until(devices.list, ({ rows }) => rows.length > 0, within("this device", ctx)))!.rows;
 		const project = async (name: string, folder: string) =>
-			(await makeWorkspace(things, Project, { workspace: pi, name, input: { folder: ids.folder(folder) }, by }, ctx))
-				.workspace;
+			(
+				await makeWorkspace(
+					things,
+					Project,
+					{ workspace: pi, name, input: { folder: ids.folder(folder), private: true }, by },
+					ctx,
+				)
+			).workspace;
 		const shop = await project("shop", folders.here);
 		const notes = await project("fieldnotes", folders.here);
 		const sessions: Record<string, SessionId> = {};
@@ -174,6 +180,18 @@ async function press(row: string, button: string): Promise<void> {
 	await page.browser.click(`${row} ${button}`);
 }
 
+/** Notes what the page's rows are moved by from now on, for `moved` to read. */
+const watchMoves = () =>
+	page.browser.evaluate(`(() => {
+		const animate = Element.prototype.animate;
+		window.moved = [];
+		Element.prototype.animate = function (frames, options) {
+			if (this.closest("[data-coding-browse]")) window.moved.push(Object.keys(frames[0])[0]);
+			return animate.call(this, frames, options);
+		};
+	})()`);
+const moved = () => page.browser.evaluate<readonly string[]>("window.moved.splice(0)");
+
 /** The page's clock `ms` ahead, from its next load: a day, for sessions to go quiet. */
 async function ahead(ms: number): Promise<void> {
 	await page.browser.call("Page.addScriptToEvaluateOnNewDocument", {
@@ -223,6 +241,15 @@ it("tells which machine a session is on, and what two copies both changed", { sk
 	]);
 	assert.notEqual(host, "This device");
 	await shot("1-list");
+	await hover(`[data-gd-project="${shop}"] [data-coding-item-of=place]`);
+	await shot("1-project");
+	assert.equal(
+		await browser.evaluate(
+			`[...document.querySelectorAll('${LIST} [data-coding-access]')].filter((mark) => mark.checkVisibility()).length`,
+		),
+		0,
+		"no lock stands under a project's buttons",
+	);
 	await browser.colorScheme("light");
 	await shot("1-list-light");
 	await browser.colorScheme("dark");
@@ -258,7 +285,10 @@ it("archives and snoozes from the row, and takes both back", { skip: BROWSER_SKI
 	const shows = (name: string) =>
 		browser.wait(`document.querySelector("[data-pane-title]")?.textContent.includes(${JSON.stringify(name)})`);
 	await shows(OUTAGES);
-	await hover(row(OUTAGES));
+	await hover(`${row(OUTAGES)} [data-gd-machine]`);
+	await browser.wait(
+		`["[data-coding-more]", "[data-gd-snooze]", "[data-gd-archive]"].every((button) => document.querySelector('${row(OUTAGES)}').querySelector(button).checkVisibility({ opacityProperty: true }))`,
+	);
 	await shot("4-hover");
 	await press(row(OUTAGES), "[data-gd-archive]");
 	await browser.wait("document.querySelector('[data-gd-undo]') !== null");
@@ -327,5 +357,49 @@ it("goes on elsewhere while a machine is offline", { skip: BROWSER_SKIP }, async
 	await browser.click("[data-gd-offline] button");
 	await browser.wait(`document.querySelector('${row(STORAGE)} [data-gd-machine]:not([data-off])') !== null`);
 	await browser.wait("document.querySelector('[data-gd-offline]') === null");
+	assert.deepEqual(browser.errors, []);
+});
+
+it("moves rows to their place, but not for a key or with reduced motion", { skip: BROWSER_SKIP }, async () => {
+	const { shop, sessions } = await world();
+	const { browser } = page;
+	const row = await opened(sessions);
+	await browser.wait(`document.querySelectorAll('${LIST} [data-gd-machine]').length === 4`);
+	await watchMoves();
+	// Rows stay still until the page has had the time to fill.
+	await new Promise((done) => setTimeout(done, 1600));
+	const gone = (name: string) => browser.wait(`document.querySelector('${row(name)}') === null`);
+	const back = (name: string) => browser.wait(`document.querySelector('${row(name)}') !== null`);
+	const undo = async () => {
+		await browser.click("[data-gd-undo] button");
+		await back(OUTAGES);
+	};
+
+	await press(row(OUTAGES), "[data-gd-archive]");
+	await gone(OUTAGES);
+	const closing = await moved();
+	assert.ok(closing.length > 0 && closing.every((by) => by === "transform"), `${closing}`);
+	await undo();
+	const opening = await moved();
+	assert.ok(opening.includes("opacity") && opening.includes("transform"), `${opening}`);
+	await browser.wait("document.querySelector('[data-gd-undo]') === null");
+
+	await browser.evaluate(`document.querySelector('${row(OUTAGES)} [data-gd-archive]').focus()`);
+	await browser.enter();
+	await gone(OUTAGES);
+	assert.deepEqual(await moved(), [], "a key moves nothing");
+	await undo();
+
+	await browser.call("Emulation.setEmulatedMedia", {
+		features: [
+			{ name: "prefers-reduced-motion", value: "reduce" },
+			{ name: "prefers-color-scheme", value: "dark" },
+		],
+	});
+	await moved();
+	await press(row(OUTAGES), "[data-gd-archive]");
+	await gone(OUTAGES);
+	assert.ok(!(await moved()).includes("transform"));
+	assert.equal(await browser.evaluate(`document.querySelectorAll('[data-gd-project="${shop}"]').length`), 1);
 	assert.deepEqual(browser.errors, []);
 });

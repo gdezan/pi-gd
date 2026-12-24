@@ -100,7 +100,7 @@ export const SessionItem = memo(function SessionItem({
 			data-coding-item-of="session"
 			data-gd-session={id}
 			data-gd-shelved={list === "here" ? undefined : list}
-			data-gd-slides=""
+			data-gd-slides={id}
 			data-gd-standing={standing}
 		>
 			<Stands value={standing}>

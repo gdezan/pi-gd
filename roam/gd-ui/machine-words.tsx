@@ -45,7 +45,7 @@ export function Where({ session, brief }: { readonly session: string; readonly b
 				</span>
 			</Tip>
 			{branch === undefined ? null : (
-				<span className={`${styles.fact} ${styles.cut}`} data-gd-branch="">
+				<span className={styles.branch} data-gd-branch="">
 					{branch}
 				</span>
 			)}

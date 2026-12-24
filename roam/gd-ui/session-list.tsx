@@ -26,6 +26,7 @@ import { howOf, leaving, leftFrom, type SessionActs, settle, useSessionActs, use
 import { AsksFeed, asks, CheckoutFeed, checkoutsAt, keyOf, locations, MachinesFeed, useNow } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
 import { RowButton, type Session, SessionItem, type SessionRowOf, StandingSign, sessionModel } from "./session-row.tsx";
+import { useSlides } from "./slides.ts";
 import { calls, type Facts, RANK, type Standing, standingOf } from "./standing.ts";
 
 type SectionProps = { readonly root: WorkspaceId; readonly model: RailModel };
@@ -117,6 +118,7 @@ function Projects({ root, model }: SectionProps) {
 	const rows = recent.kind === "ready" ? recent.rows : NONE;
 	const drawn = useMemo(() => sessionModel(model), [model]);
 	useWakeOnUse(rows, acts);
+	useSlides(list);
 	const shared = { acts, drawn, model, recent: rows };
 	return (
 		<nav aria-label={t("sessions")} className={styles.list} data-gd-sessions="" ref={list}>
@@ -200,7 +202,12 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 				});
 	return (
 		<li className={styles.project} data-gd-project={place}>
-			<div className={styles.head} data-coding-item={place} data-coding-item-of="place" data-gd-slides="">
+			<div
+				className={styles.head}
+				data-coding-item={place}
+				data-coding-item-of="place"
+				data-gd-slides={`place ${place}`}
+			>
 				<RailRowView model={head} row={row} />
 				{signs.length === 0 ? null : (
 					<span className={styles.signs}>
@@ -314,7 +321,7 @@ function Content({ held, model }: { readonly held: HeldLevel; readonly model: Ra
 	return (
 		<ul className={styles.rows}>
 			{things.content.map((row) => (
-				<li data-coding-item={row.thing} data-coding-item-of="thing" data-gd-slides="" key={row.thing}>
+				<li data-coding-item={row.thing} data-coding-item-of="thing" data-gd-slides={row.thing} key={row.thing}>
 					<RailRowView model={model} row={row} />
 				</li>
 			))}
@@ -422,7 +429,7 @@ function Rows({
 			))}
 			{items(busy, "here")}
 			{words.length === 0 ? null : (
-				<li className={styles.shelf} data-gd-shelf={place} data-gd-slides="">
+				<li className={styles.shelf} data-gd-shelf={place} data-gd-slides={`shelf ${place}`}>
 					<button aria-expanded={open} className={styles.shelfFold} onClick={() => setOpen(!open)} type="button">
 						{words.join(", ")}
 						<KeyboardArrowDownIcon />

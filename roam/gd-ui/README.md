@@ -10,7 +10,8 @@ A calmer look for Pi Roam's Coding app on a desktop, made of pieces you turn on 
   untouched for a day fold into "2 quiet". A sign says how a session stands; below its name are its machine, its question
   or failure, and when it last did something. "2 need you" at the top opens those one after another.
 - **Snooze and archive**: buttons on a session's row, each with Undo for six seconds. A snoozed session comes back at its
-  time, or sooner if it asks something or fails; a run that finishes doesn't bring it back. Right click has the rest.
+  time, or sooner if it asks something or fails; a run that finishes doesn't bring it back. Right click has the rest,
+  and Share says who may see it, in place of the lock.
 - **One project on several machines**: a branch shows where it isn't the main one, a triangle says that two copies changed
   the same file, and the project's + asks which machine a new session starts on. While a machine is offline its sessions
   offer to continue on another one; so does the project's name in the session's header.
@@ -38,10 +39,11 @@ makes a project too.
 
 ## Motion
 
-A view you open with the pointer slides in from the side it opens on (220 ms), a run's steps unfold (200 ms), which a
-second press reverses midway, and rows close up when you archive or snooze one with the pointer (200 ms). With reduced
-motion the first two only fade, and rows don't move. Nothing moves when you use a key, open the command menu, close a
-view or switch sessions: people do those too often. The Motion switch turns all of it off.
+Rows of the session list slide to wherever a change takes them (200 ms), and new ones fade in once there is room. A view
+you open with the pointer slides in from the side it opens on (220 ms), and a run's steps unfold (200 ms), which a
+second press reverses midway. The Undo bar rises (180 ms) and leaves the way it came (140 ms). With reduced motion only
+the fades stay. Nothing moves when you use a key, open the command menu, close a view or point at a row: people do those
+too often. The Motion switch turns all of it off.
 
 ## Agent tools
 

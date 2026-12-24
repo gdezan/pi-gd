@@ -5,9 +5,7 @@ import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { homePath, useAction, useLinkHref, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { type RefObject, useMemo, useRef } from "react";
-import { flushSync } from "react-dom";
 import { cell } from "./cell.ts";
-import { EASE_OUT, moves, stillness } from "./entrance.ts";
 import { snoozing } from "./look.tsx";
 import { messages } from "./messages.ts";
 import { whenOf } from "./standing.ts";
@@ -48,26 +46,6 @@ export type SessionActs = ReturnType<typeof useSessionActs>;
 /** The coding app's own address of its start screen, before the place a new session starts at. */
 export const START = "~new";
 
-/** Applies `change`, and slides each row of `list` from where it was to where it is. */
-function slide(list: HTMLElement | null, change: () => void, how: How): void {
-	const rows = () => [...(list?.querySelectorAll<HTMLElement>("[data-gd-slides]") ?? [])];
-	const still = how === "key" || !moves() || stillness();
-	const before = still ? undefined : new Map(rows().map((row) => [row, row.getBoundingClientRect().top]));
-	flushSync(change);
-	if (before === undefined) return;
-	for (const row of rows()) {
-		for (const running of row.getAnimations()) if (running.id === "gd-slide") running.cancel();
-		const was = before.get(row);
-		const by = was === undefined ? 0 : was - row.getBoundingClientRect().top;
-		if (Math.abs(by) < 1) continue;
-		row.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], {
-			id: "gd-slide",
-			duration: 200,
-			easing: EASE_OUT,
-		});
-	}
-}
-
 export function useShown(): WorkspaceId | undefined {
 	const route = useRoute();
 	return route.kind === "target" ? route.target.workspace : undefined;
@@ -86,7 +64,7 @@ export function useSessionActs(list: RefObject<HTMLElement | null>) {
 		const open = (workspace: WorkspaceId) => latest.current.links.replace({ kind: "workspace", workspace });
 
 		/** Takes `gone` out of the list; the session after them opens where the one shown was among them. */
-		const leave = (gone: readonly Listed[], how: How) => {
+		const leave = (gone: readonly Listed[]) => {
 			const ids = gone.map(({ id }) => id as string);
 			const was = gone.find(({ id }) => id === latest.current.shown);
 			let next: string | undefined;
@@ -98,7 +76,7 @@ export function useSessionActs(list: RefObject<HTMLElement | null>) {
 				next = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()].find((id) => !ids.includes(id));
 			}
 			for (const { id, place } of gone) leftFrom.set(id, place);
-			slide(list.current, () => leaving.set(new Set([...leaving.now(), ...ids])), how);
+			leaving.set(new Set([...leaving.now(), ...ids]));
 			if (was === undefined) return undefined;
 			if (next !== undefined) open(next as WorkspaceId);
 			else {
@@ -123,7 +101,6 @@ export function useSessionActs(list: RefObject<HTMLElement | null>) {
 				}
 			});
 			return (back: (ctx: Context) => Promise<unknown>, was: WorkspaceId | undefined) => () => {
-				notice.set(undefined);
 				void overlap(async (ctx) => {
 					await done;
 					await back(ctx);
@@ -136,7 +113,7 @@ export function useSessionActs(list: RefObject<HTMLElement | null>) {
 		return {
 			archive: (gone: readonly Listed[], move: Move, working: boolean, how: How) => {
 				if (gone.length === 0) return;
-				const was = leave(gone, how);
+				const was = leave(gone);
 				const all = (archived: boolean) => (ctx: Context) =>
 					Promise.all(gone.map(({ id }) => move.archiveWorkspace({ workspace: id, archived }, ctx)));
 				const undone = run(
@@ -151,7 +128,7 @@ export function useSessionActs(list: RefObject<HTMLElement | null>) {
 				const { edit, snoozes } = snoozing.now();
 				if (edit === undefined) return;
 				const before = snoozes[session.id];
-				const was = leave([session], how);
+				const was = leave([session]);
 				const undone = run([session.id], (ctx) => edit.snooze({ session: session.id as SessionId, until }, ctx));
 				const back = (ctx: Context) =>
 					before !== undefined && before.until > Date.now()

@@ -37,6 +37,11 @@
 	color: var(--semantic-color-icon-information);
 	font: 500 13.5px / 20px var(--semantic-font-family-ui);
 	cursor: pointer;
+	transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+
+	@starting-style {
+		opacity: 0;
+	}
 }
 
 .needYou > svg {
@@ -52,6 +57,11 @@
 .nested {
 	margin-block-start: 6px;
 	padding-inline-start: 12px;
+}
+
+/* Who may see a place or a session is in its Share; its mark would stand under the buttons. */
+.list [data-coding-access] {
+	display: none;
 }
 
 /* A project's line */
@@ -137,8 +147,11 @@
 
 /* Both lines are one target: the fill Pi Roam gives its line is the item's. */
 .list .item.item.item > div:first-child {
+	grid-template-columns: 16px minmax(0, 1fr) auto;
+	column-gap: 6px;
 	min-block-size: 25px;
 	padding-block-start: 5px;
+	padding-inline-start: 8px;
 	background: none;
 }
 
@@ -157,7 +170,7 @@
 .facts {
 	display: flex;
 	min-inline-size: 0;
-	padding: 0 10px 5px 38px;
+	padding: 0 10px 5px 30px;
 	color: var(--gd-text-quiet);
 	font: 400 12.5px / 18px var(--semantic-font-family-ui);
 	text-decoration: none;
@@ -178,6 +191,19 @@
 	min-inline-size: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+.branch {
+	flex: 0 1 auto;
+	min-inline-size: 0;
+	margin-inline-start: 6px;
+	padding-inline: 5px;
+	overflow: hidden;
+	border-radius: 5px;
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	font: 400 11.5px / 18px var(--semantic-typography-code-secondary-font-family);
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .gap {
@@ -208,6 +234,7 @@
 	pointer-events: none;
 }
 
+.item:has([data-popup-open], :focus-visible) :has(> [data-coding-more]),
 .item:has([data-popup-open], :focus-visible) > .acts,
 .shelf:has(:focus-visible) > .acts,
 .head:has(:focus-visible, [data-popup-open]) .add,
@@ -261,7 +288,7 @@
 	gap: 4px;
 	inline-size: 100%;
 	block-size: 28px;
-	padding-inline: 38px 10px;
+	padding-inline: 30px 10px;
 	border: 0;
 	border-radius: inherit;
 	background: none;
@@ -299,6 +326,7 @@
 		color: var(--gd-warm);
 	}
 
+	.item:hover :has(> [data-coding-more]),
 	:is(.item, .shelf):hover > .acts,
 	.head:hover .add {
 		opacity: 1;
@@ -412,10 +440,19 @@
 	justify-content: space-between;
 	gap: 12px;
 	padding: 6px 6px 6px 14px;
-	border: 1px solid var(--gd-line);
-	border-radius: 12px;
+	border: 1px solid var(--gd-line-strong);
+	background: var(--gd-panel);
+	border-radius: 14px;
 	color: var(--semantic-color-text-secondary);
 	font: 400 13px / 20px var(--semantic-font-family-ui);
+	transition:
+		opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+		transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+
+	@starting-style {
+		opacity: 0;
+		transform: translateY(8px);
+	}
 }
 
 .offline > span {
@@ -491,8 +528,14 @@
 	}
 }
 
+.undo[data-leaves] {
+	opacity: 0;
+	transform: translateY(8px);
+	transition-duration: 140ms;
+}
+
 .undo[data-still],
-:root:not([data-gd-ui~="motion"]) .undo {
+:root:not([data-gd-ui~="motion"]) :is(.undo, .offline, .needYou) {
 	transition: none;
 }
 
@@ -506,8 +549,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.undo {
+	.undo,
+	.undo[data-leaves],
+	.offline {
+		transform: none;
 		transition-property: opacity;
+
+		@starting-style {
+			transform: none;
+		}
 	}
 
 	.button,

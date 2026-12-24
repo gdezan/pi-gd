@@ -7,18 +7,29 @@ type Layout = { settled: boolean; readonly sheets: Set<string> };
 /** The layouts on screen with their sheets: the layout builds a sheet's elements anew whenever a split comes or goes. */
 const layouts = new WeakMap<Element, Layout>();
 let pressed = Number.NEGATIVE_INFINITY;
+let keyed = Number.NEGATIVE_INFINITY;
 
 /** How long after a press a new sheet still counts as opened by it. */
 const FROM_PRESS_MS = 1000;
 
-/** Notes when the pointer last pressed, for the page's life. */
+/** Whether a key was the last thing pressed, and just now. */
+export const keyedLately = () => keyed > pressed && performance.now() - keyed < FROM_PRESS_MS;
+
+/** Notes when the pointer and a key were last pressed, for the page's life. */
 export function PressWatch() {
 	useEffect(() => {
 		const press = () => {
 			pressed = performance.now();
 		};
+		const key = () => {
+			keyed = performance.now();
+		};
 		document.addEventListener("pointerdown", press, { capture: true, passive: true });
-		return () => document.removeEventListener("pointerdown", press, { capture: true });
+		document.addEventListener("keydown", key, { capture: true, passive: true });
+		return () => {
+			document.removeEventListener("pointerdown", press, { capture: true });
+			document.removeEventListener("keydown", key, { capture: true });
+		};
 	}, []);
 	return null;
 }
