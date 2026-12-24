@@ -391,8 +391,19 @@
 	min-block-size: 0;
 }
 
-.beside > .preview {
+/* Every preview in one cell: the pane has the tallest one's height, and the options stay where the pointer is. */
+.pane {
+	display: grid;
+	min-inline-size: 0;
+}
+
+.pane > .preview {
+	grid-area: 1 / 1;
 	max-block-size: 320px;
+}
+
+.preview[data-waiting] {
+	visibility: hidden;
 }
 
 @container question-card (inline-size < 520px) {
@@ -400,7 +411,7 @@
 		grid-template-columns: minmax(0, 1fr);
 	}
 
-	.beside > .preview {
+	.pane > .preview {
 		max-block-size: 200px;
 	}
 }

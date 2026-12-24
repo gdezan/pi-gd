@@ -22,6 +22,7 @@ const CARD = "[data-main-foot] [data-question-card]";
 const OPTION = `${CARD} [data-question-option]`;
 const OWN = `${CARD} [data-question-own]`;
 const SEND = `${CARD} [data-question-send]`;
+const SHOWN = `${CARD} [data-question-preview]:not([data-waiting])`;
 const BOX = "[data-composer] [data-message]";
 
 const QUEUE: Question = {
@@ -205,11 +206,11 @@ it("shows small previews as tiles and large ones beside the list", { skip: BROWS
 	await browser.wait(`document.querySelectorAll('${OPTION} [data-question-preview]').length === 3`);
 	await shot("7-tiles-dark");
 	await nth(OPTION, 0);
-	await browser.wait(`document.querySelectorAll('${CARD} [data-question-preview]').length === 1`);
-	await browser.wait(`document.querySelector('${CARD} [data-question-preview]').textContent.includes("Math.random")`);
+	await browser.wait(`document.querySelectorAll('${SHOWN}').length === 1`);
+	await browser.wait(`document.querySelector('${SHOWN}').textContent.includes("Math.random")`);
 	await shot("8-beside-dark");
 	await press("ArrowUp");
-	await browser.wait(`!document.querySelector('${CARD} [data-question-preview]').textContent.includes("Math.random")`);
+	await browser.wait(`!document.querySelector('${SHOWN}').textContent.includes("Math.random")`);
 	await browser.click(`${CARD} [data-question-dismiss]`);
 	await gone();
 	assert.match((await results(world, session))[0]!, /dismissed the questions/);
@@ -217,6 +218,46 @@ it("shows small previews as tiles and large ones beside the list", { skip: BROWS
 	await shot("13-dismissed-dark");
 	assert.deepEqual(browser.errors, []);
 });
+
+for (const viewport of [DESKTOP, { ...DESKTOP, width: 700 }])
+	it(
+		`keeps the options still as the pointer shows another preview, ${viewport.width} wide`,
+		{ skip: BROWSER_SKIP },
+		async () => {
+			await opened(
+				[
+					asking([{ ...RETRY, options: [RETRY.options![0]!, { label: "Never", preview: "throw error;" }] }]),
+					"Done.",
+				],
+				{
+					viewport,
+				},
+			);
+			const { browser } = page;
+			await browser.wait(`document.querySelectorAll('${OPTION}').length === 2`);
+			await settled();
+			const tops = () =>
+				browser.evaluate<string>(
+					`[...document.querySelectorAll('${OPTION}')].map((e) => e.getBoundingClientRect().top).join()`,
+				);
+			const before = await tops();
+			for (const [option, words] of [
+				["Never", "throw error"],
+				["Fixed delay", "export async"],
+				["Never", "throw error"],
+			]) {
+				const at = `[...document.querySelectorAll('${OPTION}')].find((e) => e.textContent.includes("${option}")).getBoundingClientRect()`;
+				const { x, y } = await browser.evaluate<{ x: number; y: number }>(
+					`(({ x, y }) => ({ x: x + 40, y: y + 8 }))(${at})`,
+				);
+				await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+				await browser.wait(`document.querySelector('${SHOWN}')?.textContent.includes("${words}")`);
+				assert.equal(await tops(), before);
+			}
+			await shot(`15-still-${viewport.width}`);
+			assert.deepEqual(browser.errors, []);
+		},
+	);
 
 it("lets a message in the box stand for the answer", { skip: BROWSER_SKIP }, async () => {
 	await opened([asking([QUEUE]), "Done."], { look: false });

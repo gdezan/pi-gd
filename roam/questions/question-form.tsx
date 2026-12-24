@@ -320,7 +320,11 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 				{layout === "beside" ? (
 					<div className={styles.beside}>
 						{list}
-						<Preview option={options[current]!} />
+						<div className={styles.pane}>
+							{options.map((option, index) => (
+								<Preview key={option.label} option={option} waiting={index !== current} />
+							))}
+						</div>
 					</div>
 				) : (
 					list
