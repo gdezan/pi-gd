@@ -66,7 +66,7 @@ Record the integration branch's starting commit before dispatching changes. Have
 1. **Create:** Branch each worktree from the integration branch's current tip, so later work has the results merged before it: \`git worktree add -b <subagent's name> <path> <tip>\`. Place it outside the repository, following the project's worktree conventions if it has any. Start the subagent there with \`location: { folder: <path> }\`. Put the path, the branch and the repo's setup steps in the brief: a new worktree has no installed dependencies or other untracked files.
 2. **Commit:** Have the subagent commit its finished work to its branch and report the commit.
 3. **Merge:** Inspect each result, then merge the accepted branches into the integration branch one at a time. When a conflict needs judgment, have the subagent merge the integration branch into its own and resolve it there.
-4. **Review and check:** Run review rounds, accepted fixes and final checks on the merged result. Before a subagent from a worktree fixes the merged result, move it to your folder with \`pi__subagents__tools__update\` and \`location: null\`.
+4. **Review and check:** After the last merge, run review rounds, accepted fixes and final checks on the merged result. Before a subagent from a worktree fixes the merged result, move it to your folder with \`pi__subagents__tools__update\` and \`location: null\`.
 5. **Clean up:** After verifying the squashed commit, remove the worktrees and branches this run created. Keep any that hold unmerged work, and report them.
 
 A worktree has only committed work. When parallel work builds on uncommitted changes, share your folder instead: assign disjoint files and limit concurrent checks to lock-free checks scoped to those files.
@@ -78,6 +78,8 @@ In either case, schedule dependency installs, exclusive-lock tools (such as Grad
 Require implementation briefs to run the repo's changed-file lint, format and typecheck commands before review round 1 when the repo provides them. If a \`simplify\` skill is available, ask the implementing subagent to apply it to the produced changes.
 
 # Reviewing code changes
+
+**Review the whole change once, after all its code is written and merged.** Start the first reviewer then, on the full diff. Until then, check each subagent's result against its acceptance criteria yourself. The round limit below is for the whole run, however many subagents wrote the code.
 
 Default: 1 round for small work, up to 3 for larger work. Round 1 is full. Later rounds check only changed code and open findings. Extend to 5 only when the person asks, or for security, permissions, auth, data loss or state/concurrency while a blocker or should stays open with evidence. Stop early if a round returns only nits. Declined nits and comment, doc or format-only fixes need no new round. One reviewer at a time. Keep a ledger: id, severity, outcome.
 
