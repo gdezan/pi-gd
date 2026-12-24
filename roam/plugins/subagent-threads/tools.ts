@@ -44,7 +44,7 @@ const activity = (here: Here) =>
 		description:
 			"Your subagents now, as the person sees them in the transcript, a line for each time one was put to work: `state` " +
 			"(`asks`: it waits for the person), the tool it runs, its model, when it started and ended (ms, as `now`), when " +
-			"your next check_in is (`checkAt`), the messages it got meanwhile, and the first line of its answer. A whole " +
+			"your next check_in is (`checkAt`), the messages it got meanwhile, a review's verdict and findings by level (`review`), and the first line of its answer. A whole " +
 			`answer: ${agentTool(SubagentToolsKind.name, "answer")}. Answers at once: never call it in a loop.`,
 		parameters: obj({}),
 		structuredOutputSchema: obj({ now: int(), lines: arr(Line) }),

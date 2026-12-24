@@ -1,0 +1,110 @@
+/* A review's verdict and findings, on a subagent's line. Color says how bad: a blocker, then a should. */
+
+.count,
+.badge {
+	--level: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+
+	color: var(--level);
+	white-space: nowrap;
+}
+
+.count[data-level="blocker"],
+.badge[data-level="blocker"] {
+	--level: var(--semantic-color-text-negative);
+}
+
+.count[data-level="should"],
+.badge[data-level="should"] {
+	--level: var(--gd-warm, var(--semantic-color-icon-warning));
+}
+
+.findings {
+	display: grid;
+	margin: 0;
+	padding: 4px 0;
+	list-style: none;
+}
+
+/* The badges stand in the column of the types. */
+.finding {
+	display: grid;
+	grid-template-columns: 68px minmax(0, 1fr) auto;
+	column-gap: 10px;
+	padding-block: 4px;
+	overflow-wrap: anywhere;
+}
+
+.badge {
+	justify-self: start;
+	block-size: 18px;
+	margin-block-start: 1px;
+	padding-inline: 6px;
+	border-radius: 5px;
+	background: color-mix(in oklab, var(--level) 14%, transparent);
+	font-weight: 500;
+	font-size: 11px;
+	line-height: 18px;
+}
+
+.claim,
+.file {
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+}
+
+button.claim,
+button.file {
+	cursor: pointer;
+}
+
+.file {
+	align-self: start;
+	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	font: 400 12px / 20px var(--semantic-font-family-code, monospace);
+	white-space: nowrap;
+}
+
+.claim:focus-visible,
+.file:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+@media (hover: hover) {
+	.claim:hover,
+	button.file:hover {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+}
+
+.detail,
+.rest {
+	--semantic-typography-prose-primary: 400 13px / 20px var(--semantic-font-family-ui);
+	--semantic-typography-prose-primary-font-family: var(--semantic-font-family-ui);
+	--semantic-typography-prose-primary-font-size: 13px;
+	--semantic-typography-prose-primary-line-height: 20px;
+	--semantic-color-text-primary: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+
+	margin-block-start: 2px;
+}
+
+.rest {
+	padding-block-end: 6px;
+}
+
+@container (inline-size <= 36rem) {
+	.finding {
+		grid-template-columns: 58px minmax(0, 1fr);
+	}
+
+	.file {
+		grid-column: 2;
+		justify-self: start;
+	}
+}

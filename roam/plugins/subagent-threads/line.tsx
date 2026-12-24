@@ -12,6 +12,7 @@ import {
 	useMessageText,
 	useRegistry,
 } from "@earendil-works/pi-roam/v1/web";
+import { FileLinks } from "@earendil-works/pi-roam/v1/web/files";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
 	type CardArgs,
@@ -21,8 +22,11 @@ import {
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactElement, useEffect, useId, useState } from "react";
 import { type Line, SessionLines } from "./contract.ts";
+import { Findings, Verdict } from "./findings.tsx";
 import { useGroup } from "./group.ts";
 import { messages } from "./messages.ts";
+import { typedName, wordsOf } from "./names.ts";
+import { reviewIn } from "./review.ts";
 import styles from "./threads.module.css";
 
 /** The subagent a call names. A long call keeps only its start as text, where the name comes first. */
@@ -34,19 +38,20 @@ export function nameIn(args: CardArgs): string | undefined {
 	return /"(?:name|to)":"([^"\\]*)"/.exec(args.text)?.[1];
 }
 
-/** `worker-csv-writer` as words. */
-export function wordsOf(name: string): string {
-	const words = name.replace(/[-_]+/g, " ").trim();
-	return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 const READ = ["lines"] as const;
+const ENDS = ["lines", "ends"] as const;
 const NAMED = ["subagents"] as const;
 const NOTHING = [] as const;
 
 export function useLines(session: SessionId) {
 	const hold = useHeld(SessionLines, { session }, READ);
 	return hold.kind === "ready" ? hold.held : undefined;
+}
+
+/** The lines of `session` with their reports, once they are read. */
+export function useEnds(session: SessionId | undefined) {
+	const hold = useHeld(SessionLines, session === undefined ? undefined : { session }, ENDS);
+	return hold.kind === "ready" && hold.held.data.lines !== null ? hold.held.data : undefined;
 }
 
 /** The conversation a call reached: kept with the call, else the one that has its name now. */
@@ -67,7 +72,16 @@ export function SpawnLine({ call }: { readonly call: ItemCall }) {
 	if (name === undefined) return null;
 	const all = held?.data.lines ?? [];
 	const line = all.find((each) => each.conversation === conversation && each.at === 0);
-	return <LineView all={all} call={call} conversation={conversation} line={line} name={name} />;
+	return (
+		<LineView
+			all={all}
+			conversation={conversation}
+			line={line}
+			name={name}
+			session={call.session}
+			toolCall={idOf(call)}
+		/>
+	);
 }
 
 /** A message that put a subagent back to work has a line of its own; one it got while working is a note of its line. */
@@ -81,7 +95,16 @@ export function SendLine({ call }: { readonly call: ItemCall }) {
 		(each) => each.conversation === conversation && each.at > 0 && said !== "" && sameStart(each.asked, said),
 	);
 	if (name === undefined || line === undefined) return <span data-subagent-hidden="message" hidden />;
-	return <LineView all={all} call={call} conversation={conversation} line={line} name={name} />;
+	return (
+		<LineView
+			all={all}
+			conversation={conversation}
+			line={line}
+			name={name}
+			session={call.session}
+			toolCall={idOf(call)}
+		/>
+	);
 }
 
 function messageIn(args: CardArgs): string {
@@ -102,34 +125,49 @@ function sameStart(asked: string, said: string): boolean {
 	return length > 0 && one.slice(0, length) === other.slice(0, length);
 }
 
+/** A script's calls have an id of their own, which Pi Roam's type of a card leaves out. */
+const idOf = (call: ItemCall) => (call as { readonly toolCall?: string }).toolCall;
+
 type View = {
-	readonly call: ItemCall;
+	readonly session: SessionId;
 	readonly name: string;
 	readonly conversation: ConversationKey | undefined;
 	/** `undefined` until its first message arrived. */
 	readonly line: Line | undefined;
-	readonly all: readonly Line[];
+	readonly all?: readonly Line[];
+	/** The call that started it. */
+	readonly toolCall?: string | undefined;
+	/** The report of the main conversation it stands for. */
+	readonly entry?: number;
 };
 
-function LineView({ call, name, conversation, line, all }: View) {
+/** Where a subagent started: what it does until its report is in the transcript, which is where it ended. */
+export function LineView({ session, name, conversation, line, all = [], toolCall, entry }: View) {
 	const { t } = useMessages(messages);
 	const open = useOpenConversation();
 	const [shown, show] = useState(false);
 	const body = useId();
-	const state = line?.state ?? "working";
-	// A script's calls have an id of their own, which Pi Roam's type of a card leaves out.
-	const { toolCall } = call as { readonly toolCall?: string };
-	const { hidden, more } = useGroup(toolCall, state);
-	const ended = state === "done" || state === "failed" || state === "stopped";
+	const working = line === undefined || line.state === "working" || line.state === "asks";
+	const begun = entry === undefined && !working && line.reported;
+	const state = begun ? "begun" : (line?.state ?? "working");
+	const { hidden, more } = useGroup(toolCall, begun ? "done" : (line?.state ?? "working"));
 	const notes = line?.notes ?? [];
 	// What happened on the way matters until something newer ended.
-	const recent = line !== undefined && (!ended || !all.some(({ endedAt }) => endedAt > line.endedAt));
-	const folds = ended && (line?.more === true || (notes.length > 0 && !recent));
-	const words = wordsOf(name);
+	const recent = line !== undefined && (working || !all.some(({ endedAt }) => endedAt > line.endedAt));
+	const says = !begun && line?.more === true;
+	const folds = !working && (says || (notes.length > 0 && !recent));
+	const whole = wordsOf(name);
+	const { type, words } = typedName(name);
+	const report = shown && says ? <Report entry={entry} line={line} session={session} /> : null;
 	if (hidden) return <span data-subagent-hidden="more" hidden />;
 	return (
-		<div className={styles.line} data-subagent-line={state}>
+		<div className={styles.line} data-subagent-line={state} data-typed={type === undefined ? undefined : ""}>
 			<Mark state={state} />
+			{type === undefined ? null : (
+				<span className={styles.type} data-subagent-type="">
+					{type}
+				</span>
+			)}
 			<div className={styles.words}>
 				<div className={styles.first} data-state={state}>
 					<Model of={line}>
@@ -137,7 +175,7 @@ function LineView({ call, name, conversation, line, all }: View) {
 							<strong>{words}</strong>
 						) : (
 							<button
-								aria-label={t("open", words)}
+								aria-label={t("open", whole)}
 								className={styles.name}
 								data-subagent-open={name}
 								onClick={() => open(conversation)}
@@ -148,13 +186,13 @@ function LineView({ call, name, conversation, line, all }: View) {
 						)}
 					</Model>{" "}
 					<span className={styles.said} data-state={state}>
-						<Now line={line} />
+						{begun ? t(line.at === 0 ? "begun" : "begunAgain") : <Now line={line} />}
 					</span>
 					{folds ? (
 						<button
 							aria-controls={body}
 							aria-expanded={shown}
-							aria-label={t(shown ? "less" : "more", words)}
+							aria-label={t(shown ? "less" : "more", whole)}
 							className={styles.fold}
 							data-subagent-more={name}
 							onClick={() => show(!shown)}
@@ -172,36 +210,40 @@ function LineView({ call, name, conversation, line, all }: View) {
 						))}
 					</ul>
 				) : null}
-				{shown && line?.more === true ? (
-					<div className={styles.report} id={body}>
-						<Report line={line} session={call.session} />
-					</div>
-				) : null}
-				{more === undefined ? null : (
-					<button
-						aria-expanded={more.open}
-						className={styles.others}
-						data-subagent-others=""
-						onClick={more.turn}
-						type="button"
-					>
-						{more.open ? t("showLess") : t("showMore", more.count)}
-						<ExpandMoreIcon />
-					</button>
-				)}
 			</div>
-			{line === undefined ? null : <Took checkAt={line.checkAt} endedAt={line.endedAt} startedAt={line.startedAt} />}
+			{line === undefined || begun ? null : (
+				<Took checkAt={line.checkAt} endedAt={line.endedAt} startedAt={line.startedAt} />
+			)}
+			{report === null ? null : (
+				<div className={line?.review ? styles.review : styles.report} id={body}>
+					{report}
+				</div>
+			)}
+			{more === undefined ? null : (
+				<button
+					aria-expanded={more.open}
+					className={styles.others}
+					data-subagent-others=""
+					onClick={more.turn}
+					type="button"
+				>
+					{more.open ? t("showLess") : t("showMore", more.count)}
+					<ExpandMoreIcon />
+				</button>
+			)}
 		</div>
 	);
 }
 
-export function Mark({ state }: Pick<Line, "state">) {
+export function Mark({ state }: { readonly state: Line["state"] | "begun" }) {
 	return (
 		<span className={styles.mark} data-state={state}>
 			{state === "done" ? (
 				<CheckIcon />
 			) : state === "failed" || state === "stopped" ? (
 				<CloseIcon />
+			) : state === "begun" ? (
+				<span className={styles.dot} />
 			) : (
 				<span className={styles.ring} data-state={state} />
 			)}
@@ -234,7 +276,7 @@ export function Now({ line }: { readonly line: Line | undefined }) {
 		case "asks":
 			return t("asks", line.question);
 		case "done":
-			return line.said === "" ? t("done") : line.said;
+			return line.review ? <Verdict of={line.review} /> : line.said === "" ? t("done") : line.said;
 		case "failed":
 			return line.said === "" ? t("failed") : line.said;
 		case "stopped":
@@ -257,8 +299,10 @@ export function Now({ line }: { readonly line: Line | undefined }) {
 	}
 }
 
+type ReportProps = { readonly session: SessionId; readonly line: Line; readonly entry: number | undefined };
+
 /** The whole answer, asked for once it is shown: a session's page holds only the first lines. */
-function Report({ session, line: { conversation, at } }: { readonly session: SessionId; readonly line: Line }) {
+function Report({ session, line: { conversation, at }, entry }: ReportProps) {
 	const { t } = useMessages(messages);
 	const hold = useHeld(SessionLines, { session }, NOTHING);
 	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
@@ -267,16 +311,28 @@ function Report({ session, line: { conversation, at } }: { readonly session: Ses
 	useEffect(() => {
 		if (read === undefined || report !== undefined) return;
 		let here = true;
-		read.report({ conversation, at }, BACKGROUND_CONTEXT).then(
+		const whole =
+			entry === undefined
+				? read.report({ conversation, at }, BACKGROUND_CONTEXT)
+				: read.reported({ entry }, BACKGROUND_CONTEXT);
+		whole.then(
 			(text) => here && setReport(text),
 			() => here && fail(true),
 		);
 		return () => {
 			here = false;
 		};
-	}, [read, report, conversation, at]);
+	}, [read, report, conversation, at, entry]);
 	if (failed) return t("reportFailed");
-	return report === undefined ? null : report === "" ? t("nothing") : <Markdown text={report} />;
+	if (report === undefined) return null;
+	const review = reviewIn(report);
+	if (review !== undefined && review.findings.length > 0)
+		return (
+			<FileLinks session={session}>
+				<Findings of={review} />
+			</FileLinks>
+		);
+	return report === "" ? t("nothing") : <Markdown text={report} />;
 }
 
 export function Took({ startedAt, endedAt, checkAt }: Pick<Line, "startedAt" | "endedAt" | "checkAt">) {

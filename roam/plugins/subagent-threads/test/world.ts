@@ -28,7 +28,7 @@ export async function newSession(
 	{ server, owner }: World,
 	subagents: Readonly<Record<string, readonly string[]>>,
 	main: (models: Models) => readonly string[],
-): Promise<{ readonly session: SessionId; readonly address: string }> {
+): Promise<{ readonly session: SessionId; readonly address: string; readonly folder: string }> {
 	const folder = await mkdtemp(join(tmpdir(), "threads-"));
 	return server.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
@@ -55,6 +55,7 @@ export async function newSession(
 		return {
 			session: sessionOf(session.workspace),
 			address: `/w/${pi}/${workspace}/${session.workspace}?app=pi.coding.app`,
+			folder,
 		};
 	}, context);
 }

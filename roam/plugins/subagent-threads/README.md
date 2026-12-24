@@ -1,15 +1,27 @@
 # Subagent threads
 
-Each subagent as one line in the transcript that follows its work, whoever started it and whatever for:
+Each subagent in the transcript, whoever started it and whatever for, with two entries:
 
-- **While it works**: what it does now in the tool's own words ("Running npm test"), and its time.
-- **When it asks a person**: its question. Press its name to open its tab and answer.
-- **When it ended**: the first line of its answer. The arrow opens the whole answer.
-- **Below it**: the messages it got while it worked. They fold away once something newer ended.
-- **Sent back to work**: a message to a subagent that had finished starts a new line where the message was sent.
+- **Where it started**: what it does now in the tool's own words ("Running npm test"), and its time. When it asks a
+  person, its question. Press its name to open its tab and answer. Below it, the messages it got while it worked. Once its report
+  is in the transcript it says "started".
+- **Where it ended**: the row of its report, with the first line of its answer and how long it took. The arrow opens the
+  whole answer.
 
-A script's subagents take three lines, then "Show 2 more". One that failed or asks always shows. Point at a name for its
-model. The report Pi Roam shows as a message of its own is hidden, since the line has it.
+A message to a subagent that had finished starts it again: two more entries. One whose answer a script waited for
+(`wait`, `once`) sends no report, so its first entry has the answer.
+
+A script's subagents take three lines where they started, then "Show 2 more". One that failed or asks always shows. Point
+at a name for its model.
+
+## Types and reviews
+
+- **Its type**: a name that begins with `specialist-`, `designer-`, `worker-` or `reviewer-` has that word in a column of
+  its own: "Reviewer  Csv export 1". On a phone it stands above the name. Any other name shows whole.
+- **A review**: an answer that begins with `VERDICT: APPROVE` or `VERDICT: CHANGES` shows the verdict and how many
+  blockers, shoulds and nits it has. Unfolded, each finding (`S1 [blocker] src/app.ts:12 What is wrong. Fix: What to do.`)
+  has a badge, its reason and fix one press away, and its file, which opens at the line. What else it says stands below.
+  Any other answer shows as it is written (`review.ts`).
 
 ## The pill
 
@@ -32,7 +44,7 @@ In a session's scripts, under `gdezan__subagent_threads__lines__`:
 
 | Tool | What a person does instead |
 | --- | --- |
-| `activity` | Reads the lines: state, activity, model, times, messages, first line of the answer, next checkpoint |
+| `activity` | Reads the lines: state, activity, model, times, messages, first line of the answer, a review's verdict, next checkpoint |
 | `check_in` | Nothing: a person looks when they like. Wakes the main agent in some minutes if a subagent still works then |
 | `all_well` | Nothing: only the agent has checkpoints. Ends a checkpoint's turn with nothing in the transcript |
 
@@ -66,6 +78,8 @@ and the session's mark in the sidebar show that the agent works. Its answer appe
 
 Different, and why:
 
+- T3 Code shows a subagent's end on the line of its start. gdezan wants it where the report came in, often far below.
+- T3 Code has no types and no reviews. Orchestration has both.
 - T3 Code has no checkpoints. gdezan's orchestration looks at long work before it ends.
 - The state stands before the name, the lines are tied together, and messages show below: the design gdezan chose.
 - The pill floats and grows into its list, and says what a subagent came to: the design gdezan chose of several.
@@ -77,9 +91,11 @@ Different, and why:
 
 - Pi Roam lets a plugin replace a tool's card only by coming first in name, and says so in the browser's console: two
   entries, `"pi__subagents__tools__spawn" is contributed twice` and the same for `send`.
-- It has no way to leave out a message row. `threads.module.css` hides a report's row by Pi Roam's own attribute
-  (`[data-row-key]`), and `sender.tsx` replaces its sender line. If an update renames the attribute, reports show twice.
-  `quiet.ts` reads the same attribute's keys, so quiet checkpoints would show too.
+- It has no way to replace a message row. `sender.tsx` draws the end entry into a report's row, which it finds by Pi Roam's
+  own attribute (`[data-row-key]`), and `threads.module.css` hides the rest of it. If an update renames the attribute,
+  reports are missing until it is changed here too.
+  `quiet.ts` reads the same attribute's keys, so quiet checkpoints would show.
+- A report finds the start it belongs to by its words and its time.
 - Pi Roam draws at most 100 rows at the end of a conversation, and a quiet checkpoint takes three though it shows none, or
   more at a higher detail level. After about 32 in a row with nothing else said, the transcript looks empty until the next
   message.

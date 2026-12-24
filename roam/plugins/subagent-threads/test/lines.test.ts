@@ -138,8 +138,10 @@ it("follows each subagent on one line, from its start to its answer", { skip: BR
 	await shows(asks);
 	await shows("Place names are quoted");
 	assert.deepEqual(await lines(), [
-		"done | Csv writer One row for each note, 6 tests pass",
+		"begun | Csv writer started",
 		`asks | Export button ${asks} Pi: Run only the settings tests.`,
+		"done | Csv writer One row for each note, 6 tests pass",
+		"begun | Csv writer started again",
 		"done | Csv writer Place names are quoted",
 	]);
 	await browser.wait(`document.body.innerText.includes("Notes export as CSV.")`);
@@ -152,13 +154,15 @@ it("follows each subagent on one line, from its start to its answer", { skip: BR
 	const first = "[data-row-key]:has([data-subagent-more]) [data-subagent-line]";
 	await assertButtonsReached(browser, first, ["[data-subagent-more]"]);
 	await browser.click(`[data-subagent-more="csv-writer"]`);
-	await browser.wait(`document.querySelector('[data-subagent-line]').innerText.includes("Tags have a column each")`);
-	await browser.settled("[data-subagent-line]");
+	await browser.wait(
+		`document.querySelector('[data-subagent-end] [data-subagent-line]').innerText.includes("Tags have a column each")`,
+	);
+	await browser.settled("[data-subagent-end] [data-subagent-line]");
 	await shot("2-asks");
 
 	await page.open(address);
 	await shows(asks);
-	assert.equal((await lines()).length, 3, "the lines are there after a reload");
+	assert.equal((await lines()).length, 5, "the lines are there after a reload");
 	await browser.click(`[data-subagent-open="export-button"]`);
 	await browser.wait(`document.querySelector('[data-question-option]') !== null`);
 	await shot("3-pane");
@@ -345,14 +349,17 @@ it("shows three of many, and always one that waits for a person", { skip: BROWSE
 	const { browser } = page;
 	await shows("asks: Which one?");
 	await shows("Show 2 more");
-	await browser.wait(`document.querySelectorAll('[data-subagent-line="done"]').length === 3`);
-	assert.deepEqual(
-		(await lines()).map((line) => line.replace(/ Show .*/, "")),
-		["done | One Did it", "done | Two Did it", "done | Three Did it", "asks | Six asks: Which one?"],
-	);
+	await browser.wait(`document.querySelectorAll('[data-subagent-line="done"]').length === 5`);
+	const started = async () => (await lines()).filter((line) => !line.startsWith("done"));
+	assert.deepEqual(await started(), [
+		"begun | One started",
+		"begun | Two started",
+		"begun | Three started",
+		"asks | Six asks: Which one?",
+	]);
 	await shot("5-many");
 	await browser.click("[data-subagent-others]");
 	await shows("Show less");
-	assert.equal((await lines()).length, 6);
+	assert.equal((await started()).length, 6);
 	assert.deepEqual(errors(), []);
 });

@@ -16,8 +16,9 @@ import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type OpenConversation, useOpenConversation } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Line } from "./contract.ts";
-import { Mark, Model, Now, Took, useLines, wordsOf } from "./line.tsx";
+import { Mark, Model, Now, Took, useLines } from "./line.tsx";
 import { messages } from "./messages.ts";
+import { typedName, wordsOf } from "./names.ts";
 import styles from "./pill.module.css";
 
 /** How long the pill says what a subagent came to. */
@@ -108,7 +109,7 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 					) : calls !== undefined ? (
 						<>
 							<Mark state={calls.state} />
-							<b>{wordsOf(calls.row.name)}</b>
+							<Named name={calls.row.name} />
 							<span className={styles.call} data-state={calls.state}>
 								{t(calls.state === "asks" ? "needsYou" : "hasFailed")}
 							</span>
@@ -226,11 +227,21 @@ function PillButton({ says, children, ref, ...props }: { readonly says: string }
 	);
 }
 
+function Named({ name }: { readonly name: string }) {
+	const { type, words } = typedName(name);
+	return (
+		<>
+			{type === undefined ? null : <span className={styles.type}>{type}</span>}
+			<b>{words}</b>
+		</>
+	);
+}
+
 function Says({ of: { row, line } }: { readonly of: Subagent }) {
 	return (
 		<>
 			<Mark state={line?.state === "stopped" ? "stopped" : "done"} />
-			<b>{wordsOf(row.name)}</b>
+			<Named name={row.name} />
 			<span className={styles.quiet}>
 				<Now line={line} />
 			</span>
@@ -270,6 +281,7 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 	const { t } = useMessages(messages);
 	const action = useAction();
 	const atWork = all.filter(({ state }) => state === "asks" || state === "working");
+	const typed = all.some(({ row }) => typedName(row.name).type !== undefined);
 	const over = all.filter(({ state }) => state === "failed" || state === "done");
 	const count = (of: State) => all.filter(({ state }) => state === of).length;
 	const holds = useHeldEach(
@@ -303,7 +315,8 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 			<ul className={styles.rows}>
 				{all.map((each) => {
 					const { row, state, line } = each;
-					const words = wordsOf(row.name);
+					const whole = wordsOf(row.name);
+					const { type, words } = typedName(row.name);
 					const ends = state === "asks" || state === "working";
 					const act = ends
 						? stop(each)
@@ -316,12 +329,13 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 							key={row.conversation}
 						>
 							<button
-								aria-label={t("open", words)}
+								aria-label={t("open", whole)}
 								className={styles.open}
 								onClick={() => onOpen(row.conversation)}
 								type="button"
 							>
 								<Mark state={state === "done" && line?.state === "stopped" ? "stopped" : state} />
+								{typed ? <span className={styles.type}>{type}</span> : null}
 								<Model of={line}>
 									<b>{words}</b>
 								</Model>
@@ -338,7 +352,7 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 							</button>
 							{act === undefined ? null : (
 								<button
-									aria-label={t(ends ? "stopOne" : "clearOne", words)}
+									aria-label={t(ends ? "stopOne" : "clearOne", whole)}
 									className={styles.act}
 									data-subagents-act={ends ? "stop" : "clear"}
 									onClick={() => void action.overlap(act)}

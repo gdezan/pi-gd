@@ -7,8 +7,9 @@ import {
 	type ModelChoice,
 } from "@earendil-works/pi-roam/v1/harness";
 import type { EntryRecord, InboxState, LiveState, Message } from "@earendil-works/pi-roam/v1/worker";
-import { type Activity, type Line, START_MAX } from "./contract.ts";
+import { type Activity, type End, type Line, START_MAX } from "./contract.ts";
 import { plainText } from "./plain-text.ts";
+import { reviewIn } from "./review.ts";
 
 /** What a line needs of an entry. */
 export type Mark =
@@ -124,14 +125,22 @@ export function linesOf({ conversation, name, model, marks, queued, live, activi
 			question: "",
 			said: "",
 			more: false,
+			review: null,
 			notes: notes.slice(-5),
 			startedAt: first.at as EpochMs,
 			endedAt: newest as EpochMs,
 			checkAt: 0 as EpochMs,
+			reported: false,
 		};
 		if (answer !== undefined) {
 			const said = startOf(answer);
-			return { ...line, state: "done", said, more: answer.trim().split("\n").length > 1 || said.endsWith("…") };
+			return {
+				...line,
+				state: "done",
+				said,
+				more: saysMore(answer, said),
+				review: reviewIn(answer)?.verdict ?? null,
+			};
 		}
 		const failure = at === lines.length - 1 && live?.run === undefined ? live?.runFailure : undefined;
 		if (failure !== undefined)
@@ -149,6 +158,61 @@ export function linesOf({ conversation, name, model, marks, queued, live, activi
 		};
 	});
 }
+
+/** A subagent's report as the main conversation has it. */
+export type Report = {
+	readonly entry: number;
+	readonly conversation: ConversationKey;
+	readonly outcome: "answered" | "failed" | "stopped";
+	readonly text: string;
+	readonly at: number;
+};
+
+export function reportIn(entry: EntryRecord): Report | undefined {
+	const mark = markOf(entry);
+	if (mark?.kind !== "input" || mark.author?.kind !== "subagent") return undefined;
+	const { conversation, outcome } = mark.author;
+	return { entry: entry.id, conversation, outcome, text: mark.text, at: mark.at };
+}
+
+const ENDED = { answered: "done", failed: "failed", stopped: "stopped" } as const;
+
+/** The reports with the lines they ended, and the lines that have one marked: both oldest first. */
+export function withReports(lines: readonly Line[], reports: readonly Report[]): { lines: Line[]; ends: End[] } {
+	const reported = new Set<Line>();
+	const next = new Map<ConversationKey, number>();
+	const ends = reports.flatMap(({ entry, conversation, outcome, text, at }): End[] => {
+		const mine = lines.filter((line) => line.conversation === conversation);
+		const open = mine.filter((line) => line.at >= (next.get(conversation) ?? 0) && line.startedAt <= at);
+		const state = ENDED[outcome];
+		const said = startOf(text);
+		// A person who writes to it after its report has the line go on, with other words.
+		const line =
+			open.find((each) => each.state === state && (state !== "done" || each.said === said)) ??
+			open[0] ??
+			mine.at(-1);
+		if (line === undefined) return [];
+		reported.add(line);
+		next.set(conversation, line.at + 1);
+		const ended = {
+			...line,
+			state,
+			activity: null,
+			question: "",
+			notes: [],
+			said: state === "done" ? said : line.said,
+			more: state === "done" && saysMore(text, said),
+			review: state === "done" ? (reviewIn(text)?.verdict ?? null) : null,
+			endedAt: (line.endedAt === 0 ? at : Math.min(line.endedAt, at)) as EpochMs,
+			checkAt: 0 as EpochMs,
+			reported: true,
+		};
+		return [{ entry, line: ended }];
+	});
+	return { lines: lines.map((line) => (reported.has(line) ? { ...line, reported: true } : line)), ends };
+}
+
+const saysMore = (text: string, said: string) => text.trim().split("\n").length > 1 || said.endsWith("…");
 
 /** The whole answer that ended line `at`. */
 export const reportOf = (marks: ReadonlyMap<number, Mark>, at: number): string =>

@@ -135,14 +135,14 @@ suggestion request.
 Plugins for Pi Roam, the desktop and web app, live in [`roam/`](roam). `setup.mjs` does not touch
 them.
 
-| Plugin                                                        | What it does                                                                                                 |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| [`text-generator`](roam/plugins/text-generator/README.md)     | Session naming and next-prompt ghost text, the Pi Roam counterpart of `autoname` and `next-prompt`           |
-| [`gd-ui`](roam/plugins/gd-ui/README.md)                       | Coding made calmer in pieces you switch, with favorite models, provider usage and citations                  |
-| [`questions`](roam/plugins/questions/README.md)               | The agent's questions in a card above the message box: options, several picks, previews                      |
-| [`commits`](roam/plugins/commits/README.md)                   | Commit, push and open a pull request, as one commit or split, in the text generator's words                  |
-| [`subagent-threads`](roam/plugins/subagent-threads/README.md) | Each subagent as one line in the transcript, and a pill above the message box with who works, asks or failed |
-| [`orchestrate`](roam/plugins/orchestrate/README.md)           | A mode in which the agent briefs subagents by role, each role on a model you choose                          |
+| Plugin                                                        | What it does                                                                                       |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [`text-generator`](roam/plugins/text-generator/README.md)     | Session naming and next-prompt ghost text, the Pi Roam counterpart of `autoname` and `next-prompt` |
+| [`gd-ui`](roam/plugins/gd-ui/README.md)                       | Coding made calmer in pieces you switch, with favorite models, provider usage and citations        |
+| [`questions`](roam/plugins/questions/README.md)               | The agent's questions in a card above the message box: options, several picks, previews            |
+| [`commits`](roam/plugins/commits/README.md)                   | Commit, push and open a pull request, as one commit or split, in the text generator's words        |
+| [`subagent-threads`](roam/plugins/subagent-threads/README.md) | Each subagent where it started and ended, reviews with badges, and a pill above the message box    |
+| [`orchestrate`](roam/plugins/orchestrate/README.md)           | A mode in which the agent briefs subagents by role, each role on a model you choose                |
 
 The plugins share one `package.json`, lockfile, TypeScript and Biome setup, all in `roam/`. Every
 folder in `roam/plugins/` with a `plugin.json` is a plugin, so a new one needs no setup of its own.

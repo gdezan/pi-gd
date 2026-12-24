@@ -21,18 +21,19 @@ import {
 import { allWellHooks, EndQuietly } from "./all-well.ts";
 import { ChecksDoc, checkInTask } from "./check-in.ts";
 import { type Line, SessionLines, ThreadsKind } from "./contract.ts";
-import { Follower, type Now } from "./follow.ts";
+import { Follower, type Now, type Told } from "./follow.ts";
 import { pause } from "./pause.ts";
 import { threadsPlugin } from "./plugin.ts";
 import { threadsTools } from "./tools.ts";
 
 type Engine = {
 	readonly report: (conversation: ConversationKey, at: number) => string;
+	readonly reported: (entry: number) => string;
 	readonly activity: (context: Context) => Promise<Line[]>;
 	readonly checkIn: (name: string, minutes: number, context: Context) => Promise<number>;
 };
 
-const LinesNow = threadsPlugin.registry<Line[] | null, Line[] | null>("lines-now", { version: 1 });
+const LinesNow = threadsPlugin.registry<Told | null, Told | null>("lines-now", { version: 1 });
 const EngineNow = threadsPlugin.registry<Engine, Engine | undefined>("engine-now", { version: 1 });
 
 export default defineFacet((host, facet) => {
@@ -46,8 +47,10 @@ export default defineFacet((host, facet) => {
 			const engines = self.registry(EngineNow);
 			const engine = async (ctx: Context) => (await until(engines, (now) => now !== undefined, ctx))!;
 			return {
-				lines: () => self.derive([lines], ([now]) => now),
+				lines: () => self.derive([lines], ([now]) => now?.lines ?? null),
+				ends: () => self.derive([lines], ([now]) => now?.ends ?? []),
 				report: async ({ conversation, at }, ctx) => (await engine(ctx)).report(conversation, at),
+				reported: async ({ entry }, ctx) => (await engine(ctx)).reported(entry),
 				activity: async (_args, ctx) => (await engine(ctx)).activity(ctx),
 				checkIn: async ({ name, minutes }, ctx) =>
 					(await (await engine(ctx)).checkIn(name, minutes, ctx)) as EpochMs,
@@ -58,7 +61,7 @@ export default defineFacet((host, facet) => {
 	contribute(host, threadsPlugin.id("follow"), (self) => {
 		const harness = self.registry(SessionHarness);
 		const settings = self.registry(SessionSettings);
-		const lines = self.writable<Line[] | null>(null);
+		const lines = self.writable<Told | null>(null);
 		let follower: Follower | undefined;
 		const now = async (context: Context): Promise<Now> => {
 			for (;;) {
@@ -89,6 +92,7 @@ export default defineFacet((host, facet) => {
 		self.contribute(LinesNow, lines);
 		self.contribute(EngineNow, {
 			report: (conversation, at) => follower?.report(conversation, at) ?? "",
+			reported: (entry) => follower?.reported(entry) ?? "",
 			activity: async (context) => (await now(context)).lines,
 			checkIn: async (name, minutes, context) => {
 				const open = (await until(harness, (each) => each !== undefined && !each.closing, context))!;

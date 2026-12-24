@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Two entries for each subagent: where it started, and where its report came in, with what it came to.
+- Its type, such as Reviewer, stands in a column of its own beside the name.
+- A review shows its verdict and how many findings it has. Unfolded, each finding has a badge for its level, its reason and
+  fix, and opens its file at the line. An answer in another form shows as before.
 - A pill above the message box, in place of Pi Roam's summary: how many subagents work, what one came to, and which one
   needs you or failed. It grows into their list, with Stop, Clear, Stop all and Clear finished.
 - `check_in`: the main agent sets a time to look at a subagent and ends its turn, instead of a script that waits. `activity`

@@ -68,6 +68,16 @@
 	white-space: nowrap;
 }
 
+.type {
+	flex: none;
+	color: var(--quiet);
+}
+
+/* The list's names line up, whatever each one's type. */
+.open > .type {
+	inline-size: 62px;
+}
+
 .call[data-state="asks"],
 .now[data-state="asks"] {
 	color: var(--semantic-color-icon-information);

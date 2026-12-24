@@ -1,4 +1,5 @@
 import { threadsPlugin } from "./plugin.ts";
+import type { Level } from "./review.ts";
 
 export const messages = threadsPlugin.messages({
 	en: {
@@ -12,6 +13,8 @@ export const messages = threadsPlugin.messages({
 			`${place === "first" ? "Started" : "started"} ${count === 1 ? "a subagent" : `${count} subagents`}`,
 		messagedTimes: (count: number, place: "first" | "later") =>
 			`${place === "first" ? "Messaged" : "messaged"} ${count === 1 ? "a subagent" : `subagents ${count} times`}`,
+		begun: "started",
+		begunAgain: "started again",
 		beginning: "Starting",
 		thinking: "Thinking",
 		compacting: "Making room in its context",
@@ -33,6 +36,11 @@ export const messages = threadsPlugin.messages({
 		asksCount: (count: number) => (count === 1 ? "1 needs you" : `${count} need you`),
 		workingCount: (count: number) => `${count} working`,
 		failedCount: (count: number) => `${count} failed`,
+		approved: "approved",
+		wantsChanges: "asks for changes",
+		level: (level: Level) => level,
+		levelCount: (level: Level, count: number) => `${count} ${level}${count === 1 ? "" : "s"}`,
+		fix: "Fix:",
 		allDone: "All done",
 		needsYou: "needs you",
 		hasFailed: "failed",
