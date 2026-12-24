@@ -4,14 +4,18 @@ import type { Suggestion } from "./contract.ts";
 import { textGeneratorPlugin } from "./plugin.ts";
 import type { Ask } from "./prompts.ts";
 
-export type NameWriter = { readonly regenerate: (context: Context) => Promise<void> };
+export type SessionCalls = {
+	readonly regenerateName: (context: Context) => Promise<void>;
+	/** The suggestion now, once a worker just started has read the stored one. */
+	readonly currentSuggestion: (context: Context) => Promise<Suggestion | null>;
+};
 export type Writer = (ask: Ask, context: Context) => Promise<string>;
 
 export const SuggestionNow = textGeneratorPlugin.registry<Suggestion | null, Suggestion | null>("suggestion-now", {
 	version: 1,
 });
 
-export const SessionNames = textGeneratorPlugin.registry<NameWriter, NameWriter | undefined>("session-names", {
+export const Calls = textGeneratorPlugin.registry<SessionCalls, SessionCalls | undefined>("session-calls", {
 	version: 1,
 });
 

@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 - `TextWriter`: other plugins can have the text generator write a text.
+- Next prompt suggestions come from the session's own model with the whole conversation, asked with T3 Code's
+  instruction, not from the small model reading the last six messages. Their cost counts in the session.
+- A suggestion is still there after the session's worker stopped.
+- The server's log says for each answer whether a suggestion showed, and why not.
 
 ## [0.1.0]
 

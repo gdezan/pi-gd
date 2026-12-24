@@ -1,5 +1,6 @@
 // The text generator on real session workers with a scripted model: what no page shows (work beside a run, the rename
-// against Pi Roam's own first name, a model the session doesn't use). The script's one text answers every request.
+// against Pi Roam's own first name, a model the session doesn't use). The scripted model picks its answer by how many
+// assistant messages a request holds, so a suggestion reading `script[n + 1]` was asked with all `n + 1` of them.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
@@ -143,13 +144,25 @@ it("names a new session and suggests the next prompt", async () => {
 	assert.deepEqual(own, []);
 });
 
-it("writes with a chosen model the session itself doesn't use", async () => {
-	const session = await newSession();
+it("names with the chosen model and suggests with the session's own", async () => {
+	const session = await newSession("Answered.", "Run the tests");
 	const provider = await testModelProvider(t, { workspace: pi, by: owner, script: ["Other model"] }, context);
 	await change({ model: { provider, model: ids.model("faux-thinking"), thinking: "off" } });
 	await say(session, FIRST);
 	await nameBecomes(session, "Other model");
-	assert.equal((await suggested(session))?.text, "Other model");
+	assert.equal((await suggested(session))?.text, "Run the tests");
+});
+
+it("keeps the suggestion after the session's worker stopped", async () => {
+	const session = await newSession("Answered.", "Run the tests");
+	await say(session, FIRST);
+	const shown = await suggested(session);
+	t = await t.restart(context);
+	await asOwner(async (ctx) => {
+		const made = withTicks(await ctx.get(SessionText, { session }), "send")!;
+		assert.deepEqual(await made.current({}, ctx), shown);
+		assert.deepEqual(made.suggestion.value, shown);
+	});
 });
 
 it("keeps the first message's name and suggests nothing while both are off, and renames on request", async () => {
@@ -167,10 +180,10 @@ it("keeps the first message's name and suggests nothing while both are off, and 
 	await nameBecomes(session, WRITTEN);
 });
 
-it("suggests nothing when the model sees no next prompt", async () => {
-	const session = await newSession("NONE");
+it("suggests nothing when the model replies with nothing", async () => {
+	const session = await newSession(WRITTEN, "");
 	await say(session, FIRST);
-	await nameBecomes(session, "NONE");
+	await nameBecomes(session, WRITTEN);
 	await asOwner(async (ctx) => {
 		const made = withTicks(await ctx.get(SessionText, { session }), "send")!;
 		await new Promise((resolve) => setTimeout(resolve, 1_500));
@@ -179,10 +192,8 @@ it("suggests nothing when the model sees no next prompt", async () => {
 });
 
 it("suggests the next prompt after a run of many tool calls", async () => {
-	const provider = await testModelProvider(t, { workspace: pi, by: owner, script: ["Ship it"] }, context);
-	await change({ model: { provider, model: ids.model("faux-thinking"), thinking: "off" } });
 	const calls = Array.from({ length: 60 }, () => callAnswer("codemode", { code: "return 1" }));
-	const session = await newSession(...calls, "All sixty checks pass.");
+	const session = await newSession(...calls, "All sixty checks pass.", "Ship it");
 	await say(session, FIRST);
 	assert.equal((await suggested(session))?.text, "Ship it");
 });
@@ -235,7 +246,7 @@ it("gives agents the settings", async () => {
 it("lets an agent name a session and read its suggestion, only with a role there", async () => {
 	const provider = await testModelProvider(t, { workspace: pi, by: owner, script: ["Other model"] }, context);
 	await change({ names: false, model: { provider, model: ids.model("faux-1"), thinking: "off" } });
-	const other = await newSession("Answered.");
+	const other = await newSession("Answered.", "Run the tests");
 	const both = `
 		const session = "${other}";
 		return [
@@ -249,17 +260,13 @@ it("lets an agent name a session and read its suggestion, only with a role there
 	assert.deepEqual(own, { name: "Other model" });
 
 	await change({ nameInstructions: "" });
-	const allowed = await asOwner(async (open) => {
-		// Held as by a person who has the session open: a worker nobody needs stops, and its suggestion with it.
-		const text = withTicks(await open.get(SessionText, { session: other }), "send")!;
-		await say(other, FIRST);
-		await until(text.suggestion, (now) => now !== null, within("a suggestion", open));
-		return byAgent<unknown[]>(both, (session) =>
-			asOwner(async (ctx) => {
-				const place = await ctx.get(Workspace, { workspace: other });
-				await withTicks(place, "share")!.setRole({ party: { kind: "agent", session }, role: "editor" }, ctx);
-			}),
-		);
-	});
-	assert.deepEqual(allowed.slice(0, 2), [{ text: "Other model" }, { name: "Other model" }]);
+	await say(other, FIRST);
+	await suggested(other);
+	const allowed = await byAgent<unknown[]>(both, (session) =>
+		asOwner(async (ctx) => {
+			const place = await ctx.get(Workspace, { workspace: other });
+			await withTicks(place, "share")!.setRole({ party: { kind: "agent", session }, role: "editor" }, ctx);
+		}),
+	);
+	assert.deepEqual(allowed.slice(0, 2), [{ text: "Run the tests" }, { name: "Other model" }]);
 });

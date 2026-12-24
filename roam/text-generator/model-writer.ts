@@ -129,7 +129,7 @@ async function writeWith(source: WriterSource, ask: Ask, choice: ModelChoice, co
 }
 
 /** The answer's text; a failed request throws without the provider's own words, which may quote a key. */
-function textOf(answer: AssistantMessage): string {
+export function textOf(answer: AssistantMessage): string {
 	if (answer.stopReason === "error" || answer.stopReason === "aborted")
 		throw new PluginError(
 			textGeneratorPlugin.id("request-failed"),

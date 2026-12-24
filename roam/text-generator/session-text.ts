@@ -24,7 +24,7 @@ export function regenerateName(server: Server, session: SessionId, ctx: Ctx<PiRo
 
 export function readSuggestion(server: Server, session: SessionId, ctx: Ctx<PiRoamPrincipal>) {
 	return asServer(server, session, "read", ctx, async (root) => ({
-		text: (await root.get(SessionText, { session })).suggestion!.value?.text ?? null,
+		text: (await (await root.get(SessionText, { session })).current!({}, root))?.text ?? null,
 	}));
 }
 

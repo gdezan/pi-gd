@@ -32,13 +32,14 @@ type Here = SessionObjects["here"];
 
 const SESSION_FROM = `\`session\` is the \`workspace\` of a row of ${agentTool(Workspace.name, "workspaces")} of kind \`${agentKind(SessionWorkspace.name)}\`; left out, your own`;
 const FIELDS =
-	"`model` (`null`: automatic, the first offered of " +
+	"`model` (writes names and other short texts; `null`: automatic, the first offered of " +
 	`${PREFERRED_MODELS.join(", ")}, else the session's own), \`names\` (name new sessions), \`suggestions\` (suggest ` +
-	"the next prompt) and `nameInstructions` (what the namer is told beside the conversation)";
+	"the next prompt, with each session's own model) and `nameInstructions` (what the namer is told beside the " +
+	"conversation)";
 
 export const textGeneratorTools: KindToolsDeclaration = {
 	description:
-		"Text generator: the small model that names sessions and suggests the next prompt; its settings, and naming a session anew.",
+		"Text generator: names sessions with a small model and suggests the next prompt; its settings, and naming a session anew.",
 	tools: ({ here }) => [config(here), configure(here), regenerate(here), suggestion(here)],
 };
 

@@ -1,5 +1,5 @@
-// The text generator's settings (one thing in Pi) and what a session's worker makes with it: the next prompt it
-// suggests, and a new name for the session on request. Data only: every facet imports it.
+// The text generator's settings (one thing in Pi) and what a session's worker makes: the next prompt it suggests,
+// and a new name for the session on request. Data only: every facet imports it.
 import {
 	bool,
 	editor,
@@ -80,11 +80,15 @@ export type Suggestion = Static<typeof Suggestion>;
 
 /** What the text generator makes in one session, served by the session's worker. */
 export const SessionText = textGeneratorPlugin.remote("session-text", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
 	state: { suggestion: union([Suggestion, nul()]) },
-	methods: { regenerateName: method(obj({}), nul()) },
-	ticks: { send: { gives: ["suggestion"] }, configure: { gives: ["regenerateName"] } },
+	methods: {
+		/** `suggestion`, read by a caller that may have just started the worker. */
+		current: method(obj({}), union([Suggestion, nul()])),
+		regenerateName: method(obj({}), nul()),
+	},
+	ticks: { send: { gives: ["suggestion", "current"] }, configure: { gives: ["regenerateName"] } },
 });

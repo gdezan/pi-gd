@@ -3,6 +3,6 @@
 	"name": "gdezan.text-generator",
 	"version": "0.1.0",
 	"title": "Text generator",
-	"description": "A small model for background writing: names new sessions, and suggests your next prompt as grey text in the empty message box.",
+	"description": "Names new sessions with a small model, and suggests your next prompt as grey text in the empty message box.",
 	"icon": "auto_awesome"
 }

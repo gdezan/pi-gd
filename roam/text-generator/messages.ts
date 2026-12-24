@@ -7,13 +7,14 @@ export const messages = textGeneratorPlugin.messages({
 		tickRead: "Read",
 		tickUse: "Use",
 		tickEdit: "Edit",
-		note: "A small, fast model that writes short texts in the background.",
+		note: "A small, fast model that writes session names and other short texts in the background.",
 		automatic:
 			"With no model chosen, it uses Claude Haiku 5.5 or GPT-6 Luna when you have one of them, else the session's own model. A provider with custom connection settings works only while the session itself runs on the chosen model.",
 		names: "Name new sessions",
 		namesLine: "Writes a short name from your first message. A name you typed is never replaced.",
 		suggestions: "Suggest the next prompt",
-		suggestionsLine: "Shows a likely next message in the empty message box. Makes one model call after each answer.",
+		suggestionsLine:
+			"Shows a likely next message in the empty message box. After each answer, asks the session's own model with the whole conversation.",
 		nameInstructions: "Naming instructions",
 		nameInstructionsHint: "For example: start with the ticket number",
 		useSuggestion: "Use suggestion",

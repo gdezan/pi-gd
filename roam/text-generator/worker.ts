@@ -1,5 +1,6 @@
-// The text generator on a session's worker: it names a new session after its first message, and suggests the next
-// prompt after each answer of the main conversation. Neither ever holds up a run: each works beside it.
+// The text generator on a session's worker: it names a new session after its first message, and asks the session's
+// model for the next prompt after each answer of the main conversation. Neither ever holds up a run: each works beside
+// it.
 //
 // Pi Roam names a session with its first message's words at once. This waits for that name and replaces it only while
 // it still stands, so a name someone chose stays.
@@ -17,12 +18,18 @@ import {
 import { conversationId, conversationKey, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import {
+	type AssistantMessage,
 	admitBySessionAccess,
 	defineExtension,
+	type EntryId,
 	type EntryRecord,
 	GenerationTask,
 	hook,
+	type Message,
 	type Models,
+	ProviderDoc,
+	recordUsage,
+	type Tx,
 	WorkerBusy,
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
@@ -39,23 +46,24 @@ import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
 import { DEFAULT_SETTINGS, SessionText, type Suggestion, TextGeneratorKind } from "./contract.ts";
 import { TextWriter } from "./contract.worker.ts";
 import { messages } from "./messages.ts";
-import { write } from "./model-writer.ts";
+import { textOf, write } from "./model-writer.ts";
 import { textGeneratorPlugin } from "./plugin.ts";
-import { type Ask, nameAsk, nameIn, saidOf, suggestionAsk, suggestionIn, type Turn, turnOf } from "./prompts.ts";
-import { AnyWriter, SessionNames, SuggestionNow } from "./registries.ts";
+import { type Answered, logOutcome, predict, StoredSuggestion, spent } from "./predict.ts";
+import { type Ask, nameAsk, nameIn, saidOf, suggestionIn, type Turn, turnOf } from "./prompts.ts";
+import { AnyWriter, Calls, SuggestionNow } from "./registries.ts";
 import { textGeneratorTools } from "./tools.ts";
 
 const WRITE_MS = 45_000;
+/** A suggestion reads the whole conversation with the session's own model and thinking level. */
+const SUGGEST_MS = 120_000;
 /** How many entries one read takes, and how many reads look for messages: a long run is hundreds of tool rounds. */
 const PAGE = 200;
 const PAGES = 20;
-/** How many of the newest messages a suggestion reads. */
-const SUGGESTION_TURNS = 6;
 
 export default defineFacet((host, facet) => {
 	thingTools(facet, TextGeneratorKind, textGeneratorTools);
 	host.serve(SuggestionNow, { compose: (table) => table[0]?.value ?? null });
-	host.serve(SessionNames, { compose: (table) => table[0]?.value });
+	host.serve(Calls, { compose: (table) => table[0]?.value });
 	host.serve(AnyWriter, { compose: (table) => table[0]?.value });
 	host.serve(TextWriter, (_params, self) => {
 		const writer = self.registry(AnyWriter);
@@ -65,12 +73,13 @@ export default defineFacet((host, facet) => {
 		SessionText,
 		(_params, _principal, _admitted, self) => {
 			const suggestion = self.registry(SuggestionNow);
-			const names = self.registry(SessionNames);
+			const calls = self.registry(Calls);
+			const writer = async (ctx: Context) => (await until(calls, (now) => now !== undefined, ctx))!;
 			return {
 				suggestion: () => self.derive([suggestion], ([now]) => now),
+				current: async (_args, ctx) => (await writer(ctx)).currentSuggestion(ctx),
 				regenerateName: async (_args, ctx) => {
-					const writer = await until(names, (now) => now !== undefined, ctx);
-					await writer!.regenerate(ctx);
+					await (await writer(ctx)).regenerateName(ctx);
 					return null;
 				},
 			};
@@ -85,11 +94,15 @@ export default defineFacet((host, facet) => {
 		const code = self.registry(ModelProviderCode);
 		const suggestion = self.writable<Suggestion | null>(null);
 		const busy = self.writable(0);
+		const restored = self.writable(false);
 		let providers: readonly InterfaceHeld<typeof ModelProvider>[] = [];
 		let models: Models | undefined;
 		let generator = () => DEFAULT_SETTINGS;
 		let suggesting: AbortController | undefined;
 		let nameChecked = false;
+		/** The main conversation's request under way, then with its answer. */
+		let asked: readonly Message[] | undefined;
+		let answered: Answered | undefined;
 
 		const known = (): KnownSettings | undefined => {
 			const now = settings.value;
@@ -154,16 +167,54 @@ export default defineFacet((host, facet) => {
 			if (name !== "" && info.value.name === standing) await rename(name, context);
 		};
 
-		const suggest = async (answer: number, context: Context) => {
-			const main = known()?.main;
-			const newest = await entries("descending", SUGGESTION_TURNS, context);
-			const lastInput = newest.find((entry) => inputAuthor(entry) !== undefined);
-			// A webhook's news, a subagent's report or another session's message: nobody is typing here.
-			if (main === undefined || inputAuthor(lastInput)?.kind !== "person") return;
-			const text = suggestionIn(await ask(suggestionAsk(turnsOf(newest).slice(-SUGGESTION_TURNS)), context));
-			if (text === undefined || context.abortSignal?.aborted === true) return;
-			suggestion.set({ conversation: main, answer, text });
+		const commit = async (change: (tx: Tx) => unknown) => {
+			const open = harness.value;
+			if (open !== undefined && !open.closing) await open.durable.commit(change, BACKGROUND_CONTEXT);
 		};
+
+		const suggest = async (entry: EntryId, run: Answered, context: Context) => {
+			const main = known()?.main;
+			if (main === undefined) return;
+			const newest = await entries("descending", 2, context);
+			const from = inputAuthor(newest.find((each) => inputAuthor(each) !== undefined))?.kind;
+			// A webhook's news, a subagent's report or another session's message: nobody is typing here.
+			if (from !== "person") return none(entry, `the last message's sender is "${from}", not a person`);
+			const began = performance.now();
+			let reply: AssistantMessage;
+			busy.set(busy.value + 1);
+			try {
+				reply = await predict(run, context.abortSignal);
+			} finally {
+				busy.set(busy.value - 1);
+			}
+			const { provider, model, usage } = reply;
+			await commit((tx) => recordUsage(tx, conversationId(main), "models", `${provider}/${model}`, usage));
+			const found =
+				reply.stopReason === "toolUse" ? { none: "the model asked for a tool" } : suggestionIn(textOf(reply));
+			context.abortSignal?.throwIfAborted();
+			const cost = spent(reply, performance.now() - began);
+			if ("none" in found) return none(entry, `${found.none} (${cost})`);
+			await commit(async (tx) => {
+				(await tx.doc(StoredSuggestion, conversationId(main))).last = { answer: entry, text: found.text };
+			});
+			context.abortSignal?.throwIfAborted();
+			suggestion.set({ conversation: main, answer: entry, text: found.text });
+			logOutcome(session, entry, `suggestion shown (${cost})`);
+		};
+		/** Shows the stored suggestion again while its answer is still the conversation's newest entry. */
+		const restore = async () => {
+			const open = await until(harness, (now) => now !== undefined && !now.closing, BACKGROUND_CONTEXT);
+			await until(settings, (now) => now?.known === true && !now.ended, BACKGROUND_CONTEXT);
+			const main = known()!.main;
+			const at = conversationId(main);
+			const stored = (await open!.durable.snapshot(StoredSuggestion, at, BACKGROUND_CONTEXT))?.last;
+			if (stored === null || stored === undefined) return;
+			const [newest] = await entries("descending", 1, BACKGROUND_CONTEXT);
+			// A request of this worker's makes the stored one old, even before its entry is written.
+			if (asked === undefined && answered === undefined && newest?.id === stored.answer)
+				suggestion.set({ conversation: main, ...stored });
+		};
+		const none = (entry: EntryId | undefined, why: string) => logOutcome(session, entry, `no suggestion: ${why}`);
 		const clearSuggestion = () => {
 			suggesting?.abort();
 			suggesting = undefined;
@@ -188,9 +239,14 @@ export default defineFacet((host, facet) => {
 			await open!.ready(context);
 			return ask(what, context);
 		});
-		self.contribute(SessionNames, {
-			regenerate: async (context) => {
-				const bounded = withTimeout(context);
+		beside("reading the stored suggestion", () => restore().finally(() => restored.set(true)));
+		self.contribute(Calls, {
+			currentSuggestion: async (context) => {
+				await until(restored, (done) => done, context);
+				return suggestion.value;
+			},
+			regenerateName: async (context) => {
+				const bounded = withTimeout(context, WRITE_MS);
 				// Asked from the rail, the session may be closed: its worker has only just started.
 				const open = await until(harness, (now) => now !== undefined && !now.closing, bounded);
 				await open!.ready(bounded);
@@ -220,30 +276,47 @@ export default defineFacet((host, facet) => {
 				name: textGeneratorPlugin.id("writer"),
 				hooks: [
 					hook(GenerationTask, {
-						beforeRequest: (_request, api) => {
+						beforeRequest: (request, api) => {
 							if (conversationKey(api.conversationId) !== known()?.main) return undefined;
 							models = api.models;
+							asked = request.messages;
+							answered = undefined;
 							clearSuggestion();
 							if (!nameChecked) {
 								nameChecked = true;
 								if (generator().names)
-									beside("naming a session", () => nameNew(withTimeout(BACKGROUND_CONTEXT)));
+									beside("naming a session", () => nameNew(withTimeout(BACKGROUND_CONTEXT, WRITE_MS)));
 							}
 							return undefined;
 						},
+						afterResponse: async (answer, api, context) => {
+							if (conversationKey(api.conversationId) !== known()?.main || asked === undefined) return;
+							const { model, thinkingLevel } = await api.agent(context);
+							const provider = await api.snapshot(ProviderDoc, api.conversationId, context);
+							if (model === undefined) return;
+							const cacheKey = provider?.sessionId;
+							answered = { models: api.models, model, thinkingLevel, messages: asked, answer, cacheKey };
+						},
 						onRunEnd: (end, api) => {
 							if (conversationKey(api.conversationId) !== known()?.main) return;
+							const run = answered;
+							answered = undefined;
 							clearSuggestion();
-							if (end.kind !== "answered" || end.reason !== "answer" || end.cut !== undefined) return;
-							if (!generator().suggestions) return;
-							models = api.models;
+							if (end.kind !== "answered")
+								return none(end.last, `the run ended without an answer (${end.reason})`);
+							if (end.reason !== "answer") return none(end.answer, "the run ended on a tool call");
+							if (end.cut !== undefined) return none(end.answer, `the run was cut off (${end.cut})`);
+							if (!generator().suggestions) return none(end.answer, "suggestions are off");
+							if (run === undefined) return none(end.answer, "the run's last request was not seen");
 							const stop = new AbortController();
 							suggesting = stop;
-							beside("suggesting the next prompt", async () => {
+							beside(`suggesting the next prompt (session ${session}, answer ${end.answer})`, async () => {
 								try {
-									await suggest(end.answer, withTimeout(withAbortSignal(stop.signal, BACKGROUND_CONTEXT)));
+									const stopped = withAbortSignal(stop.signal, BACKGROUND_CONTEXT);
+									await suggest(end.answer, run, withTimeout(stopped, SUGGEST_MS));
 								} catch (error) {
 									if (!stop.signal.aborted) throw error;
+									none(end.answer, "a new message started a run first");
 								}
 							});
 						},
@@ -259,8 +332,8 @@ function beside(what: string, work: () => Promise<void>): void {
 	work().catch((error: unknown) => reportError(`text-generator: ${what}`, error, BACKGROUND_CONTEXT));
 }
 
-function withTimeout(context: Context): Context {
-	const timeout = AbortSignal.timeout(WRITE_MS);
+function withTimeout(context: Context, ms: number): Context {
+	const timeout = AbortSignal.timeout(ms);
 	const signal = context.abortSignal === undefined ? timeout : AbortSignal.any([context.abortSignal, timeout]);
 	return withAbortSignal(signal, context);
 }
