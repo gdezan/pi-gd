@@ -5,7 +5,7 @@ An orchestration mode for a session: its agent briefs subagents and judges their
 - The icon beside the model in the message box opens its menu, as does **Orchestrate** in the command menu. The switch in
   the menu turns the mode on and off. The icon is lit while it is on.
 - The menu also has each role's model and, while the mode is on, the subagents at work.
-- On the start screen, what you set in the menu is for the session you start next.
+- On the start screen, what you set in the menu is for the session you start next, in whatever window you start it.
 - A model you choose there is for this session. **Save as default** keeps it for every session, **Reset** goes back.
 - Settings → Orchestrate has the defaults. They start with the models in `starting-roles.ts`, named by one Pi's provider
   ids: on another Pi, choose them there.
@@ -14,8 +14,9 @@ An orchestration mode for a session: its agent briefs subagents and judges their
 
 Off, nothing. On, for the session's main agent alone:
 
-- It gets the instructions in `instructions.ts` with every request, so a compaction or handoff doesn't lose them. They are
-  gdezan's `orchestrate` skill, written for Pi Roam's subagents. Change both when you change one.
+- It gets the instructions in `instructions.ts` with every request, a new session's first one included, so a compaction or
+  handoff doesn't lose them. They are gdezan's `orchestrate` skill, written for Pi Roam's subagents. Change both when you
+  change one.
 - A subagent's name begins with its role: `specialist-`, `designer-`, `worker-` or `reviewer-`. Another name is refused.
   The role's model is used, whatever model the call names.
 - Every brief says which role it is for, that questions go to the main agent, and that the first line of the answer is the
@@ -50,6 +51,8 @@ a subagent is blocked on a question. Here the brief tells the subagent to send i
 
 - What a session chose is kept with the session, on its worker, and not in a thing: a thing in each session would show among
   that session's things. The tools read and change it all the same.
+- What you choose on the start screen waits in the Orchestrate thing until your next session's first message takes it. It
+  has no tool: an agent switches the session it is in, with `configure`.
 - The refusals of `write` and `edit` don't cover the shell, so the rule is a strong reminder and not a lock.
 - A subagent already started keeps its model.
 

@@ -2,16 +2,20 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
+import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	builtInPlugin,
+	owner,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
 	testHarness,
 	testServer,
+	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { type Chosen, OrchestrationKind } from "../contract.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
 
@@ -105,4 +109,32 @@ it("delegates by role while it is on, and leaves the agent alone while it is off
 	);
 	assert.deepEqual(after, { on: true }, "the mode outlives the worker");
 	assert.equal(instructed(), false);
+});
+
+/** What the start screen's menu does for the session its person starts next. */
+async function chooseNext(next: Chosen): Promise<void> {
+	const person = await owner(t, context);
+	const pi = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+	await (await t.client(person, context)).root(async (ctx) => {
+		const things = await ctx.get(ThingsList, { workspace: pi, kind: OrchestrationKind.name, from: "" });
+		const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the thing", ctx))).rows;
+		const thing = await ctx.get(OrchestrationKind.contract, { workspace: pi, thing: idOf(OrchestrationKind, row!)! });
+		await withTicks(thing, "start")!.setNext(next, ctx);
+	}, context);
+}
+
+it("has the instructions in a new session's first request, and takes the choice for that session alone", async () => {
+	await chooseNext({ on: true, roles: {} });
+	h.respond([says("Hello.")]);
+	assert.equal((await h.ask("Hello?", context)).status, "done");
+	assert.equal(instructed(), true, "the first request has them");
+	h.respond([says("Again.")]);
+	await h.ask("And now?", context);
+	assert.equal(instructed(), true);
+
+	await script(`${MINE} await mine.configure({ on: false }); return {};`);
+	await chooseNext({ on: true, roles: {} });
+	h.respond([says("Fine.")]);
+	await h.ask("Still there?", context);
+	assert.equal(instructed(), false, "a session under way leaves the next one's choice alone");
 });

@@ -9,19 +9,18 @@ import {
 	useAction,
 	useCommand,
 	useMessages,
-	usePageSlot,
 	usePopup,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ModelPickerProps, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Chosen, RoleModelsChange } from "./contract.ts";
+import { type Chosen, hasRoles, type RoleModelsChange } from "./contract.ts";
 import { OrchestrateIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import styles from "./orchestrate.module.css";
-import { ForNextSession, hasRoles, isNew, NOTHING_CHOSEN, useDefaults, useOrchestration } from "./page-state.ts";
+import { useDefaults, useNext, useOrchestration } from "./page-state.ts";
 import { orchestratePlugin } from "./plugin.ts";
 import { RoleRows } from "./role-rows.tsx";
 
@@ -66,15 +65,20 @@ function Beside({ children }: { readonly children: ReactNode }) {
 
 /** On the start screen, what is chosen waits for the session that is started next. */
 function BeforeSession({ workspace }: { readonly workspace: WorkspaceId }) {
-	const [next, choose] = usePageSlot(ForNextSession);
+	const next = useNext();
+	const action = useAction(next?.held);
 	const offered = useSessionModels(workspace, "new");
+	if (next === undefined) return null;
+	const { chosen, start } = next;
+	const choose = (to: Chosen) => void action.overlap((ctx) => start.setNext(to, ctx));
 	return (
 		<OrchestrationMenu
-			chosen={next}
+			chosen={chosen}
+			error={action.error}
 			models={offered.kind === "ready" ? offered.rows : undefined}
-			onReset={() => choose({ ...next, roles: {} })}
-			onRoles={(change) => choose({ ...next, roles: { ...next.roles, ...change } })}
-			onSwitch={(on) => choose({ ...next, on })}
+			onReset={() => choose({ ...chosen, roles: {} })}
+			onRoles={(change) => choose({ ...chosen, roles: { ...chosen.roles, ...change } })}
+			onSwitch={(on) => choose({ ...chosen, on })}
 		/>
 	);
 }
@@ -86,22 +90,10 @@ function InSession({ session }: { readonly session: SessionId }) {
 	const action = useAction(held);
 	const offered = useSessionModels(session, "own");
 	const agent = useSessionAgent(session, SUBAGENTS);
-	const [next, setNext] = usePageSlot(ForNextSession);
 	const running =
 		agent.kind === "ready" ? agent.held.data.subagents.rows.filter(({ run }) => run.kind === "busy") : [];
 	const send = held?.can.send;
 	const chosen = held?.data.chosen;
-	const takeOver = useEffectEvent(() => {
-		setNext(NOTHING_CHOSEN);
-		void action.overlap(async (ctx) => {
-			if (hasRoles(next.roles)) await send!.setRoles(next.roles, ctx);
-			if (next.on) await send!.switch({ on: true }, ctx);
-		});
-	});
-	const mine = (next.on || hasRoles(next.roles)) && send !== undefined && isNew(session);
-	useEffect(() => {
-		if (mine) takeOver();
-	}, [mine]);
 	if (chosen === undefined || chosen === null || (send === undefined && !chosen.on)) return null;
 	return (
 		<OrchestrationMenu

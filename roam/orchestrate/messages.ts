@@ -5,6 +5,7 @@ export const messages = orchestratePlugin.messages({
 		kindTitle: "Orchestrate",
 		tickRead: "See the roles' models",
 		tickUse: "Orchestrate subagents",
+		tickStart: "Choose what your next session starts with",
 		tickEdit: "Choose the roles' models",
 		settingsNote:
 			"The model each role starts with, in every session. Orchestration itself is switched on in the menu of a session's message box, which can also choose other models for that session.",
