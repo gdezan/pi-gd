@@ -1,0 +1,319 @@
+/* The pill above the message box and the list it grows into. Without gd-ui the colors are Elanor's. */
+
+.bar,
+.list {
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--text: var(--gd-text, var(--semantic-color-text-primary));
+	--rail: var(--gd-line-strong, var(--semantic-color-border-secondary));
+	--panel: var(--gd-panel, var(--semantic-color-background-canvas));
+	--hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.bar {
+	display: flex;
+	justify-content: center;
+	min-inline-size: 0;
+	/* Its slot ends before the message box does. */
+	margin-inline-end: calc(-1 * var(--transcript-composer-hang-inset, 0px));
+	/* It stands over the transcript, whose rows are pressed beside the pill. */
+	pointer-events: none;
+}
+
+.pill {
+	overflow: hidden;
+	max-inline-size: min(520px, 100%);
+	block-size: 30px;
+	padding: 0 12px;
+	border: 1px solid var(--rail);
+	border-radius: 15px;
+	background: var(--panel);
+	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
+	color: var(--text);
+	font: 400 13px / 20px var(--semantic-font-family-ui);
+	cursor: pointer;
+	pointer-events: auto;
+	animation: rise 220ms var(--out);
+}
+
+.says {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	white-space: nowrap;
+	animation: fade 160ms ease;
+}
+
+.says > b,
+.open > b {
+	flex: none;
+	font-weight: 500;
+}
+
+.says > :first-child,
+.open > :first-child {
+	flex: none;
+}
+
+.open > :first-child {
+	inline-size: 14px;
+}
+
+.quiet,
+.now {
+	overflow: hidden;
+	min-inline-size: 0;
+	color: var(--quiet);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.call[data-state="asks"],
+.now[data-state="asks"] {
+	color: var(--semantic-color-icon-information);
+}
+
+.call[data-state="failed"],
+.now[data-state="failed"] {
+	color: var(--semantic-color-text-negative);
+}
+
+.dots {
+	display: flex;
+	flex: none;
+	gap: 3px;
+}
+
+.dots > i {
+	inline-size: 6px;
+	block-size: 6px;
+	border-radius: 50%;
+	background: var(--rail);
+}
+
+.dots > [data-state="working"] {
+	background: var(--text);
+	animation: pulse 1.6s ease-in-out infinite;
+}
+
+.dots > [data-state="working"]:nth-child(2n) {
+	animation-delay: 300ms;
+}
+
+.dots > [data-state="working"]:nth-child(3n) {
+	animation-delay: 600ms;
+}
+
+.dots > [data-state="asks"] {
+	background: var(--semantic-color-icon-information);
+}
+
+.dots > [data-state="failed"] {
+	background: var(--semantic-color-text-negative);
+}
+
+/* Cut to the pill it grows from. The edge outside its box is for its shadow. */
+.list.list {
+	--pill-side: calc((100% - var(--anchor-width)) / 2);
+
+	overflow: hidden;
+	inline-size: min(500px, var(--available-width));
+	max-inline-size: none;
+	max-block-size: min(400px, var(--available-height));
+	padding: 0;
+	border: 1px solid var(--rail);
+	border-radius: 14px;
+	background: var(--panel);
+	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
+	color: var(--text);
+	font: 400 13px / 20px var(--semantic-font-family-ui);
+	clip-path: inset(-48px round 14px);
+	transition:
+		clip-path 240ms var(--out),
+		opacity 120ms ease;
+}
+
+.list.list[data-starting-style],
+.list.list[data-ending-style] {
+	opacity: 0;
+	transform: none;
+	clip-path: inset(calc(100% - var(--anchor-height)) var(--pill-side) 0 round 15px);
+}
+
+.list.list[data-ending-style] {
+	transition-duration: 160ms;
+}
+
+.head,
+.open,
+.act {
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+	transition: background-color 120ms ease;
+}
+
+.head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 9px;
+	block-size: 38px;
+	padding-inline: 14px 10px;
+	border-block-end: 1px solid var(--gd-line, var(--semantic-color-border-secondary));
+}
+
+.title.title {
+	flex: 1;
+	margin: 0;
+	font: 500 13px / 20px var(--semantic-font-family-ui);
+}
+
+.head > svg {
+	inline-size: 16px;
+	block-size: 16px;
+	color: var(--quiet);
+}
+
+.rows {
+	flex: 0 1 auto;
+	min-block-size: 0;
+	overflow-y: auto;
+	margin: 0;
+	padding: 5px;
+	list-style: none;
+	overscroll-behavior: contain;
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	border-radius: 8px;
+}
+
+.open {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 9px;
+	min-inline-size: 0;
+	min-block-size: 34px;
+	padding-inline: 8px;
+	border-radius: inherit;
+}
+
+.open > b {
+	overflow: hidden;
+	flex: 0 1 auto;
+	max-inline-size: 60%;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.now {
+	flex: 1;
+}
+
+.act {
+	flex: none;
+	min-block-size: 28px;
+	padding-inline: 9px;
+	border-radius: 7px;
+}
+
+.act:disabled {
+	color: var(--quiet);
+	opacity: 0.5;
+	cursor: default;
+}
+
+.foot {
+	display: flex;
+	flex: none;
+	justify-content: space-between;
+	padding: 5px;
+	border-block-start: 1px solid var(--gd-line, var(--semantic-color-border-secondary));
+}
+
+.foot > .act:not(:disabled) {
+	color: var(--quiet);
+}
+
+.pill:focus-visible,
+.head:focus-visible,
+.open:focus-visible,
+.act:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+@media (hover: hover) {
+	.head:hover,
+	.open:hover,
+	.act:not(:disabled):hover {
+		background: var(--hover);
+	}
+
+	.foot > .act:not(:disabled):hover {
+		color: var(--text);
+	}
+}
+
+@media (pointer: coarse) {
+	.pill {
+		position: relative;
+		overflow: visible;
+	}
+
+	.pill::after {
+		position: absolute;
+		inset: -7px 0;
+		content: "";
+	}
+
+	.open,
+	.act {
+		min-block-size: 44px;
+	}
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translateY(8px) scale(0.97);
+	}
+}
+
+@keyframes fade {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes pulse {
+	50% {
+		opacity: 0.3;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pill {
+		animation: fade 120ms ease;
+	}
+
+	.dots > [data-state="working"] {
+		animation: none;
+	}
+
+	.list.list {
+		transition: opacity 120ms ease;
+	}
+
+	.list.list[data-starting-style],
+	.list.list[data-ending-style] {
+		clip-path: none;
+	}
+}

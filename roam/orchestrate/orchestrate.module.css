@@ -112,10 +112,6 @@
 	white-space: nowrap;
 }
 
-.running > [data-subagents-bar] {
-	padding: 4px 10px 6px;
-}
-
 .roles {
 	margin: 0;
 	padding: 6px 8px 6px 14px;
@@ -155,11 +151,6 @@
 	color: var(--quiet);
 	opacity: 0.6;
 	cursor: default;
-}
-
-/* The menu has the subagents' list, so the summary above the message box says nothing new. */
-[data-coding-session]:has([data-orchestrate="on"]) [data-subagents-bar]:not([data-orchestrate-panel] *) {
-	display: none;
 }
 
 @media (width < 48rem) {

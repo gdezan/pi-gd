@@ -1,16 +1,21 @@
 import { agentTool, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { SubagentToolsKind } from "@earendil-works/pi-roam/v1/subagents";
 import { Components, componentOf } from "@earendil-works/pi-roam/v1/web";
+import { SubagentsBar } from "@earendil-works/pi-roam/v1/web/subagents";
 import { type CardCall, SenderLine, type ToolCard, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import { nameIn, SendLine, SpawnLine } from "./line.tsx";
 import { messages } from "./messages.ts";
+import { Pill } from "./pill.tsx";
 import { Sender } from "./sender.tsx";
 
 export default defineFacet((_host, self) => {
 	// Pi Roam keeps the first card of a tool by plugin name, so these stand in for its own of the same two tools.
 	toolCard(self, agentTool(SubagentToolsKind.name, "spawn"), spawnCard);
 	toolCard(self, agentTool(SubagentToolsKind.name, "send"), sendCard);
-	self.contribute(Components, [componentOf(SenderLine, Sender, { replaces: true })]);
+	self.contribute(Components, [
+		componentOf(SenderLine, Sender, { replaces: true }),
+		componentOf(SubagentsBar, Pill, { replaces: true }),
+	]);
 	self.contribute(Translations, messages.translations);
 });
 

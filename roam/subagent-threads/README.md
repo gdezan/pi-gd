@@ -11,7 +11,19 @@ Each subagent as one line in the transcript that follows its work, whoever start
 A script's subagents take three lines, then "Show 2 more". One that failed or asks always shows. Point at a name for its
 model. The report Pi Roam shows as a message of its own is hidden, since the line has it.
 
-It knows nothing of orchestration. [`orchestrate`](../orchestrate/README.md) starts ordinary subagents, and works without
+## The pill
+
+Above the message box while any subagent works, in place of Pi Roam's summary:
+
+- **While they work**: how many, and for how long: "3 working 2:42". It has a dot for each.
+- **When one ends**: the first line of its answer for a few seconds. Press it to open that subagent.
+- **When one asks or fails**: its name and "needs you" or "failed". A failed one stays until you clear it or it works again.
+- **Pressed**: it grows into the list of the subagents, with what each does. A name opens its tab. **Stop** ends its run, and
+  **Clear** archives one that is over. **Stop all** and **Clear finished** do so for every one.
+
+A lone subagent that asks opens at once, without the list. The pill leaves when all are done.
+
+This plugin knows nothing of orchestration. [`orchestrate`](../orchestrate/README.md) starts ordinary subagents, and works without
 this plugin.
 
 ## Agent tools
@@ -23,8 +35,8 @@ In a session's scripts, under `gdezan__subagent_threads__lines__`:
 | `activity` | Reads the lines: state, activity, model, times, messages, first line of the answer, next checkpoint |
 | `check_in` | Nothing: a person looks when they like. Wakes the main agent in some minutes if a subagent still works then |
 
-The main agent alone has them. Pi Roam's own tools cover the rest: a whole answer (`pi__subagents__tools__answer`), and
-messages, stops and archiving.
+The main agent alone has them. `activity` also has all the pill says. Pi Roam's own tools, under `pi__subagents__tools__`,
+cover the rest: `answer` for a whole answer, and `stop` for the pill's Stop, with `archive: true` for its Clear.
 
 ## Waiting
 
@@ -42,11 +54,13 @@ time for a subagent replaces the last. Point at a line's time to see when Pi che
 | A preview without Markdown's marks (`plain-text.ts`) | `packages/client-runtime/src/state/subagentDisplay.ts` |
 | No waiting or polling: an answer wakes the agent, which ends its turn | `packages/contracts/src/orchestratorMcp.ts` (`ORCHESTRATOR_MCP_RUNNING_TASK_NEXT`) |
 | Its model, for whoever points at it | `SubagentTooltipContent.tsx` |
+| One quiet summary of the running ones by the message box | `ProviderSubagentBar.tsx`, `ThreadActivityBanners.tsx` |
 
 Different, and why:
 
 - T3 Code has no checkpoints. gdezan's orchestration looks at long work before it ends.
 - The state stands before the name, the lines are tied together, and messages show below: the design gdezan chose.
+- The pill floats and grows into its list, and says what a subagent came to: the design gdezan chose of several.
 - T3 Code cuts the whole answer to one line. Here it is the answer's first line, with the rest one press away.
 - A subagent's tab always opens beside the chat. Pi Roam has no other place for it.
 - Stop in the main chat leaves subagents running, as Pi Roam decides.
@@ -58,6 +72,9 @@ Different, and why:
 - It has no way to leave out a message row. `threads.module.css` hides a report's row by Pi Roam's own attribute
   (`[data-row-key]`), and `sender.tsx` replaces its sender line. If an update renames the attribute, reports show twice.
 - A message sent to a subagent finds its line by its words. Two that start with the same 80 letters share the first line.
+- Pi Roam's summary also lists archived subagents, with Restore. The pill does not. An archived one opens from its line in
+  the transcript, and a message from the main agent restores it.
+- Once all are done, **Open subagent…** in the command menu lists them.
 - With `wait` or `once` Pi Roam shows the line only after the subagent answered.
 
 ## Work on it

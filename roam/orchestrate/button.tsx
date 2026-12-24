@@ -14,7 +14,6 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type ModelPickerProps, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
-import { SubagentsBar } from "@earendil-works/pi-roam/v1/web/subagents";
 import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -118,7 +117,7 @@ function InSession({ session }: { readonly session: SessionId }) {
 						onSwitch: (on) => void action.overlap((ctx) => send.switch({ on }, ctx)),
 					})}
 		>
-			{(close) => <Running onOpen={close} rows={running} session={session} />}
+			{(close) => <Running onOpen={close} rows={running} />}
 		</OrchestrationMenu>
 	);
 }
@@ -218,16 +217,8 @@ function OrchestrationMenu({ chosen, models, running = 0, error, onSwitch, onRol
 	);
 }
 
-/** The subagents at work, and Pi Roam's own list of them all. */
-function Running({
-	rows,
-	session,
-	onOpen,
-}: {
-	readonly rows: readonly SubagentRow[];
-	readonly session: SessionId;
-	readonly onOpen: () => void;
-}) {
+/** The subagents at work. */
+function Running({ rows, onOpen }: { readonly rows: readonly SubagentRow[]; readonly onOpen: () => void }) {
 	const { t } = useMessages(messages);
 	const open = useOpenConversation();
 	return (
@@ -249,7 +240,6 @@ function Running({
 					<span>{name}</span>
 				</button>
 			))}
-			<SubagentsBar session={session} />
 		</div>
 	);
 }

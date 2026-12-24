@@ -4,7 +4,7 @@ An orchestration mode for a session: its agent briefs subagents and judges their
 
 - The icon beside the model in the message box opens its menu, as does **Orchestrate** in the command menu. The switch in
   the menu turns the mode on and off. The icon is lit while it is on.
-- The menu also has each role's model and, while the mode is on, the session's subagents.
+- The menu also has each role's model and, while the mode is on, the subagents at work.
 - On the start screen, what you set in the menu is for the session you start next.
 - A model you choose there is for this session. **Save as default** keeps it for every session, **Reset** goes back.
 - Settings → Orchestrate has the defaults. They start with the models in `starting-roles.ts`, named by one Pi's provider

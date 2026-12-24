@@ -1,6 +1,8 @@
 /* A subagent's line: one quiet row, tied to the next by a hairline. Without gd-ui the colors are Elanor's. */
 
 .line,
+.mark,
+.took,
 .sender {
 	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	--text: var(--gd-text, var(--semantic-color-text-primary));
@@ -30,7 +32,7 @@
 	block-size: 14px;
 }
 
-[data-subagent-line="failed"] > .mark {
+.mark[data-state="failed"] {
 	color: var(--semantic-color-text-negative);
 }
 

@@ -3,7 +3,7 @@
 	"name": "gdezan.subagent-threads",
 	"version": "0.1.0",
 	"title": "Subagent threads",
-	"description": "Each subagent as one line in the transcript that follows its work: what it does now, how long it takes, and what it said. Works for every subagent, whoever started it.",
+	"description": "Each subagent as one line in the transcript that follows its work: what it does now, how long it takes, and what it said. A pill above the message box counts those at work and says when one ends or needs you. Works for every subagent, whoever started it.",
 	"icon": "smart_toy",
 	"requires": ["pi.subagents", "pi.transcript"]
 }

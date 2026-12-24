@@ -44,7 +44,7 @@ const READ = ["lines"] as const;
 const NAMED = ["subagents"] as const;
 const NOTHING = [] as const;
 
-function useLines(session: SessionId) {
+export function useLines(session: SessionId) {
 	const hold = useHeld(SessionLines, { session }, READ);
 	return hold.kind === "ready" ? hold.held : undefined;
 }
@@ -129,15 +129,7 @@ function LineView({ call, name, conversation, line, all }: View) {
 	if (hidden) return <span data-subagent-hidden="more" hidden />;
 	return (
 		<div className={styles.line} data-subagent-line={state}>
-			<span className={styles.mark}>
-				{state === "done" ? (
-					<CheckIcon />
-				) : ended ? (
-					<CloseIcon />
-				) : (
-					<span className={styles.ring} data-state={state} />
-				)}
-			</span>
+			<Mark state={state} />
 			<div className={styles.words}>
 				<div className={styles.first} data-state={state}>
 					<Model of={line}>
@@ -203,8 +195,22 @@ function LineView({ call, name, conversation, line, all }: View) {
 	);
 }
 
+export function Mark({ state }: Pick<Line, "state">) {
+	return (
+		<span className={styles.mark} data-state={state}>
+			{state === "done" ? (
+				<CheckIcon />
+			) : state === "failed" || state === "stopped" ? (
+				<CloseIcon />
+			) : (
+				<span className={styles.ring} data-state={state} />
+			)}
+		</span>
+	);
+}
+
 /** What it runs on, for whoever points at its name: a line has no room for it. */
-function Model({ of: line, children }: { readonly of: Line | undefined; readonly children: ReactElement }) {
+export function Model({ of: line, children }: { readonly of: Line | undefined; readonly children: ReactElement }) {
 	if (line === undefined || line.model === null) return children;
 	const { model, thinking } = line.model;
 	return (
@@ -219,7 +225,7 @@ function Model({ of: line, children }: { readonly of: Line | undefined; readonly
 	);
 }
 
-function Now({ line }: { readonly line: Line | undefined }) {
+export function Now({ line }: { readonly line: Line | undefined }) {
 	const { t } = useMessages(messages);
 	const text = useMessageText();
 	const cards = useRegistry(ToolCards);
@@ -273,7 +279,7 @@ function Report({ session, line: { conversation, at } }: { readonly session: Ses
 	return report === undefined ? null : report === "" ? t("nothing") : <Markdown text={report} />;
 }
 
-function Took({ startedAt, endedAt, checkAt }: Pick<Line, "startedAt" | "endedAt" | "checkAt">) {
+export function Took({ startedAt, endedAt, checkAt }: Pick<Line, "startedAt" | "endedAt" | "checkAt">) {
 	const { t, locale } = useMessages(messages);
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
