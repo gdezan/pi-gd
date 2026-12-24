@@ -1,0 +1,84 @@
+/* The suggestion takes the placeholder's place in the empty field and wraps, so all of it can be read: it and the
+ * empty line share one grid cell, which grows the field with it. */
+[data-composer-field]:not(:has([data-composer-stop], [data-composer-chat-mode="on"]))
+	[data-message][data-empty][data-next-prompt]:not([data-composing]) {
+	display: grid;
+	padding-inline-end: 4rem;
+}
+
+[data-composer-field]:not(:has([data-composer-stop], [data-composer-chat-mode="on"]))
+	[data-message][data-empty][data-next-prompt]:not([data-composing])
+	> *,
+[data-composer-field]:not(:has([data-composer-stop], [data-composer-chat-mode="on"]))
+	[data-message][data-empty][data-next-prompt]:not([data-composing])::before {
+	grid-area: 1 / 1;
+	min-inline-size: 0;
+}
+
+[data-composer-field]:not(:has([data-composer-stop], [data-composer-chat-mode="on"]))
+	[data-message][data-empty][data-next-prompt]:not([data-composing])::before {
+	content: attr(data-next-prompt) / "";
+	position: static;
+	overflow: visible;
+	white-space: normal;
+	animation: appear var(--semantic-transition-fade);
+}
+
+.accept {
+	position: absolute;
+	inset-block-start: calc(var(--composer-padding) + var(--composer-prompt-padding));
+	inset-inline-end: calc(var(--composer-padding) + var(--composer-indent));
+	display: inline-flex;
+	align-items: center;
+	block-size: 1.25rem;
+	margin: 0;
+	padding: 0 var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	cursor: pointer;
+	animation: appear var(--semantic-transition-fade);
+}
+
+.accept:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+@media (hover: hover) {
+	.accept:hover {
+		color: var(--semantic-color-text-primary);
+	}
+}
+
+.touch {
+	display: none;
+}
+
+@media (pointer: coarse) {
+	.accept {
+		block-size: 1.75rem;
+		margin-block-start: -0.25rem;
+	}
+
+	.key {
+		display: none;
+	}
+
+	.touch {
+		display: inline;
+	}
+}
+
+/* Only in an empty field at rest: not over words, a running agent (its Stop), or chat mode, which writes to people. */
+[data-composer-field]:not(:has([data-message][data-empty])) .accept,
+[data-composer-field]:has([data-composer-stop], [data-composer-chat-mode="on"]) .accept {
+	display: none;
+}
+
+@keyframes appear {
+	from {
+		opacity: 0;
+	}
+}

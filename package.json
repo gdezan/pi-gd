@@ -15,6 +15,7 @@
   "scripts": {
     "setup": "node setup.mjs",
     "link": "node setup.mjs --link",
+    "roam:deploy": "node roam/deploy.mjs",
     "lint": "oxlint .",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",

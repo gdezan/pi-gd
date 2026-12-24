@@ -130,6 +130,21 @@ suggestion request.
 - **Cursor (`cursor/*`)**: reads Cursor desktop's login read-only (separate from `pi-cursor-sdk`);
   macOS may prompt for Keychain access to **Cursor Safe Storage**.
 
+## Pi Roam plugins
+
+Plugins for Pi Roam, the desktop and web app, live in [`roam/`](roam). `setup.mjs` does not touch
+them.
+
+| Plugin                                            | What it does                                                                                       |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [`text-generator`](roam/text-generator/README.md) | Session naming and next-prompt ghost text, the Pi Roam counterpart of `autoname` and `next-prompt` |
+
+```sh
+npm run roam:deploy   # Copy every plugin to ~/.config/pi/plugins, then press Apply on Pi's Plugins page
+```
+
+Each plugin has its own dependencies, formatter (Biome), checks and tests; run them in its folder.
+
 ## Development & tests
 
 ```sh

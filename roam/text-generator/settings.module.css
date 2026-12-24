@@ -1,0 +1,4 @@
+/* On the rows' text line. */
+.instructions {
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}

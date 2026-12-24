@@ -1,0 +1,30 @@
+// The plugin's texts people read.
+import { textGeneratorPlugin } from "./plugin.ts";
+
+export const messages = textGeneratorPlugin.messages({
+	en: {
+		kindTitle: "Text generator",
+		tickRead: "Read",
+		tickUse: "Use",
+		tickEdit: "Edit",
+		note: "A small, fast model that writes short texts in the background.",
+		automatic:
+			"With no model chosen, it uses Claude Haiku 5.5 or GPT-6 Luna when you have one of them, else the session's own model. A provider with custom connection settings works only while the session itself runs on the chosen model.",
+		names: "Name new sessions",
+		namesLine: "Writes a short name from your first message. A name you typed is never replaced.",
+		suggestions: "Suggest the next prompt",
+		suggestionsLine: "Shows a likely next message in the empty message box. Makes one model call after each answer.",
+		nameInstructions: "Naming instructions",
+		nameInstructionsHint: "For example: start with the ticket number",
+		useSuggestion: "Use suggestion",
+		tab: "Tab",
+		use: "Use",
+		suggested: (text: string) => `Suggestion: ${text}. Press Tab to use it, Escape to dismiss it.`,
+		regenerate: "Regenerate session name",
+		regenerateShort: "Regenerate name",
+		notAllowed: "You need to be an Editor of this session to rename it.",
+		notReady: "The session is still loading. Try again in a moment.",
+		nothingToName: "There is nothing to name this session after yet.",
+		noText: "The text generator gave no answer. Check its model in Settings.",
+	},
+});

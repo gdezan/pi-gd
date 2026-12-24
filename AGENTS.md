@@ -4,6 +4,9 @@ Limit extension changes to local extension resources maintained in this project,
 `extensions/pi-gd-ui/`. These are our source files, not externally installed extension packages. See
 `package.json` and `manifest.json` for the resource declarations and external package list.
 
+Pi Roam plugins in `roam/` are ours too. They run in Pi Roam, not in the terminal, and must not be
+listed in `manifest.json` or `package.json`'s `pi.extensions`.
+
 Externally installed extension packages are outside this project's change scope, even when gdezan
 owns them. Installing or configuring a package here does not make its source a local resource.
 
