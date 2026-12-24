@@ -17,7 +17,7 @@ export const howOf = (event: { readonly detail: number }): How => (event.detail 
 /** Sessions on their way out of the list: hidden before the server's answer takes them out. */
 export const leaving = cell<ReadonlySet<string>>(new Set());
 
-/** The place each of them left. */
+/** The part of the list each of them left. */
 export const leftFrom = new Map<string, string>();
 
 export function settle(ids: readonly string[]): void {
@@ -40,7 +40,13 @@ export type Move = {
 		ctx: Context,
 	) => Promise<unknown>;
 };
-export type Listed = { readonly id: WorkspaceId; readonly name: string; readonly place: WorkspaceId };
+export type Listed = {
+	readonly id: WorkspaceId;
+	readonly name: string;
+	readonly place: WorkspaceId;
+	/** The part of the list it is in: its place, or the pinned ones. */
+	readonly from: string;
+};
 export type SessionActs = ReturnType<typeof useSessionActs>;
 
 /** The coding app's own address of its start screen, before the place a new session starts at. */
@@ -75,7 +81,7 @@ export function useSessionActs(list: RefObject<HTMLElement | null>) {
 				const at = rows.indexOf(was.id);
 				next = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()].find((id) => !ids.includes(id));
 			}
-			for (const { id, place } of gone) leftFrom.set(id, place);
+			for (const { id, from } of gone) leftFrom.set(id, from);
 			leaving.set(new Set([...leaving.now(), ...ids]));
 			if (was === undefined) return undefined;
 			if (next !== undefined) open(next as WorkspaceId);

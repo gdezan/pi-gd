@@ -80,7 +80,7 @@ const railSections = (look: Look): readonly CodingRailSection[] =>
 	look.sidebar
 		? [
 				{ slot: "header", part: gdUiPlugin.id("top"), order: 0, component: RailTop },
-				// Around Pi Roam's own Pinned (10) and before its Places (50), whose tree the list stands in for.
+				// In place of Pi Roam's own Pinned (10) and the tree of its Places (50), whose Archive stays.
 				...(look.activity
 					? ([
 							{ slot: "body", part: gdUiPlugin.id("need-you"), order: 5, component: NeedYou },

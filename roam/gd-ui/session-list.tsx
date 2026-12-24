@@ -1,7 +1,7 @@
-// The sidebar's sessions by activity: what waits for you, then every project with its busiest sessions and one line for
-// the quiet and the snoozed ones. Pinned and Archive stay Pi Roam's own, before and after it; so does the whole tree on
-// a phone and while the sidebar shows all things.
-import type { SelectionRow, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+// The sidebar's sessions by activity: what waits for you, the pinned ones, then every project with its busiest sessions
+// and one line for the quiet and the snoozed ones. Archive stays Pi Roam's own, after it; so does the whole sidebar on a
+// phone and while it shows all things.
+import { type Context, Pi, type SelectionRow, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -10,6 +10,7 @@ import {
 	ErrorLine,
 	KeyboardArrowDownIcon,
 	useMessages,
+	useNames,
 	useNarrowViewport,
 	useSelection,
 	useWorkspace,
@@ -17,7 +18,7 @@ import {
 import { type HeldLevel, type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cell, put } from "./cell.ts";
-import { RecentSessions } from "./contract.ts";
+import { PINNED, PinnedSessions, RecentSessions } from "./contract.ts";
 import { ArrowForwardIcon } from "./icons.tsx";
 import { snoozing } from "./look.tsx";
 import { CopyMenu, SharedFiles } from "./machine-words.tsx";
@@ -116,14 +117,19 @@ function Projects({ root, model }: SectionProps) {
 	const { sessions, places } = level === undefined ? { sessions: NO_ROWS, places: NO_ROWS } : model.level(level);
 	const recent = useSelection(RecentSessions, { workspace: root });
 	const rows = recent.kind === "ready" ? recent.rows : NONE;
+	const pins = useSelection(PinnedSessions, { workspace: root });
+	const pinned = pins.kind === "ready" ? pins.rows : NONE;
 	const drawn = useMemo(() => sessionModel(model), [model]);
-	useWakeOnUse(rows, acts);
+	useWakeOnUse(rows, pinned, acts);
 	useSlides(list);
 	const shared = { acts, drawn, model, recent: rows };
 	return (
 		<nav aria-label={t("sessions")} className={styles.list} data-gd-sessions="" ref={list}>
 			<MachinesFeed root={root} />
 			<ErrorLine text={acts.error} />
+			{pins.kind !== "ready" || pinned.length === 0 ? null : (
+				<Pinned {...shared} more={pins.moreAfter ? pins.more : undefined} pinned={pinned} />
+			)}
 			{level === undefined || sessions.length === 0 ? null : (
 				<Rows {...shared} place={root} rows={sessions as readonly SessionRowOf[]} />
 			)}
@@ -159,11 +165,11 @@ function Places({ places, ...shared }: Shared & { readonly places: readonly Rail
 }
 
 /** A person who goes on with a snoozed session, or has seen one that came back, is done with its snooze. */
-function useWakeOnUse(rows: readonly SelectionRow[], acts: SessionActs): void {
+function useWakeOnUse(recent: readonly SelectionRow[], pinned: readonly SelectionRow[], acts: SessionActs): void {
 	const shown = useShown();
 	const { snoozes } = snoozing.use();
 	const now = useNow();
-	const facts = rows.find(({ row }) => row === shown);
+	const facts = [...recent, ...pinned].find(({ row }) => row === shown);
 	const working = facts?.attention === "working";
 	const seen = useRef({ shown, working });
 	const until = shown === undefined ? undefined : snoozes[shown]?.until;
@@ -198,7 +204,9 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 				.filter((each) => each.parent === place && !gone.has(each.row))
 				.flatMap((each) => {
 					const stands = standing(each.row, each);
-					return RANK[stands] < RANK.recent ? [{ id: each.row, stands, row: rowOf(each) }] : [];
+					return RANK[stands] < RANK.recent
+						? [{ id: each.row as WorkspaceId, standing: stands, row: rowOf(each) }]
+						: [];
 				});
 	return (
 		<li className={styles.project} data-gd-project={place}>
@@ -209,13 +217,7 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 				data-gd-slides={`place ${place}`}
 			>
 				<RailRowView model={head} row={row} />
-				{signs.length === 0 ? null : (
-					<span className={styles.signs}>
-						{signs.map((each) => (
-							<StandingSign key={each.id} row={each.row} standing={each.stands} />
-						))}
-					</span>
-				)}
+				<Signs of={signs} />
 				{present ? <ProjectEnd acts={acts} name={row.name} place={place} /> : null}
 			</div>
 			{open ? <Level {...shared} row={row} /> : null}
@@ -329,45 +331,34 @@ function Content({ held, model }: { readonly held: HeldLevel; readonly model: Ra
 	);
 }
 
-const PINNED = "pi.coding.pinned";
-
-/** Where a session is among its project's: by what it needs, then the newest first. */
+/** Where a session is in its part of the list: by what it needs, then the newest first. */
 type Place = { readonly rank: number; readonly at: number };
 
-/** One place's sessions by what they need, the quiet and the snoozed ones folded into the last line. */
-function Rows({
-	place,
-	rows,
-	...shared
-}: Shared & { readonly place: WorkspaceId; readonly rows: readonly SessionRowOf[] }) {
-	const { acts, drawn } = shared;
-	const { t } = useMessages(messages);
-	const [open, setOpen] = useState(false);
+const isPinned = ({ presence }: SessionRowOf) => presence.kind === "present" && presence.marks[PINNED] === true;
+
+/** The sessions of one part of the list, `from`, by what they need; those on their way out left out. */
+function useSorted(rows: readonly SessionRowOf[], from: string) {
 	const shown = useShown();
 	const standing = useStandingOf();
 	const gone = leaving.use();
-	const where = locations.use();
-	const held = useWorkspace(place, NOTHING);
-	const move = held.kind === "ready" ? held.held.can.move : undefined;
+	const { snoozes } = snoozing.use();
 	// The session shown keeps its place while it is: opening one reads it, and it would jump from under the pointer.
 	const kept = useRef<Place & { readonly id: string }>(undefined);
 	const last = useRef<ReadonlyMap<string, Place>>(new Map());
-	const { snoozes } = snoozing.use();
 	useLayoutEffect(() => {
 		const here = new Set<string>(rows.map(({ workspace }) => workspace));
 		const now = Date.now();
 		settle(
 			[...leaving.now()].filter(
-				(id) => leftFrom.get(id) === place && (!here.has(id) || (snoozes[id]?.until ?? 0) > now),
+				(id) => leftFrom.get(id) === from && (!here.has(id) || (snoozes[id]?.until ?? 0) > now),
 			),
 		);
-	}, [rows, place, snoozes]);
+	}, [rows, from, snoozes]);
 
 	const sessions: Session[] = rows.flatMap((row) => {
-		if (row.presence.kind !== "present") return [];
-		if (row.presence.marks[PINNED] === true || gone.has(row.workspace)) return [];
-		const facts = row.presence;
-		return [{ id: row.workspace, name: row.name, place, row, facts, standing: standing(row.workspace, facts) }];
+		const { workspace: id, name, path, presence: facts } = row;
+		if (facts.kind !== "present" || gone.has(id)) return [];
+		return [{ id, name, place: path.at(-2)!, from, row, facts, standing: standing(id, facts) }];
 	});
 	const placeOf = ({ id, facts, standing: stands }: Session): Place => {
 		// One that is back from a snooze came back at its end.
@@ -385,70 +376,200 @@ function Rows({
 	useLayoutEffect(() => {
 		last.current = new Map(placed.map(({ session, rank, at }) => [session.id, { rank, at }]));
 	});
-	const part = (from: number, to: number) =>
+	const part = (first: Standing, end: Standing) =>
 		placed
-			.filter(({ rank }) => rank >= from && rank <= to)
+			.filter(({ rank }) => rank >= RANK[first] && rank <= RANK[end])
 			.sort((a, b) => a.rank - b.rank || b.at - a.at)
 			.map(({ session }) => session);
-	const busy = part(RANK.asks, RANK.recent);
-	const quiet = part(RANK.quiet, RANK.quiet);
-	const snoozed = part(RANK.snoozed, RANK.snoozed).sort(
-		(a, b) => (snoozes[a.id]?.until ?? 0) - (snoozes[b.id]?.until ?? 0),
-	);
+	return {
+		sessions,
+		busy: part("asks", "recent"),
+		quiet: part("quiet", "quiet"),
+		snoozed: part("snoozed", "snoozed").sort((a, b) => (snoozes[a.id]?.until ?? 0) - (snoozes[b.id]?.until ?? 0)),
+	};
+}
 
-	const seen = open ? sessions : busy;
-	const copies = [
+/** The folders `sessions` work in, each with one of them to read it through. */
+function useFolders(sessions: readonly Session[]) {
+	const where = locations.use();
+	return [
 		...new Map(
-			seen.flatMap(({ id }) => {
+			sessions.flatMap(({ id }) => {
 				const at = where.get(id);
 				return at === undefined ? [] : [[keyOf(at), { at, session: id }] as const];
 			}),
 		).values(),
 	];
-	const key = copies.map(({ at }) => keyOf(at)).join("\n\n");
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `key` says when the copies differ.
-	useEffect(() => {
-		put(
-			checkoutsAt,
-			place,
-			copies.map(({ at }) => at),
-		);
-	}, [place, key]);
-	const items = (of: readonly Session[], list: "here" | "quiet" | "snoozed"): ReactNode =>
-		of.map((session) => (
-			<SessionItem acts={acts} key={session.id} list={list} model={drawn} move={move} session={session} />
-		));
-	const words = [
-		...(quiet.length === 0 ? [] : [t("quiet", quiet.length)]),
-		...(snoozed.length === 0 ? [] : [t("snoozedCount", snoozed.length)]),
-	];
+}
+
+function FolderFeeds({
+	folders,
+	sessions,
+}: {
+	readonly folders: ReturnType<typeof useFolders>;
+	readonly sessions: readonly Session[];
+}) {
+	const where = locations.use();
+	return folders.map(({ at, session }) => (
+		<CheckoutFeed at={at} key={keyOf(at)} session={session as SessionId} turn={turnOf(sessions, where, at)} />
+	));
+}
+
+/** The line that holds the sessions out of the way, and `children`, which it opens. */
+function Shelf({
+	of,
+	words,
+	act,
+	children,
+}: {
+	readonly of: string;
+	readonly words: readonly string[];
+	readonly act?: ReactNode;
+	readonly children: (open: boolean) => ReactNode;
+}) {
+	const [open, setOpen] = useState(false);
 	return (
-		<ul className={styles.rows}>
-			{copies.map(({ at, session }) => (
-				<CheckoutFeed at={at} key={keyOf(at)} session={session as SessionId} turn={turnOf(sessions, where, at)} />
-			))}
-			{items(busy, "here")}
+		<>
 			{words.length === 0 ? null : (
-				<li className={styles.shelf} data-gd-shelf={place} data-gd-slides={`shelf ${place}`}>
+				<li className={styles.shelf} data-gd-shelf={of} data-gd-slides={`shelf ${of}`}>
 					<button aria-expanded={open} className={styles.shelfFold} onClick={() => setOpen(!open)} type="button">
 						{words.join(", ")}
 						<KeyboardArrowDownIcon />
 					</button>
-					{quiet.length === 0 || move === undefined ? null : (
-						<span className={styles.acts}>
-							<RowButton
-								data-gd-archive-quiet=""
-								label={t("archiveQuiet", quiet.length)}
-								onClick={(event) => acts.archive(quiet, move, false, howOf(event))}
-							>
-								<ArchiveIcon />
-							</RowButton>
-						</span>
-					)}
+					{act === undefined ? null : <span className={styles.acts}>{act}</span>}
 				</li>
 			)}
-			{open ? items(quiet, "quiet") : null}
-			{open ? items(snoozed, "snoozed") : null}
+			{children(open)}
+		</>
+	);
+}
+
+const PINS = "pinned";
+
+/** The pinned sessions, from every project. A pin keeps a session in sight, so only a snooze folds it away. */
+function Pinned({
+	pinned,
+	more,
+	acts,
+	drawn,
+}: Shared & {
+	readonly pinned: readonly SelectionRow[];
+	readonly more: ((ctx: Context) => Promise<unknown>) | undefined;
+}) {
+	const { t } = useMessages(messages);
+	const open = !folded.use().has(PINS);
+	const rows = useMemo(() => pinned.map(rowOf), [pinned]);
+	const { sessions, busy, quiet, snoozed } = useSorted(rows, PINS);
+	const folders = useFolders(open ? sessions : []);
+	const signs = open ? [] : busy.filter(({ standing }) => RANK[standing] < RANK.recent);
+	if (sessions.length === 0) return null;
+	const items = (of: readonly Session[], list: "here" | "snoozed") =>
+		of.map((session) => <PinnedItem acts={acts} key={session.id} list={list} model={drawn} session={session} />);
+	return (
+		<section aria-label={t("pinned")} className={styles.pinned} data-gd-pinned="">
+			<div className={styles.head} data-gd-slides={`place ${PINS}`}>
+				<button aria-expanded={open} className={styles.label} onClick={() => fold(PINS, !open)} type="button">
+					{t("pinned")}
+					<KeyboardArrowDownIcon />
+				</button>
+				<Signs of={signs} />
+			</div>
+			{open ? (
+				<ul className={styles.rows}>
+					<FolderFeeds folders={folders} sessions={sessions} />
+					{items([...busy, ...quiet], "here")}
+					<Shelf of={PINS} words={snoozed.length === 0 ? [] : [t("snoozedCount", snoozed.length)]}>
+						{(shelf) => (shelf ? items(snoozed, "snoozed") : null)}
+					</Shelf>
+					{more === undefined ? null : (
+						<li className={styles.shelf} data-gd-slides={`more ${PINS}`}>
+							<button className={styles.shelfFold} onClick={() => void acts.overlap(more)} type="button">
+								{t("more")}
+							</button>
+						</li>
+					)}
+				</ul>
+			) : null}
+		</section>
+	);
+}
+
+const INFO = ["info"] as const;
+
+/** A pinned session, with what its own project lets the person do and the project's name, which no heading tells here. */
+function PinnedItem({
+	session,
+	...item
+}: Pick<Parameters<typeof SessionItem>[0], "acts" | "list" | "model" | "session">) {
+	const names = useNames();
+	const held = useWorkspace(session.place, INFO);
+	const info = held.kind === "ready" ? held.held.data.info : undefined;
+	const move = held.kind === "ready" ? held.held.can.move : undefined;
+	const place = info === undefined || info.kind === Pi.name ? undefined : names.place(info.kind, info.name);
+	return <SessionItem {...item} move={move} place={place} session={session} />;
+}
+
+/** What the sessions of a folded part need. */
+function Signs({ of }: { readonly of: readonly Pick<Session, "id" | "row" | "standing">[] }) {
+	return of.length === 0 ? null : (
+		<span className={styles.signs}>
+			{of.map(({ id, row, standing }) => (
+				<StandingSign key={id} row={row} standing={standing} />
+			))}
+		</span>
+	);
+}
+
+/** One place's sessions but the pinned ones, the quiet and the snoozed folded into the last line. */
+function Rows({
+	place,
+	rows,
+	acts,
+	drawn,
+}: Shared & { readonly place: WorkspaceId; readonly rows: readonly SessionRowOf[] }) {
+	const { t } = useMessages(messages);
+	const own = useMemo(() => rows.filter((row) => !isPinned(row)), [rows]);
+	const { sessions, busy, quiet, snoozed } = useSorted(own, place);
+	const held = useWorkspace(place, NOTHING);
+	const move = held.kind === "ready" ? held.held.can.move : undefined;
+	const folders = useFolders(sessions);
+	const key = folders.map(({ at }) => keyOf(at)).join("\n\n");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `key` says when the folders differ.
+	useEffect(() => {
+		put(
+			checkoutsAt,
+			place,
+			folders.map(({ at }) => at),
+		);
+	}, [place, key]);
+	const items = (of: readonly Session[], list: "here" | "quiet" | "snoozed") =>
+		of.map((session) => (
+			<SessionItem acts={acts} key={session.id} list={list} model={drawn} move={move} session={session} />
+		));
+	return (
+		<ul className={styles.rows}>
+			<FolderFeeds folders={folders} sessions={sessions} />
+			{items(busy, "here")}
+			<Shelf
+				act={
+					quiet.length === 0 || move === undefined ? undefined : (
+						<RowButton
+							data-gd-archive-quiet=""
+							label={t("archiveQuiet", quiet.length)}
+							onClick={(event) => acts.archive(quiet, move, false, howOf(event))}
+						>
+							<ArchiveIcon />
+						</RowButton>
+					)
+				}
+				of={place}
+				words={[
+					...(quiet.length === 0 ? [] : [t("quiet", quiet.length)]),
+					...(snoozed.length === 0 ? [] : [t("snoozedCount", snoozed.length)]),
+				]}
+			>
+				{(open) => (open ? [...items(quiet, "quiet"), ...items(snoozed, "snoozed")] : null)}
+			</Shelf>
 		</ul>
 	);
 }

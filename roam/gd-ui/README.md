@@ -9,6 +9,8 @@ A calmer look for Pi Roam's Coding app on a desktop, made of pieces you turn on 
 - **Sessions by activity**: in each project, what needs you comes first, then what is working, unread and recent. Sessions
   untouched for a day fold into "2 quiet". A sign says how a session stands; below its name are its machine, its question
   or failure, and when it last did something. "2 need you" at the top opens those one after another.
+- **Pinned**: the sessions you pin, from every project, in the same rows with their project's name. They never go quiet;
+  only a snooze folds one away. Pin and Unpin are in a row's ⋯ menu.
 - **Snooze and archive**: buttons on a session's row, each with Undo for six seconds. A snoozed session comes back at its
   time, or sooner if it asks something or fails; a run that finishes doesn't bring it back. Right click has the rest,
   and Share says who may see it, in place of the lock.
@@ -72,7 +74,8 @@ the session's folder.
 - Two copies count as one repository when their folders have the same name.
 - A new session with a machine picked from + is made at once, empty. Pi Roam's start screen takes no machine from a link.
 - A failure says what Pi Roam keeps of it, which is a short reason. After a day it is quiet, with the others.
-- With all things shown in the sidebar, and on a phone, Pi Roam draws its own list. Pinned and Archive are always its own.
+- With all things shown in the sidebar, and on a phone, Pi Roam draws its own list. Archive is always its own.
+- A pin is a person's own mark, which Pi Roam keeps from agents, so they have no tool for it.
 - Pi Roam names no API for most of its look, so the style sheets find its elements by their `data-…` attributes. After a
   Pi Roam update that renames one, that part falls back to Pi Roam's own look. The rest is replaced through Pi Roam's
   documented extension points.

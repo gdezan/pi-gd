@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
 import { bool, defineFacet, type EpochMs, invalid, map } from "@earendil-works/pi-roam/v1";
 import { serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { GdUiKind, RecentSessions, Snooze } from "./contract.ts";
+import { GdUiKind, PinnedSessions, RecentSessions, Snooze } from "./contract.ts";
 import { lookOf } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
 
@@ -20,7 +20,7 @@ const Snoozes = gdUiPlugin.thingValue(GdUiKind, "snoozes", { version: 1, schema:
 const KEPT_MS = 30 * 86_400_000;
 
 export default defineFacet((host) => {
-	serveSelections(host, [RecentSessions]);
+	serveSelections(host, [RecentSessions, PinnedSessions]);
 	thingServer(host, GdUiKind, {
 		values: [Stored, Snoozes],
 		implement: ({ thing, self }) => {

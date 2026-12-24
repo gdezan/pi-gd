@@ -3,6 +3,7 @@ import {
 	EpochMs,
 	editor,
 	map,
+	marked,
 	method,
 	obj,
 	opt,
@@ -57,5 +58,14 @@ export const GdUiKind = gdUiPlugin.thing("look", {
 export const RecentSessions = gdUiPlugin.selection("recent-sessions", {
 	kinds: [SessionWorkspace],
 	depth: "below",
+	sort: [{ by: "touchedAt", dir: "desc" }],
+});
+
+/** The person's own pin on a session, which Pi Roam's menus set. */
+export const PINNED = "pi.coding.pinned";
+export const PinnedSessions = gdUiPlugin.selection("pinned-sessions", {
+	kinds: [SessionWorkspace],
+	depth: "below",
+	where: marked({ name: PINNED }, true),
 	sort: [{ by: "touchedAt", dir: "desc" }],
 });

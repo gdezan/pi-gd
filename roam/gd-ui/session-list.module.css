@@ -1,7 +1,8 @@
 /* The sidebar's sessions by activity: a project's name over its sessions, each a sign, a name, and below them where it
  * works and when it last did something. */
 
-/* The list stands in for the tree of Pi Roam's Places, whose Archive stays. */
+/* The list stands in for Pi Roam's Pinned and for the tree of its Places, whose Archive stays. */
+[data-coding-browse]:has([data-gd-sessions]) [data-coding-section="pi.coding.pinned-section"],
 [data-coding-browse]:has([data-gd-sessions])
 	[data-coding-section="pi.coding.places"]
 	[data-coding-places]
@@ -64,9 +65,38 @@
 	display: none;
 }
 
+.pinned {
+	margin-block-end: 14px;
+}
+
 /* A project's line */
 .head {
 	position: relative;
+}
+
+.label {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	inline-size: 100%;
+	block-size: 28px;
+	padding-inline: 10px;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: var(--gd-text-quiet);
+	font: 400 12.5px / 20px var(--semantic-font-family-ui);
+	cursor: pointer;
+}
+
+.label > svg {
+	inline-size: 15px;
+	block-size: 15px;
+	transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.label[aria-expanded="false"] > svg {
+	transform: rotate(-90deg);
 }
 
 .end {
@@ -131,7 +161,7 @@
 	color: var(--gd-warm);
 }
 
-:is(.button, .needYou, .shelfFold, .act):focus-visible {
+:is(.button, .needYou, .label, .shelfFold, .act):focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
 }
 
@@ -204,6 +234,10 @@
 	font: 400 11.5px / 18px var(--semantic-typography-code-secondary-font-family);
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.from {
+	max-inline-size: 45%;
 }
 
 .gap {
@@ -313,7 +347,11 @@
 }
 
 @media (hover: hover) {
-	:is(.item:not(:has([data-active])), .shelf, .needYou):hover {
+	.label[aria-expanded="true"]:not(:hover, :focus-visible) > svg {
+		opacity: 0;
+	}
+
+	:is(.item:not(:has([data-active])), .shelf, .label, .needYou):hover {
 		background: var(--semantic-color-background-fill-ghost-neutral-hover);
 	}
 
@@ -562,6 +600,7 @@
 
 	.button,
 	.act,
+	.label > svg,
 	.shelfFold > svg {
 		transition: none;
 	}

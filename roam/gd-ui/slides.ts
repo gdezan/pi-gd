@@ -1,16 +1,14 @@
 import { type RefObject, useLayoutEffect } from "react";
 import { EASE_OUT, keyedLately, moves, stillness } from "./entrance.ts";
 
-/** Pi Roam's own parts around the list, which its changes push too. */
-const ROWS = "[data-gd-slides], [data-coding-pinned-item], [data-coding-archive]";
+/** The list's rows, and Pi Roam's Archive below them, which their changes push too. */
+const ROWS = "[data-gd-slides], [data-coding-archive]";
 /** The farthest a row travels: one that comes from afar only hints where from, and crosses no other rows. */
 const FAR = 56;
 /** How long the lists may take to fill a page that opens. */
 const SETTLING_MS = 1500;
 
-const idOf = (row: HTMLElement) =>
-	row.dataset.gdSlides ??
-	(row.dataset.codingPinnedItem === undefined ? "archive" : `pinned ${row.dataset.codingPinnedItem}`);
+const idOf = (row: HTMLElement) => row.dataset.gdSlides ?? "archive";
 
 function drift(row: HTMLElement): number {
 	const { transform } = getComputedStyle(row);

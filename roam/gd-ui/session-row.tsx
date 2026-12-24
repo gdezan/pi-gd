@@ -76,6 +76,7 @@ export const SessionItem = memo(function SessionItem({
 	acts,
 	move,
 	list,
+	place,
 }: {
 	readonly session: Session;
 	readonly model: RailModel;
@@ -84,6 +85,8 @@ export const SessionItem = memo(function SessionItem({
 	readonly move: Move | undefined;
 	/** Which part of its project it is in; one that is folded away is no place for the next session to open. */
 	readonly list: "here" | "quiet" | "snoozed";
+	/** Its project's name, where the row stands away from it. */
+	readonly place?: string | undefined;
 }) {
 	const { t, locale } = useMessages(messages);
 	const { id, row, standing } = session;
@@ -107,6 +110,11 @@ export const SessionItem = memo(function SessionItem({
 				<RailRowView model={model} row={row} />
 			</Stands>
 			<a className={styles.facts} href={model.linkOf(row)} tabIndex={-1}>
+				{place === undefined ? null : (
+					<span className={`${styles.fact} ${styles.cut} ${styles.from}`} data-gd-place-of="" title={place}>
+						{place}
+					</span>
+				)}
 				<Where brief={call !== undefined} session={id} />
 				{call === undefined ? null : (
 					<span className={`${styles.fact} ${styles.cut}`} data-gd-call="" title={call}>
