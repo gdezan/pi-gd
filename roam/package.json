@@ -10,6 +10,7 @@
 		]
 	},
 	"exports": {
+		"./citations/contract": "./citations/contract.ts",
 		"./commits/contract": "./commits/contract.ts",
 		"./favorite-models/contract": "./favorite-models/contract.ts",
 		"./gd-ui/contract": "./gd-ui/contract.ts",

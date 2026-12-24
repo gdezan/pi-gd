@@ -1,0 +1,36 @@
+import { citationsPlugin } from "./plugin.ts";
+
+export const messages = citationsPlugin.messages({
+	en: {
+		title: "Citation",
+		comment: "Comment",
+		placeholder: "Add a comment…",
+		add: "Add to reply",
+		cancel: "Cancel",
+		save: "Save",
+		edit: "Edit citation",
+		remove: "Remove citation",
+		close: "Close",
+		send: (apple: boolean): string => (apple ? "⌘Enter to send" : "Ctrl+Enter to send"),
+		limit: "Pi expands only the first 20 mentions. Send fewer citations or files together.",
+		size: "Pi may cut off a citation. Shorten the quote or comment, or send fewer mentions together.",
+		failed: "Couldn’t update the draft. Try again.",
+		clipped: "The agent did not receive this citation in full.",
+	},
+	de: {
+		title: "Zitat",
+		comment: "Kommentieren",
+		placeholder: "Kommentar hinzufügen…",
+		add: "Zur Antwort hinzufügen",
+		cancel: "Abbrechen",
+		save: "Speichern",
+		edit: "Zitat bearbeiten",
+		remove: "Zitat entfernen",
+		close: "Schließen",
+		send: (apple: boolean): string => (apple ? "⌘Enter zum Senden" : "Strg+Enter zum Senden"),
+		limit: "Pi liest nur die ersten 20 Erwähnungen. Sende weniger Zitate oder Dateien auf einmal.",
+		size: "Pi könnte ein Zitat kürzen. Kürze das Zitat oder den Kommentar oder sende weniger Erwähnungen auf einmal.",
+		failed: "Der Entwurf konnte nicht aktualisiert werden. Versuche es erneut.",
+		clipped: "Der Agent hat dieses Zitat nicht vollständig erhalten.",
+	},
+});

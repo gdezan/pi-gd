@@ -1,0 +1,162 @@
+::highlight(gd-citation) {
+	background: Highlight;
+	color: HighlightText;
+}
+.position[data-anchor-hidden] {
+	visibility: hidden;
+}
+.action.action,
+.panel.panel {
+	color: var(--gd-text, var(--semantic-color-text-primary));
+	background: var(--gd-panel, var(--semantic-color-background-canvas));
+	border: 1px solid var(--gd-line-strong, var(--semantic-color-border-secondary));
+	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
+	font-size: 13px;
+	line-height: 20px;
+}
+.action.action {
+	padding: var(--semantic-dimension-space-control-padding-block-small) 2px;
+	border-radius: 9px;
+}
+.action svg,
+.chip svg {
+	width: 14px;
+	height: 14px;
+	flex: none;
+}
+.panel.panel {
+	padding: 12px;
+	border-radius: 14px;
+	inline-size: min(368px, 100vw - 24px);
+	max-block-size: min(75dvh, var(--available-height));
+	overflow: auto;
+}
+.panel textarea {
+	font-size: 13px;
+	line-height: 20px;
+	max-block-size: 30dvh;
+	resize: none;
+}
+.actions,
+.preview {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.actions {
+	justify-content: flex-end;
+	margin-block-start: 10px;
+	flex-wrap: wrap;
+}
+.hint,
+.quote,
+.warning {
+	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+}
+.hint {
+	margin-inline-end: auto;
+	font-size: 12px;
+	line-height: 16px;
+	white-space: nowrap;
+}
+.preview {
+	align-items: flex-start;
+	justify-content: space-between;
+}
+.quote,
+.comment {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	margin: 0;
+	user-select: text;
+}
+.quote {
+	border-inline-start: 2px solid var(--gd-line-strong, var(--semantic-color-border-secondary));
+	padding-inline-start: 10px;
+	max-height: 22dvh;
+	overflow: auto;
+}
+.panel > .quote {
+	margin-bottom: 10px;
+}
+.comment {
+	margin-top: 10px;
+}
+.chip {
+	display: inline-flex;
+	vertical-align: middle;
+	align-items: center;
+	max-inline-size: min(100%, 250px);
+	border-radius: 5px;
+	background: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
+	color: var(--gd-text, var(--semantic-color-text-primary));
+	font: inherit;
+	font-size: 13px;
+	line-height: 20px;
+	overflow: hidden;
+}
+.chip[data-cite-chip="transcript"] {
+	padding: 1px 6px;
+	gap: 5px;
+}
+.chip button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	background: none;
+	border: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	padding: 1px 5px;
+	min-width: 0;
+	height: 23px;
+}
+.chip button + button {
+	flex: none;
+	padding-inline: 4px;
+}
+.chip svg {
+	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+}
+.chip button:hover,
+.chip button:focus-visible {
+	background: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
+}
+.chip button:focus-visible {
+	outline: 1px solid currentColor;
+	outline-offset: -1px;
+}
+.label {
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+.warning {
+	margin: 4px;
+	font-size: 12px;
+	color: var(--gd-warm, var(--semantic-color-icon-warning));
+}
+@media (pointer: coarse) {
+	.panel textarea {
+		font-size: 16px;
+	}
+	.chip button {
+		height: 28px;
+	}
+	.chip button + button {
+		padding-inline: 7px;
+	}
+}
+.action button,
+.actions button {
+	font-size: 13px;
+	line-height: 20px;
+	min-height: 27px;
+	border-radius: 7px;
+	padding-inline: 9px;
+}
+.action button,
+.actions [data-cite-cancel] {
+	color: var(--gd-text, var(--semantic-color-text-primary));
+}
