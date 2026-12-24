@@ -1,0 +1,157 @@
+.card {
+	--track: light-dark(oklch(0% 0 0 / 0.1), oklch(100% 0 0 / 0.11));
+	--fill: light-dark(oklch(45% 0 0), oklch(76% 0 0));
+	--quiet: light-dark(oklch(50% 0 0), oklch(68% 0 0));
+	display: grid;
+	gap: 12px;
+	inline-size: min(316px, calc(100vw - 48px));
+	color: var(--semantic-color-text-primary);
+	font: 400 12px / 20px var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+}
+
+.head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-block-end: 3px;
+	font-size: 13px;
+}
+
+.head > b {
+	overflow: hidden;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.head > span:last-child {
+	flex: none;
+	margin-inline-start: auto;
+	color: var(--quiet);
+	font-size: 12px;
+}
+
+.row {
+	display: grid;
+	grid-template-columns: 58px 1fr 34px 54px;
+	align-items: center;
+	gap: 10px;
+	min-block-size: 24px;
+	padding-inline-start: 24px;
+}
+
+.row > :first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.row > :is(:first-child, :last-child) {
+	color: var(--quiet);
+}
+
+.row > :nth-child(n + 3) {
+	text-align: end;
+	white-space: nowrap;
+}
+
+.row[data-high] {
+	--fill: var(--semantic-color-icon-warning);
+}
+
+.row[data-high] > :nth-child(3) {
+	color: var(--semantic-color-text-warning);
+}
+
+.bar {
+	position: relative;
+	block-size: 4px;
+	border-radius: 4px;
+	background: var(--track);
+}
+
+.bar > i {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: 0;
+	border-radius: 4px;
+	background: var(--fill);
+}
+
+/* Even pace, in a gap cut from the bar. */
+.bar > u {
+	position: absolute;
+	inset-block: -4px;
+	inline-size: 2px;
+	margin-inline-start: -1px;
+	border-radius: 2px;
+	background: var(--semantic-color-text-primary);
+	box-shadow: 0 0 0 2px var(--semantic-color-background-canvas);
+}
+
+.note {
+	margin: 0;
+	padding-inline-start: 24px;
+	color: var(--quiet);
+	line-height: 17px;
+}
+
+.note a {
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.foot {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-block-end: -4px;
+	padding-block-start: 6px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	color: var(--quiet);
+}
+
+.key {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.key::before {
+	inline-size: 2px;
+	block-size: 11px;
+	border-radius: 2px;
+	background: var(--semantic-color-text-primary);
+	content: "";
+}
+
+.foot > .refresh {
+	margin-inline-end: -6px;
+}
+
+.foot > :nth-child(2) {
+	margin-inline-start: auto;
+}
+
+.refresh svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.refresh[aria-busy="true"] svg {
+	animation: turn 700ms linear infinite;
+}
+
+@keyframes turn {
+	to {
+		rotate: 1turn;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.refresh[aria-busy="true"] svg {
+		animation-duration: 2.4s;
+	}
+}

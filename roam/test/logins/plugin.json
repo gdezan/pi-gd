@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.test-logins",
+	"version": "0.1.0",
+	"title": "Test logins",
+	"description": "Model providers for provider-usage's tests: signed in as each test says, with no network."
+}

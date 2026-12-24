@@ -1,4 +1,4 @@
-import { InboxIcon, SettingsIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { InboxIcon, plugin, SettingsIcon, useComponent, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { RailFootModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { useEffect } from "react";
 import { RailAccount } from "./account.tsx";
@@ -7,7 +7,10 @@ import { messages } from "./messages.ts";
 import styles from "./rail.module.css";
 import { Collapse, HomeMark, RailButton } from "./rail-controls.tsx";
 
-/** The person at the start, then Inbox, the things switch and Settings; a column in the collapsed sidebar. */
+/** The provider-usage plugin's button, by its name (its `contract.web.ts`); nothing implements it while that is off. */
+const UsageButton = plugin("gdezan.provider-usage").component<{ readonly side: "top" | "inline-end" }>("button");
+
+/** The person at the start, then usage, Inbox, the things switch and Settings; a column in the collapsed sidebar. */
 export function RailFoot({ model }: { readonly model: RailFootModel }) {
 	const { t } = useMessages(messages);
 	const { frame, settings, inbox, things } = model;
@@ -18,6 +21,7 @@ export function RailFoot({ model }: { readonly model: RailFootModel }) {
 	const account = useShows("account");
 	const inboxShown = useShows("inbox") || drawer;
 	const thingsShown = useShows("things") || drawer;
+	const Usage = useComponent(UsageButton);
 	const { shown, show } = things;
 	useEffect(() => {
 		if (!thingsShown && shown !== "none") show("none");
@@ -32,6 +36,7 @@ export function RailFoot({ model }: { readonly model: RailFootModel }) {
 			{drawer ? <HomeMark side={side} /> : null}
 			{account && !drawer && !compact ? <RailAccount compact={false} /> : null}
 			{drawer ? null : <span className={styles.gap} />}
+			{Usage === undefined ? null : <Usage side={side} />}
 			{inbox === undefined || !inboxShown ? null : (
 				<RailButton
 					aria-current={inbox.pressed ? "page" : undefined}

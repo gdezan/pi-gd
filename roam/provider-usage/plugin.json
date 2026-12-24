@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.provider-usage",
+	"version": "0.1.0",
+	"title": "Provider usage",
+	"description": "How much you have used of your model providers' subscription limits, in the sidebar beside Inbox: point at it for every limit, its reset and its pace.",
+	"icon": "monitoring"
+}
