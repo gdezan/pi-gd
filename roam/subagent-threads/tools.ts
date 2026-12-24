@@ -1,52 +1,83 @@
-// The agents' side of the lines: what each subagent does now, and a wait that ends when one needs the main agent.
+// The agents' side of the lines: what each subagent does now, and a time to look at one again.
 import {
 	agentTool,
 	arr,
+	type Ctx,
 	described,
 	forbidden,
 	int,
 	num,
 	obj,
-	opt,
+	type PiRoamPrincipal,
 	sessionOf,
+	str,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { SubagentToolsKind } from "@earendil-works/pi-roam/v1/subagents";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
-import { answered, defineTool, type KindToolsDeclaration } from "@earendil-works/pi-roam/v1/worker/harness";
-import { Line, SessionLines, ThreadsKind } from "./contract.ts";
+import {
+	answered,
+	defineTool,
+	type KindToolsDeclaration,
+	type SessionObjects,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import { CHECK_MAX, Line, SessionLines } from "./contract.ts";
 
-export const ACTIVITY_TOOL = agentTool(ThreadsKind.name, "activity");
-const WAIT_MAX = 30;
+type Here = SessionObjects["here"];
+
+const session = (here: Here, ctx: Ctx<PiRoamPrincipal>) =>
+	ctx.get(SessionLines, { session: sessionOf(here.info.value.workspace) });
+const refused = () => forbidden("subagent-threads: you may not reach this session's subagents");
 
 export const threadsTools: KindToolsDeclaration = {
-	description: "Subagent threads: what each of your subagents is doing now; wait for the next one that needs you.",
-	tools: ({ here }) => [
-		defineTool({
-			name: "activity",
-			scope: "main",
-			description:
-				"Your subagents as the person sees them in the transcript, a line for each time one was put to work: `state` " +
-				"(`asks`: it waits for the person), the tool it runs now, its model, when it started and ended (ms, as `now`), " +
-				"the messages it got meanwhile, and the first line of its answer. With `minutes` it first waits, at most that " +
-				"long, until one ends or asks, or a message for you arrives: use it for a checkpoint on long work. A whole " +
-				`answer: ${agentTool(SubagentToolsKind.name, "answer")}.`,
-			parameters: obj({
-				minutes: opt(described(num({ min: 0, max: WAIT_MAX }), `How long to wait at most, up to ${WAIT_MAX}`)),
-			}),
-			structuredOutputSchema: obj({ now: int(), lines: arr(Line) }),
-			replay: "safe",
-			execute: async ({ minutes = 0 }, api, context) => {
-				// Kept with the call, so a restart doesn't begin the wait again.
-				const until = Math.round(await api.memo("until", api.now() + minutes * 60_000, context));
-				const lines = await chord(async (ctx) => {
-					const session = await ctx.get(SessionLines, { session: sessionOf(here.info.value.workspace) });
-					const read = withTicks(session, "read");
-					if (read === undefined) throw forbidden("subagent-threads: you may not read this session's subagents");
-					return read.activity({ until }, ctx);
-				}, context);
-				return answered({ now: Math.round(api.now()), lines });
-			},
-		}),
-	],
+	description: "Subagent threads: what each of your subagents is doing now; be woken later to check on one.",
+	instructions:
+		"A subagent's answer wakes you by itself. Don't wait for it, poll it or keep a script open: do other work, and end " +
+		"your turn when none is left. For a look at long work before it ends, set a `check_in` first.",
+	tools: ({ here }) => [activity(here), checkIn(here)],
 };
+
+const activity = (here: Here) =>
+	defineTool({
+		name: "activity",
+		scope: "main",
+		description:
+			"Your subagents now, as the person sees them in the transcript, a line for each time one was put to work: `state` " +
+			"(`asks`: it waits for the person), the tool it runs, its model, when it started and ended (ms, as `now`), when " +
+			"your next check_in is (`checkAt`), the messages it got meanwhile, and the first line of its answer. A whole " +
+			`answer: ${agentTool(SubagentToolsKind.name, "answer")}. Answers at once: never call it in a loop.`,
+		parameters: obj({}),
+		structuredOutputSchema: obj({ now: int(), lines: arr(Line) }),
+		replay: "safe",
+		execute: async (_args, api, context) => {
+			const lines = await chord(async (ctx) => {
+				const read = withTicks(await session(here, ctx), "read");
+				if (read === undefined) throw refused();
+				return read.activity({}, ctx);
+			}, context);
+			return answered({ now: Math.round(api.now()), lines });
+		},
+	});
+
+const checkIn = (here: Here) =>
+	defineTool({
+		name: "check-in",
+		scope: "main",
+		description:
+			"Sets a checkpoint on a subagent and answers at once with its time (ms). If the subagent is still at work then, " +
+			"a message with what it does wakes you; if it ended before, nothing comes, since its answer did. Set it, then end " +
+			"your turn: nothing runs meanwhile. A new one for the same subagent replaces the last.",
+		parameters: obj({
+			name: described(str({ min: 1, max: 200 }), "The subagent's name"),
+			minutes: described(num({ min: 0, max: CHECK_MAX }), `Minutes from now, up to ${CHECK_MAX}`),
+		}),
+		structuredOutputSchema: obj({ at: int() }),
+		execute: async ({ name, minutes }, _api, context) => {
+			const at = await chord(async (ctx) => {
+				const send = withTicks(await session(here, ctx), "send");
+				if (send === undefined) throw refused();
+				return send.checkIn({ name, minutes }, ctx);
+			}, context);
+			return answered({ at });
+		},
+	});

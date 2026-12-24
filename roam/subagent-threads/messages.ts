@@ -19,6 +19,7 @@ export const messages = threadsPlugin.messages({
 		asks: (question: string) => `asks: ${question}`,
 		done: "Done",
 		stopped: "Stopped",
+		checksAt: (time: string) => `Pi checks on it at ${time}`,
 		failed: "Failed",
 		fromMain: (text: string) => `Pi: ${text}`,
 		from: (name: string, text: string) => `${name}: ${text}`,

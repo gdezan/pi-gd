@@ -23,6 +23,9 @@ import { threadsPlugin } from "./plugin.ts";
 // Only a namespace for the tool: the lines are read from the conversations.
 export const ThreadsKind = threadsPlugin.thing("lines", { version: 1, ticks: {} });
 
+/** The longest time to a checkpoint, in minutes. */
+export const CHECK_MAX = 240;
+
 /** The most of a message's start a line keeps; the whole text is one `report` away. */
 export const START_MAX = 240;
 
@@ -55,6 +58,8 @@ export const Line = obj({
 	startedAt: int<EpochMs>({ min: 0 }),
 	/** 0 until it ended. */
 	endedAt: int<EpochMs>({ min: 0 }),
+	/** When the main agent looks at it next; 0 when it set no time. */
+	checkAt: int<EpochMs>({ min: 0 }),
 });
 export type Line = Static<typeof Line>;
 
@@ -69,8 +74,10 @@ export const SessionLines = threadsPlugin.remote("session", {
 	methods: {
 		/** What the subagent said at the end of a line, whole; `""` when it said nothing. */
 		report: method(obj({ conversation: ConversationKey, at: int({ min: 0 }) }), str()),
-		/** The lines, once a subagent left its work, a message waits for the main agent, or the time came. */
-		activity: method(obj({ until: int({ min: 0 }) }), arr(Line)),
+		/** The lines as they are at this moment, a subagent started just now among them. */
+		activity: method(obj({}), arr(Line)),
+		/** Wakes the main agent in `minutes` if subagent `name` still works then; answers when. */
+		checkIn: method(obj({ name: str({ max: 200 }), minutes: num({ min: 0, max: CHECK_MAX }) }), int<EpochMs>()),
 	},
-	ticks: { read: { gives: ["lines", "report", "activity"] } },
+	ticks: { read: { gives: ["lines", "report", "activity"] }, send: { gives: ["read", "checkIn"] } },
 });

@@ -1,7 +1,7 @@
 // A subagent's line in the transcript: its name, what it does or came to, and its time, rewritten in place.
 import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { Tooltip } from "@earendil-works/elanor-react";
-import { BACKGROUND_CONTEXT, type EpochMs, type SessionId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
 	CheckIcon,
@@ -139,37 +139,39 @@ function LineView({ call, name, conversation, line, all }: View) {
 				)}
 			</span>
 			<div className={styles.words}>
-				<Model of={line}>
-					{open === undefined || conversation === undefined ? (
-						<strong>{words}</strong>
-					) : (
+				<div className={styles.first} data-state={state}>
+					<Model of={line}>
+						{open === undefined || conversation === undefined ? (
+							<strong>{words}</strong>
+						) : (
+							<button
+								aria-label={t("open", words)}
+								className={styles.name}
+								data-subagent-open={name}
+								onClick={() => open(conversation)}
+								type="button"
+							>
+								{words}
+							</button>
+						)}
+					</Model>{" "}
+					<span className={styles.said} data-state={state}>
+						<Now line={line} />
+					</span>
+					{folds ? (
 						<button
-							aria-label={t("open", words)}
-							className={styles.name}
-							data-subagent-open={name}
-							onClick={() => open(conversation)}
+							aria-controls={body}
+							aria-expanded={shown}
+							aria-label={t(shown ? "less" : "more", words)}
+							className={styles.fold}
+							data-subagent-more={name}
+							onClick={() => show(!shown)}
 							type="button"
 						>
-							{words}
+							<ExpandMoreIcon />
 						</button>
-					)}
-				</Model>{" "}
-				<span className={styles.said} data-state={state}>
-					<Now line={line} />
-				</span>
-				{folds ? (
-					<button
-						aria-controls={body}
-						aria-expanded={shown}
-						aria-label={t(shown ? "less" : "more", words)}
-						className={styles.fold}
-						data-subagent-more={name}
-						onClick={() => show(!shown)}
-						type="button"
-					>
-						<ExpandMoreIcon />
-					</button>
-				) : null}
+					) : null}
+				</div>
 				{notes.length > 0 && (recent || shown) ? (
 					<ul className={styles.notes}>
 						{notes.map(({ by, text }, at) => (
@@ -196,7 +198,7 @@ function LineView({ call, name, conversation, line, all }: View) {
 					</button>
 				)}
 			</div>
-			{line === undefined ? null : <Took endedAt={line.endedAt} startedAt={line.startedAt} />}
+			{line === undefined ? null : <Took checkAt={line.checkAt} endedAt={line.endedAt} startedAt={line.startedAt} />}
 		</div>
 	);
 }
@@ -271,7 +273,8 @@ function Report({ session, line: { conversation, at } }: { readonly session: Ses
 	return report === undefined ? null : report === "" ? t("nothing") : <Markdown text={report} />;
 }
 
-function Took({ startedAt, endedAt }: { readonly startedAt: EpochMs; readonly endedAt: EpochMs }) {
+function Took({ startedAt, endedAt, checkAt }: Pick<Line, "startedAt" | "endedAt" | "checkAt">) {
+	const { t, locale } = useMessages(messages);
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
 		if (endedAt !== 0) return;
@@ -283,7 +286,14 @@ function Took({ startedAt, endedAt }: { readonly startedAt: EpochMs; readonly en
 	const minutes = Math.floor(seconds / 60) % 60;
 	const two = (count: number) => String(count).padStart(2, "0");
 	return (
-		<time className={styles.took}>
+		<time
+			className={styles.took}
+			title={
+				checkAt === 0
+					? undefined
+					: t("checksAt", new Date(checkAt).toLocaleTimeString(locale, { timeStyle: "short" }))
+			}
+		>
 			{hours > 0 ? `${hours}:${two(minutes)}:${two(seconds % 60)}` : `${minutes}:${two(seconds % 60)}`}
 		</time>
 	);

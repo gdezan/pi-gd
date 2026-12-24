@@ -40,6 +40,7 @@ type Subagent = {
 export class Follower {
 	readonly #tell: (lines: Line[]) => void;
 	readonly #context: Context;
+	#checks: Readonly<Record<string, number>> = {};
 	readonly #subagents = new Map<ConversationKey, Subagent>();
 	#harness: OpenHarness | undefined;
 	#timer: ReturnType<typeof setTimeout> | undefined;
@@ -69,11 +70,19 @@ export class Follower {
 	now(): Now | undefined {
 		const all = [...this.#subagents];
 		if (this.#harness === undefined || all.some(([, { read }]) => !read)) return undefined;
-		const lines = all.map(([conversation, subagent]) => linesOf({ conversation, ...subagent }));
+		const lines = all.map(([conversation, subagent]) =>
+			linesOf({ conversation, ...subagent, checkAt: this.#checks[conversation] ?? 0 }),
+		);
 		return {
 			lines: lines.flat(),
 			starting: all.filter(([, { archived }], at) => !archived && lines[at]!.length === 0).map(([key]) => key),
 		};
+	}
+
+	/** When each subagent is looked at next, by conversation. */
+	checks(at: Readonly<Record<string, number>>): void {
+		this.#checks = at;
+		this.#changed();
 	}
 
 	report(conversation: ConversationKey, at: number): string {

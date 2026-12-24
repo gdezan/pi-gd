@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- The agent sets checkpoints and ends its turn while subagents work, instead of waiting in a script.
+
 ## [0.1.0]
 
 - An icon in the message box and on the start screen that opens a menu: the switch, and a model for each role, for a

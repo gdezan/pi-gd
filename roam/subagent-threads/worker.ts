@@ -1,16 +1,34 @@
-import { type Context, contribute, defineFacet, until, untilAborted } from "@earendil-works/pi-roam/v1";
-import { type ConversationKey, conversationId } from "@earendil-works/pi-roam/v1/harness";
-import { admitBySessionAccess } from "@earendil-works/pi-roam/v1/worker";
-import { SessionHarness, SessionSettings, thingTools } from "@earendil-works/pi-roam/v1/worker/harness";
+import {
+	BACKGROUND_CONTEXT,
+	type Context,
+	contribute,
+	defineFacet,
+	type EpochMs,
+	invalid,
+	reportError,
+	until,
+	untilAborted,
+} from "@earendil-works/pi-roam/v1";
+import { type ConversationKey, conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { admitBySessionAccess, defineExtension } from "@earendil-works/pi-roam/v1/worker";
+import {
+	HarnessPlugins,
+	type KnownSettings,
+	SessionHarness,
+	SessionSettings,
+	thingTools,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import { ChecksDoc, checkInTask } from "./check-in.ts";
 import { type Line, SessionLines, ThreadsKind } from "./contract.ts";
 import { Follower, type Now } from "./follow.ts";
+import { pause } from "./pause.ts";
 import { threadsPlugin } from "./plugin.ts";
 import { threadsTools } from "./tools.ts";
-import { pause, untilNews } from "./wait.ts";
 
 type Engine = {
 	readonly report: (conversation: ConversationKey, at: number) => string;
-	readonly activity: (until: number, context: Context) => Promise<Line[]>;
+	readonly activity: (context: Context) => Promise<Line[]>;
+	readonly checkIn: (name: string, minutes: number, context: Context) => Promise<number>;
 };
 
 const LinesNow = threadsPlugin.registry<Line[] | null, Line[] | null>("lines-now", { version: 1 });
@@ -29,7 +47,9 @@ export default defineFacet((host, facet) => {
 			return {
 				lines: () => self.derive([lines], ([now]) => now),
 				report: async ({ conversation, at }, ctx) => (await engine(ctx)).report(conversation, at),
-				activity: async ({ until: time }, ctx) => (await engine(ctx)).activity(time, ctx),
+				activity: async (_args, ctx) => (await engine(ctx)).activity(ctx),
+				checkIn: async ({ name, minutes }, ctx) =>
+					(await (await engine(ctx)).checkIn(name, minutes, ctx)) as EpochMs,
 			};
 		},
 		{ admit: admitBySessionAccess(SessionLines) },
@@ -48,18 +68,43 @@ export default defineFacet((host, facet) => {
 				await pause(50, context);
 			}
 		};
+		const readChecks = async (context: Context) => {
+			const kept = await harness.value?.durable.snapshot(ChecksDoc, context);
+			follower?.checks({ ...kept?.at });
+		};
+		const CheckIn = checkInTask({
+			settings,
+			line: async (to, context) =>
+				(await now(context)).lines.findLast(({ conversation }) => conversation === conversationKey(to)),
+			passed: () => {
+				readChecks(BACKGROUND_CONTEXT).catch((error: unknown) =>
+					reportError("subagent-threads: reading the checkpoints", error, BACKGROUND_CONTEXT),
+				);
+			},
+		});
+		self.contribute(HarnessPlugins, [defineExtension({ name: threadsPlugin.id("tasks"), tasks: [CheckIn] })]);
 		self.contribute(LinesNow, lines);
 		self.contribute(EngineNow, {
 			report: (conversation, at) => follower?.report(conversation, at) ?? "",
-			activity: async (time, context) => {
-				const main = () => {
-					const [open, known] = [harness.value, settings.value];
-					return open === undefined || known?.known !== true
-						? undefined
-						: { open, main: conversationId(known.main) };
-				};
-				await untilNews(time, () => now(context), main, context);
-				return (await now(context)).lines;
+			activity: async (context) => (await now(context)).lines,
+			checkIn: async (name, minutes, context) => {
+				const open = (await until(harness, (each) => each !== undefined && !each.closing, context))!;
+				const known = (await until(settings, (each) => each?.known === true, context)) as KnownSettings;
+				const key = [...known.conversations].find(([, each]) => each.name === name && each.archived !== true)?.[0];
+				if (key === undefined) throw invalid("args", `subagent-threads: you have no subagent ${name}`);
+				const to = conversationId(key);
+				const at = Date.now() + Math.round(minutes * 60_000);
+				await open.durable.commit(async (tx) => {
+					const checks = await tx.doc(ChecksDoc);
+					checks.at[key] = at;
+					await tx.createTask(
+						CheckIn,
+						{ to, name, minutes, at },
+						{ ownership: { kind: "conversation" }, conversationId: conversationId(known.main), background: true },
+					);
+				}, context);
+				await readChecks(context);
+				return at;
 			},
 		});
 		self.onLive(async (ctx) => {
@@ -71,13 +116,19 @@ export default defineFacet((host, facet) => {
 				lines.set(read);
 			}, ctx);
 			follower = mine;
-			const sync = async () => mine.sync(harness.value, settings.value);
+			const sync = async () => {
+				mine.sync(harness.value, settings.value);
+			};
+			const opens = async () => {
+				await sync();
+				if (harness.value?.closing === false) await readChecks(ctx);
+			};
 			const opened = await harness.watch(ctx);
 			const chosen = await settings.watch(ctx);
 			try {
-				opened.start(sync);
+				opened.start(opens);
 				chosen.start(sync);
-				await sync();
+				await opens();
 				await untilAborted(ctx);
 			} finally {
 				mine.close();

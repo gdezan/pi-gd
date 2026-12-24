@@ -107,9 +107,11 @@ export type Followed = {
 	readonly live: Readonly<LiveState> | undefined;
 	/** What it was last seen doing: between two tools a line keeps it. */
 	readonly activity: Activity | null;
+	/** When the main agent looks at it next; 0 when it set no time. */
+	readonly checkAt: number;
 };
 
-export function linesOf({ conversation, name, model, marks, queued, live, activity }: Followed): Line[] {
+export function linesOf({ conversation, name, model, marks, queued, live, activity, checkAt }: Followed): Line[] {
 	const lines = drafted([...marks.values(), ...queued]);
 	return lines.map(({ first, notes, answer, newest }, at): Line => {
 		const line = {
@@ -125,6 +127,7 @@ export function linesOf({ conversation, name, model, marks, queued, live, activi
 			notes: notes.slice(-5),
 			startedAt: first.at as EpochMs,
 			endedAt: newest as EpochMs,
+			checkAt: 0 as EpochMs,
 		};
 		if (answer !== undefined) {
 			const said = startOf(answer);
@@ -136,7 +139,14 @@ export function linesOf({ conversation, name, model, marks, queued, live, activi
 				? { ...line, state: "stopped" }
 				: { ...line, state: "failed", said: startOf(failure.detail ?? failure.reason) };
 		const question = questionIn(live, marks);
-		return { ...line, state: question === "" ? "working" : "asks", activity, question, endedAt: 0 as EpochMs };
+		return {
+			...line,
+			state: question === "" ? "working" : "asks",
+			activity,
+			question,
+			endedAt: 0 as EpochMs,
+			checkAt: checkAt as EpochMs,
+		};
 	});
 }
 

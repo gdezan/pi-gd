@@ -38,7 +38,9 @@ In both kinds of brief, ask the subagent to report early with \`pi__subagents__t
 
 Dispatch independent assignments in parallel. For dependent work, inspect the prerequisite result before briefing the next subagent. Inspect errors or missing results before retrying.
 
-Coordinate other ready work while subagents run. Set each one's first checkpoint three minutes after dispatch, or ten minutes for heavy build, test or formal-verification runs. If you have \`gdezan__subagent_threads__lines__activity\` in code mode, call it with \`minutes\` to wait for the next result or the earliest checkpoint. Without it, don't poll: end your turn when no other work is left, and their answers start your next one.
+Coordinate other ready work while subagents run. Their answers wake you by themselves, so never wait for one: no polling, no script held open, no sleep. When no other work is left, end your turn.
+
+Before you end it, set each running subagent's checkpoint with \`gdezan__subagent_threads__lines__check_in\` in code mode, if you have it: three minutes after dispatch, or ten for heavy build, test or formal-verification runs. It returns at once, and a message wakes you then only if that subagent is still at work. At a checkpoint where all is well, set the next one and end your turn with a few words at most.
 
 Judge progress by movement toward the deliverable:
 

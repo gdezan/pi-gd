@@ -20,10 +20,18 @@ In a session's scripts, under `gdezan__subagent_threads__lines__`:
 
 | Tool | What a person does instead |
 | --- | --- |
-| `activity` | Reads the lines: state, activity, model, times, messages, first line of the answer. With `minutes` it first waits until a subagent ends or asks, or a message arrives |
+| `activity` | Reads the lines: state, activity, model, times, messages, first line of the answer, next checkpoint |
+| `check_in` | Nothing: a person looks when they like. Wakes the main agent in some minutes if a subagent still works then |
 
-The main agent alone has it. Pi Roam's own tools cover the rest: a whole answer (`pi__subagents__tools__answer`), and
+The main agent alone has them. Pi Roam's own tools cover the rest: a whole answer (`pi__subagents__tools__answer`), and
 messages, stops and archiving.
+
+## Waiting
+
+A subagent's answer wakes the main agent, so it ends its turn instead of waiting. `check_in` is for a look before that: a
+stored task (`check-in.ts`) that sleeps until its time. Nothing runs meanwhile. At its time it looks whether the subagent is
+still at work, and only then sends the main agent a message with what it does. The transcript leaves that message out. A new
+time for a subagent replaces the last. Point at a line's time to see when Pi checks on it.
 
 ## From T3 Code
 
@@ -32,10 +40,12 @@ messages, stops and archiving.
 | Name, one line of result or progress, time, state; a new line for each follow-up | `V2LifecycleRow.tsx` |
 | Three lines, then "Show more"; failed and waiting ones always show | `MessagesTimeline.logic.ts` (`INLINE_AGENT_LIMIT`), `TimelineV2EventRow.tsx` |
 | A preview without Markdown's marks (`plain-text.ts`) | `packages/client-runtime/src/state/subagentDisplay.ts` |
+| No waiting or polling: an answer wakes the agent, which ends its turn | `packages/contracts/src/orchestratorMcp.ts` (`ORCHESTRATOR_MCP_RUNNING_TASK_NEXT`) |
 | Its model, for whoever points at it | `SubagentTooltipContent.tsx` |
 
 Different, and why:
 
+- T3 Code has no checkpoints. gdezan's orchestration looks at long work before it ends.
 - The state stands before the name, the lines are tied together, and messages show below: the design gdezan chose.
 - T3 Code cuts the whole answer to one line. Here it is the answer's first line, with the rest one press away.
 - A subagent's tab always opens beside the chat. Pi Roam has no other place for it.

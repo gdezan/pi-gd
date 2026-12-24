@@ -61,7 +61,7 @@
 	overflow-wrap: anywhere;
 }
 
-.words > strong,
+.first > strong,
 .name {
 	font-weight: 500;
 }
@@ -95,6 +95,13 @@
 	display: inline-flex;
 	align-items: center;
 	gap: inherit;
+}
+
+/* What it does now changes often and may be a long command: one row, so nothing below it moves. */
+.first[data-state="working"] {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .said {

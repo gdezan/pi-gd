@@ -50,14 +50,36 @@ const script = (models: Models) => [
 			return "started";`,
 	}),
 	callAnswer("codemode", {
-		// Sent once the wait found that the writer is done.
+		// The second replaces the first.
 		code: `
-			const { now, lines: [writer, button] } = await tools.gdezan__subagent_threads__lines__activity({ minutes: 1 });
-			const right = writer.said === "One row for each note, 6 tests pass" && writer.more && writer.endedAt <= now
-				&& button.state === "working" && button.activity.args.command === "sleep 15" && button.model.model === "faux-1"
-				&& button.notes[0].text === "Run only the settings tests.";
+			const { check_in, activity } = tools.gdezan.subagent_threads.lines;
+			await check_in({ name: "csv-writer", minutes: 0.02 });
+			const { at } = await check_in({ name: "csv-writer", minutes: 0.06 });
+			const { lines: [writer] } = await activity({});
+			if (writer.checkAt !== at) throw new Error(JSON.stringify([writer, at]));
+			return "set";`,
+	}),
+	"They are at work.",
+	callAnswer("codemode", {
+		// Woken by the checkpoint. The writer ends before the next one.
+		code: `
+			const { check_in, activity } = tools.gdezan.subagent_threads.lines;
+			const { now, lines: [writer, button] } = await activity({});
+			const right = writer.state === "working" && writer.checkAt === 0 && writer.model.model === "faux-1"
+				&& writer.activity.args.command === "sleep 12" && button.notes[0].text === "Run only the settings tests.";
 			if (!right) throw new Error(JSON.stringify([now, writer, button]));
-			await tools.pi__subagents__tools__send({ to: "csv-writer", message: "Quote the place names, they can hold commas." }); return "sent";`,
+			await check_in({ name: "csv-writer", minutes: 0.2 });
+			return "set";`,
+	}),
+	"Still at work.",
+	callAnswer("codemode", {
+		// Woken by the writer's answer.
+		code: `
+			const { now, lines: [writer] } = await tools.gdezan.subagent_threads.lines.activity({});
+			const right = writer.said === "One row for each note, 6 tests pass" && writer.more && writer.endedAt <= now;
+			if (!right) throw new Error(JSON.stringify([now, writer]));
+			await tools.pi__subagents__tools__send({ to: "csv-writer", message: "Quote the place names, they can hold commas." });
+			return "sent";`,
 	}),
 	"Notes export as CSV.",
 ];
@@ -93,7 +115,12 @@ it("follows each subagent on one line, from its start to its answer", { skip: BR
 	await shows("Running sleep 12");
 	await shows("Pi: Run only the settings tests.");
 	await browser.wait(`document.querySelector('[data-gd-subagents="2"]') !== null`);
+	await shows("Running sleep 12");
+	await browser.wait(`document.body.innerText.includes("They are at work.")`);
 	await shot("1-working");
+	const running = "document.querySelector('[data-transcript-working]') !== null";
+	assert.equal(await browser.evaluate(running), false, "nothing of the agent runs while it waits");
+	await browser.wait(`document.body.innerText.includes("Still at work.")`);
 	const asks = "asks: Should archived notes be in the export?";
 	await shows(asks);
 	await shows("Place names are quoted");
@@ -103,6 +130,7 @@ it("follows each subagent on one line, from its start to its answer", { skip: BR
 		"done | Csv writer Place names are quoted",
 	]);
 	await browser.wait(`document.body.innerText.includes("Notes export as CSV.")`);
+	assert.equal(await browser.evaluate(`document.body.innerText.includes("Checkpoint")`), false);
 	const reports = () =>
 		browser.evaluate<number>(
 			`[...document.querySelectorAll('[data-transcript-user="subagent"]')].filter((row) => row.checkVisibility()).length`,
@@ -121,6 +149,11 @@ it("follows each subagent on one line, from its start to its answer", { skip: BR
 	await browser.click(`[data-subagent-open="export-button"]`);
 	await browser.wait(`document.querySelector('[data-question-option]') !== null`);
 	await shot("3-pane");
+	// The checkpoint the writer beat is over by now, and woke nobody.
+	const answers = () => browser.evaluate<number>(`document.body.innerText.split("Notes export as CSV.").length - 1`);
+	const before = await answers();
+	await new Promise((resolve) => setTimeout(resolve, 4_000));
+	assert.equal(await answers(), before);
 	assert.deepEqual(errors(), []);
 });
 
