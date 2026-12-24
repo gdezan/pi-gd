@@ -21,6 +21,8 @@ Off, nothing. On, for the session's main agent alone:
   The role's model is used, whatever model the call names.
 - Every brief says which role it is for, that questions go to the main agent, and that the first line of the answer is the
   result.
+- Subagents that edit code in parallel each get a git worktree and branch. The agent merges what it accepts, squashes the
+  run into one local commit and removes the worktrees. Work that builds on uncommitted changes stays in the shared folder.
 - Its own `write` and `edit` calls are refused. For something you ask it to do personally, it has the shell.
 
 ## Agent tools
@@ -42,10 +44,13 @@ T3 Code has no such mode. It gives agents delegation tools, and these parts foll
 | --- | --- |
 | "Act as the worker sub-agent for this task." before a brief, unless it starts with a command | `mcp/delegatedTaskModes.ts` (`taskPrompt`) |
 | A subagent's question goes to the agent that started it, which answers or asks you | `orchestration-v2/DelegatedTaskQuestionReactor.ts` |
+| A worktree from the parent's commit for each subagent that needs its own checkout | `mcp/OrchestratorMcpService.ts` (`isolation: "worktree"`) |
 | No secrets in a brief; no polling | `mcp/toolkits/orchestrator/tools.ts` |
 
 Different, and why: the four roles, their models and the refusals are the skill's rules. T3 Code wakes the agent itself when
-a subagent is blocked on a question. Here the brief tells the subagent to send it.
+a subagent is blocked on a question. Here the brief tells the subagent to send it. T3 Code makes and prepares the worktree
+itself. Pi Roam's subagents take a folder instead, so here the agent makes the worktree with git, and the brief has the
+setup steps.
 
 ## Limits
 
