@@ -89,7 +89,7 @@ async function automatic(source: WriterSource, own: ModelChoice | null, context:
 async function writeWith(source: WriterSource, ask: Ask, choice: ModelChoice, context: Context): Promise<string> {
 	const options: SimpleStreamOptions = {
 		cacheRetention: "none",
-		...(choice.thinking === "off" ? { maxTokens: MAX_TOKENS } : { reasoning: choice.thinking }),
+		...(choice.thinking === "off" ? { maxTokens: ask.tokens ?? MAX_TOKENS } : { reasoning: choice.thinking }),
 		...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
 	};
 	const messages = [{ role: "user" as const, content: ask.text, timestamp: Date.now() }];

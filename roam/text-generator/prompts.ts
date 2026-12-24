@@ -3,7 +3,12 @@ import { inputAuthor, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import type { EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 
 export type Turn = { readonly by: "user" | "assistant"; readonly text: string };
-export type Ask = { readonly system: string; readonly text: string };
+export type Ask = {
+	readonly system: string;
+	readonly text: string;
+	/** The longest answer of a model that doesn't think; left out, enough for a name or a one-line message. */
+	readonly tokens?: number;
+};
 
 const TURN_MAX = 4_000;
 const NAME_MAX = 80;

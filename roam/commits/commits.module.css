@@ -1,0 +1,546 @@
+/* The commit button, the dialog and a run's notice. gd-ui's own colors where it is on, else Elanor's. */
+
+.headerButton,
+.pullLink,
+.dialog,
+.notice,
+.tool,
+.moveMenu {
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--text: var(--gd-text, var(--semantic-color-text-primary));
+	--line: var(--gd-line, var(--semantic-color-border-secondary));
+	--line-strong: var(--gd-line-strong, var(--semantic-color-border-primary));
+	--hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--active: var(--semantic-color-background-fill-ghost-neutral-active);
+	--ui: var(--semantic-font-family-ui);
+	--mono: var(--semantic-typography-code-secondary-font-family);
+	--out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.gap {
+	flex: 1;
+}
+
+.quiet,
+.facts,
+.footText {
+	color: var(--quiet);
+	font: 400 13px / 20px var(--ui);
+}
+
+.dialog code,
+.notice code {
+	color: var(--semantic-color-text-secondary);
+	font-family: var(--mono);
+	font-size: 0.923em;
+}
+
+.counts {
+	display: inline-flex;
+	flex: none;
+	gap: 5px;
+	font: 400 12px / 20px var(--ui);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.counts:empty {
+	display: none;
+}
+
+.added {
+	color: var(--semantic-color-text-positive);
+}
+
+.removed {
+	color: var(--semantic-color-text-negative);
+}
+
+.spinner {
+	flex: none;
+	inline-size: 14px;
+	block-size: 14px;
+	border: 1.75px solid color-mix(in oklab, currentColor 25%, transparent);
+	border-block-start-color: currentColor;
+	border-radius: 50%;
+	animation: spin 700ms linear infinite;
+}
+
+@keyframes spin {
+	to {
+		rotate: 1turn;
+	}
+}
+
+.headerButton.headerButton,
+.action > .actionMain.actionMain,
+.action > .actionMore.actionMore,
+.pullLink {
+	block-size: 28px;
+	min-block-size: 28px;
+	padding: 0 11px;
+	border-radius: 8px;
+	font: 500 13px / 20px var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	transition:
+		background-color 120ms ease,
+		transform 160ms var(--out, ease-out);
+}
+
+:is(.headerButton, .actionMain, .actionMore):active:not([data-disabled]) {
+	transform: scale(0.98);
+}
+
+:is(.headerButton, .action, .pullLink) svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+/* Quiet beside the session's name: the dialog holds the one filled button. */
+.headerButton.headerButton {
+	--app-region: no-drag;
+	gap: 6px;
+	background: var(--active);
+	box-shadow: none;
+	color: var(--text);
+}
+
+/* A busy button says how far the run is, so it stays readable. */
+.headerButton[aria-busy="true"],
+.actionMain[aria-busy="true"] {
+	opacity: 1;
+}
+
+.pullLink {
+	--app-region: no-drag;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 5px;
+	padding-inline: 9px;
+	background: var(--hover);
+	color: var(--text);
+	text-decoration: none;
+}
+
+.pullLink svg {
+	inline-size: 14px;
+	block-size: 14px;
+	color: var(--quiet);
+}
+
+.pullLink:focus-visible,
+.fold:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+}
+
+.tool.tool {
+	flex: none;
+	inline-size: 28px;
+	min-inline-size: 28px;
+	block-size: 28px;
+	min-block-size: 28px;
+	border-radius: 7px;
+}
+
+.tool svg {
+	inline-size: 18px;
+	block-size: 18px;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.action {
+	display: inline-flex;
+	flex: none;
+	gap: 1px;
+}
+
+.action > .actionMain:not(:only-child) {
+	border-start-end-radius: 0;
+	border-end-end-radius: 0;
+}
+
+.action > .actionMore.actionMore {
+	inline-size: 26px;
+	min-inline-size: 0;
+	padding: 0;
+	border-start-start-radius: 0;
+	border-end-start-radius: 0;
+}
+
+.moveMenu [role="menuitem"] {
+	max-inline-size: 22rem;
+}
+
+/* The dialog */
+.dialog.dialog {
+	display: flex;
+	flex-direction: column;
+	inline-size: min(100vw - 32px, 680px);
+	max-inline-size: none;
+	max-block-size: min(100dvh - 48px, 760px);
+	padding: 0;
+	overflow: clip;
+	outline: none;
+}
+
+.review {
+	display: flex;
+	flex-direction: column;
+	min-block-size: 0;
+}
+
+.head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	padding: 14px 12px 10px 20px;
+}
+
+.title.title {
+	font: 600 15px / 20px var(--ui);
+}
+
+.facts {
+	display: inline-flex;
+	gap: 8px;
+	margin-inline-start: 8px;
+	white-space: nowrap;
+}
+
+.body {
+	flex: 1;
+	min-block-size: 0;
+	padding: 2px 20px 20px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+
+.mode.mode {
+	margin-block-end: 12px;
+}
+
+.mode.mode button {
+	font: 400 13px / 20px var(--ui);
+}
+
+.commits {
+	margin: 0 -8px;
+	padding: 0;
+	list-style: none;
+}
+
+.commits[data-mode="split"] {
+	display: grid;
+	gap: 14px;
+}
+
+.commit {
+	display: flex;
+	gap: 4px;
+}
+
+.message {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.number {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 20px;
+	block-size: 20px;
+	margin: 4px 0 0 8px;
+	border-radius: 50%;
+	background: var(--active);
+	color: var(--semantic-color-text-secondary);
+	font: 500 11.5px / 1 var(--ui);
+	font-variant-numeric: tabular-nums;
+}
+
+.field {
+	display: block;
+	box-sizing: border-box;
+	inline-size: 100%;
+	min-inline-size: 0;
+	padding: 4px 8px;
+	overflow: hidden;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--text);
+	font: 400 13px / 20px var(--ui);
+	resize: none;
+	transition: background-color 120ms ease;
+}
+
+.field::placeholder {
+	color: var(--quiet);
+	opacity: 0.85;
+}
+
+.field:focus-visible {
+	background: var(--hover);
+	outline: 1px solid var(--line-strong);
+}
+
+.titleField {
+	font-weight: 550;
+}
+
+.bodyField {
+	color: var(--semantic-color-text-secondary);
+}
+
+.drafting {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding-block: 6px;
+}
+
+.draftingLine {
+	display: block;
+	block-size: 12px;
+	border-radius: 4px;
+}
+
+.fold {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	block-size: 28px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--quiet);
+	font: 400 13px / 20px var(--ui);
+	cursor: pointer;
+}
+
+.fold svg {
+	inline-size: 16px;
+	block-size: 16px;
+	transition: rotate 160ms var(--out);
+}
+
+.fold[aria-expanded="true"] svg {
+	rotate: 90deg;
+}
+
+.parts {
+	padding-inline: 8px 4px;
+}
+
+.commits[data-mode="one"] .parts {
+	padding-inline-end: 8px;
+}
+
+.partRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-block-size: 28px;
+}
+
+.check.check {
+	flex: none;
+	scale: 0.85;
+}
+
+.path {
+	display: flex;
+	flex: 1;
+	align-items: baseline;
+	min-inline-size: 0;
+	font: 400 12.5px / 20px var(--mono);
+	white-space: nowrap;
+}
+
+.folder {
+	flex: 0 9999 auto;
+	overflow: hidden;
+	color: var(--quiet);
+	text-overflow: ellipsis;
+}
+
+.name {
+	flex: 0 1 auto;
+	overflow: hidden;
+	color: var(--text);
+	text-overflow: ellipsis;
+}
+
+.part {
+	flex: none;
+	margin-inline-start: 8px;
+	color: var(--quiet);
+	font: 400 12px / 20px var(--ui);
+}
+
+.body h3 {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 10px;
+	margin: 0 0 4px;
+	font: 600 13px / 20px var(--ui);
+}
+
+.section {
+	margin-block-start: 18px;
+	padding-block-start: 16px;
+	border-block-start: 1px solid var(--line);
+}
+
+.pullText {
+	margin-inline: -8px;
+}
+
+.foot {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 16px 12px 20px;
+	border-block-start: 1px solid var(--line);
+}
+
+.footText,
+.warning {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.warning {
+	color: var(--semantic-color-text-warning, var(--text));
+	font: 400 13px / 20px var(--ui);
+}
+
+/* How a run ended: from under the header's button, which said how far it was. */
+.notice {
+	position: fixed;
+	inset-block-start: 62px;
+	inset-inline-end: 18px;
+	z-index: 50;
+	box-sizing: border-box;
+	inline-size: min(100vw - 36px, 420px);
+	padding: 12px;
+	border-radius: 12px;
+	background: light-dark(oklch(100% 0 0), oklch(25.5% 0 0));
+	box-shadow:
+		0 0 0 1px var(--line-strong),
+		var(--semantic-shadow-popup);
+	color: var(--text);
+	font: 400 13px / 20px var(--ui);
+	transition:
+		opacity 240ms var(--out),
+		transform 240ms var(--out);
+}
+
+@starting-style {
+	.notice {
+		opacity: 0;
+		transform: translateY(-10px);
+	}
+}
+
+.noticeRow {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.noticeText {
+	display: grid;
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.noticeText strong {
+	font-weight: 550;
+	font-variant-numeric: tabular-nums;
+}
+
+.mark {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 20px;
+	block-size: 20px;
+	color: var(--quiet);
+}
+
+.mark svg {
+	inline-size: 17px;
+	block-size: 17px;
+}
+
+[data-commits-notice="done"] .mark {
+	color: var(--semantic-color-text-positive);
+}
+
+[data-commits-notice="failed"] .mark {
+	color: var(--semantic-color-text-negative);
+}
+
+.problem {
+	max-block-size: 220px;
+	margin: 10px 0 0;
+	padding: 8px 10px;
+	overflow: auto;
+	border-radius: 8px;
+	background: var(--hover);
+	color: var(--semantic-color-text-secondary);
+	font: 400 12px / 18px var(--mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.setting {
+	display: grid;
+	justify-items: start;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-block-start: var(--semantic-dimension-space-gap-large);
+}
+
+@media (hover: hover) {
+	.field:hover:not(:focus-visible),
+	.fold:hover {
+		background: var(--hover);
+	}
+
+	.pullLink:hover {
+		background: var(--active);
+	}
+
+	.partRow:not(:hover, :focus-within) .rowTool:not([data-popup-open]) {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.notice {
+		transition: opacity 160ms ease-out;
+	}
+
+	.headerButton.headerButton,
+	.action > .actionMain.actionMain,
+	.action > .actionMore.actionMore,
+	.fold svg {
+		transition: none;
+	}
+
+	@starting-style {
+		.notice {
+			transform: none;
+		}
+	}
+}

@@ -1,0 +1,280 @@
+// Commits on a session's worker, where its agents work: what the repository is like, the draft for its changes, and the
+// run that commits them. A run belongs to the worker, not to the page or the tool that started it, so it ends however
+// they leave.
+import {
+	BACKGROUND_CONTEXT,
+	type Context,
+	contribute,
+	defineFacet,
+	invalid,
+	reportError,
+	until,
+	uuidv7,
+	withAbortSignal,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { type ConversationKey, conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import {
+	admitBySessionAccess,
+	defineExtension,
+	GenerationTask,
+	hook,
+	WorkerBusy,
+	WorkerRuntime,
+} from "@earendil-works/pi-roam/v1/worker";
+import {
+	HarnessPlugins,
+	SessionHarness,
+	SessionSettings,
+	thingHarness,
+	thingTools,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import { TextWriter } from "../text-generator/contract.worker.ts";
+import {
+	type Changes,
+	CommitsKind,
+	DEFAULT_SETTINGS,
+	type Draft,
+	type Repository,
+	type Run,
+	type RunInput,
+	SessionCommits,
+} from "./contract.ts";
+import { ANSWER_TOKENS, askFor, draftIn } from "./draft.ts";
+import { CommandFailed, Machine } from "./git.ts";
+import { messages } from "./messages.ts";
+import { commitsPlugin } from "./plugin.ts";
+import { localState, repositoryAt, rootOf } from "./repository.ts";
+import { prepare } from "./run.ts";
+import { entriesOf, snapshotOf, takeSnapshot } from "./snapshot.ts";
+import { commitsTools } from "./tools.ts";
+
+const DRAFT_MS = 120_000;
+const READ_MS = 120_000;
+
+type Engine = {
+	readonly refresh: (context: Context) => Promise<void>;
+	readonly changes: (conversation: ConversationKey | undefined, context: Context) => Promise<Changes | undefined>;
+	readonly draft: (
+		ask: { readonly conversation?: ConversationKey; readonly snapshot: string; readonly instead?: readonly string[] },
+		context: Context,
+	) => Promise<Draft>;
+	readonly start: (input: RunInput, by: Run["by"], context: Context) => Promise<string>;
+};
+
+const EngineNow = commitsPlugin.registry<Engine, Engine | undefined>("engine-now", { version: 1 });
+const RepositoryNow = commitsPlugin.registry<Repository | null, Repository | null>("repository-now", { version: 1 });
+const RunNow = commitsPlugin.registry<Run | null, Run | null>("run-now", { version: 1 });
+
+export default defineFacet((host, facet) => {
+	thingTools(facet, CommitsKind, commitsTools);
+	host.serve(EngineNow, { compose: (table) => table[0]?.value });
+	host.serve(RepositoryNow, { compose: (table) => table[0]?.value ?? null });
+	host.serve(RunNow, { compose: (table) => table[0]?.value ?? null });
+	host.serve(
+		SessionCommits,
+		(_params, principal, _admitted, self) => {
+			const engines = self.registry(EngineNow);
+			const repository = self.registry(RepositoryNow);
+			const run = self.registry(RunNow);
+			const engine = async (ctx: Context) => (await until(engines, (now) => now !== undefined, ctx))!;
+			const by = principal.kind === "person" ? "person" : "agent";
+			return {
+				repository: () => self.derive([repository], ([now]) => now),
+				run: () => self.derive([run], ([now]) => now),
+				refresh: async (_args, ctx) => {
+					await (await engine(ctx)).refresh(ctx);
+					return null;
+				},
+				changes: async ({ conversation }, ctx) => {
+					const changes = await said(async () => (await engine(ctx)).changes(conversation, ctx));
+					return changes === undefined ? { kind: "none" } : { kind: "changes", changes };
+				},
+				draft: async (ask, ctx) => said(async () => (await engine(ctx)).draft(ask, ctx)),
+				start: async (input, ctx) => ({
+					run: await said(async () => (await engine(ctx)).start(input, by, ctx)),
+				}),
+			};
+		},
+		{ admit: admitBySessionAccess(SessionCommits) },
+	);
+
+	contribute(host, commitsPlugin.id("engine"), (self) => {
+		const harness = self.registry(SessionHarness);
+		const settings = self.registry(SessionSettings);
+		const { host: worker } = self.registry(WorkerRuntime).value;
+		const shown = self.writable<Repository | null>(null);
+		const run = self.writable<Run | null>(null);
+		const busy = self.writable(0);
+		let chosen = () => DEFAULT_SETTINGS;
+		let reading: Promise<void> | undefined;
+		let followed = false;
+
+		const main = () => {
+			const now = settings.value;
+			return now?.known === true && !now.ended ? now.main : undefined;
+		};
+		/** Where a conversation works (left out, the main one); `undefined` outside a repository. */
+		const placeOf = async (conversation: ConversationKey | undefined, context: Context) => {
+			const open = (await until(harness, (now) => now !== undefined && !now.closing, context))!;
+			await open.ready(context);
+			const which = conversation ?? main();
+			const location = which === undefined ? undefined : await open.location(which, context);
+			const env = location === undefined ? undefined : await open.env(location, context);
+			if (location === undefined || env === undefined) return undefined;
+			const at = new Machine(env, location.folder);
+			const root = await rootOf(at, context);
+			return root === undefined ? undefined : { git: at.in(root), root };
+		};
+		const must = async (conversation: ConversationKey | undefined, context: Context) => {
+			const place = await placeOf(conversation, context);
+			if (place === undefined)
+				throw invalid("args", "commits: the conversation works in no git repository", {
+					message: messages.message("noRepository"),
+				});
+			return place;
+		};
+		const show = (repository: Repository | undefined) => shown.set(repository ?? null);
+		const refresh = (context: Context) => {
+			followed = true;
+			reading ??= (async () => {
+				const place = await placeOf(undefined, context);
+				show(place && (await repositoryAt(place.git, place.root, context)));
+			})().finally(() => {
+				reading = undefined;
+			});
+			return reading;
+		};
+		const refreshBeside = () => {
+			refresh(bounded(READ_MS)).catch((error: unknown) => report("reading the repository", error));
+		};
+		const recentTitles = async (git: Machine, range: string, count: number, context: Context) =>
+			((await git.ask(["log", "--no-merges", "--format=%s", `--max-count=${count}`, range, "--"], context)) ?? "")
+				.split("\n")
+				.filter((title) => title !== "");
+
+		self.contribute(RepositoryNow, shown);
+		self.contribute(RunNow, run);
+		self.contribute(WorkerBusy, busy);
+		thingHarness(self, CommitsKind, (things) => {
+			const held = things.at(-1);
+			const reads = held === undefined ? undefined : withTicks(held.ref, "read");
+			chosen = () => reads?.settings.value ?? DEFAULT_SETTINGS;
+			return {};
+		});
+		self.contribute(EngineNow, {
+			refresh: () => refresh(bounded(READ_MS)),
+			changes: async (conversation, context) => {
+				const place = await placeOf(conversation, context);
+				if (place === undefined) return undefined;
+				const [repository, snapshot] = await Promise.all([
+					repositoryAt(place.git, place.root, context),
+					takeSnapshot(place.git, context),
+				]);
+				if (conversation === undefined || conversation === main()) show(repository);
+				const entries = await entriesOf(place.git, snapshot, context);
+				return { repository, snapshot: snapshot.id, files: entries.map(({ file }) => file) };
+			},
+			draft: async ({ conversation, snapshot, instead = [] }, asked) => {
+				const context = bounded(DRAFT_MS, asked);
+				const { git, root } = await must(conversation, context);
+				const { base, remote, branch, onBase } = await localState(git, root, context);
+				const [entries, recent, earlier] = await Promise.all([
+					entriesOf(git, snapshotOf(snapshot), context),
+					recentTitles(git, "HEAD", 12, context),
+					base === "" ? [] : recentTitles(git, `${remote === "" ? "" : `${remote}/`}${base}..HEAD`, 50, context),
+				]);
+				const { instructions } = chosen();
+				const ask = askFor(entries, { branch: onBase ? "" : branch, recent, earlier, instructions, instead });
+				busy.set(busy.value + 1);
+				try {
+					const answer = await worker.root(
+						async (ctx) => (await ctx.get(TextWriter, {})).write({ ...ask, tokens: ANSWER_TOKENS }, ctx),
+						context,
+					);
+					const draft = draftIn(
+						answer,
+						entries.map(({ file }) => file),
+					);
+					if (draft === undefined) throw new Error(`commits: no draft in ${answer.length} characters`);
+					return draft;
+				} catch (error) {
+					asked.abortSignal?.throwIfAborted();
+					report("drafting", error);
+					throw invalid("args", "commits: the text generator gave no draft", {
+						message: messages.message("noText"),
+					});
+				} finally {
+					busy.set(busy.value - 1);
+				}
+			},
+			start: async (input, by, context) => {
+				if (run.value?.state === "running") throw underWay();
+				const { git, root } = await must(input.conversation, context);
+				const known = input.upTo === "pull" || shown.value?.root !== root ? undefined : shown.value;
+				const repository = await repositoryAt(git, root, context, known);
+				const { branch, steps, go } = await prepare(git, repository, input, context);
+				// Another start may have come first while this one was read.
+				if ((run.value as Run | null)?.state === "running") throw underWay();
+				const id = uuidv7();
+				run.set({ id, root, by, branch, steps: [...steps], state: "running", problem: "", pull: repository.pull });
+				const tell = (change: Partial<Run>) => run.set({ ...run.value!, ...change });
+				busy.set(busy.value + 1);
+				go(tell, BACKGROUND_CONTEXT)
+					.then(
+						() => "done" as const,
+						(error: unknown) => {
+							if (!(error instanceof CommandFailed)) report("a run", error);
+							if (run.value?.problem === "")
+								tell({ problem: error instanceof CommandFailed ? error.said : String(error) });
+							return "failed" as const;
+						},
+					)
+					.then(async (state) => {
+						// The new state first, so nobody sees the run over beside the changes it committed.
+						if (root === shown.value?.root)
+							await refresh(bounded(READ_MS)).catch((error: unknown) => report("reading the repository", error));
+						tell({ state });
+					})
+					.finally(() => busy.set(busy.value - 1));
+				return id;
+			},
+		});
+		self.contribute(HarnessPlugins, [
+			defineExtension({
+				name: commitsPlugin.id("follow"),
+				hooks: [
+					hook(GenerationTask, {
+						onRunEnd: (_end, api) => {
+							if (followed && conversationKey(api.conversationId) === main()) refreshBeside();
+						},
+					}),
+				],
+			}),
+		]);
+	});
+});
+
+const underWay = () => invalid("args", "commits: another run is under way", { message: messages.message("busy") });
+
+function report(what: string, error: unknown): void {
+	reportError(`commits: ${what}`, error, BACKGROUND_CONTEXT);
+}
+
+function bounded(ms: number, context: Context = BACKGROUND_CONTEXT): Context {
+	const timeout = AbortSignal.timeout(ms);
+	return withAbortSignal(
+		context.abortSignal === undefined ? timeout : AbortSignal.any([context.abortSignal, timeout]),
+		context,
+	);
+}
+
+/** Git's own words, for whoever asked. */
+async function said<T>(run: () => Promise<T>): Promise<T> {
+	try {
+		return await run();
+	} catch (error) {
+		if (!(error instanceof CommandFailed)) throw error;
+		throw invalid("args", error.message, { message: messages.message("failed", error.said) });
+	}
+}

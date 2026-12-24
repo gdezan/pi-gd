@@ -9,6 +9,9 @@ A small model for background writing in Pi Roam:
 - **Regenerate session name**: in the command menu and in a session's menu in the sidebar, names the session again from the whole conversation. This one does
   replace a typed name.
 
+Other plugins can have it write too: `contract.worker.ts` has `TextWriter`, for a plugin's code on a session's worker.
+[`commits`](../commits/README.md) uses it.
+
 ## Settings
 
 Settings → Text generator: the model, a switch for each feature, and naming instructions. With no model chosen it uses

@@ -37,11 +37,12 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
 import { DEFAULT_SETTINGS, SessionText, type Suggestion, TextGeneratorKind } from "./contract.ts";
+import { TextWriter } from "./contract.worker.ts";
 import { messages } from "./messages.ts";
 import { write } from "./model-writer.ts";
 import { textGeneratorPlugin } from "./plugin.ts";
 import { type Ask, nameAsk, nameIn, saidOf, suggestionAsk, suggestionIn, type Turn, turnOf } from "./prompts.ts";
-import { SessionNames, SuggestionNow } from "./registries.ts";
+import { AnyWriter, SessionNames, SuggestionNow } from "./registries.ts";
 import { textGeneratorTools } from "./tools.ts";
 
 const WRITE_MS = 45_000;
@@ -55,6 +56,11 @@ export default defineFacet((host, facet) => {
 	thingTools(facet, TextGeneratorKind, textGeneratorTools);
 	host.serve(SuggestionNow, { compose: (table) => table[0]?.value ?? null });
 	host.serve(SessionNames, { compose: (table) => table[0]?.value });
+	host.serve(AnyWriter, { compose: (table) => table[0]?.value });
+	host.serve(TextWriter, (_params, self) => {
+		const writer = self.registry(AnyWriter);
+		return { write: async (ask, ctx) => (await until(writer, (now) => now !== undefined, ctx))!(ask, ctx) };
+	});
 	host.serve(
 		SessionText,
 		(_params, _principal, _admitted, self) => {
@@ -176,6 +182,12 @@ export default defineFacet((host, facet) => {
 		});
 		self.contribute(SuggestionNow, suggestion);
 		self.contribute(WorkerBusy, busy);
+		self.contribute(AnyWriter, async (what, context) => {
+			// Asked of a session just opened, its model's sign-in may not be held yet.
+			const open = await until(harness, (now) => now !== undefined && !now.closing, context);
+			await open!.ready(context);
+			return ask(what, context);
+		});
 		self.contribute(SessionNames, {
 			regenerate: async (context) => {
 				const bounded = withTimeout(context);

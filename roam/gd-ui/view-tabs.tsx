@@ -1,6 +1,6 @@
 import { IconButton, Tabs } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { CloseIcon, ContextMenu, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
+import { CloseIcon, ContextMenu, useMessages, usePopup, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import {
 	type PaneId,
 	PaneTab,
@@ -9,6 +9,8 @@ import {
 	type PaneTabModel,
 	type PaneTabProps,
 } from "@earendil-works/pi-roam/v1/web/layout";
+import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
+import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { Fragment, type ReactNode, useRef } from "react";
 import { ChangesButton, useChangesView, useRepository } from "./changes-button.tsx";
 import { useSheetEntrance } from "./entrance.ts";
@@ -53,7 +55,28 @@ function ChatHead(props: PaneTabBarProps & { readonly session: SessionId }) {
 				<SessionTitle branch={repository?.branch} fallback={tabs[0].title} session={session} />
 			</span>
 		) : undefined;
-	return <Head {...props} changes={shown ? <ChangesButton repository={repository} /> : null} title={title} />;
+	const facts = (
+		<>
+			{shown ? <ChangesButton repository={repository} /> : null}
+			<HeaderParts session={session} />
+		</>
+	);
+	return <Head {...props} facts={facts} title={title} />;
+}
+
+const MAIN = ["main"] as const;
+
+/** What other plugins add to a session's header, which Pi Roam's own Coding screen has no place for. */
+function HeaderParts({ session }: { readonly session: SessionId }) {
+	const agent = useSessionAgent(session, MAIN);
+	const conversation = agent.kind === "ready" ? agent.held.data.main : null;
+	const parts = useRegistry(SessionParts);
+	if (conversation === null) return null;
+	return parts?.map((entry) =>
+		entry.slot === "header" ? (
+			<entry.component conversation={conversation} key={entry.part} session={session} />
+		) : null,
+	);
 }
 
 function Head({
@@ -62,8 +85,8 @@ function Head({
 	end,
 	actions,
 	title,
-	changes,
-}: PaneTabBarProps & { readonly title?: ReactNode; readonly changes?: ReactNode }) {
+	facts,
+}: PaneTabBarProps & { readonly title?: ReactNode; readonly facts?: ReactNode }) {
 	const { t } = useMessages(messages);
 	const strip = useRef<HTMLDivElement>(null);
 	const addView = useShows("addView");
@@ -93,7 +116,7 @@ function Head({
 				</div>
 			)}
 			<div className={styles.tools}>
-				{changes}
+				{facts}
 				{!addView || end === undefined || end === null ? null : <span data-pane-group-end="">{end}</span>}
 				{active === undefined ? null : (
 					<PaneTabMenu
