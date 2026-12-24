@@ -35,15 +35,19 @@ export type World = { readonly server: () => TestServer; readonly owner: PagePer
 export const asking = (questions: readonly Question[], why = "The queue has to survive a restart.") =>
 	callAnswer(ASK_TOOL, { ...(why === "" ? {} : { context: why }), questions: questions as never });
 
-export async function newSession({ server, owner }: World, script: readonly string[]): Promise<SessionId> {
+export async function newSession(
+	{ server, owner }: World,
+	script: readonly string[],
+): Promise<{ readonly session: SessionId; readonly address: string }> {
 	const folder = await mkdtemp(join(tmpdir(), "questions-"));
 	return server().host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		const by = { kind: "person", person: owner.person } as const;
+		const pi = await things.pi({}, ctx);
 		const { workspace } = await makeWorkspace(
 			things,
 			Project,
-			{ workspace: await things.pi({}, ctx), name: "Shop", input: { folder: ids.folder(folder) }, by },
+			{ workspace: pi, name: "Shop", input: { folder: ids.folder(folder) }, by },
 			ctx,
 		);
 		const provider = await testModelProvider(server(), { workspace, by: owner, script: [...script] }, context);
@@ -54,7 +58,10 @@ export async function newSession({ server, owner }: World, script: readonly stri
 			{ workspace, name: "Checkout", input: { model }, by },
 			ctx,
 		);
-		return sessionOf(made.workspace);
+		return {
+			session: sessionOf(made.workspace),
+			address: `/w/${pi}/${workspace}/${made.workspace}?app=pi.coding.app`,
+		};
 	}, context);
 }
 

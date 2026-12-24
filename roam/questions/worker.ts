@@ -32,7 +32,7 @@ const DESCRIPTION =
 	"Asks the person one to eight questions in a card above their message box and waits for the answers, which are this " +
 	"call's result. Use it when you can't go on without a decision that is theirs: a choice between approaches, a " +
 	"preference, a missing requirement. Don't ask what you can find out or decide yourself. Put related questions in one " +
-	"call. Every question also gets a field for the person's own words and a Skip, so never add an option for those. Set " +
+	"call. Every question also gets a field for the person's own words, and they can dismiss them all, so never add an option for either. Set " +
 	"`multiSelect` when several options can hold at once, and give options a `preview` when the person has to compare how " +
 	"things look: layouts, diagrams, code, configs. The person must see what the decision rests on: your findings, your " +
 	"recommendation and the trade-offs. Write them as text before the call, or put them in `context`. They can't read " +
@@ -134,19 +134,16 @@ export function outcomeText(questions: Asked["questions"], { status, result }: R
 	if (status === "expired") return "Nobody answered in time. Don't guess an answer: say what you still need.";
 	if (status === "closed") return "The questions were withdrawn before anyone answered.";
 	if (status === "declined" || checkValue(Answered, result) !== undefined)
-		return "The person declined to answer. Don't guess their answer and don't ask the same again: say what you can do without it, or stop.";
+		return "The person dismissed the questions without an answer. Don't guess their answer and don't ask the same again: say what you can do without it, or stop.";
 	const { replies, inChat } = result as Answered;
 	if (inChat === true)
 		return "The person wrote a message instead of answering. It comes next: read it as their reply to the questions.";
 	const lines = questions.map(({ question }, at) => {
 		const { selected, text } = replies[at]!;
-		const answers = [
-			...selected.map((label) => `   - ${label}`),
-			...(text === undefined ? [] : [`   - In their own words: ${text}`]),
-		];
 		return [
 			`${at + 1}. ${question}`,
-			...(answers.length > 0 ? answers : ["   - Skipped: they leave this one to you."]),
+			...selected.map((label) => `   - ${label}`),
+			...(text === undefined ? [] : [`   - In their own words: ${text}`]),
 		].join("\n");
 	});
 	return `The person answered:\n${lines.join("\n")}`;

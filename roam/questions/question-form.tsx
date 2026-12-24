@@ -12,6 +12,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import {
 	type KeyboardEvent,
+	type ReactNode,
 	type RefObject,
 	useContext,
 	useEffect,
@@ -22,7 +23,7 @@ import {
 } from "react";
 import type { Answered, Asked, Option, Question } from "./contract.ts";
 import { DockedContext } from "./docked.ts";
-import { answerOf, type Choice, isAnswered, nextOpen, SKIPPED, useDraft, withPick, withText } from "./draft.ts";
+import { answerOf, type Choice, isAnswered, nextOpen, useDraft, withPick, withText } from "./draft.ts";
 import { MessageInstead } from "./message-instead.tsx";
 import { messages } from "./messages.ts";
 import { layoutOf } from "./preview.ts";
@@ -44,7 +45,7 @@ export function QuestionForm(props: Props) {
 	return canAnswer || refreshing || pending ? <OpenQuestions {...props} /> : null;
 }
 
-function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer }: Props) {
+function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer, decline }: Props) {
 	const { t } = useMessages(messages);
 	const docked = useContext(DockedContext);
 	const draft = useDraft(request, input);
@@ -66,22 +67,43 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 	const current = pointed?.at === at ? pointed.option : Math.max(chosen, chosen < 0 ? suggested : 0, 0);
 	const heading = useId();
 	const settled = useRef(0);
+	/** Whether the last press in the card was a key: only then does the focus show its ring. */
+	const byKey = useRef(false);
 	const next = nextOpen(choices, at);
 	const busy = pending || !canAnswer;
 
 	const focusOption = (option: number) => {
 		setPointed({ at, option });
-		card.current?.querySelectorAll<HTMLElement>("[data-question-option]")[option]?.focus();
+		const row = card.current?.querySelectorAll<HTMLElement>("[data-question-option]")[option];
+		row?.focus({ focusVisible: byKey.current } as FocusOptions);
 	};
 	const focusField = () => card.current?.querySelector<HTMLElement>("[data-question-own]")?.focus();
 	const focusCard = () => (options.length === 0 ? focusField() : focusOption(current));
 
+	const close = (words: string) => {
+		if (card.current) announce(words, card.current);
+		if (card.current?.contains(document.activeElement)) docked?.leave();
+	};
 	const send = (final: readonly Choice[]) => {
 		if (busy) return;
-		if (card.current) announce(t("sent"), card.current);
-		if (card.current?.contains(document.activeElement)) docked?.leave();
+		close(t("sent"));
 		void answer(answerOf(input, final));
 	};
+	const dismiss = (
+		<button
+			className={styles.link}
+			data-question-dismiss=""
+			disabled={busy}
+			onClick={() => {
+				close(t("dismissed"));
+				void decline();
+			}}
+			title={t("dismissHint")}
+			type="button"
+		>
+			{t("dismiss")}
+		</button>
+	);
 	/** Keeps `answered` and goes on: the next open question, else Send; a lone question's answer is sent. */
 	const commit = (answered: Choice) => {
 		const final = draft.keep(answered);
@@ -142,6 +164,7 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 	const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
 		if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
 		const { key } = event;
+		byKey.current = true;
 		const own = (event.target as Element).matches("[data-question-own]");
 		const option = (event.target as Element).closest("[data-question-option]") !== null;
 		if (key === "Escape" && docked !== undefined) {
@@ -201,11 +224,13 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 					<button className={styles.link} data-question-show="" onClick={() => fold(false)} type="button">
 						{t("show")}
 					</button>
+					{dismiss}
 				</div>
 			</section>
 		);
 
 	const heads = docked !== undefined;
+	const footed = several || !atOnce;
 	const list = options.length > 0 && (
 		<div
 			aria-labelledby={heading}
@@ -219,7 +244,6 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 					busy={busy}
 					index={index}
 					key={option.label}
-					multi={question.multiSelect === true}
 					onPick={() => pick(option)}
 					onPoint={() => setPointed({ at, option: index })}
 					option={option}
@@ -238,49 +262,51 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 			data-docked={heads ? "" : undefined}
 			data-question-card=""
 			onKeyDown={onKeyDown}
+			onPointerDown={() => {
+				byKey.current = false;
+			}}
 			ref={card}
 		>
 			{heads ? <MessageInstead answer={answer} canAnswer={canAnswer} /> : null}
-			{heads || several ? (
-				<div className={styles.head}>
-					{heads ? <span className={styles.badge}>{t("needsYou")}</span> : null}
-					<span className={styles.topic}>{question.header}</span>
-					{several ? (
-						<span className={styles.pager}>
-							<button
-								aria-label={t("previous")}
-								className={styles.page}
-								disabled={at === 0}
-								onClick={() => draft.go(at - 1)}
-								type="button"
-							>
-								<ChevronLeftIcon />
-							</button>
-							<span>{t("position", at + 1, questions.length)}</span>
-							<button
-								aria-label={t("next")}
-								className={styles.page}
-								disabled={at === questions.length - 1}
-								onClick={() => draft.go(at + 1)}
-								type="button"
-							>
-								<ChevronRightIcon />
-							</button>
-						</span>
-					) : null}
-					{heads ? (
+			<div className={styles.head}>
+				{heads ? <span className={styles.badge}>{t("needsYou")}</span> : null}
+				<span className={styles.topic}>{question.header}</span>
+				{several ? (
+					<span className={styles.pager}>
 						<button
-							aria-keyshortcuts="Escape"
-							className={styles.link}
-							data-question-later=""
-							onClick={() => fold(true)}
+							aria-label={t("previous")}
+							className={styles.page}
+							disabled={at === 0}
+							onClick={() => draft.go(at - 1)}
 							type="button"
 						>
-							{t("later")}
+							<ChevronLeftIcon />
 						</button>
-					) : null}
-				</div>
-			) : null}
+						<span>{t("position", at + 1, questions.length)}</span>
+						<button
+							aria-label={t("next")}
+							className={styles.page}
+							disabled={at === questions.length - 1}
+							onClick={() => draft.go(at + 1)}
+							type="button"
+						>
+							<ChevronRightIcon />
+						</button>
+					</span>
+				) : null}
+				{heads ? (
+					<button
+						aria-keyshortcuts="Escape"
+						className={styles.link}
+						data-question-later=""
+						onClick={() => fold(true)}
+						type="button"
+					>
+						{t("later")}
+					</button>
+				) : null}
+				{dismiss}
+			</div>
 			<div className={styles.body} key={at}>
 				{heads && why !== "" ? (
 					<div className={styles.context} data-question-context="">
@@ -304,40 +330,39 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 				busy={busy}
 				choice={choice}
 				number={options.length === 0 ? undefined : options.length + 1}
-				onSend={() => commit(choice)}
 				onText={(text) => draft.keep(withText(question, choice, text))}
-				plain={several || question.multiSelect === true || !atOnce}
 				question={question}
-			/>
-			<div className={styles.foot}>
-				{failed ? (
-					<span className={styles.failed} role="alert">
-						{t("failed")}
-					</span>
-				) : null}
-				<button
-					aria-pressed={several ? choice.skipped : undefined}
-					className={styles.link}
-					data-question-skip=""
-					disabled={busy}
-					onClick={() => commit(SKIPPED)}
-					title={t("skipHint")}
-					type="button"
-				>
-					{t(choice.skipped ? "skipped" : "skip")}
-				</button>
-				{several || !atOnce ? (
+			>
+				{footed || choice.text.trim() === "" ? null : (
+					<button
+						aria-label={t("send")}
+						className={styles.send}
+						disabled={busy}
+						onClick={() => commit(choice)}
+						type="button"
+					>
+						<ArrowUpwardIcon />
+					</button>
+				)}
+			</OwnWords>
+			{failed ? (
+				<p className={styles.failed} role="alert">
+					{t("failed")}
+				</p>
+			) : null}
+			{footed ? (
+				<div className={styles.foot}>
 					<Button
+						className={styles.go}
 						data-question-send=""
-						density="compact"
 						disabled={!isAnswered(choice) || busy}
 						onClick={() => (next === undefined ? send(choices) : draft.go(next))}
 						pending={pending}
 					>
 						{t(next !== undefined ? "continue" : several ? "sendAnswers" : "send")}
 					</Button>
-				) : null}
-			</div>
+				</div>
+			) : null}
 		</section>
 	);
 }
@@ -345,7 +370,6 @@ function OpenQuestions({ request, input, why, canAnswer, pending, failed, answer
 function OptionRow({
 	option: { label, description, preview, recommended },
 	index,
-	multi,
 	selected,
 	tabbable,
 	tile,
@@ -355,7 +379,6 @@ function OptionRow({
 }: {
 	readonly option: Option;
 	readonly index: number;
-	readonly multi: boolean;
 	readonly selected: boolean;
 	readonly tabbable: boolean;
 	readonly tile: boolean;
@@ -382,18 +405,15 @@ function OptionRow({
 			{tile ? (
 				<span className={styles.frame}>
 					<Preview option={{ label, preview }} />
-					{tag}
 				</span>
 			) : null}
 			<span className={styles.line}>
-				<span className={styles.key} data-multi={multi ? "" : undefined}>
-					{selected ? <CheckIcon /> : index + 1}
-				</span>
+				<span className={styles.key}>{selected ? <CheckIcon /> : index + 1}</span>
 				<span className={styles.text}>
 					<span className={styles.title}>{label}</span>
 					{description === undefined ? null : <span className={styles.summary}>{description}</span>}
 				</span>
-				{tile ? null : tag}
+				{tag}
 			</span>
 		</button>
 	);
@@ -403,23 +423,20 @@ function OwnWords({
 	question,
 	choice,
 	number,
-	plain,
 	busy,
 	onText,
-	onSend,
+	children,
 }: {
 	readonly question: Question;
 	readonly choice: Choice;
 	/** Its key; none for a question without options. */
 	readonly number: number | undefined;
-	/** The card's own button sends it. */
-	readonly plain: boolean;
 	readonly busy: boolean;
 	readonly onText: (text: string) => void;
-	readonly onSend: () => void;
+	/** What stands at its end. */
+	readonly children: ReactNode;
 }) {
 	const { t } = useMessages(messages);
-	const written = choice.text.trim() !== "";
 	return (
 		<label className={styles.own} data-open={question.options === undefined ? "" : undefined}>
 			{number === undefined ? null : (
@@ -439,11 +456,7 @@ function OwnWords({
 				rows={1}
 				value={choice.text}
 			/>
-			{written && !plain ? (
-				<button aria-label={t("send")} className={styles.send} disabled={busy} onClick={onSend} type="button">
-					<ArrowUpwardIcon />
-				</button>
-			) : null}
+			{children}
 		</label>
 	);
 }

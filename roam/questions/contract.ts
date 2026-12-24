@@ -35,7 +35,7 @@ export const Questions = arr(Question, { min: 1, max: 8 });
 export const Asked = obj({ questions: Questions });
 export type Asked = Static<typeof Asked>;
 
-/** What the person chose and wrote for one question; neither: skipped. */
+/** What the person chose and wrote for one question. */
 const Reply = obj({ selected: arr(str({ min: 1, max: 200 }), { max: 6 }), text: opt(str({ min: 1, max: TEXT_MAX })) });
 export type Reply = Static<typeof Reply>;
 
@@ -61,7 +61,8 @@ export const QuestionRequest = questionsPlugin.request("ask", {
 	validateAnswer: ({ questions }, { replies, inChat }) => {
 		if (inChat === true ? replies.length > 0 : replies.length !== questions.length)
 			throw invalid("args", "questions: expected one reply per question");
-		for (const [at, { selected }] of replies.entries()) {
+		for (const [at, { selected, text }] of replies.entries()) {
+			if (selected.length === 0 && text === undefined) throw invalid("args", "questions: a question has no answer");
 			const { options = [], multiSelect } = questions[at]!;
 			if (selected.length > (multiSelect === true ? options.length : 1) || new Set(selected).size < selected.length)
 				throw invalid("args", "questions: too many choices");

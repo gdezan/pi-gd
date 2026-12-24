@@ -46,9 +46,9 @@ function InConversation(props: {
 	const waiting = request !== undefined;
 	useLayoutEffect(() => {
 		const dock = probe.current?.closest("[data-main-foot]");
-		if (!waiting || !dock) return;
-		let composer: Element = probe.current!;
-		while (composer.parentElement !== dock) composer = composer.parentElement!;
+		let composer = dock?.querySelector("[data-composer]");
+		if (!waiting || !dock || !composer) return;
+		while (composer.parentElement !== dock) composer = composer.parentElement as Element;
 		const made = document.createElement("div");
 		made.className = styles.dock ?? "";
 		dock.insertBefore(made, composer);

@@ -141,6 +141,7 @@ them.
 | [`favorite-models`](roam/favorite-models/README.md) | Stars in the model picker, which lists only your favorites until you search                        |
 | [`gd-ui`](roam/gd-ui/README.md)                     | A calmer look for Coding in pieces you turn on and off: sheets, sidebar, header, message box       |
 | [`provider-usage`](roam/provider-usage/README.md)   | How much you have used of your providers' limits, beside Inbox in `gd-ui`'s sidebar                |
+| [`questions`](roam/questions/README.md)             | The agent's questions in a card above the message box: options, several picks, previews            |
 | [`commits`](roam/commits/README.md)                 | Commit, push and open a pull request, as one commit or split, in the text generator's words        |
 
 The plugins share one `package.json`, lockfile, TypeScript and Biome setup, all in `roam/`. Every

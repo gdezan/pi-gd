@@ -98,8 +98,9 @@ async function opened(
 	const plugins = [PLUGIN, TEST_MODEL_PROVIDER, ...(look ? [GD_UI] : [])];
 	page = await openPage({ plugins, as: owner, viewport, colorScheme: scheme }, context);
 	world = { server: () => page.server, owner: page.as };
-	session = await newSession(world, script);
-	await page.open(`/w/${session}`);
+	const made = await newSession(world, script);
+	session = made.session;
+	await page.open(made.address);
 	await page.browser.wait(`document.querySelector('${BOX}') !== null`);
 	await say(world, session, "Build the ingest service.");
 	await page.browser.wait(`document.querySelector('${CARD}') !== null`);
@@ -135,12 +136,18 @@ it("answers one question with its number key and gives the focus back", { skip: 
 	await opened([asking([QUEUE]), "Done."]);
 	await focused("[data-question-option]");
 	await shot("1-single-dark");
+	const above = `document.querySelector('${CARD}').getBoundingClientRect().bottom < document.querySelector('[data-composer]').getBoundingClientRect().top + 8`;
+	assert.equal(await page.browser.evaluate(above), true, "it stands above the message box");
 	await settled();
 	await press("2");
 	await gone();
 	await focused("[data-message]");
 	assert.match((await results(world, session))[0]!, /- SQS/);
 	await page.browser.wait(`document.querySelector("[data-question-recap]")?.textContent.includes("SQS")`);
+	const card = await page.browser.evaluate<string>(
+		`document.querySelector("[data-reveal-border]:has([data-question-recap])").innerText`,
+	);
+	assert.deepEqual(card.split(/\n+/), [QUEUE.question, "SQS"], "only the question and the answer");
 	await shot("2-answered-dark");
 	assert.deepEqual(page.browser.errors, []);
 });
@@ -176,11 +183,16 @@ it("folds to a line, keeps what was chosen, and unfolds", { skip: BROWSER_SKIP }
 	const { browser } = page;
 	await focused("[data-question-option]");
 	await nth(OPTION, 1);
+	await nth(OPTION, 2);
+	const { x, y, width, height } = await browser.box(OPTION);
+	const over = { type: "mouseMoved", x: x + width / 2, y: y + height / 2 };
+	await browser.call("Input.dispatchMouseEvent", over);
+	await shot("14-picked-dark");
 	await press("Escape");
 	await focused("[data-question-show]");
 	await shot("6-folded-dark");
 	await browser.click(`${CARD} [data-question-show]`);
-	await browser.wait(`document.querySelectorAll('${OPTION}[aria-selected="true"]').length === 1`);
+	await browser.wait(`document.querySelectorAll('${OPTION}[aria-selected="true"]').length === 2`);
 	await browser.click(SEND);
 	await gone();
 	assert.match((await results(world, session))[0]!, /- Dead letters/);
@@ -198,10 +210,11 @@ it("shows small previews as tiles and large ones beside the list", { skip: BROWS
 	await shot("8-beside-dark");
 	await press("ArrowUp");
 	await browser.wait(`!document.querySelector('${CARD} [data-question-preview]').textContent.includes("Math.random")`);
-	await browser.click(`${CARD} [data-question-skip]`);
-	await browser.click(SEND);
+	await browser.click(`${CARD} [data-question-dismiss]`);
 	await gone();
-	assert.match((await results(world, session))[0]!, /- Illustration\n2\..*\n.*Skipped/);
+	assert.match((await results(world, session))[0]!, /dismissed the questions/);
+	await browser.wait(`document.querySelector("[data-question-recap]")?.textContent.includes("Dismissed")`);
+	await shot("13-dismissed-dark");
 	assert.deepEqual(browser.errors, []);
 });
 
@@ -237,9 +250,14 @@ it("asks in the Inbox too", { skip: BROWSER_SKIP }, async () => {
 	await opened([asking([QUEUE, EXTRAS]), "Done."]);
 	const { browser } = page;
 	await browser.click("[data-coding-inbox-entry]");
-	await browser.wait(
-		`document.querySelector("[data-coding-inbox]") !== null || document.body.textContent.includes("2 questions")`,
-	);
-	await shot("12-inbox");
+	await browser.click("[data-coding-inbox-row]");
+	const card = "[data-question-card]";
+	await browser.wait(`document.querySelector('${card}') !== null`);
+	await shot("12-inbox-dark");
+	await browser.click(`${card} [data-question-option]`);
+	await browser.wait(`document.querySelector('${card}').textContent.includes("2 of 2")`);
+	await browser.click(`${card} [data-question-option]`);
+	await browser.click(`${card} [data-question-send]`);
+	assert.match((await results(world, session))[0]!, /- Kafka\n2\..*\n {3}- Retries/);
 	assert.deepEqual(browser.errors, []);
 });

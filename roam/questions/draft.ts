@@ -4,22 +4,21 @@ import { plugin, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { useMemo } from "react";
 import type { Answered, Asked, Question } from "./contract.ts";
 
-export type Choice = { readonly selected: readonly string[]; readonly text: string; readonly skipped: boolean };
+export type Choice = { readonly selected: readonly string[]; readonly text: string };
 type Draft = { readonly at: number; readonly folded: boolean; readonly choices: readonly Choice[] };
 
-const NOTHING: Choice = { selected: [], text: "", skipped: false };
+const NOTHING: Choice = { selected: [], text: "" };
 const Drafts = plugin("gdezan.questions").pageSlot<Draft>("drafts", { initial: { at: 0, folded: false, choices: [] } });
 
-export const isAnswered = ({ selected, text, skipped }: Choice) => skipped || selected.length > 0 || text.trim() !== "";
+export const isAnswered = ({ selected, text }: Choice) => selected.length > 0 || text.trim() !== "";
 
 /** `choice` with option `label` pressed: added or removed among several, else the one. */
 export function withPick({ multiSelect }: Question, choice: Choice, label: string): Choice {
-	if (multiSelect !== true) return { selected: [label], text: "", skipped: false };
+	if (multiSelect !== true) return { selected: [label], text: "" };
 	const { selected } = choice;
 	return {
 		...choice,
 		selected: selected.includes(label) ? selected.filter((each) => each !== label) : [...selected, label],
-		skipped: false,
 	};
 }
 
@@ -27,10 +26,7 @@ export function withPick({ multiSelect }: Question, choice: Choice, label: strin
 export const withText = ({ multiSelect }: Question, { selected }: Choice, text: string): Choice => ({
 	selected: multiSelect === true || text.trim() === "" ? selected : [],
 	text,
-	skipped: false,
 });
-
-export const SKIPPED: Choice = { ...NOTHING, skipped: true };
 
 /** The answer as it is sent: picks in the order the options stand. */
 export const answerOf = ({ questions }: Asked, choices: readonly Choice[]): Answered => ({
