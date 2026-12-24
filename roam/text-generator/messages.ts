@@ -23,6 +23,7 @@ export const messages = textGeneratorPlugin.messages({
 		regenerate: "Regenerate session name",
 		regenerateShort: "Regenerate name",
 		notAllowed: "You need to be an Editor of this session to rename it.",
+		sessionNotAllowed: "You need to be an Editor of that session to rename it, and a Viewer to read its suggestion.",
 		notReady: "The session is still loading. Try again in a moment.",
 		nothingToName: "There is nothing to name this session after yet.",
 		noText: "The text generator gave no answer. Check its model in Settings.",

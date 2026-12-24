@@ -8,6 +8,7 @@ import {
 	nul,
 	obj,
 	opt,
+	participant,
 	Session,
 	SessionId,
 	type Static,
@@ -41,15 +42,34 @@ export const SettingsChange = obj({
 	suggestions: opt(FIELDS.suggestions),
 	nameInstructions: opt(FIELDS.nameInstructions),
 });
+export type SettingsChange = Static<typeof SettingsChange>;
+
+const InSession = obj({ session: SessionId });
+export const SessionName = obj({ name: str() });
+export const SuggestedText = obj({ text: union([str(), nul()]) });
 
 export const TextGeneratorKind = textGeneratorPlugin.thing("settings", {
 	version: 1,
 	state: { settings: Settings },
-	methods: { setFields: method(SettingsChange) },
+	methods: {
+		setFields: method(SettingsChange),
+		// Read gives these two: the caller's own access to the session named decides each call.
+		regenerateName: method(InSession, SessionName),
+		readSuggestion: method(InSession, SuggestedText),
+	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["settings"], atLeast: viewer },
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["settings", "regenerateName", "readSuggestion"],
+			atLeast: viewer,
+		},
 		use: { label: messages.message("tickUse"), for: "agents", gives: ["read"], atLeast: viewer },
-		edit: { label: messages.message("tickEdit"), for: "people", gives: ["read", "setFields"], atLeast: editor },
+		edit: {
+			label: messages.message("tickEdit"),
+			gives: ["read", "setFields"],
+			// A session's agents are Participants of what lives in Pi.
+			atLeast: { people: editor, agents: participant },
+		},
 	},
 	seed: { name: "Text generator", input: {} },
 });

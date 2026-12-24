@@ -33,6 +33,7 @@ import {
 	SessionHarness,
 	SessionSettings,
 	thingHarness,
+	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
 import { DEFAULT_SETTINGS, SessionText, type Suggestion, TextGeneratorKind } from "./contract.ts";
@@ -41,6 +42,7 @@ import { write } from "./model-writer.ts";
 import { textGeneratorPlugin } from "./plugin.ts";
 import { type Ask, nameAsk, nameIn, saidOf, suggestionAsk, suggestionIn, type Turn, turnOf } from "./prompts.ts";
 import { SessionNames, SuggestionNow } from "./registries.ts";
+import { textGeneratorTools } from "./tools.ts";
 
 const WRITE_MS = 45_000;
 /** How many entries one read takes, and how many reads look for messages: a long run is hundreds of tool rounds. */
@@ -49,7 +51,8 @@ const PAGES = 20;
 /** How many of the newest messages a suggestion reads. */
 const SUGGESTION_TURNS = 6;
 
-export default defineFacet((host) => {
+export default defineFacet((host, facet) => {
+	thingTools(facet, TextGeneratorKind, textGeneratorTools);
 	host.serve(SuggestionNow, { compose: (table) => table[0]?.value ?? null });
 	host.serve(SessionNames, { compose: (table) => table[0]?.value });
 	host.serve(

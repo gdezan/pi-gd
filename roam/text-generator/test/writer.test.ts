@@ -12,6 +12,7 @@ import {
 	BACKGROUND_CONTEXT as context,
 	idOf,
 	type PiRoamPrincipal,
+	type Reference,
 	type SessionId,
 	type Static,
 	sessionOf,
@@ -35,7 +36,7 @@ import {
 	owner as theOwner,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { SessionText, type SettingsChange, TextGeneratorKind } from "../contract.ts";
+import { DEFAULT_SETTINGS, SessionText, type Settings, type SettingsChange, TextGeneratorKind } from "../contract.ts";
 
 const SOURCE = fileURLToPath(new URL("../", import.meta.url));
 const FIRST = "please fix the login bug on safari";
@@ -87,15 +88,38 @@ async function newSession(...script: string[]): Promise<SessionId> {
 	}, context);
 }
 
-async function change(fields: Static<typeof SettingsChange>): Promise<void> {
-	await asOwner(async (ctx) => {
+async function withGenerator<T>(
+	run: (thing: Reference<typeof TextGeneratorKind.contract>, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
+): Promise<T> {
+	return asOwner(async (ctx) => {
 		const list = await ctx.get(ThingsList, { workspace: pi, kind: TextGeneratorKind.name, from: "" });
 		const [row] = (await until(list.list, ({ rows }) => rows.length > 0, within("the settings", ctx))).rows;
 		const thing = await ctx.get(TextGeneratorKind.contract, {
 			workspace: pi,
 			thing: idOf(TextGeneratorKind, row!)!,
 		});
+		return run(thing, ctx);
+	});
+}
+
+const change = (fields: Static<typeof SettingsChange>) =>
+	withGenerator(async (thing, ctx) => {
 		await withTicks(thing, "edit")!.setFields(fields, ctx);
+	});
+
+/** What `code` returns, run by the agent of a new session with its own role; it comes back through a setting. */
+async function byAgent<T>(code: string, before?: (session: SessionId) => Promise<void>): Promise<T> {
+	const script = `
+		const generator = tools.gdezan.text_generator.settings;
+		const result = await (async () => { ${code} })().catch(String);
+		await generator.configure({ nameInstructions: JSON.stringify({ result }) });`;
+	const session = await newSession(callAnswer("codemode", { code: script }), "Done.");
+	await before?.(session);
+	await say(session, FIRST);
+	return withGenerator(async (thing, ctx) => {
+		const { settings } = withTicks(thing, "read")!;
+		const now = await until(settings, ({ nameInstructions }) => nameInstructions !== "", within("the result", ctx));
+		return (JSON.parse(now.nameInstructions) as { result: T }).result;
 	});
 }
 
@@ -194,4 +218,60 @@ it("renames a session whose worker isn't running", async () => {
 		await withTicks(await ctx.get(SessionText, { session }), "configure")!.regenerateName({}, ctx);
 	});
 	await nameBecomes(session, WRITTEN);
+});
+
+it("gives agents the settings", async () => {
+	const provider = await testModelProvider(t, { workspace: pi, by: owner }, context);
+	const { before, after, refusal } = await byAgent<{
+		before: Settings;
+		after: Settings;
+		refusal: string;
+	}>(`
+		const before = await generator.config({});
+		const model = { provider: "${provider}", model: "faux-1", thinking: "off" };
+		await Promise.all([generator.configure({ names: false }), generator.configure({ suggestions: false })]);
+		await generator.configure({ model });
+		const refusal = await generator.configure({ model: { ...model, model: "no-such-model" } }).then(() => "", String);
+		return { before, after: await generator.config({}), refusal };
+	`);
+	assert.deepEqual(before, DEFAULT_SETTINGS);
+	assert.deepEqual(after, {
+		model: { provider, model: "faux-1", thinking: "off" },
+		names: false,
+		suggestions: false,
+		nameInstructions: "",
+	});
+	assert.match(refusal, /not offered here/);
+});
+
+it("lets an agent name a session and read its suggestion, only with a role there", async () => {
+	const provider = await testModelProvider(t, { workspace: pi, by: owner, script: ["Other model"] }, context);
+	await change({ names: false, model: { provider, model: ids.model("faux-1"), thinking: "off" } });
+	const other = await newSession("Answered.");
+	const both = `
+		const session = "${other}";
+		return [
+			await generator.suggestion({ session }).catch(String),
+			await generator.regenerate_name({ session }).catch(String),
+			await generator.regenerate_name({}).catch(String),
+		];`;
+	const [noSuggestion, noName, own] = await byAgent<unknown[]>(both);
+	assert.match(String(noSuggestion), /no access/);
+	assert.match(String(noName), /no access/);
+	assert.deepEqual(own, { name: "Other model" });
+
+	await change({ nameInstructions: "" });
+	const allowed = await asOwner(async (open) => {
+		// Held as by a person who has the session open: a worker nobody needs stops, and its suggestion with it.
+		const text = withTicks(await open.get(SessionText, { session: other }), "send")!;
+		await say(other, FIRST);
+		await until(text.suggestion, (now) => now !== null, within("a suggestion", open));
+		return byAgent<unknown[]>(both, (session) =>
+			asOwner(async (ctx) => {
+				const place = await ctx.get(Workspace, { workspace: other });
+				await withTicks(place, "share")!.setRole({ party: { kind: "agent", session }, role: "editor" }, ctx);
+			}),
+		);
+	});
+	assert.deepEqual(allowed.slice(0, 2), [{ text: "Other model" }, { name: "Other model" }]);
 });

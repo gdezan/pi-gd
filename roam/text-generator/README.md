@@ -14,7 +14,24 @@ A small model for background writing in Pi Roam:
 Settings → Text generator: the model, a switch for each feature, and naming instructions. With no model chosen it uses
 the first of `PREFERRED_MODELS` (`model-writer.ts`) a provider offers, else the session's own model.
 
+## Agent tools
+
+In a session's scripts, under `gdezan__text_generator__settings__`:
+
+| Tool | What a person does instead |
+| --- | --- |
+| `config` | Reads Settings → Text generator |
+| `configure` | Changes the model, a switch or the naming instructions |
+| `regenerate_name` | Runs Regenerate session name, in its own session or another |
+| `suggestion` | Reads the next prompt suggested in a session's message box |
+
+Every session's agents may change the settings, which apply to the whole Pi. In another session, `regenerate_name` needs
+the Editor role there and `suggestion` the Viewer role; `session-text.ts` checks it.
+
 ## Limits
+
+- An agent can't put a suggestion into a person's message box or dismiss it there: the draft and the dismissal belong to
+  that person's page. An agent sends a prompt with Pi Roam's own agent to agent tools.
 
 - A provider with custom connection settings (an address, a header, custom models) works only while the session itself
   runs on the chosen model: Pi Roam gives plugins no way to authorize any other request to it.
