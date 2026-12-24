@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.orchestrate",
+	"version": "0.1.0",
+	"title": "Orchestrate",
+	"description": "An orchestration mode for a session: its agent briefs subagents, a model for each role, and accepts or sends back their work instead of doing it itself.",
+	"icon": "lan",
+	"requires": ["pi.subagents"]
+}

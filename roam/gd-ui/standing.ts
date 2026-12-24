@@ -1,5 +1,7 @@
 // Where a session stands in the sidebar: what it needs, and so its place in its project. No React, no Pi Roam objects.
+
 import type { EpochMs, SelectionRow } from "@earendil-works/pi-roam/v1";
+import type { SessionSummary } from "@earendil-works/pi-roam/v1/sessions";
 import { markOf } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { Snooze } from "./contract.ts";
 
@@ -83,4 +85,10 @@ export function whenOf(until: number, now: number, locale: string | undefined): 
 	if (date.toDateString() === new Date(now).toDateString()) return time;
 	if (until - now < 6 * DAY) return `${date.toLocaleDateString(locale, { weekday: "short" })} ${time}`;
 	return date.toLocaleDateString(locale, { month: "short", day: "numeric" });
+}
+
+/** How many subagents of a session work now. */
+export function subagentsAtWork({ summary }: Pick<Facts, "summary">): number {
+	const { run, busy = 0 } = (summary ?? {}) as Partial<SessionSummary>;
+	return busy - (run === "busy" ? 1 : 0);
 }

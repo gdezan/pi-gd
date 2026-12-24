@@ -16,8 +16,27 @@ export function ComposerTray(props: ComposerButtonProps) {
 	return (
 		<>
 			{box ? <span className={styles.tray} data-gd-tray="" /> : null}
+			{box && props.where.session === undefined ? <BesideStartModel /> : null}
 			<StepsInPlace {...props} />
 			<OfflineNotice where={props.where} />
+		</>
+	);
+}
+
+/** A place for another plugin's button that belongs with the model. */
+const BesideModel = () => <span className={styles.besideModel} data-gd-beside-model="" />;
+
+/** The same on the start screen, whose footer is Pi Roam's own. */
+function BesideStartModel() {
+	const here = useRef<HTMLSpanElement>(null);
+	const [footer, setFooter] = useState<Element | null>(null);
+	useLayoutEffect(() => {
+		setFooter(here.current?.closest("[data-composer]")?.querySelector("[data-composer-footer]") ?? null);
+	}, []);
+	return (
+		<>
+			<span hidden ref={here} />
+			{footer === null ? null : createPortal(<BesideModel />, footer)}
 		</>
 	);
 }
@@ -40,7 +59,10 @@ export function ComposerFooter(props: ComposerFooterViewProps) {
 			) : (
 				createPortal(
 					<>
-						<span className={styles.pickers}>{pickers}</span>
+						<span className={styles.pickers}>
+							{pickers}
+							<BesideModel />
+						</span>
 						<span className={styles.details}>
 							{figures}
 							{folder ? location : null}

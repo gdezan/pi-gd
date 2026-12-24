@@ -1,0 +1,9 @@
+# Changelog
+
+## [0.1.0]
+
+- An icon in the message box and on the start screen that opens a menu: the switch, and a model for each role, for a
+  session or as the default.
+- The orchestration instructions with every request, role names and models for subagents, and no file writes by the main
+  agent while it is on.
+- Agent tools: `status` and `configure`.

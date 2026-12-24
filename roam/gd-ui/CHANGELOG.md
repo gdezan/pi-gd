@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A working session's row says how many of its subagents work.
+- A place beside the model for another plugin's button (`data-gd-beside-model`), which Orchestrate uses.
 - Archive stands at the bottom of the sidebar, above its foot, and opens upwards.
 - A press on a project's name folds it. Its + starts a session.
 - Pinned sessions look and work like the others, with their project's name.

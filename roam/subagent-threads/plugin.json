@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.subagent-threads",
+	"version": "0.1.0",
+	"title": "Subagent threads",
+	"description": "Each subagent as one line in the transcript that follows its work: what it does now, how long it takes, and what it said. Works for every subagent, whoever started it.",
+	"icon": "smart_toy",
+	"requires": ["pi.subagents", "pi.transcript"]
+}

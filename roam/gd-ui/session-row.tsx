@@ -15,7 +15,7 @@ import { Tip } from "./rail-controls.tsx";
 import { howOf, type Listed, type Move, type SessionActs } from "./session-acts.ts";
 import { asks, LocationFeed, locations, machines, useNow } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
-import { DAY, type Facts, presets, type Standing, whenOf } from "./standing.ts";
+import { DAY, type Facts, presets, type Standing, subagentsAtWork, whenOf } from "./standing.ts";
 
 export type SessionRowOf = RailRow & { readonly kind: "workspace" };
 export type Session = Listed & { readonly row: SessionRowOf; readonly facts: Facts; readonly standing: Standing };
@@ -95,6 +95,7 @@ export const SessionItem = memo(function SessionItem({
 	const now = useNow();
 	const until = standing === "snoozed" ? snoozes[id]?.until : undefined;
 	const reason = row.presence.kind === "present" ? reasonOf(row.presence) : undefined;
+	const helpers = subagentsAtWork(session.facts);
 	const call = standing === "asks" ? ask?.text : standing === "failed" ? reason : undefined;
 	return (
 		<li
@@ -121,6 +122,11 @@ export const SessionItem = memo(function SessionItem({
 						{call}
 					</span>
 				)}
+				{helpers > 0 && call === undefined ? (
+					<span className={`${styles.fact} ${styles.cut}`} data-gd-subagents={helpers}>
+						{t("subagents", helpers)}
+					</span>
+				) : null}
 				<span className={styles.gap} />
 				{until === undefined ? (
 					<TimeAgo at={session.facts.touchedAt} className={styles.time} data-coding-session-time="" />

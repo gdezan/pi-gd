@@ -7,8 +7,8 @@ A calmer look for Pi Roam's Coding app on a desktop, made of pieces you turn on 
 - **Sidebar as a list**: New session, then projects as labels with their sessions under them, and you, the Inbox and
   Settings at the foot.
 - **Sessions by activity**: in each project, what needs you comes first, then what is working, unread and recent. Sessions
-  untouched for a day fold into "2 quiet". A sign says how a session stands; below its name are its machine, its question
-  or failure, and when it last did something. "2 need you" at the top opens those one after another. A press on a project's
+  untouched for a day fold into "2 quiet". A sign says how a session stands; below its name are its machine, how many
+  subagents work, its question or failure, and when it last did something. "2 need you" at the top opens those one after another. A press on a project's
   name folds it; its + starts a session there.
 - **Pinned**: the sessions you pin, from every project, in the same rows with their project's name. They never go quiet;
   only a snooze folds one away. Pin and Unpin are in a row's ⋯ menu.

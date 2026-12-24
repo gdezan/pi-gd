@@ -1,0 +1,259 @@
+/* A subagent's line: one quiet row, tied to the next by a hairline. Without gd-ui the colors are Elanor's. */
+
+.line,
+.sender {
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--text: var(--gd-text, var(--semantic-color-text-primary));
+	--rail: var(--gd-line-strong, var(--semantic-color-border-secondary));
+	--hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.line {
+	position: relative;
+	display: grid;
+	grid-template-columns: 18px minmax(0, 1fr) auto;
+	column-gap: 10px;
+	color: var(--text);
+	font: 400 13px / 20px var(--semantic-font-family-ui);
+}
+
+.mark {
+	display: grid;
+	place-items: center;
+	block-size: 20px;
+	color: var(--quiet);
+}
+
+.mark > svg {
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+[data-subagent-line="failed"] > .mark {
+	color: var(--semantic-color-text-negative);
+}
+
+.ring {
+	inline-size: 11px;
+	block-size: 11px;
+	border: 1.5px solid var(--rail);
+	border-block-start-color: var(--text);
+	border-radius: 50%;
+	animation: turn 800ms linear infinite;
+}
+
+.ring[data-state="asks"] {
+	inline-size: 13px;
+	block-size: 13px;
+	border: 1.5px dashed var(--semantic-color-icon-information);
+	animation: none;
+}
+
+@keyframes turn {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.words {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.words > strong,
+.name {
+	font-weight: 500;
+}
+
+.name,
+.sender,
+.fold,
+.others {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.name {
+	border-radius: 4px;
+	font-weight: 500;
+}
+
+.name:focus-visible,
+.sender:focus-visible,
+.fold:focus-visible,
+.others:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+.sender {
+	display: inline-flex;
+	align-items: center;
+	gap: inherit;
+}
+
+.said {
+	color: var(--quiet);
+}
+
+.said[data-state="asks"] {
+	color: var(--semantic-color-icon-information);
+}
+
+.said[data-state="failed"] {
+	color: var(--semantic-color-text-negative);
+}
+
+.fold {
+	display: inline-grid;
+	place-items: center;
+	inline-size: 22px;
+	block-size: 18px;
+	margin-inline-start: 2px;
+	border-radius: 5px;
+	color: var(--quiet);
+	vertical-align: -4px;
+}
+
+.fold > svg {
+	inline-size: 15px;
+	block-size: 15px;
+	transition: transform 160ms var(--out);
+}
+
+.fold[aria-expanded="true"] > svg {
+	transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+	.name:hover,
+	.sender:hover {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+
+	.fold:hover,
+	.others:hover {
+		background: var(--hover);
+	}
+}
+
+.others {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-block-size: 24px;
+	margin-inline-start: -4px;
+	padding-inline: 4px;
+	border-radius: 6px;
+	color: var(--quiet);
+	font-size: 12px;
+}
+
+.others > svg {
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.others[aria-expanded="true"] > svg {
+	transform: rotate(180deg);
+}
+
+.notes {
+	display: grid;
+	gap: 2px;
+	margin: 2px 0 0;
+	padding: 0;
+	color: var(--quiet);
+	font-size: 12.5px;
+	line-height: 19px;
+	list-style: none;
+}
+
+.notes > li {
+	position: relative;
+	padding-inline-start: 18px;
+}
+
+.notes > li::before {
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-start: 2px;
+	inline-size: 9px;
+	block-size: 9px;
+	border: solid var(--rail);
+	border-width: 0 0 1px 1px;
+	border-end-start-radius: 6px;
+	content: "";
+}
+
+.report {
+	--semantic-typography-prose-primary: 400 13px / 20px var(--semantic-font-family-ui);
+	--semantic-typography-prose-primary-font-family: var(--semantic-font-family-ui);
+	--semantic-typography-prose-primary-font-size: 13px;
+	--semantic-typography-prose-primary-line-height: 20px;
+	--semantic-typography-prose-secondary-font-family: var(--semantic-font-family-ui);
+
+	margin-block: 4px 2px;
+	padding: 8px 12px;
+	border-radius: 10px;
+	background: var(--hover);
+	animation: unfold 200ms var(--out);
+}
+
+.report:empty {
+	display: none;
+}
+
+@keyframes unfold {
+	from {
+		opacity: 0;
+		transform: translateY(-4px);
+	}
+}
+
+.took {
+	color: var(--quiet);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+/* The transcript's rows around the lines. Pi Roam's names for them are the data attributes its own tests use. */
+
+/* A report is on its subagent's line, and a message to one at work is a note there. */
+[data-row-key]:has([data-subagent-hidden]) {
+	display: none;
+}
+
+[data-row-key]:has(+ [data-row-key] [data-subagent-line]):has([data-subagent-line]) {
+	padding-block-end: 2px;
+}
+
+[data-row-key]:has([data-subagent-line]) + [data-row-key]:has([data-subagent-line]) {
+	padding-block-start: 2px;
+}
+
+[data-row-key]:has(+ [data-row-key] [data-subagent-line]) .line::after {
+	position: absolute;
+	inset-block: 20px -4px;
+	inset-inline-start: 8.5px;
+	inline-size: 1px;
+	background: var(--rail);
+	content: "";
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ring,
+	.report {
+		animation: none;
+	}
+
+	.fold > svg {
+		transition: none;
+	}
+}

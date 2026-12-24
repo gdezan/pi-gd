@@ -1,0 +1,169 @@
+/* The message box's button and its panel, as gd-ui draws its own. Without gd-ui the colors are Elanor's. */
+
+.button,
+.panel,
+.roles {
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--text: var(--gd-text, var(--semantic-color-text-primary));
+	--line: var(--gd-line, var(--semantic-color-border-secondary));
+	--line-strong: var(--gd-line-strong, var(--semantic-color-border-secondary));
+	--panel: var(--gd-panel, var(--semantic-color-background-canvas));
+	--hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--active: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
+	--ui: var(--semantic-font-family-ui);
+}
+
+.button,
+.agent,
+.act {
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+	transition: background-color 120ms ease;
+}
+
+.button {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	inline-size: 28px;
+	block-size: 28px;
+	padding: 0;
+	border-radius: 7px;
+	color: var(--quiet);
+}
+
+.button[data-orchestrate="on"] {
+	background: var(--active);
+	color: var(--text);
+}
+
+.button:focus-visible,
+.agent:focus-visible,
+.act:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+@media (hover: hover) {
+	.button:hover,
+	.agent:not(:disabled):hover,
+	.act:not(:disabled):hover {
+		background: var(--hover);
+	}
+
+	.button[data-orchestrate="on"]:hover {
+		background: var(--active);
+	}
+}
+
+.panel.panel {
+	inline-size: min(460px, calc(100vw - 16px));
+	padding: 0;
+	border: 1px solid var(--line-strong);
+	border-radius: 14px;
+	background: var(--panel);
+	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
+	color: var(--text);
+	font: 400 13px / 20px var(--ui);
+
+	--semantic-color-background-switch-selected: var(--text);
+}
+
+.head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 10px 14px;
+	border-block-end: 1px solid var(--line);
+}
+
+.title.title {
+	margin: 0;
+	font: 500 13px / 20px var(--ui);
+}
+
+.running {
+	display: flex;
+	flex-direction: column;
+	padding: 4px;
+	border-block-end: 1px solid var(--line);
+}
+
+.running:empty {
+	display: none;
+}
+
+.agent {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-block-size: 32px;
+	padding-inline: 10px;
+	border-radius: 8px;
+}
+
+.agent > span:last-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.running > [data-subagents-bar] {
+	padding: 4px 10px 6px;
+}
+
+.roles {
+	margin: 0;
+	padding: 6px 8px 6px 14px;
+	font: 400 13px / 20px var(--ui);
+	list-style: none;
+}
+
+.roles > li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding-block: 4px;
+}
+
+.role > small {
+	display: block;
+	color: var(--quiet);
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.foot {
+	display: flex;
+	justify-content: space-between;
+	padding: 8px;
+	border-block-start: 1px solid var(--line);
+}
+
+.act {
+	block-size: 28px;
+	padding-inline: 8px;
+	border-radius: 7px;
+}
+
+.act:disabled {
+	color: var(--quiet);
+	opacity: 0.6;
+	cursor: default;
+}
+
+/* The menu has the subagents' list, so the summary above the message box says nothing new. */
+[data-coding-session]:has([data-orchestrate="on"]) [data-subagents-bar]:not([data-orchestrate-panel] *) {
+	display: none;
+}
+
+@media (width < 48rem) {
+	.role > small {
+		display: none;
+	}
+}

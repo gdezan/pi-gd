@@ -47,6 +47,7 @@ export const messages = gdUiPlugin.messages({
 		failed: "Failed",
 		failedWhy: (why: string) => `Failed: ${why}`,
 		working: "Working",
+		subagents: (count: number) => (count === 1 ? "1 subagent" : `${count} subagents`),
 		unread: "Not read yet",
 		woke: "Its snooze ended",
 		paused: (machine: string) => `${machine} is offline`,
