@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- A subagent's name says what it does: `worker-building-csv-export`.
 - The agent splits the work before it starts subagents: one for each independent part, all at once, and says why when it
   starts only one.
 - A session started with orchestration on has the instructions from its first request, not its second.

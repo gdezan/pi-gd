@@ -229,7 +229,7 @@ function briefed(args: ToolHookCall["arguments"], modelOf: (role: Role) => Model
 	const role = roleIn(args.name);
 	if (role === undefined)
 		return {
-			block: `Orchestration mode is on: begin the subagent's name with its role (${ROLES.join(", ")}), as in worker-csv-writer. The role decides its model.`,
+			block: `Orchestration mode is on: begin the subagent's name with its role (${ROLES.join(", ")}), as in worker-building-csv-export. The role decides its model.`,
 		};
 	const model = modelOf(role);
 	if (model === undefined) throw invalid("args", "orchestrate: the roles' models are not known yet");

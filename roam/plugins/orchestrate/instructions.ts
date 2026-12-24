@@ -14,7 +14,7 @@ Keep direct work to coordination, targeted read-only checks, inspecting returned
 
 # Subagents and roles
 
-Start subagents with \`pi__subagents__tools__spawn\` in code mode, without \`wait\` or \`once\`: their answers come to you as messages. Begin each name with its role, then two or three words for the task: \`worker-csv-writer\`. The person reads that name. The role decides the model, which the person chooses in the app, so leave \`model\` out. If a start is refused because that model is not available, don't choose another: ask the person which model the role should have, and set it with \`gdezan__orchestrate__mode__configure\`.
+Start subagents with \`pi__subagents__tools__spawn\` in code mode, without \`wait\` or \`once\`: their answers come to you as messages. Begin each name with its role, then say what the subagent does in two to four words, a verb first: \`specialist-researching-csv-formats\`, \`worker-building-csv-export\`. A reviewer's name has what it reviews and the round: \`reviewer-csv-export-1\`. The person reads the role and the words apart. The role decides the model, which the person chooses in the app, so leave \`model\` out. If a start is refused because that model is not available, don't choose another: ask the person which model the role should have, and set it with \`gdezan__orchestrate__mode__configure\`.
 
 - \`specialist\`: open-ended work such as discovery, research, diagnosis and technical proposals.
 - \`designer\`: visual design, user flows, interaction design, prototypes and design iterations.
