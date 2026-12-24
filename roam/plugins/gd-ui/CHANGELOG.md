@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Run on: the message box names the machine a session runs on, and a press moves it to another, also before the session
+  starts. A project's + lists every machine, not only those its sessions use. The Machine switch turns it off.
+- Add to another machine: from Run on or Folders, clone a project's repository to a machine that lacks it, with the
+  Git-ignored files you choose. A notice, a row in the sidebar, its row in Run on and a card follow the clone, with
+  Cancel, Retry and Try again.
+- Folders: a dialog with every folder of a project by machine, which one new sessions start in, add and remove. Copies
+  of the repository on a machine are found by their Git remote and offered. Agents get the `folders` tools.
 - Took over the Favorite models, Provider usage and Citations plugins, each with its own switch: Favorite models,
   Provider usage and Comment on a selection. Saved favorites, sent citations and the agent tools stay as they were.
   Deploying gd-ui removes the three old plugin folders.

@@ -22,6 +22,10 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 	changes: ["Changes", "Lines added and removed, opening the diff."],
 	addView: ["Add a view", "The + for files, terminals and changes."],
 	box: ["One message box", "The model and the figures are inside the box, not under it."],
+	machine: [
+		"Machine",
+		"The machine a session runs on, beside the model. Press it to choose another. Shown with more than one machine.",
+	],
 	context: ["Context", "A ring for how full the context is, opening its figures."],
 	cost: ["Cost", "The cost beside the ring, while you point at it."],
 	provider: ["Provider", "The provider's name after the model's."],

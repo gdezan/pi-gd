@@ -85,7 +85,7 @@ it("tells which machine a session is on, and what two copies both changed", { sk
 	await browser.click(`[data-gd-project="${shop}"] [data-gd-new-in]`);
 	await browser.settled("[role=menuitem]");
 	await shot("3-new-on");
-	await choose("New on artemis");
+	await choose("artemis");
 	await browser.wait(`document.querySelectorAll('[data-gd-project="${shop}"] [data-gd-session]').length === 4`);
 	await browser.wait(
 		`document.querySelector('${LIST} [data-gd-session]:has([data-active]) [data-gd-machine]')?.textContent === "artemis"`,

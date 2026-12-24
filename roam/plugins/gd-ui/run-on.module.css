@@ -1,0 +1,117 @@
+.button {
+	display: inline-flex;
+	flex: 0 1 auto;
+	align-items: center;
+	gap: 5px;
+	min-inline-size: 0;
+	block-size: 28px;
+	padding-inline: 6px;
+	border: 0;
+	border-radius: 7px;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: 400 13px / 20px var(--semantic-font-family-ui);
+	white-space: nowrap;
+}
+
+.button > svg {
+	flex: none;
+	inline-size: 15px;
+	block-size: 15px;
+	color: var(--gd-text-quiet);
+}
+
+button.button {
+	cursor: pointer;
+	transition: background-color 120ms ease;
+}
+
+button.button:is([data-popup-open], :active) {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+button.button:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+@media (hover: hover) {
+	button.button:hover:not([data-popup-open]) {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.name {
+	overflow: hidden;
+	max-inline-size: 140px;
+	text-overflow: ellipsis;
+}
+
+.menu {
+	min-inline-size: 240px;
+	max-inline-size: 380px;
+}
+
+.title {
+	padding: 6px 10px 4px;
+	overflow: hidden;
+	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	font: 400 12px / 18px var(--semantic-font-family-ui);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.menu [role="separator"] {
+	margin-block: 4px;
+}
+
+.item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	min-inline-size: 0;
+	padding-block: 3px;
+	font: 500 13px / 18px var(--semantic-font-family-ui);
+}
+
+.words {
+	display: grid;
+	min-inline-size: 0;
+}
+
+.says {
+	overflow: hidden;
+	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	font-weight: 400;
+	font-size: 12px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* A path that is too long loses its start: its end tells the folders apart. */
+.says[data-path] {
+	direction: rtl;
+	text-align: left;
+}
+
+.says[data-path] > bdi {
+	direction: ltr;
+}
+
+.whole.whole {
+	flex-shrink: 0;
+}
+
+.chosen {
+	flex: none;
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.note,
+.nothing {
+	margin: 0;
+	padding: 6px 10px;
+	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	font: 400 12px / 18px var(--semantic-font-family-ui);
+}

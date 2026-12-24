@@ -1,12 +1,12 @@
 // What the sidebar's rows say that their lists don't carry: open questions, machines, and each checkout's git state.
 import { RequestInbox, type SessionId, type WorkspaceId, withAbortSignal } from "@earendil-works/pi-roam/v1";
-import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { Vcs } from "@earendil-works/pi-roam/v1/vcs";
 import { useAction, useHeld, useThings } from "@earendil-works/pi-roam/v1/web";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useMemo, useSyncExternalStore } from "react";
 import { cell, put } from "./cell.ts";
 import { hostName } from "./look.tsx";
 import type { Ask } from "./standing.ts";
@@ -14,9 +14,13 @@ import type { Ask } from "./standing.ts";
 export const asks = cell<ReadonlyMap<string, Ask>>(new Map());
 
 export type MachineSeen = {
-	readonly id: string;
+	readonly id: MachineId;
 	readonly name: string;
 	readonly off: boolean;
+	/** The person may start sessions on it. */
+	readonly usable: boolean;
+	/** Pi runs on it. */
+	readonly here: boolean;
 };
 /** The machines a session may work on. */
 export const machines = cell<ReadonlyMap<string, MachineSeen>>(new Map());
@@ -89,25 +93,33 @@ export function AsksFeed() {
 /** What Pi Roam names its own machine until someone renames it. */
 const SEEDED = "This device";
 
-export function MachinesFeed({ root }: { readonly root: WorkspaceId }) {
-	const hold = useMachines(root);
+/** The machines a person sees at `workspace`, the one Pi runs on first; `undefined` until they are known. */
+export function useMachineList(workspace: WorkspaceId): readonly MachineSeen[] | undefined {
+	const hold = useMachines(workspace);
 	const rows = hold.kind === "ready" ? hold.rows : undefined;
-	const device = useThings(root, { kind: ThisDevice });
+	const device = useThings(workspace, { kind: ThisDevice });
 	const here = device.kind === "ready" ? device.rows[0] : undefined;
 	const host = hostName.use();
-	useEffect(() => {
-		if (rows === undefined) return;
-		const nameOf = (machine: string, name: string) =>
-			machine === here?.thing && name === SEEDED ? (host ?? name) : name;
-		machines.set(
-			new Map(
-				rows.map(({ machine, name, status }) => [
-					machine,
-					{ id: machine, name: nameOf(machine, name), off: status !== "ready" },
-				]),
-			),
-		);
+	return useMemo(() => {
+		const seen = rows?.map(({ machine, name, status, access }) => {
+			const own = machine === here?.thing;
+			return {
+				id: machine,
+				name: own && name === SEEDED ? (host ?? name) : name,
+				off: status !== "ready",
+				usable: access === "use",
+				here: own,
+			};
+		});
+		return seen?.toSorted((a, b) => Number(b.here) - Number(a.here));
 	}, [rows, here, host]);
+}
+
+export function MachinesFeed({ root }: { readonly root: WorkspaceId }) {
+	const list = useMachineList(root);
+	useEffect(() => {
+		if (list !== undefined) machines.set(new Map(list.map((machine) => [machine.id, machine])));
+	}, [list]);
 	return null;
 }
 

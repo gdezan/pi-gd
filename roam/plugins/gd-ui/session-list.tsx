@@ -3,7 +3,7 @@
 // phone and while it shows all things.
 import { type Context, Pi, type SelectionRow, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
-import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { type LocationChoice, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
 	ArchiveIcon,
@@ -19,12 +19,27 @@ import { type HeldLevel, type RailModel, type RailRow, RailRowView } from "@eare
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cell, put } from "./cell.ts";
 import { PINNED, PinnedSessions, RecentSessions } from "./contract.ts";
+import { CloneSign, needsSight } from "./folders/clone-body.tsx";
+import { CloneRows } from "./folders/clone-row.tsx";
+import type { Clone } from "./folders/contract.ts";
+import { useFolders as useProjectFolders } from "./folders/use-folders.tsx";
 import { ArrowForwardIcon } from "./icons.tsx";
-import { snoozing } from "./look.tsx";
-import { CopyMenu, SharedFiles } from "./machine-words.tsx";
+import { snoozing, useShows } from "./look.tsx";
+import { SharedFiles } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
+import { RunOnMenu } from "./run-on.tsx";
 import { howOf, leaving, leftFrom, type SessionActs, settle, useSessionActs, useShown } from "./session-acts.ts";
-import { AsksFeed, asks, CheckoutFeed, checkoutsAt, keyOf, locations, MachinesFeed, useNow } from "./session-feeds.tsx";
+import {
+	AsksFeed,
+	asks,
+	CheckoutFeed,
+	checkoutsAt,
+	keyOf,
+	locations,
+	MachinesFeed,
+	useMachineList,
+	useNow,
+} from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
 import { RowButton, type Session, SessionItem, type SessionRowOf, StandingSign, sessionModel } from "./session-row.tsx";
 import { useSlides } from "./slides.ts";
@@ -190,6 +205,8 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 	const open = !folded.use().has(place) || !present;
 	const standing = useStandingOf();
 	const gone = leaving.use();
+	const folders = useProjectFolders(place);
+	const clones = folders?.clones.filter(needsSight) ?? [];
 	const head = useMemo<RailModel>(
 		() => ({
 			...model,
@@ -225,9 +242,10 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 				}}
 			>
 				<RailRowView model={head} row={row} />
-				<Signs of={signs} />
+				<Signs clones={open ? NOTHING : clones} of={signs} />
 				{present ? <ProjectEnd acts={acts} name={row.name} place={place} /> : null}
 			</div>
+			{open && folders !== undefined ? <CloneRows folders={folders} /> : null}
 			{open ? <Level {...shared} row={row} /> : null}
 		</li>
 	);
@@ -257,15 +275,17 @@ function ProjectEnd({
 	const copies = checkoutsAt.use().get(place) ?? [];
 	const held = useWorkspace(place, NOTHING);
 	const make = held.kind === "ready" ? held.held.can.make : undefined;
-	const several = copies.length > 1;
+	// Who may use a machine is said at each place.
+	const usable = useMachineList(place)?.filter((machine) => machine.usable) ?? NOTHING;
+	const picks = useShows("machine");
 	const label = t("newSessionIn", name);
-	const start = (at: Location) =>
+	const start = (location: LocationChoice) =>
 		void acts.overlap(async (ctx) => {
 			const made = await make?.makeWorkspace(
 				{
 					kind: SessionWorkspace.name,
 					name: t("newSession"),
-					input: { location: { kind: "folder", location: at }, nameFromFirstMessage: true },
+					input: { location, nameFromFirstMessage: true },
 				},
 				ctx,
 			);
@@ -274,11 +294,13 @@ function ProjectEnd({
 	return (
 		<span className={styles.end}>
 			<span className={styles.add}>
-				{several && make !== undefined ? (
-					<CopyMenu
-						copies={copies}
-						label="newOn"
+				{picks && usable.length > 1 && make !== undefined ? (
+					<RunOnMenu
+						from="new"
+						machines={usable}
 						onPick={start}
+						place={place}
+						title={t("newSessionIn", name)}
 						trigger={
 							<button aria-label={label} className={styles.button} data-gd-new-in="" title={label} type="button">
 								<AddIcon />
@@ -518,9 +540,19 @@ function PinnedItem({
 }
 
 /** What the sessions of a folded part need. */
-function Signs({ of }: { readonly of: readonly Pick<Session, "id" | "row" | "standing">[] }) {
-	return of.length === 0 ? null : (
+function Signs({
+	of,
+	clones = NOTHING,
+}: {
+	readonly of: readonly Pick<Session, "id" | "row" | "standing">[];
+	/** A folded project's clones to follow or to answer. */
+	readonly clones?: readonly Clone[];
+}) {
+	return of.length + clones.length === 0 ? null : (
 		<span className={styles.signs}>
+			{clones.map((clone) => (
+				<CloneSign clone={clone} key={clone.id} />
+			))}
 			{of.map(({ id, row, standing }) => (
 				<StandingSign key={id} row={row} standing={standing} />
 			))}

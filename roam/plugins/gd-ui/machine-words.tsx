@@ -1,19 +1,8 @@
-import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
-import { CloudOffIcon, ComputerIcon, Menu, Popover, useMessages, WarningIcon } from "@earendil-works/pi-roam/v1/web";
-import type { ReactElement } from "react";
+import { Popover, useMessages, WarningIcon } from "@earendil-works/pi-roam/v1/web";
 import { messages } from "./messages.ts";
 import { Tip } from "./rail-controls.tsx";
-import {
-	type Checkout,
-	checkouts,
-	checkoutsAt,
-	keyOf,
-	locations,
-	machines,
-	ownBranch,
-	sharedFiles,
-} from "./session-feeds.tsx";
+import { type Checkout, checkouts, keyOf, locations, machines, ownBranch, sharedFiles } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
 
 /** "main, 3 files changed, 2 commits ahead of origin/main". */
@@ -105,66 +94,3 @@ export function SharedFiles({ copies }: { readonly copies: readonly Location[] }
 		</Popover.Root>
 	);
 }
-
-/** One item for each of a project's copies, but `except`: its machine and its state. One offline can't be picked. */
-export function CopyItems({
-	copies,
-	except,
-	label,
-	onPick,
-}: {
-	readonly copies: readonly Location[];
-	readonly except?: Location | undefined;
-	readonly label: "newOn" | "continueOn";
-	readonly onPick: (at: Location) => void;
-}) {
-	const { t } = useMessages(messages);
-	const words = useCheckoutWords();
-	const seen = machines.use();
-	const known = checkouts.use();
-	return copies.map((at) => {
-		const machine = seen.get(at.machine);
-		if (machine === undefined || (except !== undefined && keyOf(at) === keyOf(except))) return null;
-		const checkout = known.get(keyOf(at));
-		return (
-			<Menu.Item
-				disabled={machine.off}
-				icon={machine.off ? <CloudOffIcon /> : <ComputerIcon />}
-				key={keyOf(at)}
-				onClick={() => onPick(at)}
-			>
-				<span className={styles.copyItem}>
-					{t(label, machine.name)}
-					<span className={styles.copyState}>
-						{machine.off ? t("isOffline", machine.name) : checkout === undefined ? at.folder : words(checkout)}
-					</span>
-				</span>
-			</Menu.Item>
-		);
-	});
-}
-
-export function CopyMenu({
-	trigger,
-	...items
-}: Parameters<typeof CopyItems>[0] & {
-	readonly trigger: ReactElement;
-}) {
-	return (
-		<Menu.Root>
-			<Menu.Trigger render={trigger} />
-			<Menu.Portal>
-				<Menu.Positioner align="end" side="bottom" sideOffset={4}>
-					<Menu.Popup>
-						<CopyItems {...items} />
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
-	);
-}
-
-/** The copies of the project at `place`. */
-export const useCopies = (place: WorkspaceId | undefined): readonly Location[] =>
-	checkoutsAt.use().get(place ?? "") ?? NONE;
-const NONE: readonly Location[] = [];

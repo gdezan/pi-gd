@@ -28,6 +28,7 @@ import {
 import { citationsWorker } from "./citations/worker.ts";
 import { GdUiKind, LookChange, LookValue } from "./contract.ts";
 import { favoriteModelsWorker } from "./favorite-models/worker.ts";
+import { foldersWorker } from "./folders/worker.ts";
 import { PIECES_FOR_AGENTS } from "./piece-words.ts";
 import { providerUsageWorker } from "./provider-usage/worker.ts";
 
@@ -40,6 +41,7 @@ export default defineFacet((_host, self) => {
 		tools: ({ here }) => [config(here), configure(here), snoozed(here), snooze(here), wake(here)],
 	});
 	favoriteModelsWorker(self);
+	foldersWorker(self);
 	providerUsageWorker(self);
 	citationsWorker(self);
 });

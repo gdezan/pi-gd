@@ -80,7 +80,8 @@ function InSession({ session }: { readonly session: SessionId }) {
 		if (!off || !foot || !composer) return;
 		while (composer.parentElement !== foot) composer = composer.parentElement as Element;
 		const made = document.createElement("div");
-		foot.insertBefore(made, composer);
+		// Over a clone's notices, which are nearer to the box.
+		foot.insertBefore(made, foot.querySelector(":scope > [data-gd-clone-dock]") ?? composer);
 		setDock(made);
 		return () => {
 			made.remove();

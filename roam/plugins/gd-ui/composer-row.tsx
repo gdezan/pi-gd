@@ -1,9 +1,10 @@
 import { createPortal, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps, ComposerFooterViewProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import styles from "./composer.module.css";
 import { OfflineNotice } from "./continue-on.tsx";
 import { useShows } from "./look.tsx";
+import { SessionRunOn, StartRunOn } from "./run-on.tsx";
 import { StepsInPlace } from "./steps-in-place.tsx";
 
 /**
@@ -12,11 +13,21 @@ import { StepsInPlace } from "./steps-in-place.tsx";
  */
 export function ComposerTray(props: ComposerButtonProps) {
 	const box = useShows("box");
+	const machine = useShows("machine");
+	const { session, conversation, workspace } = props.where;
 	if (useNarrowViewport()) return null;
 	return (
 		<>
-			{box ? <span className={styles.tray} data-gd-tray="" /> : null}
-			{box && props.where.session === undefined ? <BesideStartModel /> : null}
+			{box ? (
+				<span className={styles.tray} data-gd-tray="">
+					{machine && session !== undefined ? (
+						<SessionRunOn conversation={conversation} session={session} />
+					) : null}
+				</span>
+			) : null}
+			{box && session === undefined ? (
+				<BesideStartModel>{machine ? <StartRunOn workspace={workspace} /> : null}</BesideStartModel>
+			) : null}
 			<StepsInPlace {...props} />
 			<OfflineNotice where={props.where} />
 		</>
@@ -27,7 +38,7 @@ export function ComposerTray(props: ComposerButtonProps) {
 const BesideModel = () => <span className={styles.besideModel} data-gd-beside-model="" />;
 
 /** The same on the start screen, whose footer is Pi Roam's own. */
-function BesideStartModel() {
+function BesideStartModel({ children }: { readonly children: ReactNode }) {
 	const here = useRef<HTMLSpanElement>(null);
 	const [footer, setFooter] = useState<Element | null>(null);
 	useLayoutEffect(() => {
@@ -36,7 +47,15 @@ function BesideStartModel() {
 	return (
 		<>
 			<span hidden ref={here} />
-			{footer === null ? null : createPortal(<BesideModel />, footer)}
+			{footer === null
+				? null
+				: createPortal(
+						<>
+							<BesideModel />
+							{children}
+						</>,
+						footer,
+					)}
 		</>
 	);
 }

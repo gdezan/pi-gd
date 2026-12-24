@@ -5,6 +5,8 @@ export type Cell<T> = {
 	readonly now: () => T;
 	readonly set: (next: T) => void;
 	readonly use: () => T;
+	/** Calls `changed` at each change, until the answer is called. */
+	readonly watch: (changed: () => void) => () => void;
 };
 
 export function cell<T>(initial: T): Cell<T> {
@@ -25,6 +27,7 @@ export function cell<T>(initial: T): Cell<T> {
 			for (const changed of [...watchers]) changed();
 		},
 		use: () => useSyncExternalStore(watch, now),
+		watch,
 	};
 }
 
