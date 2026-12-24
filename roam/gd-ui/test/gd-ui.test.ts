@@ -156,6 +156,11 @@ it("gives Pi Roam's own part back when its piece is turned off", { skip: BROWSER
 
 	await page.open(new URL(settings).pathname + new URL(settings).search);
 	await browser.wait(`document.querySelector("[data-coding-archive]")?.checkVisibility()`);
+	const aboveFoot = () =>
+		browser.evaluate<number>(
+			`document.querySelector("[data-coding-rail-foot]").getBoundingClientRect().top - document.querySelector("[data-coding-archive]").getBoundingClientRect().bottom`,
+		);
+	assert.ok(Math.abs(await aboveFoot()) < 10, "Archive stands above the sidebar's foot");
 	await browser.wait(`document.querySelector('${START}') !== null`);
 	await started("Water the plants");
 	await browser.wait(`document.querySelector("[data-composer-footer] [data-providers-model-trigger]") !== null`);

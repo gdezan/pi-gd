@@ -248,8 +248,55 @@
 	mask: url("./failed.svg") center / contain no-repeat;
 }
 
+/* Archive stands above the foot: the boxes around it take the sidebar's height, and it holds there over a long list. */
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-rail-scroll] {
+	display: flex;
+	flex-direction: column;
+}
+
+:root[data-gd-ui~="sidebar"]
+	[data-coding-sidebar]
+	:is(
+		[data-coding-rail-scroll] > div,
+		[data-coding-rail],
+		[data-coding-browse],
+		[data-coding-section],
+		[data-coding-places],
+		[data-coding-level]
+	):has([data-coding-archive]) {
+	display: flex;
+	flex: 1 0 auto;
+	flex-direction: column;
+}
+
 :root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-archive] {
-	margin-block-start: 14px;
+	position: sticky;
+	inset-block-end: 0;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	max-block-size: 50vh;
+	margin-block-start: auto;
+	padding-block: 6px 4px;
+	background: var(--semantic-color-background-canvas);
+}
+
+/* With the sessions by activity, the tree around Archive is empty, so its whole section has to hold there. */
+:root[data-gd-ui~="sidebar"]
+	[data-coding-sidebar]
+	[data-coding-browse]:has([data-gd-sessions])
+	> [data-coding-section]:has([data-coding-archive]) {
+	position: sticky;
+	inset-block-end: 0;
+	z-index: 2;
+	flex: none;
+	margin-block-start: auto;
+	background: var(--semantic-color-background-canvas);
+}
+
+:root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-archived] {
+	min-block-size: 0;
+	overflow-y: auto;
 }
 
 :root[data-gd-ui~="sidebar"] [data-coding-sidebar] [data-coding-archive] [data-coding-archive-fold] {

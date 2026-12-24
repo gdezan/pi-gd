@@ -11,7 +11,7 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 	account: ["You", "Your name at the bottom, to your settings. Off, it goes back to the top right."],
 	inbox: ["Inbox", "The Inbox button at the bottom."],
 	newMenu: ["More to make", "A ⋯ beside New session, for a project or a thing."],
-	archive: ["Archive", "What you archived, at the end of the list."],
+	archive: ["Archive", "What you archived, at the bottom of the sidebar."],
 	things: ["Things", "The layers button, and the things it lists under each place."],
 	activity: [
 		"Sessions by activity",
