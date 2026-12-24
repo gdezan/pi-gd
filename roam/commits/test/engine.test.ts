@@ -75,9 +75,10 @@ it("drafts a split, and commits, pushes and opens the pull request it reviewed",
 	);
 
 	const draft = await onPage(w, session, (commits, ctx) => commits.draft({ snapshot }, ctx));
+	const { split } = await onPage(w, session, (commits, ctx) => commits.split({ snapshot }, ctx));
 	assert.equal(draft.one.title, "Water and feed the plants");
 	assert.deepEqual(
-		draft.split.map(({ title, changes }) => [title, changes]),
+		split.map(({ title, changes }) => [title, changes]),
 		[
 			["Water the plants", ["care.txt#1", "notes.md"]],
 			["Feed the plants", ["care.txt#2"]],
@@ -89,7 +90,7 @@ it("drafts a split, and commits, pushes and opens the pull request it reviewed",
 	folder.write("notes.md", "Water on Mondays\nand Fridays\n");
 	const run = await runNow(w, session, {
 		snapshot,
-		commits: [...draft.split],
+		commits: [...split],
 		upTo: "pull",
 		pull: draft.pull,
 		branch: draft.branch,

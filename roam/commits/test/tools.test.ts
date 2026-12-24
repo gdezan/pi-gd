@@ -39,12 +39,13 @@ it("lets an agent read, draft, commit in parts and change the settings, as a per
 		const none = await git.configure({}).then(() => "none", String);
 		const { snapshot, files, repository, run } = await git.changes({});
 		const draft = await git.draft({ snapshot, instead: ["Old words"] });
-		const twice = await git.commit({ snapshot, upTo: "commit", commits: [draft.split[0], draft.one] }).then(() => "none", String);
-		const [first, second] = draft.split;
+		const { split, why } = await git.split({ snapshot });
+		const twice = await git.commit({ snapshot, upTo: "commit", commits: [split[0], draft.one] }).then(() => "none", String);
+		const [first, second] = split;
 		const made = await git.commit({ snapshot, upTo: "commit", commits: [first, { ...second, changes: ["care.txt#2"] }] });
 		const after = await git.changes({});
 		return { before, configured, none, files: files.map((file) => [file.path, file.hunks.length]), branch: repository.branch, run,
-			why: draft.why, twice, made, left: after.files.map((file) => file.path), last: after.run.id };`;
+			why, twice, made, left: after.files.map((file) => file.path), last: after.run.id };`;
 	const { made, ...said } = await byAgent(w, folder, code);
 	assert.deepEqual(said, {
 		before: { upTo: "pull", instructions: "" },

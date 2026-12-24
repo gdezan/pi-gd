@@ -1,8 +1,9 @@
 import { Button, IconButton, Menu, Skeleton, Tooltip } from "@earendil-works/elanor-react";
 import { CheckIcon, ExpandMoreIcon, MoreHorizIcon, OpenInNewIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type ReactElement, type ReactNode, useLayoutEffect, useRef } from "react";
+import type { ReactElement, ReactNode } from "react";
 import styles from "./commits.module.css";
 import type { Repository, Run, UpTo } from "./contract.ts";
+import { kindOf } from "./kind.ts";
 import { messages } from "./messages.ts";
 import type { Part } from "./plan.ts";
 import { refusalOf } from "./reach.ts";
@@ -22,6 +23,30 @@ export function CommitIcon() {
 		>
 			<circle cx="8" cy="8" r="2.75" />
 			<path d="M1.5 8h3.75M10.75 8h3.75" strokeLinecap="round" />
+		</svg>
+	);
+}
+
+/** A branch coming back into another. */
+export function PullIcon() {
+	return (
+		<svg
+			aria-hidden="true"
+			fill="none"
+			height="16"
+			stroke="currentColor"
+			strokeWidth="1.4"
+			viewBox="0 0 16 16"
+			width="16"
+		>
+			<circle cx="4" cy="3.5" r="1.75" />
+			<circle cx="4" cy="12.5" r="1.75" />
+			<circle cx="12" cy="12.5" r="1.75" />
+			<path
+				d="M4 5.25v5.5M12 10.75V6.5a2.5 2.5 0 0 0-2.5-2.5H7.75M9.5 2 7.5 4l2 2"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
 		</svg>
 	);
 }
@@ -87,6 +112,7 @@ export function ActionButton({
 	commits,
 	upTo,
 	disabled,
+	drafting,
 	pending,
 	onRun,
 	onChoose,
@@ -95,6 +121,8 @@ export function ActionButton({
 	readonly commits: number;
 	readonly upTo: UpTo;
 	readonly disabled: boolean;
+	/** Whether what it would run is still being written. */
+	readonly drafting: boolean;
 	readonly pending: boolean;
 	readonly onRun: () => void;
 	readonly onChoose: (upTo: UpTo) => void;
@@ -123,7 +151,7 @@ export function ActionButton({
 								className={styles.actionMore}
 								data-commits-more=""
 								density="compact"
-								disabled={pending}
+								disabled={pending || drafting}
 							/>
 						}
 					>
@@ -131,7 +159,7 @@ export function ActionButton({
 					</Menu.Trigger>
 					<Menu.Portal>
 						<Menu.Positioner align="end" sideOffset={6}>
-							<Menu.Popup>
+							<Menu.Popup className={styles.menu}>
 								{reaches.map((each) => (
 									<Menu.Item
 										data-commits-up-to={each}
@@ -151,7 +179,7 @@ export function ActionButton({
 	);
 }
 
-/** A text that is its own field, as tall as what it says. */
+/** A text that is its own field. The copy behind it gives it its height, and draws the kind of change in a title. */
 export function TextField({
 	value,
 	onChange,
@@ -167,50 +195,89 @@ export function TextField({
 	readonly kind: "title" | "body";
 	readonly max: number;
 }) {
-	const area = useRef<HTMLTextAreaElement>(null);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the text decides the height.
-	useLayoutEffect(() => {
-		const element = area.current;
-		if (element === null) return;
-		let width = -1;
-		const observer = new ResizeObserver(() => {
-			if (element.clientWidth === width) return;
-			width = element.clientWidth;
-			fit(element);
-		});
-		fit(element);
-		observer.observe(element);
-		return () => observer.disconnect();
-	}, [value]);
 	const title = kind === "title";
 	return (
-		<textarea
-			aria-label={label}
-			className={`${styles.field} ${title ? styles.titleField : styles.bodyField}`}
-			data-commits-field={kind}
-			maxLength={max}
-			onChange={(event) => onChange(title ? event.target.value.replace(/\s*\n\s*/g, " ") : event.target.value)}
-			onKeyDown={(event) => {
-				if (title && event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing)
-					event.preventDefault();
-			}}
-			placeholder={placeholder}
-			ref={area}
-			rows={1}
-			value={value}
-		/>
+		<span className={`${styles.field} ${title ? styles.titleField : styles.bodyField}`}>
+			<span aria-hidden="true" className={styles.copy}>
+				{title ? <Title text={value} /> : value}
+				{value === "" ? placeholder : "\u200B"}
+			</span>
+			<textarea
+				aria-label={label}
+				data-commits-field={kind}
+				maxLength={max}
+				onChange={(event) => onChange(title ? event.target.value.replace(/\s*\n\s*/g, " ") : event.target.value)}
+				onKeyDown={(event) => {
+					if (title && event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.nativeEvent.isComposing)
+						event.preventDefault();
+				}}
+				placeholder={placeholder}
+				rows={1}
+				spellCheck={!title}
+				value={value}
+			/>
+		</span>
 	);
 }
 
-function fit(element: HTMLTextAreaElement): void {
-	element.style.blockSize = "0";
-	element.style.blockSize = `${element.scrollHeight}px`;
+/** A title with its kind as a tag. The tag's edges take no room, so every letter stays under the field's own. */
+function Title({ text }: { readonly text: string }) {
+	const kind = kindOf(text);
+	if (kind === undefined) return text;
+	return (
+		<>
+			<span className={styles.kind} data-breaking={kind.breaking ? "" : undefined} data-kind={kind.type}>
+				{kind.prefix}
+				<span className={styles.colon}>:</span>
+			</span>
+			{text.slice(kind.prefix.length + 1)}
+		</>
+	);
 }
 
-export const Drafting = ({ lines }: { readonly lines: readonly string[] }) => (
+/** A branch's name. */
+export function Branch({ name }: { readonly name: string }) {
+	return (
+		<code className={styles.branch}>
+			<BranchIcon />
+			<span>{name}</span>
+		</code>
+	);
+}
+
+function BranchIcon() {
+	return (
+		<svg
+			aria-hidden="true"
+			fill="none"
+			height="12"
+			stroke="currentColor"
+			strokeWidth="1.3"
+			viewBox="0 0 12 12"
+			width="12"
+		>
+			<circle cx="3" cy="2.5" r="1.25" />
+			<circle cx="3" cy="9.5" r="1.25" />
+			<circle cx="9" cy="3.5" r="1.25" />
+			<path d="M3 3.75v4.5M9 4.75c0 1.75-1.25 2-3 2.25S3 7.5 3 8.25" strokeLinecap="round" />
+		</svg>
+	);
+}
+
+const LINES = {
+	one: ["62%", "84%"],
+	split: ["62%", "74%", "48%"],
+	pull: ["56%"],
+} as const;
+
+/** Lines where the words will be: a message, commits with their checks, or a pull request. */
+export const Drafting = ({ lines }: { readonly lines: keyof typeof LINES }) => (
 	<span className={styles.drafting}>
-		{lines.map((width) => (
-			<Skeleton className={styles.draftingLine} key={width} style={{ inlineSize: width }} />
+		{LINES[lines].map((width) => (
+			<span className={styles.draftingLine} key={width}>
+				<Skeleton className={styles.draftingNode} />
+				<Skeleton style={{ inlineSize: width }} />
+			</span>
 		))}
 	</span>
 );
@@ -243,7 +310,7 @@ export function PartName({ part }: { readonly part: Part }) {
 	);
 }
 
-/** Where a part can go: each other commit, a new one, or none. */
+/** Where a part can go: each other commit, or a new one. */
 export function MoveMenu({
 	part,
 	at,
@@ -251,14 +318,13 @@ export function MoveMenu({
 	onMove,
 }: {
 	readonly part: Part;
-	/** The commit it is in; none while it stays uncommitted. */
-	readonly at: string | undefined;
+	/** The commit it is in. */
+	readonly at: string;
 	readonly commits: readonly { readonly id: string; readonly title: string; readonly changes: readonly string[] }[];
 	readonly onMove: (to: string) => void;
 }) {
 	const { t } = useMessages(messages);
-	const here = commits.find(({ id }) => id === at);
-	const alone = here?.changes.length === part.changes.length;
+	const alone = commits.find(({ id }) => id === at)?.changes.length === part.changes.length;
 	return (
 		<Menu.Root>
 			<Menu.Trigger
@@ -275,9 +341,9 @@ export function MoveMenu({
 			</Menu.Trigger>
 			<Menu.Portal>
 				<Menu.Positioner align="end" sideOffset={4}>
-					<Menu.Popup className={styles.moveMenu}>
+					<Menu.Popup className={styles.menu}>
 						<Menu.Group>
-							<Menu.GroupLabel>{t("moveTo")}</Menu.GroupLabel>
+							<Menu.GroupLabel className={styles.menuLabel}>{t("moveTo")}</Menu.GroupLabel>
 							{commits
 								.filter(({ id }) => id !== at)
 								.map(({ id, title }) => (
@@ -287,14 +353,6 @@ export function MoveMenu({
 								))}
 							{alone ? null : <Menu.Item onClick={() => onMove("new")}>{t("newCommit")}</Menu.Item>}
 						</Menu.Group>
-						{at === undefined ? null : (
-							<>
-								<Menu.Separator />
-								<Menu.Item disabled={alone && commits.length === 1} onClick={() => onMove("left")}>
-									{t("leave")}
-								</Menu.Item>
-							</>
-						)}
 					</Menu.Popup>
 				</Menu.Positioner>
 			</Menu.Portal>

@@ -10,13 +10,13 @@ import {
 	usePageSlot,
 } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import styles from "./commits.module.css";
 import type { Run } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { ButtonShown, DialogOf, useCommits, WatchedRun } from "./page-state.ts";
-import { CommitIcon, PullLink, Spinner, Tool } from "./parts.tsx";
+import { Branch, CommitIcon, PullLink, Spinner, Tool } from "./parts.tsx";
 import { commitsPlugin } from "./plugin.ts";
 import { madeCount, progressWords, resultWords } from "./run-words.ts";
 
@@ -48,13 +48,12 @@ function InSession({ session }: { readonly session: SessionId }) {
 function RunNotice({ run, onDismiss }: { readonly run: Run; readonly onDismiss: () => void }) {
 	const { t } = useMessages(messages);
 	const box = useRef<HTMLDivElement>(null);
-	const dismiss = useRef(onDismiss);
-	dismiss.current = onDismiss;
+	const [leaving, leave] = useState(false);
 	const { state, pull, problem, branch } = run;
 	useEffect(() => {
 		if (state !== "done") return;
 		const timer = setInterval(() => {
-			if (!box.current?.matches(":hover, :focus-within")) dismiss.current();
+			if (!box.current?.matches(":hover, :focus-within")) leave(true);
 		}, DONE_MS);
 		return () => clearInterval(timer);
 	}, [state]);
@@ -63,6 +62,10 @@ function RunNotice({ run, onDismiss }: { readonly run: Run; readonly onDismiss: 
 		<div
 			className={styles.notice}
 			data-commits-notice={state}
+			data-leaving={leaving ? "" : undefined}
+			onTransitionEnd={(event) => {
+				if (leaving && event.target === box.current && event.propertyName === "opacity") onDismiss();
+			}}
 			ref={box}
 			role={state === "failed" ? "alert" : "status"}
 		>
@@ -74,14 +77,15 @@ function RunNotice({ run, onDismiss }: { readonly run: Run; readonly onDismiss: 
 					<strong>{state === "running" ? progressWords(t, run) : resultWords(t, run)}</strong>
 					{state === "done" && pull !== null && made > 0 ? (
 						<span className={styles.quiet}>
-							{t("commitsOn", made)} <code>{branch}</code>
+							{t("commitsOn", made)}
+							<Branch name={branch} />
 						</span>
 					) : null}
 					{state === "failed" && made > 0 ? <span className={styles.quiet}>{t("keptAfter", made)}</span> : null}
 				</span>
 				{state === "done" && pull !== null ? <PullLink pull={pull} /> : null}
 				{state === "running" ? null : (
-					<Tool label={t("dismiss")} onClick={onDismiss}>
+					<Tool label={t("dismiss")} onClick={() => leave(true)}>
 						<CloseIcon />
 					</Tool>
 				)}

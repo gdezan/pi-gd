@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+- Titles follow Conventional Commits, unless your global, project or repository rules say otherwise.
+- A calmer dialog in gd-ui's look: the commits on a trail to their pull request, with the kind of change as a tag, and
+  files and descriptions folded under them.
+- Uncheck a commit to leave it out. The pull request's text and the branch name leave it out too.
+- The dialog opens sooner: it drafts one commit, and splits only when you press Split. The agents' `draft` no longer
+  answers a split; the new `split` tool does, with what a pull request says about each commit.
+
 ## [0.1.0]
 
 - A dialog that drafts one commit or several, and commits, pushes and opens the pull request.

@@ -17,21 +17,32 @@ import {
 import { COMMITS, type Folder, GENERATOR, hook, newFolder, over } from "./world.ts";
 
 const GD_UI = join(COMMITS, "..", "gd-ui");
-const draft = (fields: object) =>
+/** The scripted model gives every request the same answer, so this one holds a draft and a split. */
+const answer = (split: readonly object[], why = "") =>
 	JSON.stringify({
-		split: [],
-		why: "",
-		pull: { title: "Plant care", body: "- Water\n- Food" },
+		one: { title: "feat(plants): water and feed the plants", body: "Both were overdue." },
+		pull: { title: "feat(plants): plant care", body: "- Water\n- Food" },
 		branch: "plant-care",
-		...fields,
+		split,
+		why,
 	});
-const SPLIT = draft({
-	one: { title: "Water and feed the plants", body: "Both were overdue." },
-	split: [
-		{ title: "Water the plants", body: "", changes: ["F1.1", "F2"] },
-		{ title: "Feed the plants", body: "They were hungry.", changes: ["F1.2"] },
-	],
-});
+const SPLIT = answer([
+	{
+		title: "feat(plants): water the plants",
+		body: "",
+		changes: ["F1.1", "F2"],
+		name: "watering",
+		line: "The plants get water",
+	},
+	{
+		title: "fix: feed the plants",
+		body: "They were hungry.",
+		changes: ["F1.2"],
+		name: "food",
+		line: "The plants get food",
+	},
+]);
+const WHOLE = answer([], "Both files are about the plants.");
 const lines = (changed: Record<number, string>) =>
 	`${Array.from({ length: 40 }, (_, at) => changed[at + 1] ?? `line ${at + 1}`).join("\n")}\n`;
 
@@ -70,7 +81,13 @@ async function opened(
 	const session = await w.session(folder.path);
 	await page.open(`/w/${w.pi}/${session}?app=pi.coding.app`);
 }
-const shot = (name: string) => page.browser.screenshot(join(SHOTS, `commits-${name}.png`));
+/** Until what enters, unfolds or leaves is where it stays: nobody presses a file before it shows. */
+const settled = () =>
+	page.browser.wait("document.getAnimations().every(({ effect }) => effect.getTiming().iterations === Infinity)");
+const shot = async (name: string) => {
+	await settled();
+	await page.browser.screenshot(join(SHOTS, `commits-${name}.png`));
+};
 const seen = (selector: string) =>
 	page.browser.wait(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`);
 const text = (selector: string) =>
@@ -91,52 +108,100 @@ it("splits the changes, moves a file, and opens a pull request", { skip: BROWSER
 	await seen('[data-commits-button=""]');
 	await shot("1-header");
 	await browser.click('[data-commits-button=""]');
-	await browser.wait(`document.querySelector('[data-commits-field="title"]')?.value === "Water and feed the plants"`);
+	await browser.wait(
+		`document.querySelector('[data-commits-field="title"]')?.value === "feat(plants): water and feed the plants"`,
+	);
 	await shot("2-one");
-	await browser.click("[data-commits-split]");
+	await browser.click("[data-commits-ask-split]");
 	await seen('[data-commits-commit="2"]');
 	await shot("3-split");
-	assert.deepEqual(await values(), ["Water the plants", "Feed the plants", "Plant care"]);
+	assert.deepEqual(await values(), [
+		"feat(plants): water the plants",
+		"fix: feed the plants",
+		"feat(plants): plant care",
+	]);
+	assert.equal(await browser.evaluate("document.querySelector('[data-commits-dialog] [data-commits-move]')"), null);
+	await browser.click('[data-commits-commit="1"] [data-commits-fold]');
+	await seen('[data-commits-commit="1"] [data-commits-move]');
 	assert.match(await text('[data-commits-commit="1"]'), /care\.txtline 3.*notes\.mdnew/);
 
+	await settled();
 	await browser.click('[data-commits-commit="1"] [aria-label="Move src/notes.md"]');
 	await seen("[role=menuitem]");
 	await shot("4-move");
-	await clickText("[role=menuitem]", "Feed the plants");
-	await browser.wait(`document.querySelector('[data-commits-commit="2"]').textContent.includes("notes.md")`);
+	await clickText("[role=menuitem]", "feed the plants");
+	await browser.wait(`document.querySelector('[data-commits-commit="2"]').textContent.includes("2 files")`);
+	await settled();
 	await browser.click("[data-commits-run]");
 	await browser.wait(CLOSED);
 	await seen('[data-commits-button="running"]');
 	await shot("5-running");
 	await seen('[data-commits-notice="done"]');
 	await shot("6-done");
-	assert.match(await text("[data-commits-notice]"), /Pull request #42 is open2 commits on plant-care/);
+	assert.match(await text("[data-commits-notice]"), /Pull request #42 is open2 commits onplant-care/);
 	assert.equal(
 		folder.git("log", "--reverse", "--format=%s", "main..plant-care"),
-		"Water the plants\nFeed the plants\n",
+		"feat(plants): water the plants\nfix: feed the plants\n",
 	);
 	assert.equal(folder.git("show", "--name-only", "--format=", "plant-care"), "src/care.txt\nsrc/notes.md\n");
 	assert.deepEqual(browser.errors, []);
 });
 
-it("offers no split when one commit fits, leaves a file out, and commits only", { skip: BROWSER_SKIP }, async () => {
-	await opened(
-		[draft({ one: { title: "Care for the plants", body: "" }, why: "Both files are about the plants." })],
-		"light",
-	);
+it("leaves an unchecked commit alone, and out of the pull request", { skip: BROWSER_SKIP }, async () => {
+	await opened([SPLIT], "dark");
+	const { browser } = page;
+	await seen('[data-commits-button=""]');
+	await browser.click('[data-commits-button=""]');
+	await seen("[data-commits-ask-split]");
+	await browser.click("[data-commits-ask-split]");
+	await seen('[data-commits-commit="2"]');
+	assert.match(await text("[data-commits-run]"), /Commit 2 & open PR/);
+	await browser.click('[data-commits-commit="2"] [role=checkbox]');
+	await seen('[data-commits-commit="2"][data-off]');
+	assert.match(await text("[data-commits-run]"), /Commit & open PR/);
+	assert.deepEqual(await values(), [
+		"feat(plants): water the plants",
+		"fix: feed the plants",
+		"feat(plants): water the plants",
+	]);
+	await shot("10-left-out");
+	await settled();
+	await browser.click("[data-commits-run]");
+	await seen('[data-commits-notice="done"]');
+	assert.equal(folder.git("log", "--format=%s", "main..watering"), "feat(plants): water the plants\n");
+	assert.equal(folder.git("show", "HEAD:src/care.txt"), lines({ 3: "water" }));
+	assert.equal(folder.git("status", "--porcelain"), " M src/care.txt\n");
+	assert.equal(folder.read("src/care.txt"), lines({ 3: "water", 30: "food" }));
+	assert.equal(folder.pulls()[0]!["body"], "- The plants get water");
+	assert.deepEqual(browser.errors, []);
+});
+
+it("says why when one commit fits, leaves a file out, and commits only", { skip: BROWSER_SKIP }, async () => {
+	await opened([WHOLE], "light");
 	const { browser } = page;
 	await seen('[data-commits-button=""]');
 	await browser.click('[data-commits-button=""]');
 	await seen('[data-commits-field="title"]');
+	await browser.click("[data-commits-ask-split]");
+	await browser.wait(
+		`document.querySelector("[data-commits-dialog] footer").textContent.includes("Both files are about the plants")`,
+	);
 	await shot("7-one-fits");
-	assert.equal(await browser.evaluate("document.querySelector('[data-commits-split]')"), null);
-	assert.match(await text("[data-commits-dialog] footer"), /Both files are about the plants/);
+	assert.equal(
+		await browser.evaluate("document.querySelector('[data-commits-split], [data-commits-ask-split]')"),
+		null,
+	);
+	assert.deepEqual(await values(), ["feat(plants): water and feed the plants", "feat(plants): plant care"]);
+	await browser.click("[data-commits-fold]");
+	await seen('[aria-label="Commit src/notes.md"]');
+	await settled();
 	await browser.click('[aria-label="Commit src/notes.md"]');
-	await seen("[data-commits-left]");
+	await browser.wait(`document.querySelector("[data-commits-fold]").textContent.includes("1 of 2 files")`);
 	await browser.click("[data-commits-more]");
 	await seen('[data-commits-up-to="commit"]');
 	await browser.click('[data-commits-up-to="commit"]');
 	await browser.wait("document.querySelector('[data-commits-pull-text]') === null");
+	await settled();
 	await browser.click("[data-commits-run]");
 	await seen('[data-commits-notice="done"]');
 	assert.match(await text("[data-commits-notice]"), /Made 1 commit on main/);
@@ -146,7 +211,7 @@ it("offers no split when one commit fits, leaves a file out, and commits only", 
 
 it("shows what a hook refused, and keeps the words for the next try", { skip: BROWSER_SKIP }, async () => {
 	hook(folder, "pre-commit", 'echo "src/care.txt:3 water is spelled w4ter" >&2; exit 1');
-	await opened([SPLIT, "nonsense"], "dark");
+	await opened([SPLIT], "dark");
 	const { browser } = page;
 	await seen('[data-commits-button=""]');
 	await browser.click('[data-commits-button=""]');
@@ -154,6 +219,7 @@ it("shows what a hook refused, and keeps the words for the next try", { skip: BR
 	await browser.type('[data-commits-field="title"]', "Mine: ");
 	const [mine] = await values();
 	assert.match(mine!, /Mine/);
+	await settled();
 	await browser.click("[data-commits-run]");
 	await seen('[data-commits-notice="failed"]');
 	await shot("8-failed");

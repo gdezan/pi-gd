@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import {
 	chmodSync,
+	cpSync,
 	linkSync,
 	mkdirSync,
 	mkdtempSync,
@@ -11,7 +12,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
@@ -144,7 +145,37 @@ export async function world(drafts: readonly string[]): Promise<World> {
 	return over(server, await theOwner(server, context), drafts);
 }
 
-export async function over(server: TestServer, owner: PagePerson, drafts: readonly string[]): Promise<World> {
+/** A text generator that answers with what it was told, as the drafted commit's description. */
+const ECHO = `
+import { defineFacet } from "@earendil-works/pi-roam/v1";
+import { TextWriter } from "./contract.worker.ts";
+export default defineFacet((host) => {
+	host.serve(TextWriter, () => ({
+		write: async ({ system }) => JSON.stringify({ one: { title: "chore: echo", body: system } }),
+	}));
+});`;
+
+/** As `world`, with `ECHO` in the text generator's place, which commits imports from the folder beside its own. */
+export async function echoWorld(): Promise<World> {
+	const root = mkdtempSync(join(tmpdir(), "pi-commits-echo-"));
+	const [commits, generator] = [join(root, "commits"), join(root, "text-generator")];
+	cpSync(COMMITS, commits, { recursive: true, filter: (path) => basename(path) !== "test" });
+	mkdirSync(generator);
+	for (const file of ["plugin.json", "plugin.ts", "contract.worker.ts"])
+		cpSync(join(GENERATOR, file), join(generator, file));
+	writeFileSync(join(generator, "worker.ts"), ECHO);
+	const server = await testServer({ plugins: [commits, generator, TEST_MODEL_PROVIDER] }, context);
+	const world = await over(server, await theOwner(server, context));
+	return {
+		...world,
+		close: async () => {
+			await world.close();
+			rmSync(root, { recursive: true, force: true });
+		},
+	};
+}
+
+export async function over(server: TestServer, owner: PagePerson, drafts?: readonly string[]): Promise<World> {
 	const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 	const asOwner = async <T>(run: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>) =>
 		(await server.client(owner, context)).root(run, context);
@@ -152,15 +183,17 @@ export async function over(server: TestServer, owner: PagePerson, drafts: readon
 		ctx
 			.get(ThingsList, { workspace: pi, kind, from: "" })
 			.then(async (list) => (await until(list.list, ({ rows }) => rows.length > 0, within(kind, ctx))).rows[0]!);
-	const writer = await testModelProvider(server, { workspace: pi, by: owner, script: [...drafts] }, context);
-	await asOwner(async (ctx) => {
-		const thing = await ctx.get(TextGeneratorKind.contract, {
-			workspace: pi,
-			thing: idOf(TextGeneratorKind, await first(TextGeneratorKind.name, ctx))!,
+	if (drafts !== undefined) {
+		const writer = await testModelProvider(server, { workspace: pi, by: owner, script: [...drafts] }, context);
+		await asOwner(async (ctx) => {
+			const thing = await ctx.get(TextGeneratorKind.contract, {
+				workspace: pi,
+				thing: idOf(TextGeneratorKind, await first(TextGeneratorKind.name, ctx))!,
+			});
+			const model = { provider: writer, model: ids.model("faux-thinking"), thinking: "off" } as const;
+			await withTicks(thing, "edit")!.setFields({ model, names: false, suggestions: false }, ctx);
 		});
-		const model = { provider: writer, model: ids.model("faux-thinking"), thinking: "off" } as const;
-		await withTicks(thing, "edit")!.setFields({ model, names: false, suggestions: false }, ctx);
-	});
+	}
 	return {
 		server,
 		owner,

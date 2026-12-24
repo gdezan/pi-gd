@@ -24,6 +24,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import {
 	HarnessPlugins,
+	HeldThings,
 	SessionHarness,
 	SessionSettings,
 	thingHarness,
@@ -31,6 +32,8 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { TextWriter } from "../text-generator/contract.worker.ts";
 import {
+	type Asked,
+	type ChangedFile,
 	type Changes,
 	CommitsKind,
 	DEFAULT_SETTINGS,
@@ -39,26 +42,26 @@ import {
 	type Run,
 	type RunInput,
 	SessionCommits,
+	type Split,
 } from "./contract.ts";
-import { ANSWER_TOKENS, askFor, draftIn } from "./draft.ts";
+import { ANSWER_TOKENS, askFor, draftIn, type Request, splitIn } from "./draft.ts";
 import { CommandFailed, Machine } from "./git.ts";
 import { messages } from "./messages.ts";
 import { commitsPlugin } from "./plugin.ts";
 import { localState, repositoryAt, rootOf } from "./repository.ts";
+import { rulesFor, switchesIn, writtenIn } from "./rules.ts";
 import { prepare } from "./run.ts";
 import { entriesOf, snapshotOf, takeSnapshot } from "./snapshot.ts";
 import { commitsTools } from "./tools.ts";
 
-const DRAFT_MS = 120_000;
+const ASK_MS = 180_000;
 const READ_MS = 120_000;
 
 type Engine = {
 	readonly refresh: (context: Context) => Promise<void>;
 	readonly changes: (conversation: ConversationKey | undefined, context: Context) => Promise<Changes | undefined>;
-	readonly draft: (
-		ask: { readonly conversation?: ConversationKey; readonly snapshot: string; readonly instead?: readonly string[] },
-		context: Context,
-	) => Promise<Draft>;
+	readonly draft: (asked: Asked, context: Context) => Promise<Draft>;
+	readonly split: (asked: Asked, context: Context) => Promise<Split>;
 	readonly start: (input: RunInput, by: Run["by"], context: Context) => Promise<string>;
 };
 
@@ -90,7 +93,8 @@ export default defineFacet((host, facet) => {
 					const changes = await said(async () => (await engine(ctx)).changes(conversation, ctx));
 					return changes === undefined ? { kind: "none" } : { kind: "changes", changes };
 				},
-				draft: async (ask, ctx) => said(async () => (await engine(ctx)).draft(ask, ctx)),
+				draft: async (asked, ctx) => said(async () => (await engine(ctx)).draft(asked, ctx)),
+				split: async (asked, ctx) => said(async () => (await engine(ctx)).split(asked, ctx)),
 				start: async (input, ctx) => ({
 					run: await said(async () => (await engine(ctx)).start(input, by, ctx)),
 				}),
@@ -107,6 +111,7 @@ export default defineFacet((host, facet) => {
 		const run = self.writable<Run | null>(null);
 		const busy = self.writable(0);
 		let chosen = () => DEFAULT_SETTINGS;
+		const held = self.registry(HeldThings);
 		let reading: Promise<void> | undefined;
 		let followed = false;
 
@@ -124,7 +129,7 @@ export default defineFacet((host, facet) => {
 			if (location === undefined || env === undefined) return undefined;
 			const at = new Machine(env, location.folder);
 			const root = await rootOf(at, context);
-			return root === undefined ? undefined : { git: at.in(root), root };
+			return root === undefined ? undefined : { git: at.in(root), root, folder: location.folder };
 		};
 		const must = async (conversation: ConversationKey | undefined, context: Context) => {
 			const place = await placeOf(conversation, context);
@@ -153,6 +158,45 @@ export default defineFacet((host, facet) => {
 				.split("\n")
 				.filter((title) => title !== "");
 
+		/** The model's answer to `request`, as `readAnswer` makes it. */
+		const ask = async <T>(
+			request: Request,
+			{ conversation, snapshot, instead = [] }: Asked,
+			readAnswer: (answer: string, files: readonly ChangedFile[]) => T | undefined,
+			asked: Context,
+		): Promise<T> => {
+			const context = bounded(ASK_MS, asked);
+			const { git, root, folder } = await must(conversation, context);
+			const { base, remote, branch, onBase } = await localState(git, root, context);
+			const [entries, recent, earlier, rules] = await Promise.all([
+				entriesOf(git, snapshotOf(snapshot), context),
+				recentTitles(git, "HEAD", 12, context),
+				base === "" ? [] : recentTitles(git, `${remote === "" ? "" : `${remote}/`}${base}..HEAD`, 50, context),
+				rulesFor(git, { root, folder }, writtenIn(held.value), switchesIn(held.value), context),
+			]);
+			const { instructions } = chosen();
+			const about = { branch: onBase ? "" : branch, recent, earlier, rules, instructions, instead };
+			busy.set(busy.value + 1);
+			try {
+				const what = { ...askFor(request, entries, about), tokens: ANSWER_TOKENS };
+				const answer = await worker.root(async (ctx) => (await ctx.get(TextWriter, {})).write(what, ctx), context);
+				const found = readAnswer(
+					answer,
+					entries.map(({ file }) => file),
+				);
+				if (found === undefined) throw new Error(`commits: no ${request} in ${answer.length} characters`);
+				return found;
+			} catch (error) {
+				asked.abortSignal?.throwIfAborted();
+				report(`asking for a ${request}`, error);
+				throw invalid("args", `commits: the text generator gave no ${request}`, {
+					message: messages.message("noText"),
+				});
+			} finally {
+				busy.set(busy.value - 1);
+			}
+		};
+
 		self.contribute(RepositoryNow, shown);
 		self.contribute(RunNow, run);
 		self.contribute(WorkerBusy, busy);
@@ -175,39 +219,8 @@ export default defineFacet((host, facet) => {
 				const entries = await entriesOf(place.git, snapshot, context);
 				return { repository, snapshot: snapshot.id, files: entries.map(({ file }) => file) };
 			},
-			draft: async ({ conversation, snapshot, instead = [] }, asked) => {
-				const context = bounded(DRAFT_MS, asked);
-				const { git, root } = await must(conversation, context);
-				const { base, remote, branch, onBase } = await localState(git, root, context);
-				const [entries, recent, earlier] = await Promise.all([
-					entriesOf(git, snapshotOf(snapshot), context),
-					recentTitles(git, "HEAD", 12, context),
-					base === "" ? [] : recentTitles(git, `${remote === "" ? "" : `${remote}/`}${base}..HEAD`, 50, context),
-				]);
-				const { instructions } = chosen();
-				const ask = askFor(entries, { branch: onBase ? "" : branch, recent, earlier, instructions, instead });
-				busy.set(busy.value + 1);
-				try {
-					const answer = await worker.root(
-						async (ctx) => (await ctx.get(TextWriter, {})).write({ ...ask, tokens: ANSWER_TOKENS }, ctx),
-						context,
-					);
-					const draft = draftIn(
-						answer,
-						entries.map(({ file }) => file),
-					);
-					if (draft === undefined) throw new Error(`commits: no draft in ${answer.length} characters`);
-					return draft;
-				} catch (error) {
-					asked.abortSignal?.throwIfAborted();
-					report("drafting", error);
-					throw invalid("args", "commits: the text generator gave no draft", {
-						message: messages.message("noText"),
-					});
-				} finally {
-					busy.set(busy.value - 1);
-				}
-			},
+			draft: (asked, context) => ask("draft", asked, draftIn, context),
+			split: (asked, context) => ask("split", asked, splitIn, context),
 			start: async (input, by, context) => {
 				if (run.value?.state === "running") throw underWay();
 				const { git, root } = await must(input.conversation, context);

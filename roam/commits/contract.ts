@@ -110,7 +110,7 @@ export type ChangedFile = Static<typeof ChangedFile>;
 
 const CHANGES = {
 	repository: Repository,
-	snapshot: described(str(), "These exact contents: what to pass to draft and commit"),
+	snapshot: described(str(), "These exact contents: what to pass to draft, split and commit"),
 	files: arr(ChangedFile),
 };
 export const Changes = obj(CHANGES);
@@ -128,12 +128,20 @@ export type PullText = Static<typeof PullText>;
 
 export const Draft = obj({
 	one: described(PlannedCommit, "Everything as one commit"),
-	split: described(arr(PlannedCommit), "The commits it makes sense to split into; empty when one fits"),
-	why: described(str(), "Why one commit fits; empty when `split` isn't"),
 	pull: PullText,
 	branch: described(str(), "A name for a new branch"),
 });
 export type Draft = Static<typeof Draft>;
+
+export const Split = obj({
+	split: described(arr(PlannedCommit), "The commits it makes sense to split into; empty when one fits"),
+	pieces: described(
+		arr(obj({ name: str(), line: str() })),
+		"For each commit of `split`, what a pull request without some of the others says about it: a `name` for its title, a `line` for its body",
+	),
+	why: described(str(), "Why one commit fits; empty when `split` isn't"),
+});
+export type Split = Static<typeof Split>;
 
 export const RunInput = obj({
 	snapshot: str({ max: 200 }),
@@ -171,6 +179,10 @@ export type Run = Static<typeof Run>;
 export const ChangesAndRun = obj({ ...CHANGES, run: union([Run, nul()]) });
 
 const At = { conversation: opt(ConversationKey) };
+/** What the model is asked about; `instead` are titles to word differently. */
+const Asked = obj({ ...At, snapshot: str({ max: 200 }), instead: opt(arr(str({ max: TITLE_MAX }))) });
+export type Asked = Static<typeof Asked>;
+
 export const NoRepository = obj({ kind: lit("none") });
 export const ChangesAnswer = union([NoRepository, obj({ kind: lit("changes"), changes: Changes })]);
 export type ChangesAnswer = Static<typeof ChangesAnswer>;
@@ -185,9 +197,13 @@ export const SessionCommits = commitsPlugin.remote("session", {
 	methods: {
 		refresh: method(obj({}), nul()),
 		changes: method(obj(At), ChangesAnswer),
-		draft: method(obj({ ...At, snapshot: str({ max: 200 }), instead: opt(arr(str({ max: TITLE_MAX }))) }), Draft),
+		draft: method(Asked, Draft),
+		split: method(Asked, Split),
 		/** Starts a run and answers its id; `run` says how it goes, whoever still listens. */
 		start: method(RunInput, obj({ run: str() })),
 	},
-	ticks: { read: { gives: ["repository", "run"] }, send: { gives: ["refresh", "changes", "draft", "start"] } },
+	ticks: {
+		read: { gives: ["repository", "run"] },
+		send: { gives: ["refresh", "changes", "draft", "split", "start"] },
+	},
 });

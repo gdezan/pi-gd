@@ -33,6 +33,7 @@ import {
 	SessionCommits,
 	Settings,
 	SettingsChange,
+	Split,
 	TITLE_MAX,
 	UpTo,
 } from "./contract.ts";
@@ -47,8 +48,8 @@ export const commitsTools: KindToolsDeclaration = {
 	description:
 		"Commits: draft commit messages, a split into several commits and pull request text with a small model; commit, push and open the pull request.",
 	instructions:
-		"Read `changes`, ask for a `draft` of that snapshot, then `commit` with the draft's `one` or its `split`, edited as you like. Everything acts on the repository your conversation works in. A commit takes the snapshot's contents, so edits made after `changes` stay uncommitted.",
-	tools: ({ here }) => [changes(here), draft(here), commit(here), config(here), configure(here)],
+		"Read `changes`, ask for a `draft` of that snapshot, or for a `split` when the changes are about different things, then `commit` with the draft's `one` or the commits of `split`, edited or left out as you like. Everything acts on the repository your conversation works in. A commit takes the snapshot's contents, so edits made after `changes` stay uncommitted.",
+	tools: ({ here }) => [changes(here), draft(here), split(here), commit(here), config(here), configure(here)],
 };
 
 function changes(here: Here) {
@@ -56,7 +57,7 @@ function changes(here: Here) {
 		name: "changes",
 		description:
 			"Reads your repository's state (branch, remote, unpushed commits, open pull request, how the last run went) and its uncommitted changes, " +
-			"with a `snapshot` of their contents for draft and commit. `null` fields say there is none.",
+			"with a `snapshot` of their contents for draft, split and commit. `null` fields say there is none.",
 		parameters: obj({}),
 		structuredOutputSchema: ChangesAndRun,
 		replay: "safe",
@@ -73,20 +74,48 @@ function changes(here: Here) {
 	});
 }
 
+const ASKED = "`snapshot` is from changes; `instead` lists titles to word differently.";
+
 function draft(here: Here) {
 	return defineTool({
 		name: "draft",
 		description:
-			"Has the text generator write a snapshot's commit message (`one`), the commits it would split it into (`split`, empty when one fits: `why`), " +
-			"a pull request's text and a branch name. Changes nothing. `snapshot` is from changes; `instead` lists titles to word differently.",
+			"Has the text generator write the message for a snapshot as one commit (`one`), a pull request's text and a branch name. " +
+			`Changes nothing. ${ASKED}`,
 		parameters: obj({ snapshot: str(), instead: opt(arr(str({ max: TITLE_MAX }))) }),
 		structuredOutputSchema: Draft,
 		replay: "safe",
-		execute: async (ask, api, context) =>
+		execute: async (asked, api, context) =>
 			answered(
 				await chord(
 					async (ctx) =>
-						(await commits(here, ctx)).draft({ ...ask, conversation: conversationKey(api.conversationId) }, ctx),
+						(await commits(here, ctx)).draft(
+							{ ...asked, conversation: conversationKey(api.conversationId) },
+							ctx,
+						),
+					context,
+				),
+			),
+	});
+}
+
+function split(here: Here) {
+	return defineTool({
+		name: "split",
+		description:
+			"Has the text generator sort a snapshot's changes into the commits it would split them into (`split`, empty when one fits: `why`). " +
+			`Changes nothing, and takes longer than draft. ${ASKED}`,
+		parameters: obj({ snapshot: str(), instead: opt(arr(str({ max: TITLE_MAX }))) }),
+		structuredOutputSchema: Split,
+		replay: "safe",
+		execute: async (asked, api, context) =>
+			answered(
+				await chord(
+					async (ctx) =>
+						(await commits(here, ctx)).split(
+							{ ...asked, conversation: conversationKey(api.conversationId) },
+							ctx,
+						),
 					context,
 				),
 			),

@@ -1,45 +1,37 @@
-/* The commit button, the dialog and a run's notice. gd-ui's own colors where it is on, else Elanor's. */
+/* The commit button, the dialog and a run's notice, as gd-ui draws its panels: one raised sheet with a hairline, small
+ * quiet text, and neutral controls. The commits hang on a trail. Without gd-ui the colors are Elanor's. */
 
 .headerButton,
 .pullLink,
 .dialog,
 .notice,
 .tool,
-.moveMenu {
+.menu,
+.backdrop {
 	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	--text: var(--gd-text, var(--semantic-color-text-primary));
 	--line: var(--gd-line, var(--semantic-color-border-secondary));
 	--line-strong: var(--gd-line-strong, var(--semantic-color-border-primary));
-	--hover: var(--semantic-color-background-fill-ghost-neutral-hover);
-	--active: var(--semantic-color-background-fill-ghost-neutral-active);
+	--sheet: light-dark(oklch(100% 0 0), oklch(24.5% 0 0));
+	--hover: light-dark(oklch(0% 0 0 / 0.04), oklch(100% 0 0 / 0.05));
+	--active: light-dark(oklch(0% 0 0 / 0.065), oklch(100% 0 0 / 0.085));
+	--node: light-dark(oklch(91% 0 0), oklch(36% 0 0));
 	--ui: var(--semantic-font-family-ui);
 	--mono: var(--semantic-typography-code-secondary-font-family);
 	--out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.gap {
-	flex: 1;
-}
-
 .quiet,
-.facts,
 .footText {
 	color: var(--quiet);
-	font: 400 13px / 20px var(--ui);
-}
-
-.dialog code,
-.notice code {
-	color: var(--semantic-color-text-secondary);
-	font-family: var(--mono);
-	font-size: 0.923em;
+	font: 400 12px / 18px var(--ui);
 }
 
 .counts {
 	display: inline-flex;
 	flex: none;
 	gap: 5px;
-	font: 400 12px / 20px var(--ui);
+	font: 400 11.5px / 20px var(--ui);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
@@ -58,9 +50,9 @@
 
 .spinner {
 	flex: none;
-	inline-size: 14px;
-	block-size: 14px;
-	border: 1.75px solid color-mix(in oklab, currentColor 25%, transparent);
+	inline-size: 13px;
+	block-size: 13px;
+	border: 1.5px solid color-mix(in oklab, currentColor 25%, transparent);
 	border-block-start-color: currentColor;
 	border-radius: 50%;
 	animation: spin 700ms linear infinite;
@@ -79,8 +71,8 @@
 	block-size: 28px;
 	min-block-size: 28px;
 	padding: 0 11px;
-	border-radius: 8px;
-	font: 500 13px / 20px var(--semantic-font-family-ui);
+	border-radius: 7px;
+	font: 500 12.5px / 20px var(--semantic-font-family-ui);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	transition:
@@ -92,18 +84,26 @@
 	transform: scale(0.98);
 }
 
-:is(.headerButton, .action, .pullLink) svg {
+:is(.headerButton, .action) svg {
 	inline-size: 16px;
 	block-size: 16px;
 }
 
-/* Quiet beside the session's name: the dialog holds the one filled button. */
-.headerButton.headerButton {
+/* A hairline beside the session's name; the dialog holds the one filled button. */
+.headerButton.headerButton,
+.pullLink {
 	--app-region: no-drag;
+	--button-fill: transparent;
+	--button-fill-hover: var(--hover);
+	--button-fill-active: var(--active);
 	gap: 6px;
-	background: var(--active);
-	box-shadow: none;
+	padding-inline: 9px 10px;
+	box-shadow: inset 0 0 0 1px var(--line-strong);
 	color: var(--text);
+}
+
+.headerButton svg {
+	color: var(--quiet);
 }
 
 /* A busy button says how far the run is, so it stays readable. */
@@ -113,47 +113,53 @@
 }
 
 .pullLink {
-	--app-region: no-drag;
 	display: inline-flex;
 	flex: none;
 	align-items: center;
-	gap: 5px;
-	padding-inline: 9px;
-	background: var(--hover);
-	color: var(--text);
 	text-decoration: none;
 }
 
 .pullLink svg {
-	inline-size: 14px;
-	block-size: 14px;
+	inline-size: 13px;
+	block-size: 13px;
 	color: var(--quiet);
 }
 
 .pullLink:focus-visible,
 .fold:focus-visible {
-	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -1px;
 }
 
 .tool.tool {
 	flex: none;
-	inline-size: 28px;
-	min-inline-size: 28px;
-	block-size: 28px;
-	min-block-size: 28px;
-	border-radius: 7px;
+	inline-size: 26px;
+	min-inline-size: 26px;
+	block-size: 26px;
+	min-block-size: 26px;
+	border-radius: 6px;
 }
 
 .tool svg {
-	inline-size: 18px;
-	block-size: 18px;
-	color: var(--semantic-color-icon-secondary);
+	inline-size: 16px;
+	block-size: 16px;
+	color: var(--quiet);
 }
 
+/* Neutral, as gd-ui's Send is. */
 .action {
 	display: inline-flex;
 	flex: none;
 	gap: 1px;
+}
+
+.action > .actionMain.actionMain,
+.action > .actionMore.actionMore {
+	--button-fill: var(--text);
+	--button-fill-hover: color-mix(in oklab, var(--text) 88%, var(--sheet));
+	--button-fill-active: color-mix(in oklab, var(--text) 80%, var(--sheet));
+	box-shadow: none;
+	color: var(--sheet);
 }
 
 .action > .actionMain:not(:only-child) {
@@ -162,195 +168,473 @@
 }
 
 .action > .actionMore.actionMore {
-	inline-size: 26px;
+	inline-size: 24px;
 	min-inline-size: 0;
 	padding: 0;
 	border-start-start-radius: 0;
 	border-end-start-radius: 0;
 }
 
-.moveMenu [role="menuitem"] {
-	max-inline-size: 22rem;
+.menu.menu {
+	font: 400 13px / 20px var(--ui);
 }
 
-/* The dialog */
+.menu [role="menuitem"] {
+	max-inline-size: 22rem;
+	font: inherit;
+}
+
+.menu .menuLabel {
+	color: var(--quiet);
+	font: 400 12px / 20px var(--ui);
+}
+
+/* The dialog. It hangs from the top, so a line that unfolds moves what is under it and never itself. */
+.backdrop.backdrop {
+	background: light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.45));
+}
+
+.viewport.viewport {
+	align-items: start;
+	padding-block-start: max(16px, 14dvh);
+}
+
 .dialog.dialog {
+	--semantic-color-background-canvas: var(--sheet);
 	display: flex;
 	flex-direction: column;
-	inline-size: min(100vw - 32px, 680px);
-	max-inline-size: none;
-	max-block-size: min(100dvh - 48px, 760px);
+	gap: 0;
+	inline-size: min(100%, 560px);
+	max-block-size: calc(86dvh - 24px);
 	padding: 0;
 	overflow: clip;
+	border: 1px solid var(--line-strong);
+	border-radius: 14px;
 	outline: none;
+	background: var(--sheet) padding-box;
+	box-shadow: 0 24px 48px -16px light-dark(rgb(0 0 0 / 0.24), rgb(0 0 0 / 0.6));
+	color: var(--text);
+	font: 400 13px / 20px var(--ui);
 }
 
+.start,
 .review {
 	display: flex;
 	flex-direction: column;
 	min-block-size: 0;
+	outline: none;
 }
 
 .head {
 	display: flex;
 	flex: none;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px;
-	padding: 14px 12px 10px 20px;
+	gap: 4px 2px;
+	padding: 10px 10px 4px 16px;
 }
 
 .title.title {
-	font: 600 15px / 20px var(--ui);
+	margin-inline-end: auto;
+	font: 500 13px / 26px var(--ui);
 }
 
-.facts {
-	display: inline-flex;
-	gap: 8px;
-	margin-inline-start: 8px;
-	white-space: nowrap;
+.mode.mode {
+	gap: 2px;
+	margin-inline-end: 4px;
+	padding: 0;
+	background: none;
+}
+
+.mode.mode button,
+.split.split {
+	block-size: 26px;
+	min-block-size: 26px;
+	padding: 0 9px;
+	border-radius: 6px;
+	background: none;
+	color: var(--quiet);
+	font: 500 12px / 16px var(--ui);
+	transition:
+		background-color 120ms ease,
+		color 120ms ease;
+}
+
+.mode.mode button[data-pressed] {
+	background: var(--active);
+	color: var(--text);
+}
+
+.split.split {
+	--button-fill: transparent;
+	--button-fill-hover: var(--hover);
+	--button-fill-active: var(--active);
+	gap: 5px;
+}
+
+.split[aria-busy="true"] {
+	opacity: 1;
+}
+
+.split svg {
+	inline-size: 14px;
+	block-size: 14px;
 }
 
 .body {
-	flex: 1;
+	flex: 0 1 auto;
 	min-block-size: 0;
-	padding: 2px 20px 20px;
+	padding: 2px 10px 10px;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	scrollbar-width: thin;
 }
 
-.mode.mode {
-	margin-block-end: 12px;
+.nothing {
+	margin: 0;
+	padding: 4px 6px;
+	color: var(--quiet);
 }
 
-.mode.mode button {
-	font: 400 13px / 20px var(--ui);
-}
-
-.commits {
-	margin: 0 -8px;
-	padding: 0;
-	list-style: none;
-}
-
-.commits[data-mode="split"] {
-	display: grid;
-	gap: 14px;
-}
-
+/* The trail: each commit a node, tied to the next, and the last to the pull request they end in. */
 .commit {
+	position: relative;
+}
+
+.commit::before {
+	position: absolute;
+	inset-block: 26px -6px;
+	inset-inline-start: 14px;
+	inline-size: 1px;
+	background: var(--line-strong);
+	content: "";
+}
+
+.body:not([data-pulls]) .commit:last-child::before {
+	display: none;
+}
+
+.line {
 	display: flex;
-	gap: 4px;
+	align-items: flex-start;
+	min-block-size: 32px;
+	padding-block: 2px;
 }
 
-.message {
-	flex: 1;
-	min-inline-size: 0;
-}
-
-.number {
+.node {
 	display: grid;
 	flex: none;
 	place-items: center;
-	inline-size: 20px;
-	block-size: 20px;
-	margin: 4px 0 0 8px;
-	border-radius: 50%;
-	background: var(--active);
-	color: var(--semantic-color-text-secondary);
-	font: 500 11.5px / 1 var(--ui);
-	font-variant-numeric: tabular-nums;
-}
-
-.field {
-	display: block;
-	box-sizing: border-box;
-	inline-size: 100%;
-	min-inline-size: 0;
-	padding: 4px 8px;
-	overflow: hidden;
-	border: 0;
-	border-radius: 6px;
-	background: none;
-	color: var(--text);
-	font: 400 13px / 20px var(--ui);
-	resize: none;
-	transition: background-color 120ms ease;
-}
-
-.field::placeholder {
+	inline-size: 29px;
+	block-size: 28px;
 	color: var(--quiet);
-	opacity: 0.85;
 }
 
-.field:focus-visible {
-	background: var(--hover);
-	outline: 1px solid var(--line-strong);
+.node svg {
+	inline-size: 15px;
+	block-size: 15px;
 }
 
-.titleField {
-	font-weight: 550;
+.dot {
+	inline-size: 7px;
+	block-size: 7px;
+	border-radius: 50%;
+	background: var(--text);
+	box-shadow: 0 0 0 4px var(--node);
 }
 
-.bodyField {
-	color: var(--semantic-color-text-secondary);
+.check.check {
+	position: relative;
+	flex: none;
+	inline-size: 29px;
+	block-size: 28px;
+	color: var(--text);
 }
 
-.drafting {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	padding-block: 6px;
+.check.check::before {
+	inline-size: 16px;
+	block-size: 16px;
+	border: 1px solid transparent;
+	border-radius: 50%;
+	background: var(--node);
+	transition:
+		background-color 120ms ease,
+		border-color 120ms ease,
+		transform 140ms var(--out);
 }
 
-.draftingLine {
-	display: block;
-	block-size: 12px;
+.check.check:not([data-checked], [data-indeterminate])::before {
+	border-color: light-dark(oklch(72% 0 0), oklch(50% 0 0));
+	background: var(--sheet);
+}
+
+.check:active::before {
+	transform: scale(0.88);
+}
+
+.check > * {
+	inline-size: 11px;
+	block-size: 11px;
+	transition:
+		opacity 120ms ease,
+		transform 140ms var(--out);
+}
+
+.check > [data-unchecked] {
+	visibility: visible;
+	opacity: 0;
+	transform: scale(0.6);
+}
+
+.check.check[data-commits-check="file"] {
+	inline-size: 14px;
+	block-size: 24px;
+	margin-inline: 8px 6px;
+}
+
+.check.check[data-commits-check="file"]::before {
+	inline-size: 14px;
+	block-size: 14px;
 	border-radius: 4px;
+	background: var(--active);
+}
+
+.check.check[data-commits-check="file"]:not([data-checked], [data-indeterminate])::before {
+	background: none;
+}
+
+.check[data-commits-check="file"] > * {
+	inline-size: 10px;
+	block-size: 10px;
 }
 
 .fold {
 	display: inline-flex;
+	flex: none;
 	align-items: center;
-	gap: 6px;
-	block-size: 28px;
-	padding: 0 8px;
+	gap: 1px;
+	block-size: 24px;
+	margin-block: 2px;
+	padding: 0 3px 0 7px;
 	border: 0;
 	border-radius: 6px;
 	background: none;
 	color: var(--quiet);
-	font: 400 13px / 20px var(--ui);
+	font: 400 12px / 16px var(--ui);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 	cursor: pointer;
+	transition:
+		background-color 120ms ease,
+		color 120ms ease;
 }
 
 .fold svg {
-	inline-size: 16px;
-	block-size: 16px;
-	transition: rotate 160ms var(--out);
+	inline-size: 14px;
+	block-size: 14px;
+	opacity: 0.7;
+	transition: transform 200ms var(--out);
 }
 
 .fold[aria-expanded="true"] svg {
-	rotate: 90deg;
+	transform: rotate(90deg);
 }
 
-.parts {
-	padding-inline: 8px 4px;
+.folded {
+	display: grid;
+	grid-template-rows: 0fr;
+	opacity: 0;
+	transition:
+		grid-template-rows 200ms var(--out),
+		opacity 200ms var(--out);
 }
 
-.commits[data-mode="one"] .parts {
-	padding-inline-end: 8px;
+.folded[data-open] {
+	grid-template-rows: 1fr;
+	opacity: 1;
+}
+
+/* Clipped, not hidden: a box that can scroll would jump to what takes the focus while it still unfolds. */
+.folded > div {
+	min-block-size: 0;
+	overflow: clip;
+}
+
+.under {
+	padding: 0 0 6px 29px;
 }
 
 .partRow {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	min-block-size: 28px;
+	gap: 6px;
+	min-block-size: 26px;
+	padding-inline-end: 6px;
 }
 
-.check.check {
+.partRow > .check + * {
+	margin-inline-start: -6px;
+}
+
+.rows {
+	animation: appear 200ms var(--out);
+}
+
+@keyframes appear {
+	from {
+		opacity: 0;
+	}
+}
+
+/* A field and a copy of its text in one cell. The copy gives the height; a title's is also what one reads, as it has the
+ * tag, with the field's own letters clear on top of it. */
+.field {
+	display: grid;
+	flex: 1;
+	min-inline-size: 0;
+	border-radius: 7px;
+	font: 400 13px / 20px var(--ui);
+	cursor: text;
+	transition: background-color 120ms ease;
+}
+
+.field > * {
+	grid-area: 1 / 1;
+	box-sizing: border-box;
+	min-inline-size: 0;
+	margin: 0;
+	padding: 4px 8px;
+	border: 0;
+	font: inherit;
+	letter-spacing: inherit;
+	overflow-wrap: break-word;
+	white-space: pre-wrap;
+}
+
+.field > textarea {
+	inline-size: 100%;
+	block-size: 100%;
+	overflow: hidden;
+	outline: none;
+	background: none;
+	color: inherit;
+	resize: none;
+}
+
+.field > textarea::placeholder {
+	color: var(--quiet);
+	opacity: 0.8;
+}
+
+.field:has(> :focus-visible) {
+	background: var(--hover);
+}
+
+.copy {
+	visibility: hidden;
+	pointer-events: none;
+}
+
+.titleField {
+	font-weight: 500;
+}
+
+.titleField > .copy {
+	visibility: visible;
+}
+
+.titleField > .copy:has(+ textarea:placeholder-shown) {
+	visibility: hidden;
+}
+
+.titleField > textarea {
+	-webkit-text-fill-color: transparent;
+	caret-color: var(--text);
+}
+
+.titleField > textarea::placeholder {
+	-webkit-text-fill-color: var(--quiet);
+}
+
+.bodyField {
+	color: var(--quiet);
+}
+
+.bodyField:has(> :focus) {
+	color: var(--text);
+}
+
+.kind {
+	--kind-color: var(--quiet);
+	margin-inline: -5px -1px;
+	padding: 1px 1px 1px 5px;
+	border-radius: 5px;
+	background: color-mix(in oklab, var(--kind-color) 15%, transparent);
+	color: color-mix(in oklab, var(--kind-color) 88%, var(--text));
+	box-decoration-break: clone;
+	-webkit-box-decoration-break: clone;
+}
+
+.kind[data-kind="feat"] {
+	--kind-color: light-dark(oklch(52% 0.13 245), oklch(76% 0.11 240));
+}
+
+.kind[data-kind="fix"] {
+	--kind-color: light-dark(oklch(54% 0.12 70), oklch(80% 0.12 80));
+}
+
+.kind[data-kind="perf"] {
+	--kind-color: light-dark(oklch(50% 0.11 155), oklch(78% 0.12 155));
+}
+
+.kind:is([data-kind="revert"], [data-breaking]) {
+	--kind-color: light-dark(oklch(53% 0.17 25), oklch(74% 0.14 22));
+}
+
+/* There, as it is in the message, but the tag says it: seen while the title is edited. */
+.colon {
+	color: transparent;
+}
+
+.titleField:has(> :focus) .colon {
+	color: inherit;
+}
+
+.commit .titleField > .copy,
+.under,
+.partRow > :not(.check) {
+	transition: opacity 160ms ease;
+}
+
+.commit[data-off] .titleField:not(:has(:focus)) > .copy,
+.commit[data-off] .under > .field:not(:has(:focus)),
+.partRow[data-off] > :not(.check) {
+	opacity: 0.45;
+}
+
+.drafting {
+	display: block;
+}
+
+.draftingLine {
+	display: flex;
+	align-items: center;
+	block-size: 32px;
+	padding-inline-start: 7px;
+}
+
+.draftingLine > * {
+	display: block;
+	block-size: 9px;
+	border-radius: 4px;
+}
+
+.draftingLine > .draftingNode {
 	flex: none;
-	scale: 0.85;
+	inline-size: 16px;
+	block-size: 16px;
+	margin-inline-end: 14px;
+	border-radius: 50%;
 }
 
 .path {
@@ -358,7 +642,7 @@
 	flex: 1;
 	align-items: baseline;
 	min-inline-size: 0;
-	font: 400 12.5px / 20px var(--mono);
+	font: 400 11.5px / 20px var(--mono);
 	white-space: nowrap;
 }
 
@@ -380,34 +664,41 @@
 	flex: none;
 	margin-inline-start: 8px;
 	color: var(--quiet);
-	font: 400 12px / 20px var(--ui);
+	font: 400 11.5px / 20px var(--ui);
 }
 
-.body h3 {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0 10px;
-	margin: 0 0 4px;
-	font: 600 13px / 20px var(--ui);
+.branch {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	padding-inline: 5px 6px;
+	border-radius: 5px;
+	background: var(--active);
+	color: var(--text);
+	font: 400 11px / 18px var(--mono);
 }
 
-.section {
-	margin-block-start: 18px;
-	padding-block-start: 16px;
-	border-block-start: 1px solid var(--line);
+.branch svg {
+	flex: none;
+	color: var(--quiet);
 }
 
-.pullText {
-	margin-inline: -8px;
+.branch span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .foot {
 	display: flex;
 	flex: none;
 	align-items: center;
+	justify-content: space-between;
 	gap: 12px;
-	padding: 12px 16px 12px 20px;
+	min-block-size: 46px;
+	padding: 0 9px 0 16px;
 	border-block-start: 1px solid var(--line);
 }
 
@@ -415,11 +706,18 @@
 .warning {
 	min-inline-size: 0;
 	overflow-wrap: anywhere;
+	font: 400 12px / 18px var(--ui);
+}
+
+.footText:has(> :is(.spinner, .branch)) {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	white-space: nowrap;
 }
 
 .warning {
 	color: var(--semantic-color-text-warning, var(--text));
-	font: 400 13px / 20px var(--ui);
 }
 
 /* How a run ended: from under the header's button, which said how far it was. */
@@ -429,18 +727,24 @@
 	inset-inline-end: 18px;
 	z-index: 50;
 	box-sizing: border-box;
-	inline-size: min(100vw - 36px, 420px);
-	padding: 12px;
+	inline-size: min(100vw - 36px, 400px);
+	padding: 9px 10px 9px 12px;
 	border-radius: 12px;
-	background: light-dark(oklch(100% 0 0), oklch(25.5% 0 0));
-	box-shadow:
-		0 0 0 1px var(--line-strong),
-		var(--semantic-shadow-popup);
+	border: 1px solid var(--line-strong);
+	background: var(--sheet) padding-box;
+	box-shadow: 0 16px 36px -14px light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.6));
 	color: var(--text);
 	font: 400 13px / 20px var(--ui);
 	transition:
 		opacity 240ms var(--out),
 		transform 240ms var(--out);
+}
+
+/* It leaves the way it came, sooner. */
+.notice[data-leaving] {
+	opacity: 0;
+	transform: translateY(-10px);
+	transition-duration: 160ms;
 }
 
 @starting-style {
@@ -463,8 +767,14 @@
 }
 
 .noticeText strong {
-	font-weight: 550;
+	font-weight: 500;
 	font-variant-numeric: tabular-nums;
+}
+
+.noticeText .quiet:has(> .branch) {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 }
 
 .mark {
@@ -473,19 +783,27 @@
 	place-items: center;
 	inline-size: 20px;
 	block-size: 20px;
+	border-radius: 50%;
+	background: var(--active);
 	color: var(--quiet);
 }
 
 .mark svg {
-	inline-size: 17px;
-	block-size: 17px;
+	inline-size: 13px;
+	block-size: 13px;
+}
+
+.mark:has(> .spinner) {
+	background: none;
 }
 
 [data-commits-notice="done"] .mark {
+	background: color-mix(in oklab, var(--semantic-color-text-positive) 18%, transparent);
 	color: var(--semantic-color-text-positive);
 }
 
 [data-commits-notice="failed"] .mark {
+	background: color-mix(in oklab, var(--semantic-color-text-negative) 18%, transparent);
 	color: var(--semantic-color-text-negative);
 }
 
@@ -512,13 +830,15 @@
 }
 
 @media (hover: hover) {
-	.field:hover:not(:focus-visible),
-	.fold:hover {
+	.field:hover:not(:has(> :focus-visible)),
+	.pullLink:hover {
 		background: var(--hover);
 	}
 
-	.pullLink:hover {
-		background: var(--active);
+	.fold:hover,
+	.mode.mode button:hover:not([data-pressed]) {
+		background: var(--hover);
+		color: var(--text);
 	}
 
 	.partRow:not(:hover, :focus-within) .rowTool:not([data-popup-open]) {
@@ -526,15 +846,68 @@
 	}
 }
 
+@media (width < 30rem) {
+	.viewport.viewport {
+		padding-block-start: 16px;
+	}
+
+	.dialog.dialog {
+		max-block-size: calc(100dvh - 32px);
+	}
+
+	/* The switch takes a line of its own under the title. */
+	.mode.mode {
+		order: 1;
+		margin-inline: -4px auto;
+	}
+}
+
+/* Fingers: iOS zooms into a field with smaller letters, and rows are as high as a finger. */
+@media (pointer: coarse) {
+	.field {
+		font-size: 16px;
+		line-height: 22px;
+	}
+
+	.line {
+		min-block-size: 40px;
+	}
+
+	.partRow {
+		min-block-size: 36px;
+	}
+}
+
+@media (forced-colors: active) {
+	.titleField > .copy {
+		visibility: hidden;
+	}
+
+	.titleField > textarea {
+		-webkit-text-fill-color: currentColor;
+	}
+}
+
+/* Fades stay, for what they say; nothing moves. */
 @media (prefers-reduced-motion: reduce) {
 	.notice {
+		transition: opacity 160ms ease-out;
+	}
+
+	.notice[data-leaving] {
+		transform: none;
+	}
+
+	.folded {
 		transition: opacity 160ms ease-out;
 	}
 
 	.headerButton.headerButton,
 	.action > .actionMain.actionMain,
 	.action > .actionMore.actionMore,
-	.fold svg {
+	.fold svg,
+	.check.check::before,
+	.check > * {
 		transition: none;
 	}
 

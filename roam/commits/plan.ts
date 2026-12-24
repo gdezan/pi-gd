@@ -30,23 +30,34 @@ export function partsOf(files: readonly ChangedFile[], changes: readonly string[
 	});
 }
 
-export type Plan = {
-	readonly commits: readonly (PlannedCommit & { readonly id: string })[];
-	readonly left: readonly string[];
-};
+/** A commit as the dialog holds it, with what a pull request says about it. */
+export type Commit = PlannedCommit & { readonly id: string; readonly name: string; readonly line: string };
 
-/** `plan` with `changes` in commit `to`, in a `new` one, or in none (`left`). A commit left empty goes. */
-export function moved(plan: Plan, changes: readonly string[], to: string, title: string): Plan {
-	const without = (of: readonly string[]) => of.filter((change) => !changes.includes(change));
-	const commits = plan.commits.map((commit) => ({
-		...commit,
-		changes: commit.id === to ? [...without(commit.changes), ...changes] : without(commit.changes),
-	}));
-	if (to === "new") commits.push({ id: `new:${changes[0]}`, title, body: "", changes: [...changes] });
-	return {
-		commits: commits.filter((commit) => commit.changes.length > 0),
-		left: to === "left" ? [...without(plan.left), ...changes] : without(plan.left),
-	};
+/** `commits` with `changes` in commit `to`, or in a `new` one. A commit left empty goes. */
+export function moved(
+	commits: readonly Commit[],
+	changes: readonly string[],
+	to: string,
+	title: string,
+): readonly Commit[] {
+	const next = commits.map((commit) => {
+		const others = commit.changes.filter((change) => !changes.includes(change));
+		return { ...commit, changes: commit.id === to ? [...others, ...changes] : others };
+	});
+	if (to === "new")
+		next.push({ id: `new:${changes[0]}`, title, body: "", changes: [...changes], name: title, line: title });
+	return next.filter((commit) => commit.changes.length > 0);
+}
+
+/** `commits` without the changes switched `off`; one without any left isn't made. */
+export function kept<T extends { readonly changes: readonly string[] }>(
+	commits: readonly T[],
+	off: readonly string[],
+): readonly T[] {
+	const out = new Set(off);
+	return commits
+		.map((commit) => ({ ...commit, changes: commit.changes.filter((change) => !out.has(change)) }))
+		.filter((commit) => commit.changes.length > 0);
 }
 
 /**

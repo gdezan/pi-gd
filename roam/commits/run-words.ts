@@ -12,10 +12,9 @@ export function actionWords(t: T, repository: Repository, upTo: UpTo, commits: n
 		if (upTo !== "pull") return t("onlyPush");
 		return t(repository.ahead > 0 || needsBranch(repository) ? "onlyPull" : "justPull");
 	}
-	const all = commits > 1;
-	if (upTo === "commit") return t(all ? "doCommitAll" : "doCommit");
-	if (upTo === "push") return t(all ? "doPushAll" : "doPush");
-	return t(all ? "doPullAll" : "doPull");
+	const some = commits > 1 ? commits : undefined;
+	if (upTo === "commit") return t("doCommit", some);
+	return t(upTo === "push" ? "doPush" : "doPull", some);
 }
 
 /** What a run is doing. */
