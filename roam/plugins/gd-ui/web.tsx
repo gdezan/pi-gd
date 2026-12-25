@@ -2,14 +2,17 @@ import { contribute, defineFacet, Translations } from "@earendil-works/pi-roam/v
 import { Components, componentOf, LayersIcon, pageHold, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarView } from "@earendil-works/pi-roam/v1/web/chrome";
 import {
+	CodingRailActions,
 	type CodingRailSection,
 	CodingRailSections,
 	CodingScreenTitle,
 	RailFootView,
 	SessionStripView,
 } from "@earendil-works/pi-roam/v1/web/coding";
+import { Commands } from "@earendil-works/pi-roam/v1/web/kit";
 import { PaneTab, PaneTabBar } from "@earendil-works/pi-roam/v1/web/layout";
 import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
+import { LocationCommand } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
 	ComposerFooterView,
 	type ComposerPart,
@@ -24,16 +27,20 @@ import { GdUiKind } from "./contract.ts";
 import { PressWatch } from "./entrance.ts";
 import { ModelPickerView } from "./favorite-models/model-picker.tsx";
 import { favoriteModelsWeb } from "./favorite-models/web.tsx";
+import { FolderDialogs } from "./folders/dialogs.tsx";
+import { FoldersCommandHold, foldersAction, foldersCommand, shownProject } from "./folders/entries.tsx";
 import "./ground.module.css";
 import { FollowLook, lookNow, watchLook } from "./look.tsx";
 import { messages } from "./messages.ts";
 import { PhoneHead } from "./phone-head.tsx";
-import type { Look } from "./pieces.ts";
+import { type Look, shows } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { providerUsageWeb } from "./provider-usage/web.tsx";
 import "./rail.module.css";
+import { CloneCards } from "./folders/clone-card.tsx";
 import { RailFoot } from "./rail-foot.tsx";
 import { RailTop } from "./rail-top.tsx";
+import { KeepLocationCommand, ownLocationCommand, StartLocationCommand } from "./run-on.tsx";
 import { NeedYou, SessionList } from "./session-list.tsx";
 import { GdUiSettings, SETTINGS_READ } from "./settings.tsx";
 import { ScreenTitle, TitleBar } from "./title-bar.tsx";
@@ -52,6 +59,10 @@ export default defineFacet((host, self) => {
 	pageHold(self, PressWatch);
 	pageHold(self, FollowLook);
 	pageHold(self, CommandMenuHold);
+	pageHold(self, KeepLocationCommand);
+	pageHold(self, CloneCards);
+	pageHold(self, FolderDialogs);
+	pageHold(self, FoldersCommandHold);
 	self.contribute(Translations, messages.translations);
 	favoriteModelsWeb(host, self);
 	providerUsageWeb(host, self);
@@ -62,18 +73,27 @@ export default defineFacet((host, self) => {
 		const replaced = parts.writable(replacements(lookNow()));
 		const sections = parts.writable(railSections(lookNow()));
 		const tray = parts.writable(trayParts(lookNow()));
+		const commands = parts.writable(projectCommands());
 		parts.open(
-			async () =>
-				watchLook(() => {
+			async () => {
+				const follow = () => {
 					replaced.set(replacements(lookNow()));
 					sections.set(railSections(lookNow()));
 					tray.set(trayParts(lookNow()));
-				}),
+					commands.set(projectCommands());
+				};
+				const stops = [watchLook(follow), ownLocationCommand.watch(follow), shownProject.watch(follow)];
+				return () => {
+					for (const stop of stops) stop();
+				};
+			},
 			(stop) => stop(),
 		);
 		parts.contribute(Components, replaced);
 		parts.contribute(CodingRailSections, sections);
 		parts.contribute(ComposerParts, tray);
+		parts.contribute(CodingRailActions, [foldersAction]);
+		parts.contribute(Commands, commands);
 	});
 });
 
@@ -93,11 +113,20 @@ const replacements = (look: Look) => [
 			]
 		: []),
 	...(look.box ? [componentOf(ComposerFooterView, ComposerFooter, { replaces: true })] : []),
+	...(shows(look, "machine") && ownLocationCommand.now() !== undefined
+		? [componentOf(LocationCommand, StartLocationCommand, { replaces: true })]
+		: []),
 	...(look.favorites ? [componentOf(ModelPicker, ModelPickerView, { replaces: true })] : []),
 ];
 
 const trayParts = (look: Look): readonly ComposerPart[] =>
 	look.box ? [{ slot: "controls", part: gdUiPlugin.id("tray"), component: ComposerTray }] : [];
+
+// The command says the project's name, so it is declared anew for each.
+const projectCommands = () => {
+	const project = shownProject.now();
+	return project === undefined ? [] : [foldersCommand(project)];
+};
 
 const railSections = (look: Look): readonly CodingRailSection[] =>
 	look.sidebar

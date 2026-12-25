@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
@@ -17,7 +17,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { assertButtonsReached, tap } from "../../../test/pointer.ts";
-import { CERTIFICATES, EXPORT, GAPS, OUTAGES, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
+import { CERTIFICATES, DESK, EXPORT, GAPS, OUTAGES, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
 import { GdUiKind, type LookChange } from "../contract.ts";
 
 const PLUGINS = join(import.meta.dirname, "..", "..");
@@ -193,12 +193,14 @@ it("lists the sessions by what they need, and does everything to one from its �
 	await act(GAPS, "Unpin");
 	await there(`${place} [data-gd-session="${opens.sessions[GAPS]}"]`);
 
+	// With two machines, + asks which one; the first is this one.
 	await press(`${DRAWER} [data-gd-project="${notes}"] [data-gd-new-in]`);
+	await press("[data-gd-run-on-machine]");
 	await gone(DRAWER);
-	await says("[data-coding-start-places]", "Field notes");
+	await titled("New session");
 	await openDrawer();
 	await press(`${place} [data-gd-new-in]`);
-	await choose("New on artemis");
+	await choose(DESK);
 	await titled("New session");
 	await gone(DRAWER);
 	await openDrawer();
@@ -503,5 +505,73 @@ it("shares the bar with Radius: its menu stays, and the head names the session",
 	await press(`${HEAD} button[aria-label^=${JSON.stringify(GAPS)}]`);
 	await choose("Rename…");
 	await there("[data-command-menu]");
+	assert.deepEqual(errors(), []);
+});
+
+it("runs a session on another machine by touch, and opens its project's folders", { skip: BROWSER_SKIP }, async () => {
+	const { shop } = await world([GD_UI, join(PLUGINS, "orchestrate")], 320);
+	const { browser } = page;
+	await open(at(GAPS));
+	const button = `${FIELD} [data-gd-run-on]`;
+	await there(button);
+	await there(`${FIELD} [data-orchestrate]`);
+	const fits = async () =>
+		assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+	// A name no phone has room for gives way to the model, the other buttons and Send.
+	const lengthen = () =>
+		browser.evaluate(
+			`{ const names = document.createTreeWalker(document.querySelector('[data-composer] [data-gd-run-on]'), NodeFilter.SHOW_TEXT); while (names.nextNode()) if (names.currentNode.data === ${JSON.stringify(hostname())}) names.currentNode.data = "gabriels-workstation-in-the-attic"; }`,
+		);
+	await lengthen();
+	const controls = [button, "[data-orchestrate]", "[data-composer-send]", "[data-composer-attach]"];
+	await assertButtonsReached(browser, FIELD, controls);
+	await assertFingers(FIELD);
+	await fits();
+	await shot("16-run-on");
+
+	await press(button);
+	await says("[data-gd-run-on-machine]", DESK);
+	await browser.settled("[data-gd-run-on-menu]");
+	await fits();
+	await shot("17-run-on-menu");
+	await choose(DESK);
+	await says(button, DESK);
+	await openDrawer();
+	await says(`${row(GAPS)} [data-gd-machine]`, DESK);
+
+	await press(`${DRAWER} [data-gd-project="${shop}"] [data-coding-item-of=place] [data-coding-more]`);
+	await choose("Folders…");
+	const dialog = "[data-gd-folders-dialog]";
+	await says(dialog, "New sessions start in the chosen folder.");
+	const rows = await browser.evaluate<number>(`document.querySelectorAll('${dialog} [data-gd-folder]').length`);
+	assert.ok(rows >= 2, "both machines have a folder");
+	await browser.settled(dialog);
+	await shot("18-folders");
+	for (let each = 0; each < rows; each += 1) {
+		await browser.evaluate(
+			`document.querySelectorAll('${dialog} [data-gd-folder]')[${each}].dataset.probed = "${each}"`,
+		);
+		await assertButtonsReached(browser, `${dialog} [data-probed="${each}"]`, ["[aria-haspopup]"]);
+	}
+	await assertFingers(dialog);
+	await fits();
+	assert.equal(
+		await browser.evaluate(
+			`Math.round(document.querySelector('${dialog}').getBoundingClientRect().bottom) === innerHeight`,
+		),
+		true,
+		"the dialog is a sheet at the bottom",
+	);
+
+	await page.open(`/w/${opens.pi}/${shop}?app=pi.coding.app`);
+	await there("[data-coding-start-composer] [data-gd-run-on]");
+	await lengthen();
+	await assertButtonsReached(browser, "[data-composer]", [
+		"[data-gd-run-on]",
+		"[data-composer-send]",
+		"[data-composer-attach]",
+	]);
+	await fits();
+	await shot("19-start");
 	assert.deepEqual(errors(), []);
 });

@@ -1,4 +1,5 @@
 import { PI_WORKSPACE, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import {
 	createPortal,
 	ErrorLine,
@@ -11,6 +12,7 @@ import { useConversationLocation, useSessionAgent } from "@earendil-works/pi-roa
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect, useRef, useState } from "react";
 import { RecentSessions } from "./contract.ts";
+import { useFolders } from "./folders/use-folders.tsx";
 import { useCheckoutWords } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import {
@@ -29,12 +31,16 @@ import { useSessionPlace } from "./session-name.tsx";
 const NOTHING = [] as const;
 const INFO = ["info"] as const;
 
-/** Where a session works, and the other copies of its project it can go on in: its conversation moves, no file does. */
-function useElsewhere(session: SessionId) {
-	const place = useSessionPlace(session);
+/**
+ * Where a session works, and the other copies of its project it can go on in: its conversation moves, no file does.
+ * The copies are the project's folders; outside a project, the folders sessions there work in.
+ */
+function useElsewhere(session: SessionId, place: WorkspaceId) {
 	const where = useConversationLocation(session, undefined);
 	const at = where.kind === "ready" ? (where.chosen ?? undefined) : undefined;
-	const copies = checkoutsAt.use().get(place ?? "") ?? NOTHING;
+	const folders = useFolders(place);
+	const used = checkoutsAt.use().get(place) ?? NOTHING;
+	const copies: readonly Location[] = folders?.all ?? used;
 	const seen = machines.use();
 	const agent = useSessionAgent(session, NOTHING);
 	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
@@ -45,20 +51,29 @@ function useElsewhere(session: SessionId) {
 			: copies.flatMap((copy) => {
 					const machine = seen.get(copy.machine);
 					if (machine === undefined || machine.off || copy.machine === at.machine) return [];
-					const go = () => void action.run((ctx) => configure.moveLocation({ location: copy }, ctx));
+					const location = { machine: copy.machine, folder: copy.folder };
+					const go = () => void action.run((ctx) => configure.moveLocation({ location }, ctx));
 					return [{ at: copy, name: machine.name, go }];
 				});
-	return { at, machine: seen.get(at?.machine ?? ""), others, error: action.error };
+	return { at, machine: seen.get(at?.machine ?? ""), others, error: action.error, feeds: folders?.feeds };
 }
 
+type InPlace = { readonly session: SessionId; readonly place: WorkspaceId };
+
 export function ContinueOn({ session }: { readonly session: SessionId }) {
+	const place = useSessionPlace(session);
+	return place === undefined ? null : <ContinueFrom place={place} session={session} />;
+}
+
+function ContinueFrom({ session, place }: InPlace) {
 	const { t } = useMessages(messages);
 	const words = useCheckoutWords();
 	const known = checkouts.use();
-	const { others, error } = useElsewhere(session);
-	if (others.length === 0) return null;
+	const { others, error, feeds } = useElsewhere(session, place);
+	if (others.length === 0) return <>{feeds}</>;
 	return (
 		<div className={styles.elsewhere}>
+			{feeds}
 			{others.map(({ at, name, go }) => {
 				const checkout = known.get(keyOf(at));
 				return (
@@ -82,19 +97,23 @@ export function ContinueOn({ session }: { readonly session: SessionId }) {
 
 /** Over the message box while the session's machine can't be reached: what stays there, and where to go on. */
 export function OfflineNotice({ where: { session } }: Pick<ComposerButtonProps, "where">) {
+	return session === undefined ? null : <OfflineIn session={session} />;
+}
+
+function OfflineIn({ session }: { readonly session: SessionId }) {
 	const isListed = listed.use();
-	return session === undefined ? null : (
+	const place = useSessionPlace(session);
+	return (
 		<>
-			{isListed ? null : <Feeds session={session} />}
-			<InSession session={session} />
+			{isListed ? null : <Feeds place={place} />}
+			{place === undefined ? null : <InSession place={place} session={session} />}
 		</>
 	);
 }
 
 /** What the session list reads, where the sidebar doesn't draw it: the machines and the copies of the project. */
-function Feeds({ session }: { readonly session: SessionId }) {
+function Feeds({ place }: { readonly place: WorkspaceId | undefined }) {
 	const pi = useWorkspace(PI_WORKSPACE, INFO);
-	const place = useSessionPlace(session);
 	return (
 		<>
 			{pi.kind === "ready" ? <MachinesFeed root={pi.held.data.info.workspace} /> : null}
@@ -118,8 +137,8 @@ function PlaceFeeds({ place }: { readonly place: WorkspaceId }) {
 	);
 }
 
-function InSession({ session }: { readonly session: SessionId }) {
-	const { at, machine, others, error } = useElsewhere(session);
+function InSession({ session, place }: InPlace) {
+	const { at, machine, others, error, feeds } = useElsewhere(session, place);
 	const { t } = useMessages(messages);
 	const off = machine?.off === true;
 	const probe = useRef<HTMLSpanElement>(null);
@@ -131,7 +150,8 @@ function InSession({ session }: { readonly session: SessionId }) {
 		if (!off || !foot || !composer) return;
 		while (composer.parentElement !== foot) composer = composer.parentElement as Element;
 		const made = document.createElement("div");
-		foot.insertBefore(made, composer);
+		// Over a clone's notices, which are nearer to the box.
+		foot.insertBefore(made, foot.querySelector(":scope > [data-gd-clone-dock]") ?? composer);
 		setDock(made);
 		return () => {
 			made.remove();
@@ -142,6 +162,7 @@ function InSession({ session }: { readonly session: SessionId }) {
 	return (
 		<>
 			<span hidden ref={probe} />
+			{feeds}
 			{dock === undefined || !off
 				? null
 				: createPortal(

@@ -124,6 +124,11 @@
 	gap: 6px;
 }
 
+.signs > svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
 .add {
 	display: flex;
 	opacity: 0;

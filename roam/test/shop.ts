@@ -43,8 +43,8 @@ export const STORAGE = "Move sensor storage to SQLite";
 export const CERTIFICATES = "Rotate the tunnel certificates";
 export const EXPORT = "Export notes as CSV, with a column for each tag and each place";
 export const QUESTION = "Should I keep the old JSON files after the import?";
-/** The second machine's name. */
-export const DESK = "artemis";
+/** The second machine's name: none a computer that runs the tests has, so that the two are told apart. */
+export const DESK = "atlas";
 /** What the model answers when asked for `GAPS`'s next prompt. */
 export const NEXT = "Run the tests";
 
@@ -66,6 +66,8 @@ export type Shop = {
 	) => Promise<SessionId>;
 	/** One more project, with no session. */
 	readonly project: (name: string) => Promise<WorkspaceId>;
+	/** The shop's folder on the desk. */
+	readonly deskFolder: string;
 	/** Takes the desk off, as a computer that sleeps. */
 	readonly deskOff: () => Promise<void>;
 	readonly close: () => Promise<void>;
@@ -172,7 +174,7 @@ async function fill(page: OpenedPage): Promise<Omit<Shop, "page" | "close">> {
 				await machineHome(pi, there.machine, own).catch(() => undefined);
 			}, context);
 		};
-		return { pi, shop, notes, sessions, start, project, deskOff };
+		return { pi, shop, notes, sessions, start, project, deskFolder: there.folder, deskOff };
 	}, context);
 }
 

@@ -22,6 +22,7 @@ export const PIECES = {
 	addView: { group: "header", on: true, needs: "header" },
 
 	box: { group: "box", on: true },
+	machine: { group: "box", on: true, needs: "box" },
 	context: { group: "box", on: true, needs: "box" },
 	cost: { group: "box", on: true, needs: "box" },
 	provider: { group: "box", on: false, needs: "box" },

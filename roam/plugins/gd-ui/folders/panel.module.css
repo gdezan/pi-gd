@@ -1,0 +1,459 @@
+/* The Commit dialog's panel (commits.module.css), which the folder dialogs, the clone's popover and its card share. A
+ * plugin can't import another's style sheet. */
+
+.dialog,
+.notice,
+.tool,
+.menu,
+.backdrop {
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--text: var(--gd-text, var(--semantic-color-text-primary));
+	--line: var(--gd-line, var(--semantic-color-border-secondary));
+	--line-strong: var(--gd-line-strong, var(--semantic-color-border-primary));
+	--panel: var(--gd-panel, var(--semantic-color-background-canvas));
+	--hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--active: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
+	--node: light-dark(oklch(91% 0 0), oklch(36% 0 0));
+	--ui: var(--semantic-font-family-ui);
+	--mono: var(--semantic-typography-code-secondary-font-family);
+	--out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.quiet,
+.footText {
+	color: var(--quiet);
+	font: 400 12px / 18px var(--ui);
+}
+
+.spinner {
+	flex: none;
+	inline-size: 13px;
+	block-size: 13px;
+	border: 1.5px solid color-mix(in oklab, currentColor 25%, transparent);
+	border-block-start-color: currentColor;
+	border-radius: 50%;
+	animation: spin 700ms linear infinite;
+}
+
+@keyframes spin {
+	to {
+		rotate: 1turn;
+	}
+}
+
+.fold:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -1px;
+}
+
+.tool.tool {
+	flex: none;
+	inline-size: 26px;
+	min-inline-size: 26px;
+	block-size: 26px;
+	min-block-size: 26px;
+	border-radius: 6px;
+}
+
+.tool svg {
+	inline-size: 16px;
+	block-size: 16px;
+	color: var(--quiet);
+}
+
+.menu.menu {
+	font: 400 13px / 20px var(--ui);
+}
+
+.menu [role="menuitem"] {
+	max-inline-size: 22rem;
+	font: inherit;
+}
+
+/* The dialog. It hangs from the top, so a line that unfolds moves what is under it and never itself. */
+.backdrop.backdrop {
+	background: light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.45));
+}
+
+.viewport.viewport {
+	align-items: start;
+	padding-block-start: max(16px, 14dvh);
+}
+
+.dialog.dialog {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	inline-size: min(100%, 560px);
+	max-block-size: calc(86dvh - 24px);
+	padding: 0;
+	overflow: clip;
+	border: 1px solid var(--line-strong);
+	border-radius: 14px;
+	outline: none;
+	background: var(--panel) padding-box;
+	box-shadow: 0 24px 48px -16px light-dark(rgb(0 0 0 / 0.24), rgb(0 0 0 / 0.6));
+	color: var(--text);
+	font: 400 13px / 20px var(--ui);
+}
+
+.start {
+	display: flex;
+	flex-direction: column;
+	min-block-size: 0;
+	outline: none;
+}
+
+.head {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 2px;
+	padding: 10px 10px 4px 16px;
+}
+
+.title.title {
+	margin-inline-end: auto;
+	font: 500 13px / 26px var(--ui);
+}
+
+.mode.mode {
+	gap: 2px;
+	margin-inline-end: 4px;
+	padding: 0;
+	background: none;
+}
+
+.mode.mode button {
+	block-size: 26px;
+	min-block-size: 26px;
+	padding: 0 9px;
+	border-radius: 6px;
+	background: none;
+	color: var(--quiet);
+	font: 500 12px / 16px var(--ui);
+	transition:
+		background-color 120ms ease,
+		color 120ms ease;
+}
+
+.mode.mode button[data-pressed] {
+	background: var(--active);
+	color: var(--text);
+}
+
+.body {
+	flex: 0 1 auto;
+	min-block-size: 0;
+	padding: 2px 10px 10px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+
+.check.check {
+	position: relative;
+	flex: none;
+	inline-size: 29px;
+	block-size: 28px;
+	color: var(--text);
+}
+
+.check.check::before {
+	inline-size: 16px;
+	block-size: 16px;
+	border: 1px solid transparent;
+	border-radius: 50%;
+	background: var(--node);
+	transition:
+		background-color 120ms ease,
+		border-color 120ms ease,
+		transform 140ms var(--out);
+}
+
+.check.check:not([data-checked], [data-indeterminate])::before {
+	border-color: light-dark(oklch(72% 0 0), oklch(50% 0 0));
+	background: var(--panel);
+}
+
+.check:active::before {
+	transform: scale(0.88);
+}
+
+.check > * {
+	inline-size: 11px;
+	block-size: 11px;
+	transition:
+		opacity 120ms ease,
+		transform 140ms var(--out);
+}
+
+.check > [data-unchecked] {
+	visibility: visible;
+	opacity: 0;
+	transform: scale(0.6);
+}
+
+.check.check[data-commits-check="file"] {
+	inline-size: 14px;
+	block-size: 24px;
+	margin-inline: 8px 6px;
+}
+
+.check.check[data-commits-check="file"]::before {
+	inline-size: 14px;
+	block-size: 14px;
+	border-radius: 4px;
+	background: var(--active);
+}
+
+.check.check[data-commits-check="file"]:not([data-checked], [data-indeterminate])::before {
+	background: none;
+}
+
+.check[data-commits-check="file"] > * {
+	inline-size: 10px;
+	block-size: 10px;
+}
+
+.fold {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 1px;
+	block-size: 24px;
+	margin-block: 2px;
+	padding: 0 3px 0 7px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--quiet);
+	font: 400 12px / 16px var(--ui);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		background-color 120ms ease,
+		color 120ms ease;
+}
+
+.fold svg {
+	inline-size: 14px;
+	block-size: 14px;
+	opacity: 0.7;
+	transition: transform 200ms var(--out);
+}
+
+.fold[aria-expanded="true"] svg {
+	transform: rotate(90deg);
+}
+
+.folded {
+	display: grid;
+	grid-template-rows: 0fr;
+	opacity: 0;
+	transition:
+		grid-template-rows 200ms var(--out),
+		opacity 200ms var(--out);
+}
+
+.folded[data-open] {
+	grid-template-rows: 1fr;
+	opacity: 1;
+}
+
+/* Clipped, not hidden: a box that can scroll would jump to what takes the focus while it still unfolds. */
+.folded > div {
+	min-block-size: 0;
+	overflow: clip;
+}
+
+.branch {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	padding-inline: 5px 6px;
+	border-radius: 5px;
+	background: var(--active);
+	color: var(--text);
+	font: 400 11px / 18px var(--mono);
+}
+
+.branch svg {
+	flex: none;
+	color: var(--quiet);
+}
+
+.branch span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.foot {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-block-size: 46px;
+	padding: 0 9px 0 16px;
+	border-block-start: 1px solid var(--line);
+}
+
+.footText {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+	font: 400 12px / 18px var(--ui);
+}
+
+.footText:has(> :is(.spinner, .branch)) {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	white-space: nowrap;
+}
+
+/* How a run ended: from under the header's button, which said how far it was. */
+.notice {
+	position: fixed;
+	inset-block-start: 62px;
+	inset-inline-end: 18px;
+	z-index: 50;
+	box-sizing: border-box;
+	inline-size: min(100vw - 36px, 400px);
+	padding: 9px 10px 9px 12px;
+	border-radius: 12px;
+	border: 1px solid var(--line-strong);
+	background: var(--panel) padding-box;
+	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
+	color: var(--text);
+	font: 400 13px / 20px var(--ui);
+	transition:
+		opacity 240ms var(--out),
+		transform 240ms var(--out);
+}
+
+/* It leaves the way it came, sooner. */
+.notice[data-leaving] {
+	opacity: 0;
+	transform: translateY(-10px);
+	transition-duration: 160ms;
+}
+
+@starting-style {
+	.notice {
+		opacity: 0;
+		transform: translateY(-10px);
+	}
+}
+
+.noticeRow {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.noticeText {
+	display: grid;
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.noticeText strong {
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+}
+
+.noticeText .quiet:has(> .branch) {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.mark {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 20px;
+	block-size: 20px;
+	border-radius: 50%;
+	background: var(--active);
+	color: var(--quiet);
+}
+
+.mark svg {
+	inline-size: 13px;
+	block-size: 13px;
+}
+
+.mark:has(> .spinner) {
+	background: none;
+}
+
+[data-commits-notice="done"] .mark {
+	background: color-mix(in oklab, var(--semantic-color-text-positive) 18%, transparent);
+	color: var(--semantic-color-text-positive);
+}
+
+[data-commits-notice="failed"] .mark {
+	background: color-mix(in oklab, var(--semantic-color-text-negative) 18%, transparent);
+	color: var(--semantic-color-text-negative);
+}
+
+@media (hover: hover) {
+	.fold:hover,
+	.mode.mode button:hover:not([data-pressed]) {
+		background: var(--hover);
+		color: var(--text);
+	}
+}
+
+@media (width < 30rem) {
+	.viewport.viewport {
+		padding-block-start: 16px;
+	}
+
+	.dialog.dialog {
+		max-block-size: calc(100dvh - 32px);
+	}
+}
+
+/* Fades stay, for what they say; nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+	.notice {
+		transition: opacity 160ms ease-out;
+	}
+
+	.notice[data-leaving] {
+		transform: none;
+	}
+
+	.folded {
+		transition: opacity 160ms ease-out;
+	}
+
+	.fold svg,
+	.check.check::before,
+	.check > * {
+		transition: none;
+	}
+
+	@starting-style {
+		.notice {
+			transform: none;
+		}
+	}
+}
+
+:root:not([data-gd-ui~="motion"]) .notice {
+	transform: none;
+	transition-property: opacity;
+}
+
+:root:not([data-gd-ui~="motion"]) :is(.folded, .fold svg, .check.check::before, .check > *) {
+	transition-property: opacity;
+}

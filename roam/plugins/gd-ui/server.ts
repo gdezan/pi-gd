@@ -3,6 +3,7 @@ import { bool, defineFacet, type EpochMs, invalid, map } from "@earendil-works/p
 import { serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { GdUiKind, PinnedSessions, RecentSessions, Snooze } from "./contract.ts";
 import { favoriteModelsServer } from "./favorite-models/server.ts";
+import { foldersServer } from "./folders/server.ts";
 import { lookOf } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { providerUsageServer } from "./provider-usage/server.ts";
@@ -24,6 +25,7 @@ const KEPT_MS = 30 * 86_400_000;
 export default defineFacet((host) => {
 	serveSelections(host, [RecentSessions, PinnedSessions]);
 	favoriteModelsServer(host);
+	foldersServer(host);
 	providerUsageServer(host);
 	thingServer(host, GdUiKind, {
 		values: [Stored, Snoozes],

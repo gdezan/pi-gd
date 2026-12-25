@@ -4,7 +4,17 @@ import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import { BROWSER_SKIP, callAnswer, SHOTS } from "@earendil-works/pi-roam/v1/testing";
 import { assertButtonsReached, hover, press, tap } from "../../../test/pointer.ts";
-import { CERTIFICATES, EXPORT, GAPS, OUTAGES, openShop, QUESTION, type Shop, STORAGE } from "../../../test/shop.ts";
+import {
+	CERTIFICATES,
+	DESK,
+	EXPORT,
+	GAPS,
+	OUTAGES,
+	openShop,
+	QUESTION,
+	type Shop,
+	STORAGE,
+} from "../../../test/shop.ts";
 
 let opens: Shop;
 afterEach(() => opens?.close());
@@ -74,7 +84,7 @@ it("tells which machine a session is on, and what two copies both changed", { sk
 	assert.deepEqual(await rows(), [
 		`recent | ${CERTIFICATES} | shop | ${host}`,
 		`recent | ${EXPORT} | ${host}`,
-		`asks | ${STORAGE} | artemis | ${QUESTION}`,
+		`asks | ${STORAGE} | ${DESK} | ${QUESTION}`,
 		`recent | ${OUTAGES} | ${host}`,
 		`recent | ${GAPS} | ${host}`,
 	]);
@@ -96,10 +106,10 @@ it("tells which machine a session is on, and what two copies both changed", { sk
 	await browser.click(`[data-gd-project="${shop}"] [data-gd-new-in]`);
 	await browser.settled("[role=menuitem]");
 	await shot("3-new-on");
-	await choose("New on artemis");
+	await choose(DESK);
 	await browser.wait(`document.querySelectorAll('[data-gd-project="${shop}"] [data-gd-session]').length === 4`);
 	await browser.wait(
-		`document.querySelector('${LIST} [data-gd-session]:has([data-active]) [data-gd-machine]')?.textContent === "artemis"`,
+		`document.querySelector('${LIST} [data-gd-session]:has([data-active]) [data-gd-machine]')?.textContent === "${DESK}"`,
 	);
 
 	const project = `[data-gd-project="${shop}"]`;
@@ -196,7 +206,7 @@ it("goes on elsewhere while a machine is offline", { skip: BROWSER_SKIP }, async
 	await deskOff();
 	const row = await opened(sessions, `/w/${pi}/${shop}/${sessions[STORAGE]}?app=pi.coding.app`);
 	await browser.wait(
-		`document.querySelector('${row(STORAGE)} [data-gd-machine][data-off]')?.textContent === "artemis offline"`,
+		`document.querySelector('${row(STORAGE)} [data-gd-machine][data-off]')?.textContent === "${DESK} offline"`,
 	);
 	await browser.wait("document.querySelector('[data-gd-offline] button') !== null");
 	await shot("9-offline");

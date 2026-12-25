@@ -31,6 +31,10 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 	changes: ["Changes", "Lines added and removed, opening the diff."],
 	addView: ["Add a view", "The + for files, terminals and changes."],
 	box: ["One message box", "The model and the figures are inside the box, not under it."],
+	machine: [
+		"Machine",
+		"The machine a session runs on, beside the model. Press it, or a project's +, to choose another folder or machine. Off, Folders… goes too. Shown with more than one machine; a phone cuts a long name short.",
+	],
 	context: ["Context", "A ring for how full the context is, opening its figures."],
 	cost: [
 		"Cost",
