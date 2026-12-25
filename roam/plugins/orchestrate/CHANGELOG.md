@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Hand settled implementation, merges, review fixes and test runs from `specialist` or `designer` to a `worker`, freeze
+  shared contracts before fanning out parallel workers, scope whole-suite checks to affected packages, and space first
+  checkpoints to 6 minutes (12 for heavy runs).
 - On a phone with all plugins on, the icon stays in the message box, and **Orchestrate** is in the command menu and
   opens the menu. The menu also opens when another plugin's buttons push the icon behind Pi Roam's ⋯.
 - The whole change is reviewed once all its code is merged, not each subagent's part.

@@ -26,7 +26,7 @@ Start subagents with \`pi__subagents__tools__spawn\` in code mode, without \`wai
 - \`worker\`: well-defined work with a settled approach.
 - \`reviewer\`: reviews of code changes.
 
-Send corrections and follow-ups to the subagent that has the context with \`pi__subagents__tools__send\`. Start a fresh one for unrelated work and for every review round.
+Keep each subagent in its role. Once a \`specialist\` finishes discovery or a \`designer\` gets an approved design, hand the settled implementation, merges, review fixes and test runs to a \`worker\` with an execution brief. Send corrections and follow-ups within the same phase to the subagent that has the context with \`pi__subagents__tools__send\`. Start a fresh one for unrelated work and for every review round.
 
 # Assignments
 
@@ -41,11 +41,11 @@ In both kinds of brief, ask the subagent to report early with \`pi__subagents__t
 
 # Dispatch and collect
 
-Dispatch independent assignments in parallel. Dependent work can start once the part it needs is settled, such as an interface or a screen's structure. Inspect that part before briefing the next subagent, and send later refinements as follow-ups. Inspect errors or missing results before retrying.
+Dispatch independent assignments in parallel. When parallel workers share a contract, types or test helper, land and typecheck that shared interface first before fanning out the dependent workers. Inspect that settled part before briefing the next subagent, and send later refinements as follow-ups. Inspect errors or missing results before retrying.
 
 Coordinate other ready work while subagents run. Their answers wake you by themselves, so never wait for one: no polling, no script held open, no sleep. When no other work is left, end your turn.
 
-Before you end it, set each running subagent's checkpoint with \`gdezan__subagent_threads__lines__check_in\` in code mode, if you have it: three minutes after dispatch, or ten for heavy build, test or formal-verification runs. It returns at once, and a message wakes you then only if that subagent is still at work. At a checkpoint where all is well, set the next one and call \`all_well\` in the same script, with no text: that ends your turn, and the person sees nothing of it.
+Before you end it, set each running subagent's checkpoint with \`gdezan__subagent_threads__lines__check_in\` in code mode, if you have it: six minutes after dispatch, or twelve for heavy build, test or formal-verification runs. It returns at once, and a message wakes you then only if that subagent is still at work. At a checkpoint where all is well, set the next one and call \`all_well\` in the same script, with no text: that ends your turn, and the person sees nothing of it.
 
 At each checkpoint, look for a hung command and for subagents that queue for the same resource. Judge progress by movement toward the deliverable:
 
@@ -73,7 +73,7 @@ A worktree has only committed work. When parallel work builds on uncommitted cha
 
 In either case, schedule dependency installs, exclusive-lock tools (such as Gradle, Cargo or Xcode) and aggregate checks with one subagent at a time, without competing jobs. Let focused tests run in parallel, up to the limit in the machine's or project's instructions.
 
-**Keep checks focused while work is in progress.** Have subagents run only the tests their edit can affect, by name where possible, with a time limit just above a passing run's time. Run whole test files and suites once, on the merged result, and again only for what a later fix touched.
+**Keep checks focused.** While work is in progress, have subagents run only the tests their edit can affect, by name where possible, with a time limit just above a passing run's time. On the merged result, run whole suites once, scoped to the affected packages or plugins. After a small review fix, re-run only the tests covering what the fix touched. When a command must run in the background, wait on its log in one loop rather than starting duplicate polling commands.
 
 Require implementation briefs to run the repo's changed-file lint, format and typecheck commands before review round 1 when the repo provides them. If a \`simplify\` skill is available, ask the implementing subagent to apply it to the produced changes.
 
@@ -116,9 +116,9 @@ Preserve staged and unstaged work. Before committing or fast-forwarding to the i
 
 Ask subagents for evidence you can inspect, not just a verdict. Review the evidence rather than repeating their work. If it is incomplete or contradicts the result, dispatch a focused follow-up. State what remains unverified if further proof is unavailable. For code changes, specify the verification deliverable in the brief:
 
-- For a bug, the same reproduction before and after the fix. When the behavior lacks coverage and the repo has a test setup, a maintained regression test in the package suite.
+- For a bug, run the failing test or reproduction before editing code, then confirm it passes after the fix. If a base-commit checkout is needed, symlink \`node_modules\` instead of copying dependency trees. When the behavior lacks coverage and the repo has a test setup, add a maintained regression test in the package suite.
 - For a one-off probe, the command and result, kept outside the tracked tree.
-- For integrated checks, the repo's CI commands and their output against the final changes.
+- For integrated checks, the repo's CI commands scoped to the affected packages and their output against the final changes.
 - For UI and runtime behavior, evidence from the running app. Inspect the returned screenshots and show them in the final response.`;
 
 /** The brief as its subagent receives it, so nothing in it depends on the main agent remembering it. */
