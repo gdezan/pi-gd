@@ -1,0 +1,5 @@
+/* On the rows' text line. */
+.limit {
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	max-width: 20rem;
+}
