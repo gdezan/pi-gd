@@ -236,12 +236,13 @@ for (const [name, scheme, viewport] of [
 				"Started a subagent: Count the readings. …",
 				"Ran ls src",
 				"Asked you",
-				"Ran rm -rf dist",
+				"Didn't run rm -rf dist",
 			],
 		);
 		const second = (row: string) => rows.find(([first]) => first === row)![1];
 		assert.equal(second('Ran sh -c " …'), "sleeping station", "what came of it, not the command again");
 		assert.equal(second("Ran touch seen"), ",", "no second line without output");
+		assert.equal(second("Didn't run rm -rf dist"), ",", "only `refused` says why");
 	});
 
 it("asks on a phone, and says which subagent asks and where", { skip: BROWSER_SKIP }, async () => {

@@ -27,6 +27,10 @@ const WORDS = {
 /** The commands Pi's own `bash` rows call a search. */
 const SEARCH = /^\s*(rg|grep|egrep|fgrep|find|fd|ag|ack)(\s|$)/;
 
+// A label gets no `details`. A row asks a failed call's `failure` before it draws its words, and both get the same
+// arguments object.
+const refused = new WeakSet<object>();
+
 /** The record's arguments, which Pi wrote (`provider.ts`). */
 function recorded({ args }: CardCall) {
 	const { action, text, query } = (args.kind === "object" ? args.value : {}) as {
@@ -47,6 +51,11 @@ function words(call: CardCall, running: boolean): Label {
 	const kind = KINDS[action];
 	const now = running ? 1 : 0;
 	if (action === "question") return { kind, verb: messages.message(running ? "asking" : "asked") };
+	const object = action === "read" || action === "edit" ? lastName(text) || text : headline(text);
+	if (call.args.kind === "object" && refused.has(call.args.value)) {
+		const verb = action === "command" ? "notRun" : action === "edit" ? "notEdited" : "notUsed";
+		return { kind, verb: messages.message(verb, object), object };
+	}
 	if (action === "pi") {
 		// The two MCP helpers are no tools of Pi's, so their rows say what they do.
 		if (text === "tool_result") return { kind, verb: messages.message(running ? "waiting" : "waited") };
@@ -54,7 +63,6 @@ function words(call: CardCall, running: boolean): Label {
 		const verb = messages.message(running ? "lookingUp" : "lookedUp", query);
 		return query === "" ? { kind: "search", verb } : { kind: "search", verb, object: query };
 	}
-	const object = action === "read" || action === "edit" ? lastName(text) || text : headline(text);
 	const search = action === "command" && SEARCH.test(object);
 	return {
 		kind: search ? "search" : kind,
@@ -71,7 +79,10 @@ export const recordCard: ToolCard = {
 	running: (call) => words(call, true),
 	failure: (call) => {
 		const { state, exitCode } = details(call);
-		if (state === "refused") return messages.message("refusedShort");
+		if (state === "refused") {
+			if (call.args.kind === "object") refused.add(call.args.value);
+			return messages.message("refusedShort");
+		}
 		return typeof exitCode === "number" && exitCode !== 0 ? messages.message("exit", exitCode) : undefined;
 	},
 	// The run's line counts the steps itself.
@@ -81,6 +92,8 @@ export const recordCard: ToolCard = {
 	description: (call) => {
 		const { action, text } = recorded(call);
 		const failed = call.status === "error";
+		// "refused" at the row's end says it all.
+		if (details(call).state === "refused") return "";
 		if (action === "command") {
 			const lines = (details(call).output ?? call.output).trim().split("\n");
 			return failed ? lines[0] || call.output.split("\n")[0] : lines.at(-1);
