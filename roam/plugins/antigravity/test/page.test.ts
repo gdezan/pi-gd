@@ -345,9 +345,13 @@ it("is added by accepting its notice, and set up in Settings", { skip: BROWSER_S
 	await browser.click("[data-things-make-go]");
 	await browser.wait(`document.querySelector("[data-things-make-go]") === null`);
 	await page.open(`/w/${pi}/settings`);
-	const row = `[...document.querySelectorAll("[data-things-row]")].find((each) => each.textContent.includes("Antigravity"))`;
-	await browser.wait(`${row} !== undefined`);
-	await browser.click(`[data-things-row="${await browser.evaluate<string>(`${row}.dataset.thingsRow`)}"]`);
+	const models = '[data-gd-settings-category="models"]';
+	await browser.click(`${models} > button`);
+	const entry = `[...document.querySelectorAll('${models} [data-gd-settings-item]')].find((each) => each.textContent.includes("Antigravity"))`;
+	await browser.wait(`${entry} !== undefined`);
+	await browser.click(
+		`[data-gd-settings-item="${await browser.evaluate<string>(`${entry}.dataset.gdSettingsItem`)}"]`,
+	);
 	await browser.wait(`document.body.innerText.includes("Commands and edits")`);
 	await browser.wait(`document.body.innerText.includes("Ready")`);
 	await shot("settings");

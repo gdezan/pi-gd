@@ -64,17 +64,17 @@ const settingsOf = async (pi: WorkspaceId, ctx: Ctx<PiRoamPrincipal>) =>
 const switchesOf = async (pi: WorkspaceId, ctx: Ctx<PiRoamPrincipal>) =>
 	ctx.get(WebSearchToolsKind.contract, await seeded(WebSearchToolsKind, pi, ctx));
 
-/** Opens Settings and presses the row `title` of its Things, in the Agent tools group when `grouped`. */
-async function openSettings(opened: OpenedPage, pi: WorkspaceId, title: string, grouped: boolean) {
+/** Opens Settings and presses the entry `title` in its Tools. */
+async function openSettings(opened: OpenedPage, pi: WorkspaceId, title: string) {
 	const { browser } = opened;
+	const tools = '[data-gd-settings-category="tools"]';
 	await opened.open(`/w/${pi}/settings`);
-	const press = async (text: string) => {
-		const found = `[...document.querySelectorAll("main li button, main li a")].find((each) => each.textContent.startsWith(${JSON.stringify(text)}) && each.textContent !== ${JSON.stringify(`${text} tools`)})`;
-		await browser.wait(`${found} !== undefined`);
-		await browser.evaluate(`${found}.click()`);
-	};
-	if (grouped) await press("Agent tools");
-	await press(title);
+	await browser.click(`${tools} > button`);
+	const entry = `[...document.querySelectorAll('${tools} [data-gd-settings-item]')].find((each) => each.firstElementChild?.textContent === ${JSON.stringify(title)})`;
+	await browser.wait(`${entry} !== undefined`);
+	await browser.click(
+		`[data-gd-settings-item="${await browser.evaluate<string>(`${entry}.dataset.gdSettingsItem`)}"]`,
+	);
 }
 
 const switchRow = (mark: string) => `li:has(${mark}) [data-iconless]`;
@@ -91,7 +91,7 @@ for (const colorScheme of ["dark", "light"] as const)
 			}),
 		);
 		const pi = await piOf(page);
-		await openSettings(page, pi, "Web search", false);
+		await openSettings(page, pi, "Web search");
 		await browser.wait(`document.querySelector("[data-web-search-mode]") !== null`);
 
 		const pressed = (mark: string) => `document.querySelector(${JSON.stringify(mark)}).ariaPressed === "true"`;
@@ -170,7 +170,7 @@ it("switches each tool off and on", { skip: BROWSER_SKIP }, async () => {
 	page = await openPage({ plugins: [PLUGIN, GD_UI], as: owner, viewport: DESKTOP, colorScheme: "dark" }, context);
 	const { browser, server } = page;
 	const pi = await piOf(page);
-	await openSettings(page, pi, "Web search tools", true);
+	await openSettings(page, pi, "Web search tools");
 	const off = (names: readonly string[]) =>
 		asOwner(page!, async (ctx) => {
 			const { disabled } = withTicks(await switchesOf(pi, ctx), "read")!;

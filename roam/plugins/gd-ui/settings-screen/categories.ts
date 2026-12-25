@@ -44,6 +44,7 @@ const KINDS: Readonly<Record<string, Known>> = {
 	"pi.model-tools.tools": ["tools", "image picture"],
 	"pi.vcs.tools": ["tools", "review diff comments"],
 	"pi.ports.forwards": ["tools", "port forward preview dev server"],
+	"gdezan.web-search.settings": ["tools", "internet online fetch page browse"],
 	"pi.mcp.server": ["tools", "mcp server model context protocol"],
 	"pi.mcp.files": ["tools", "mcp.json servers"],
 	"pi.environments.this-device": ["system", "machine computer terminal"],

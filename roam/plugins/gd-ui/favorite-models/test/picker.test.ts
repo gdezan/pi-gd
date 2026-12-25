@@ -114,9 +114,9 @@ it("lists them on a phone, in a popover and in a settings sheet", { skip: BROWSE
 
 	const pi = await page.server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 	await page.open(`/w/${pi}/settings`);
-	const defaults = `[...document.querySelectorAll("[data-things-row]")].find((row) => row.textContent.includes("Session defaults"))`;
-	await browser.wait(`${defaults} !== undefined`);
-	await browser.click(`[data-things-row="${await browser.evaluate<string>(`${defaults}.dataset.thingsRow`)}"]`);
+	const sessions = '[data-gd-settings-category="sessions"]';
+	await browser.click(`${sessions} > button`);
+	await browser.click(`${sessions} [data-gd-settings-item]`);
 	await browser.click("[data-providers-model-trigger]");
 	await count(1);
 	await shot("5-sheet");
