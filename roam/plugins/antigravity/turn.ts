@@ -456,6 +456,12 @@ export class Turn {
 			return;
 		}
 		if (activity.state === "running") return;
+		// After a refusal agy drops what it planned in the same step: its first word of such a call is that it failed.
+		const dropped = call.sessionUpdate === "tool_call" && call.status === "failed" && call.rawOutput === undefined;
+		if (dropped && this.#refusedLast !== undefined) {
+			activity.denied = true;
+			activity.output = "It did not run, because the action before it was refused.";
+		}
 		if (!this.#approved.has(id) && activity.acts && !activity.denied) void this.#unasked(activity);
 		this.#over(activity);
 	}
@@ -575,10 +581,7 @@ export class Turn {
 		if (verdict === "refuse") return false;
 		record.permit = verdict === "allow" ? "setting" : "person";
 		if (verdict === "allow") return true;
-		if (!(await this.#owing(() => this.#plan.approve(asked), record))) return false;
-		// The rules can change while a person decides.
-		record.byRule = (await this.#plan.verdict(asked)) === "refuse";
-		return !record.byRule;
+		return this.#owing(() => this.#plan.approve(asked), record);
 	}
 
 	async #tool(tool: PiTool, args: Json): Promise<McpAnswer> {

@@ -33,7 +33,7 @@ export type Activity = {
 	own: boolean;
 	/** Some word of agy's made it more than a look, so without a question it may not have run. */
 	acts: boolean;
-	/** Another hook of agy's denied it, so it never ran. */
+	/** Another hook of agy's denied it, or agy dropped it after a refusal, so it never ran. */
 	denied: boolean;
 	output: string;
 	exitCode: number | undefined;

@@ -300,15 +300,17 @@ it("notes a command that goes on in the background, and what became of it", asyn
 	]);
 });
 
-it("says what was refused, and refuses edits where the agent orchestrates", async () => {
+it("says what was refused, and what agy dropped beside it", async () => {
 	await begin();
 	await script(
 		[{ run: "touch made" }],
-		[{ edit: ["a.txt", "", "x"] }, { say: "Never." }],
 		[
-			{ pi: ["tool_call", { name: "write", arguments: { path: "a.txt", content: "x" } }] },
-			{ pi: ["tool_call", { name: "edit", arguments: { path: "a.txt", edits: [] } }] },
-			{ say: "Done." },
+			{
+				together: [
+					["a.txt", "", "x"],
+					["b.txt", "", "x"],
+				],
+			},
 		],
 	);
 	const { session } = await newSession(world);
@@ -322,17 +324,42 @@ it("says what was refused, and refuses edits where the agent orchestrates", asyn
 	]);
 	assert.equal(await exists("made"), false);
 
+	await say(world, session, "Write both.");
+	await decide(world, { allow: false });
+	const second = await idle(world, session, first.entries.length);
+	assert.equal(failure(second), "");
+	assert.deepEqual(linesOf(second.entries).slice(-2), [
+		"failed: The edit failed. It did not run, because the action before it was refused.",
+		"says: Antigravity stopped, because what it wanted to do was refused.",
+	]);
+	for (const name of ["a.txt", "b.txt"]) assert.equal(await exists(name), false);
+});
+
+it("lets an agent that orchestrates edit as its settings say", async () => {
+	await begin();
+	await configure(world, { approvals: "all" });
+	await script([
+		{
+			together: [
+				["a.txt", "", "x"],
+				["b.txt", "", "x"],
+			],
+		},
+		{ pi: ["tool_call", { name: "write", arguments: { path: "c.txt", content: "x" } }] },
+		{ pi: ["tool_call", { name: "edit", arguments: { path: "a.txt", edits: [] } }] },
+		{ say: "Done." },
+	]);
+	const { session } = await newSession(world);
 	await as(world, async (ctx) => {
 		await withTicks(await ctx.get(SessionOrchestration, { session }), "send")!.switch({ on: true }, ctx);
 	});
-	await configure(world, { approvals: "all" });
-	await say(world, session, "Write it.");
-	const second = await idle(world, session, first.entries.length + 2);
-	assert.equal(linesOf(second.entries).at(-2), "failed: Not done: this conversation may not do it itself.");
-	await say(world, session, "Write it with Pi's tools.");
-	await idle(world, session, second.entries.length + 2);
+	await say(world, session, "Write them.");
+	const view = await idle(world, session);
+	assert.equal(failure(view), "");
+	assert.equal(linesOf(view.entries).at(-1), "says: Done.");
+	for (const name of ["a.txt", "b.txt"]) assert.equal(await exists(name), true);
 	for (const answer of await answers()) assert.match(answer, /no such tool/);
-	assert.equal(await exists("a.txt"), false);
+	assert.equal(await exists("c.txt"), false);
 });
 
 it("ends a turn that acts without having asked, also when the action failed", async () => {
@@ -832,40 +859,6 @@ it("asks before files and commands that are named like a harmless tool", async (
 	await decide(world, { allow: false });
 	const second = await idle(world, session, first.entries.length);
 	assert.match(linesOf(second.entries).at(-2)!, /the person refused it/);
-});
-
-it("keeps an agent that orchestrates off edits from the moment it is switched on", async () => {
-	await begin();
-	await configure(world, { approvals: "all" });
-	await script([{ wait: 2_500 }, { edit: ["running.txt", "", "x"] }], [{ edit: ["waiting.txt", "", "x"] }]);
-	const { session } = await newSession(world);
-	const orchestrate = (on: boolean) =>
-		as(world, async (ctx) => {
-			await withTicks(await ctx.get(SessionOrchestration, { session }), "send")!.switch({ on }, ctx);
-		});
-	const prompted = async (count: number) => {
-		while ((await prompts()).length < count) await new Promise((resolve) => setTimeout(resolve, 50));
-	};
-	await say(world, session, "Write it.");
-	await prompted(1);
-	await orchestrate(true);
-	const first = await idle(world, session);
-	assert.match(linesOf(first.entries).join("\n"), /this conversation may not do it itself/);
-	assert.equal(await exists("running.txt"), false);
-
-	await orchestrate(false);
-	await configure(world, { approvals: "ask" });
-	await say(world, session, "Write the other.");
-	await waiting(world);
-	await orchestrate(true);
-	await decide(world, { allow: true });
-	await seen(
-		world,
-		session,
-		"the refusal",
-		({ entries }) => linesOf(entries).filter((line) => /may not do it itself/.test(line)).length === 2,
-	);
-	assert.equal(await exists("waiting.txt"), false);
 });
 
 it("sends nothing when the hooks that make agy ask are gone", async () => {

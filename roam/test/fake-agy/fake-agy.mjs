@@ -194,6 +194,27 @@ const STEPS = {
 			},
 		);
 	},
+	/** Edits planned in one step: once one is refused, agy tells of the others only that they failed. */
+	together: async ([first, ...others]) => {
+		if (await STEPS.edit(first)) {
+			for (const each of others) if (!(await STEPS.edit(each))) return false;
+			return true;
+		}
+		for (const [file, Target, Replacement] of others) {
+			const full = path.join(cwd, file);
+			update("tool_call", {
+				toolCallId: `call_${randomUUID()}`,
+				name: "edit_file",
+				kind: "edit",
+				title: `File ${file}`,
+				locations: [{ path: full }],
+				rawInput: { Path: full, Target, Replacement },
+				status: "failed",
+			});
+		}
+		await wait(300);
+		return false;
+	},
 	/** `told`: agy tells of the call only `after` it, without its output, in `scraps`, or `never`. */
 	pi: async ([tool, args, told]) => {
 		const call = { name: `mcp_pi_${tool}`, kind: "other", title: `Run mcp_pi_${tool}`, rawInput: args };

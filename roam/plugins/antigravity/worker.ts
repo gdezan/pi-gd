@@ -84,8 +84,6 @@ const PAGE = 200;
 const SHOWN_MAX = 8_000;
 /** agy reads these by itself in every session. */
 const OWN_FILES = ["GEMINI.md", "AGENTS.md"];
-/** `orchestrate`'s section, which only a conversation in its mode has: its agent edits no files itself. */
-const ORCHESTRATION = "orchestration";
 type Conversations = Readonly<Record<string, AgySession>>;
 type Engine = { readonly startFresh: (conversation: ConversationKey, context: Context) => Promise<void> };
 const EngineNow = antigravityPlugin.registry<Engine, Engine | undefined>("engine-now", { version: 1 });
@@ -313,15 +311,6 @@ export default defineFacet((host, facet) => {
 						),
 					context,
 				);
-				/** As it is now: the person can switch it on while a turn runs. */
-				const orchestrates = async () => {
-					const conversation = (await durable.conversation(api.conversationId, BACKGROUND_CONTEXT))!;
-					const agent = await conversation.agent(BACKGROUND_CONTEXT);
-					const section = agent.sections.find(({ key }) => key === ORCHESTRATION);
-					const { conversationId } = api;
-					const input = { conversationId, agent, env: undefined, shown: {}, read: durable };
-					return (await section?.render(input, BACKGROUND_CONTEXT)) !== undefined;
-				};
 				const tools = new PiTools(durable, api.conversationId, task, (...call) => next.turn.runPi(...call));
 				const next: Live = {
 					sent: last.id,
@@ -341,7 +330,7 @@ export default defineFacet((host, facet) => {
 						sending: (id) => send(key, { id, cwd, sent: last.id }),
 						halted,
 						verdict: async ({ action, changes }): Promise<Verdict> => {
-							if (!records || (action === "edit" && (await orchestrates()))) return "refuse";
+							if (!records) return "refuse";
 							const { approvals } = provider.ref.settings.value;
 							if (approvals !== "edits" || action !== "edit") return approvals === "all" ? "allow" : "ask";
 							const here = await Promise.all(changes.map(({ path }) => inside(cwd, path)));
