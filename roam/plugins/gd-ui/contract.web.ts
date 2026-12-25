@@ -1,4 +1,5 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { plugin } from "@earendil-works/pi-roam/v1/web";
 import type { ComponentType, ReactNode } from "react";
 import { gdUiPlugin } from "./plugin.ts";
 
@@ -30,3 +31,6 @@ export type CardSection = {
 export const CardSections = gdUiPlugin.registry<readonly CardSection[], readonly CardSection[]>("card-sections", {
 	version: 1,
 });
+
+/** Whether gd-ui's sidebar foot is active on the screen (so provider-usage does not duplicate its button in the title bar). */
+export const RailFootShown = plugin("gdezan.gd-ui").pageSlot<boolean>("rail-foot-shown", { initial: false });

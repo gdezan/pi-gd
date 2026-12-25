@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.test-limited",
+	"version": "0.1.0",
+	"title": "Test limited provider",
+	"description": "A model provider for provider-usage's tests: it reads as the subscription its making names, and every request fails at its usage limit unless a message scripts another answer."
+}

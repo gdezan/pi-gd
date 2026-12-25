@@ -40,7 +40,6 @@ import { messages } from "./messages.ts";
 import { PhoneHead } from "./phone-head.tsx";
 import { type Look, shows } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
-import { providerUsageWeb } from "./provider-usage/web.tsx";
 import "./rail.module.css";
 import { CloneCards } from "./folders/clone-card.tsx";
 import { RailFoot } from "./rail-foot.tsx";
@@ -74,7 +73,6 @@ export default defineFacet((host, self) => {
 	self.contribute(Translations, messages.translations);
 	host.serve(CardSections, { compose: (table) => table.flatMap(({ value }) => value) });
 	favoriteModelsWeb(host, self);
-	providerUsageWeb(host, self);
 	citationsWeb(host, self);
 
 	// A part whose piece is off isn't contributed, so Pi Roam draws its own.

@@ -6,7 +6,6 @@ import { favoriteModelsServer } from "./favorite-models/server.ts";
 import { foldersServer } from "./folders/server.ts";
 import { lookOf } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
-import { providerUsageServer } from "./provider-usage/server.ts";
 import { resized, sizesOf } from "./sizes.ts";
 
 /** The switches turned by hand, by piece. A map, as the pieces come and go without another version. */
@@ -29,7 +28,6 @@ export default defineFacet((host) => {
 	serveSelections(host, [RecentSessions, PinnedSessions]);
 	favoriteModelsServer(host);
 	foldersServer(host);
-	providerUsageServer(host);
 	thingServer(host, GdUiKind, {
 		values: [Stored, Sizes, Snoozes],
 		implement: ({ thing, self }) => {

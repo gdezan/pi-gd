@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.provider-usage",
+	"version": "0.1.0",
+	"title": "Provider usage",
+	"description": "How much is used of your providers' subscription limits, recovery from a rate or usage limit with auto-resume when it resets, and the same for agents as tools.",
+	"icon": "monitoring"
+}

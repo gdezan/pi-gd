@@ -96,7 +96,7 @@ function Provider({ account, now }: { readonly account: Account; readonly now: n
 	);
 }
 
-function LimitRow({ limit, now }: { readonly limit: Limit; readonly now: number }) {
+export function LimitRow({ limit, now }: { readonly limit: Limit; readonly now: number }) {
 	const { t } = useMessages(messages);
 	const time = useTimeUntil(now);
 	const used = usedOf(limit);

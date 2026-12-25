@@ -21,7 +21,6 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 	search: ["Search", "The search button at the top. Ctrl+K works either way, so a phone keeps the button."],
 	account: ["You", "Your name at the bottom, to your settings. Off, it goes back to the top right."],
 	inbox: ["Inbox", "The Inbox button at the bottom. A phone keeps it."],
-	usage: ["Provider usage", "A button beside Inbox with how much you have used of your providers' limits."],
 	newMenu: ["More to make", "A ⋯ beside New session, for a project or a thing."],
 	archive: ["Archive", "What you archived, at the bottom of the sidebar."],
 	things: ["Things", "The layers button, and the things it lists under each place."],

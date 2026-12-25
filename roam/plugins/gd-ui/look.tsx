@@ -2,10 +2,11 @@
 // context-free store for the components. A page starts with what this browser saw last, so it never draws one look and
 // then another.
 import { idOf, PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
-import { useMessages, useThing, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { useMessages, usePageSlot, useThing, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { cell } from "./cell.ts";
 import { GdUiKind, type Snooze } from "./contract.ts";
+import { RailFootShown } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import { type Look, lookOf, PIECE_NAMES, type Piece, shows } from "./pieces.ts";
 import { AREAS, type ChosenSizes, DEVICES, SIZES, type Sizes, sizesOf } from "./sizes.ts";
@@ -109,6 +110,12 @@ export function FollowLook() {
 	const snoozes = held?.data.snoozes;
 	const edit = held?.can.edit;
 	const host = held?.data.host;
+	const sidebarOn = useShows("sidebar");
+	const [, setFootShown] = usePageSlot(RailFootShown);
+	useEffect(() => {
+		setFootShown(sidebarOn);
+		return () => setFootShown(false);
+	}, [sidebarOn, setFootShown]);
 	const workedFor = JSON.stringify(`${t("workedFor")} `);
 	useLayoutEffect(() => {
 		if (next === undefined || nextSizes === undefined) return;

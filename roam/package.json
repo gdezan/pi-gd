@@ -11,9 +11,11 @@
 	"exports": {
 		"./antigravity/contract": "./plugins/antigravity/contract.ts",
 		"./commits/contract": "./plugins/commits/contract.ts",
+		"./compaction/contract": "./plugins/compaction/contract.ts",
 		"./gd-ui/contract": "./plugins/gd-ui/contract.ts",
 		"./gd-ui/contract.web": "./plugins/gd-ui/contract.web.ts",
 		"./orchestrate/contract": "./plugins/orchestrate/contract.ts",
+		"./provider-usage/contract": "./plugins/provider-usage/contract.ts",
 		"./questions/contract": "./plugins/questions/contract.ts",
 		"./questions/contract.web": "./plugins/questions/contract.web.ts",
 		"./subagent-threads/contract": "./plugins/subagent-threads/contract.ts",

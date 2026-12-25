@@ -31,7 +31,6 @@ import { favoriteModelsWorker } from "./favorite-models/worker.ts";
 import { foldersWorker } from "./folders/worker.ts";
 import { PIECES_FOR_AGENTS, SIZES_FOR_AGENTS } from "./piece-words.ts";
 import type { Look } from "./pieces.ts";
-import { providerUsageWorker } from "./provider-usage/worker.ts";
 import type { Sizes } from "./sizes.ts";
 
 type Here = SessionObjects["here"];
@@ -49,7 +48,6 @@ export default defineFacet((_host, self) => {
 	});
 	favoriteModelsWorker(self);
 	foldersWorker(self);
-	providerUsageWorker(self);
 	citationsWorker(self);
 });
 

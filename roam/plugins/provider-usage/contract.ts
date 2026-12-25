@@ -1,19 +1,27 @@
 // What is used of each model provider's limits: one reading for the whole Pi, checked on the server while someone looks.
 import {
 	arr,
+	bool,
 	EpochMs,
+	editor,
 	int,
 	type KindName,
+	map,
 	method,
 	nul,
 	num,
 	obj,
 	oneOf,
+	opt,
+	participant,
+	SessionId,
 	type Static,
 	str,
+	ThingId,
 	union,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
+import { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { messages } from "./messages.ts";
 import { providerUsagePlugin } from "./plugin.ts";
@@ -51,12 +59,63 @@ export type Account = Static<typeof Account>;
 export const Usage = obj({ accounts: arr(Account), checkedAt: EpochMs });
 export type Usage = Static<typeof Usage>;
 
+/** A conversation stopped by a limit, to be continued once the limit resets. */
+export const ArmedResume = obj({
+	session: SessionId,
+	conversation: ConversationKey,
+	agentThing: ThingId,
+	provider: union([ProviderId, nul()]),
+	failedAt: EpochMs,
+	resetAt: EpochMs,
+	armedAt: EpochMs,
+	armedBy: oneOf("person", "agent", "auto"),
+});
+export type ArmedResume = Static<typeof ArmedResume>;
+
+export const armedKey = (session: SessionId, conversation: ConversationKey) => `${session}:${conversation}`;
+
 export const ProviderUsageKind = providerUsagePlugin.thing("usage", {
 	version: 1,
-	state: { usage: Usage },
-	methods: { refresh: method(obj({})) },
+	state: {
+		usage: Usage,
+		/** Whether a conversation that a limit stops is armed without being asked. */
+		autoResumeDefault: bool(),
+		/** By `armedKey`. */
+		armed: map(ArmedResume),
+	},
+	methods: {
+		refresh: method(obj({})),
+		setAutoResumeDefault: method(obj({ enabled: bool() })),
+		arm: method(
+			obj({
+				session: SessionId,
+				conversation: ConversationKey,
+				failedAt: EpochMs,
+				resetAt: EpochMs,
+			}),
+		),
+		/** With `failedAt`, only what was armed for that failure. */
+		disarm: method(obj({ session: SessionId, conversation: ConversationKey, failedAt: opt(EpochMs) })),
+		/** Continues a stopped conversation now, optionally switching its model first. */
+		resumeNow: method(
+			obj({
+				session: SessionId,
+				conversation: ConversationKey,
+				model: opt(ModelChoice),
+			}),
+		),
+	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["usage", "refresh"], atLeast: viewer },
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["usage", "autoResumeDefault", "armed", "refresh"],
+			atLeast: viewer,
+		},
+		edit: {
+			label: messages.message("tickEdit"),
+			gives: ["setAutoResumeDefault", "arm", "disarm", "resumeNow"],
+			atLeast: { people: editor, agents: participant },
+		},
 	},
 	seed: { name: "Provider usage", input: {} },
 });

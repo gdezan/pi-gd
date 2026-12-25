@@ -1,5 +1,6 @@
 import {
 	type Context,
+	defineFacet,
 	epochNow,
 	type FacetHost,
 	NO_TIME,
@@ -14,6 +15,7 @@ import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
 import { checkUsage } from "./check.ts";
 import { ProviderUsageKind, type Usage } from "./contract.ts";
 import { UsageReadings } from "./own.server.ts";
+import { recoveryMembers, recoveryValues, serveRecovery } from "./recovery-server.ts";
 
 const MINUTE = 60_000;
 /** As often as T3 Code checks. */
@@ -23,7 +25,9 @@ const FRESH = 10_000;
 /** How long the readings outlive their last reader: an agent's calls and a page's reload need no new check. */
 const LINGER = 10 * MINUTE;
 
-export function providerUsageServer(host: FacetHost<PiRoamPrincipal>) {
+export default defineFacet((host) => providerUsageServer(host));
+
+function providerUsageServer(host: FacetHost<PiRoamPrincipal>) {
 	host.serve(
 		UsageReadings,
 		(_params, self) => {
@@ -69,14 +73,17 @@ export function providerUsageServer(host: FacetHost<PiRoamPrincipal>) {
 		{ linger: LINGER },
 	);
 	thingServer(host, ProviderUsageKind, {
-		implement: ({ self }) => {
+		values: recoveryValues,
+		implement: ({ thing, caller, self }) => {
 			const readings = self.get(UsageReadings, {});
 			return {
 				usage: () => self.derive([readings.usage], ([usage]) => usage),
 				refresh: (_args, ctx) => readings.refresh({}, ctx),
+				...recoveryMembers({ thing, caller, self }),
 			};
 		},
 	});
+	serveRecovery(host);
 }
 
 const namesOf = (rows: readonly ThingListRow[]) => rows.map(({ thing, name }) => `${thing} ${name}`).join("\n");

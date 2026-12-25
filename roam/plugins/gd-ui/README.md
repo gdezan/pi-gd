@@ -1,6 +1,7 @@
 # gd-ui
 
 A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pieces you turn on and off one by one.
+[Provider usage](../provider-usage/README.md), a plugin of its own, puts its button in gd-ui's sidebar.
 
 - **Sheets on a ground**: each view of a session (the chat, Changes, Files, a terminal) is a rounded sheet on a darker
   ground. Drag the gap between two sheets to resize them.
@@ -50,7 +51,6 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 - **Command menu**: Ctrl+K opens a compact panel with the sessions you last worked in, then the commands in groups.
   Typing searches sessions, projects and commands together.
 - **[Favorite models](docs/favorite-models.md)**: the model picker lists your starred models until you search.
-- **[Provider usage](docs/provider-usage.md)**: how much you have used of your providers' limits, beside Inbox.
 - **[Comments on answers](docs/citations.md)**: select text in an agent's answer to quote it in your reply.
 
 ## A line in the card, for other plugins
@@ -175,12 +175,11 @@ In a session's scripts, under `gdezan__gd_ui__look__`:
 | `snooze` | Snoozes a session, for some minutes or until a time |
 | `wake` | Ends a snooze |
 
-Favorite models, provider usage and citations have their own tools, listed in their docs above:
+Favorite models and citations have their own tools, listed in their docs above:
 
 | Tools | What a person does instead |
 | --- | --- |
 | `gdezan__favorite_models__favorites__` `list`, `add`, `remove` | Reads and stars models in the picker |
-| `gdezan__provider_usage__usage__` `limits`, `refresh` | Reads the usage card, and presses Check again |
 | `gdezan__citations__sent__` `read` | Reads a sent citation |
 
 The Settings screen draws Pi Roam's own controls in another shape. Agents reach them with:
@@ -235,8 +234,8 @@ line and showing the Changes view change only what is on screen.
 
 ## Limits
 
-- Settings still lists **Favorite models** and **Provider usage** as entries of their own: Pi Roam can't remove them, so
-  each says that its switch is in gd-ui.
+- Settings still lists **Favorite models** as an entry of its own: Pi Roam can't remove it, so it says that its switch
+  is in gd-ui.
 - Theme, Language and Detail level are each person's own preferences, which Pi Roam keeps from agents, as it does
   profiles, keyboard shortcuts and sign-ins.
 - **Opens with** has no agent tool: Pi Roam has none, with this screen or without.
@@ -248,7 +247,6 @@ line and showing the Changes view change only what is on screen.
 - Home, the Inbox, Settings, Files, Changes, terminals and other plugins' own cards keep their sizes.
 - With Quieter conversation or One message box off, that part is Pi Roam's own, on a computer about 1 px larger than
   the Conversation value.
-- Provider usage shows in the sidebar's foot, so it needs the Sidebar piece.
 - Snoozes are the whole Pi's, not one person's: Pi Roam keeps personal marks out of agents' reach. Snooze for yourself
   only where you are the only one in a Pi.
 - Continuing on another machine moves the conversation. Changed files stay where they are until you push them.

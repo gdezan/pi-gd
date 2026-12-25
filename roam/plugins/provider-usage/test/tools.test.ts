@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
 import {
 	owner,
 	TEST_MODEL_PROVIDER,
@@ -14,7 +14,7 @@ import {
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { answerUsage, signIn, TEST_LOGINS } from "./stand-ins.ts";
 
-const PLUGIN = join(import.meta.dirname, "../..");
+const PLUGIN = join(import.meta.dirname, "..");
 let answers: ReturnType<typeof answerUsage>;
 let t: TestServer;
 let h: TestHarness;
@@ -51,7 +51,13 @@ type Answer = {
 	providers: {
 		name: string;
 		plan: string | null;
-		limits: { limit: string; usedPercent: number; high: boolean; evenPacePercent: number | null }[];
+		limits: {
+			limit: string;
+			usedPercent: number;
+			remainingPercent: number;
+			high: boolean;
+			evenPacePercent: number | null;
+		}[];
 		resetCredits: { count: number } | null;
 		note: string | null;
 	}[];
@@ -69,6 +75,10 @@ it("reads each provider's limits with its own sign-in, and keeps the last ones w
 		["Weekly", 61],
 		["Fable", 88],
 	]);
+	assert.deepEqual(
+		named(first, "Anthropic").limits.map(({ remainingPercent }) => remainingPercent),
+		[58, 39, 12],
+	);
 	assert.deepEqual(
 		named(first, "Anthropic").limits.map(({ high }) => high),
 		[false, false, true],
@@ -126,4 +136,90 @@ it("reads Antigravity's limits from agy, and says when agy asks for a sign-in or
 	answers.agy("missing");
 	const missing = named(await script<Answer>(REFRESH), "Antigravity");
 	assert.equal(missing.note, "Antigravity is not configured; install the `agy` CLI and sign in");
+});
+
+const USAGE = "const usage = tools.gdezan.provider_usage.usage;";
+
+it("says what is left, with the model the conversation runs on, and checks again when asked", async (test) => {
+	type Current = Answer & { model: { provider: string; model: string; thinking: string }; current: unknown };
+	const first = await script<Current>(`${USAGE} return usage.get_usage({})`);
+	assert.equal(first.model.model, "faux-1");
+	assert.equal(first.model.thinking, "off");
+	assert.equal(first.current, null, "the test model has no usage to read");
+	assert.equal(named(first, "Anthropic").limits[0]!.remainingPercent, 58);
+
+	const { now } = Date;
+	test.mock.method(Date, "now", () => now() + 30_000);
+	answers.claude.session = 70;
+	assert.equal(
+		named(await script<Current>(`${USAGE} return usage.get_usage({})`), "Anthropic").limits[0]!.usedPercent,
+		42,
+	);
+	const again = await script<Current>(`${USAGE} return usage.get_usage({ refresh: true })`);
+	assert.equal(named(again, "Anthropic").limits[0]!.remainingPercent, 30);
+});
+
+it("sets the default, and refuses what names no stopped conversation of its own", async () => {
+	const failedAt = new Date(Date.now() - 60_000).toISOString();
+	const resetAt = new Date(Date.now() + 3_600_000).toISOString();
+	type Status = { autoResumeDefault: boolean; armed: unknown[]; stopped: unknown[] };
+	const ran = await script<{
+		before: Status;
+		on: unknown;
+		turnedOn: Status;
+		cancelled: unknown;
+		refusals: string[];
+	}>(`${USAGE}
+		const before = await usage.recovery_status({});
+		const on = await usage.set_auto_resume_default({ enabled: true });
+		const turnedOn = await usage.recovery_status({});
+		const cancelled = await usage.cancel_auto_resume({});
+		const refusal = (call) => call.then(() => "none", String);
+		const refusals = [
+			await refusal(usage.arm_auto_resume({ failedAt: "${resetAt}", resetAt: "${failedAt}" })),
+			await refusal(usage.arm_auto_resume({ resetAt: "${resetAt}" })),
+			await refusal(usage.arm_auto_resume({ failedAt: "${failedAt}", resetAt: "${resetAt}" })),
+			await refusal(
+				usage.arm_auto_resume({ session: "another", failedAt: "${failedAt}", resetAt: "${resetAt}" }),
+			),
+			await refusal(usage.resume_now({})),
+		];
+		return { before, on, turnedOn, cancelled, refusals };
+	`);
+	assert.deepEqual([ran.before.autoResumeDefault, ran.before.armed, ran.before.stopped], [false, [], []]);
+	assert.deepEqual(ran.on, { autoResumeDefault: true });
+	assert.equal(ran.turnedOn.autoResumeDefault, true);
+	assert.deepEqual(ran.cancelled, { cancelled: false });
+	const expected = [
+		/after the failure/,
+		/no failed run/,
+		/no usage or rate limit/,
+		/may not resume this session/,
+		/no failed model request/,
+	];
+	assert.equal(ran.refusals.length, expected.length);
+	for (const [at, refusal] of ran.refusals.entries()) assert.match(refusal, expected[at]!);
+});
+
+it("lets an agent that is only a Viewer read auto-resume, not change it", async () => {
+	const person = await owner(t, context);
+	await (await t.client(person, context)).root(async (ctx) => {
+		const share = withTicks(await ctx.get(Workspace, { workspace: h.workspace }), "share")!;
+		await share.setRole({ party: { kind: "agent", session: h.session }, role: "viewer" }, ctx);
+	}, context);
+	const failedAt = new Date(Date.now() - 60_000).toISOString();
+	const resetAt = new Date(Date.now() + 3_600_000).toISOString();
+	const [status, ...refusals] = await script<[{ autoResumeDefault: boolean }, ...string[]]>(`${USAGE}
+		const refusal = (call) => call.then(() => "none", String);
+		return [
+			await usage.recovery_status({}),
+			await refusal(usage.set_auto_resume_default({ enabled: true })),
+			await refusal(usage.arm_auto_resume({ failedAt: "${failedAt}", resetAt: "${resetAt}" })),
+			await refusal(usage.cancel_auto_resume({})),
+			await refusal(usage.resume_now({})),
+		];
+	`);
+	assert.equal(status.autoResumeDefault, false);
+	assert.equal(refusals.length, 4);
+	for (const refusal of refusals) assert.match(refusal, /may not change auto-resume/);
 });

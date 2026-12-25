@@ -1,4 +1,4 @@
 import { plugin } from "@earendil-works/pi-roam/v1";
 
-// Part of gd-ui, under its own name: saved data is keyed by it.
+// A standalone plugin. Its saved data is keyed by `gdezan.provider-usage`.
 export const providerUsagePlugin = plugin("gdezan.provider-usage");

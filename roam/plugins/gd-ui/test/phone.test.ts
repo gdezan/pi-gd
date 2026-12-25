@@ -437,7 +437,7 @@ it("closes the list of views with the last view, where none can be added", { ski
 });
 
 it("keeps the drawer's head and foot, and one message box over the keyboard", { skip: BROWSER_SKIP }, async () => {
-	await world([GD_UI], 320);
+	await world([GD_UI, join(PLUGINS, "provider-usage")], 320);
 	const { browser } = page;
 	await open(at(OUTAGES));
 	await titled(OUTAGES);

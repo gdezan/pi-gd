@@ -12,7 +12,6 @@ export const PIECES = {
 	search: { group: "sidebar", on: true, needs: "sidebar" },
 	account: { group: "sidebar", on: true, needs: "sidebar" },
 	inbox: { group: "sidebar", on: true, needs: "sidebar" },
-	usage: { group: "sidebar", on: true, needs: "sidebar" },
 	newMenu: { group: "sidebar", on: false, needs: "sidebar" },
 	archive: { group: "sidebar", on: false, needs: "sidebar" },
 	things: { group: "sidebar", on: false, needs: "sidebar" },

@@ -19,12 +19,16 @@ import { PIECES, type Piece } from "../pieces.ts";
 import { openGdUi } from "./open-gd-ui.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
+const PROVIDER_USAGE = join(PLUGIN, "../provider-usage");
 const START = "[data-coding-start-composer] [role=textbox]";
 const SHEETS = "[data-pane-group]";
 
 let page: OpenedPage;
 async function opened(viewport: Viewport, colorScheme: "light" | "dark", script?: readonly string[]): Promise<void> {
-	page = await openPage({ plugins: [PLUGIN, TEST_MODEL_PROVIDER], as: owner, viewport, colorScheme }, context);
+	page = await openPage(
+		{ plugins: [PLUGIN, PROVIDER_USAGE, TEST_MODEL_PROVIDER], as: owner, viewport, colorScheme },
+		context,
+	);
 	const pi = await page.server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 	await testModelProvider(page.server, { workspace: pi, by: page.as, name: "Faux", script }, context);
 	await page.open("/?app=pi.coding.app");
@@ -183,13 +187,14 @@ it("gives Pi Roam's own part back when its piece is turned off", { skip: BROWSER
 	assert.deepEqual(browser.errors, []);
 });
 
-it("turns favorites, usage and comments off and on, and keeps sent citations", { skip: BROWSER_SKIP }, async () => {
+it("turns favorites and comments off and on, and keeps sent citations", { skip: BROWSER_SKIP }, async () => {
 	await opened(DESKTOP, "dark", ["Buffer readings locally.", "I will."]);
 	const { browser } = page;
 	const answer = "[data-transcript-answer=final]:has([data-transcript-answer-foot]) [data-transcript-markdown]";
 	const action = "[data-cite-action]";
 	const editor = "[data-cite-editor] textarea";
 	const sent = '[data-cite-chip="transcript"]';
+	// Another plugin's button: none of the switches takes it away.
 	const usage = "[data-coding-rail-foot] [data-provider-usage]";
 	const stars = "[data-providers-models] [data-favorite-star]";
 	const there = (selector: string) => browser.wait(`document.querySelector(${JSON.stringify(selector)}) !== null`);
@@ -234,12 +239,12 @@ it("turns favorites, usage and comments off and on, and keeps sent citations", {
 	await cite("Sent while off.");
 
 	await openSettings();
-	await flip("favorites", "usage", "cite");
+	await flip("favorites", "cite");
 	await shot("7-switched-off");
 	await page.open(session);
 	await there("[data-coding-rail-foot] [data-coding-inbox-entry]");
 	await there(sent);
-	assert.equal(await visible(usage), 0);
+	await there(usage);
 	await searchModels();
 	assert.equal(await visible(stars), 0, "the model picker is Pi Roam's own");
 	await closeModels();
@@ -264,7 +269,7 @@ it("turns favorites, usage and comments off and on, and keeps sent citations", {
 	);
 
 	await openSettings();
-	await flip("favorites", "usage", "cite");
+	await flip("favorites", "cite");
 	await page.open(session);
 	await there(usage);
 	await searchModels();

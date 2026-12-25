@@ -53,7 +53,7 @@ it("folds the switches by group, counts them, and remembers which are open", { s
 	const { pi } = await shopSettings();
 	const { browser } = page;
 	assert.equal(await count("[data-gd-switch]"), 0, "all are folded at first");
-	await says(head("sidebar"), "7 of 10 on");
+	await says(head("sidebar"), "6 of 9 on");
 	assert.equal(await shown(RESET_ALL), false, "nothing is changed yet");
 
 	await browser.evaluate(`document.querySelector('${head("sidebar")}').focus()`);
@@ -72,7 +72,7 @@ it("folds the switches by group, counts them, and remembers which are open", { s
 	await press(" ", 32, " ");
 	await checked("sidebar", false);
 	await there(`document.querySelector('${flip("home")}').hasAttribute("data-disabled")`);
-	await says(head("sidebar"), "6 of 10 on");
+	await says(head("sidebar"), "5 of 9 on");
 	await says(head("sidebar"), "1 changed");
 
 	// A press on the row's words turns the switch, as on the switch itself.

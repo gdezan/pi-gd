@@ -1,0 +1,505 @@
+/* A shelf tucked behind the message box's top edge, which casts a short shadow on it; unfolded, it grows upward. */
+
+.dock {
+	--shelf-overlap: 14px;
+
+	margin-inline: calc(-1 * var(--transcript-composer-hang-inset, 0px));
+	/* Over the dock's gap and the composer's own padding, then under the box's edge. */
+	margin-block-end: calc(
+		-1 *
+		(var(--semantic-dimension-space-gap-small) + var(--semantic-dimension-space-padding-small) + var(--shelf-overlap))
+	);
+}
+
+.dock + * {
+	position: relative;
+	z-index: 1;
+}
+
+.shelf {
+	--out: cubic-bezier(0.23, 1, 0.32, 1);
+	--warm: var(--gd-warm, var(--semantic-color-icon-warning));
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--line: var(--gd-line, var(--semantic-color-border-secondary));
+	--line-strong: var(--gd-line-strong, var(--semantic-color-border-secondary));
+	--hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--active: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
+	--text: var(--gd-text, var(--semantic-color-text-primary));
+	--panel: var(--gd-panel, var(--semantic-color-background-canvas));
+	--surface: color-mix(in oklab, var(--panel) 97%, var(--text));
+
+	position: relative;
+	margin-inline: 14px;
+	padding-block-end: var(--shelf-overlap);
+	border: 1px solid color-mix(in oklab, var(--warm) 28%, transparent);
+	border-block-end: 0;
+	border-radius: 12px 12px 0 0;
+	background-color: color-mix(in oklab, var(--warm) 7%, var(--surface));
+	background-image: linear-gradient(
+		to top,
+		transparent var(--shelf-overlap),
+		light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.26)) var(--shelf-overlap),
+		transparent calc(var(--shelf-overlap) + 10px)
+	);
+	color: var(--text);
+	font: 400 calc(12.5 * var(--gd-u, 1px)) / calc(18 * var(--gd-u, 1px)) var(--semantic-font-family-ui);
+	container: recovery / inline-size;
+	opacity: 1;
+	transform: translateY(0);
+	transition:
+		opacity 220ms var(--out),
+		transform 220ms var(--out),
+		border-color 160ms ease,
+		background-color 160ms ease;
+
+	@starting-style {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+
+.shelf[data-armed="true"] {
+	border-color: var(--line-strong);
+	background-color: var(--surface);
+}
+
+.shelf :where(button) {
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+}
+
+.shelf :where(button):disabled {
+	cursor: default;
+	opacity: 0.55;
+}
+
+.shelf :where(button):focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -1px;
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-block-size: 36px;
+	padding: 3px 6px;
+}
+
+.disclosure {
+	display: flex;
+	flex: 1 1 0;
+	align-items: center;
+	gap: 8px;
+	min-inline-size: 0;
+	min-block-size: max(28px, calc(28 * var(--gd-u, 1px)));
+	padding: 0 6px;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	text-align: start;
+}
+
+.icon {
+	display: inline-flex;
+	flex: none;
+	color: var(--warm);
+}
+
+.shelf[data-armed="true"] .icon {
+	color: var(--quiet);
+}
+
+.copy {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: baseline;
+	gap: 6px;
+	min-inline-size: 0;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.title {
+	flex: none;
+	font-weight: 500;
+}
+
+.sep {
+	flex: none;
+	color: var(--quiet);
+	opacity: 0.6;
+}
+
+.time {
+	overflow: hidden;
+	color: var(--quiet);
+	font-variant-numeric: tabular-nums;
+	text-overflow: ellipsis;
+}
+
+.chevron {
+	display: inline-flex;
+	flex: none;
+	color: var(--quiet);
+	transition: transform 180ms var(--out);
+}
+
+.chevron svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.disclosure[aria-expanded="true"] .chevron {
+	transform: rotate(180deg);
+}
+
+.chip,
+.quiet {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	min-block-size: max(26px, calc(26 * var(--gd-u, 1px)));
+	padding: 0 9px;
+	border: 0;
+	border-radius: 6px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.shelf .chip {
+	background: var(--panel);
+	box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.shelf .quiet {
+	background: transparent;
+	color: var(--quiet);
+}
+
+.shelf .quiet[aria-expanded="true"] {
+	background: var(--active);
+	color: var(--text);
+}
+
+/* A quick release, a slower press. A key's press, which shows focus, doesn't move the button. */
+.disclosure,
+.chip,
+.quiet,
+.model {
+	transition:
+		background-color 120ms ease,
+		color 120ms ease,
+		transform 100ms var(--out);
+}
+
+.shelf button:active:not(:disabled):not(:focus-visible) {
+	transform: scale(0.97);
+	transition:
+		background-color 120ms ease,
+		color 120ms ease,
+		transform 160ms var(--out);
+}
+
+.error {
+	padding: 0 12px 6px;
+}
+
+.drawer {
+	overflow: hidden;
+	opacity: 0;
+	transition:
+		block-size 200ms var(--out),
+		opacity 160ms var(--out);
+}
+
+.drawer[data-open] {
+	opacity: 1;
+}
+
+.inner {
+	max-block-size: min(52svh, 30rem);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	margin-inline: 12px;
+	padding-block: 10px 6px;
+	border-block-start: 1px solid var(--line);
+}
+
+.column {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-inline-size: 0;
+}
+
+.column + .column {
+	padding-inline-start: 14px;
+	border-inline-start: 1px solid var(--line);
+}
+
+.column:first-child {
+	padding-inline-end: 14px;
+}
+
+.head {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	color: var(--quiet);
+	font-size: calc(12 * var(--gd-u, 1px));
+	font-variant-numeric: tabular-nums;
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.head > :first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* The usage card's rows: its columns and colors. */
+.limits {
+	--track: var(--line-strong);
+	--fill: light-dark(oklch(45% 0 0), oklch(76% 0 0));
+
+	display: grid;
+	grid-template-columns: minmax(52px, max-content) 1fr calc(34 * var(--gd-u, 1px)) calc(54 * var(--gd-u, 1px));
+	column-gap: 8px;
+	font-size: calc(12 * var(--gd-u, 1px));
+	font-variant-numeric: tabular-nums;
+}
+
+.limits > * {
+	grid-column: 1 / -1;
+}
+
+.limits > [data-provider-usage-limit] {
+	padding-inline-start: 0;
+}
+
+.note {
+	margin: 0;
+	grid-column: 1 / -1;
+	color: var(--quiet);
+	font-size: calc(12 * var(--gd-u, 1px));
+}
+
+.models {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	margin: -2px -6px 0;
+}
+
+.model {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	inline-size: 100%;
+	min-block-size: max(30px, calc(30 * var(--gd-u, 1px)));
+	padding: 3px 6px;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	text-align: start;
+}
+
+.modelName {
+	overflow: hidden;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.modelProvider {
+	flex: 1;
+	overflow: hidden;
+	color: var(--quiet);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: calc(12 * var(--gd-u, 1px));
+}
+
+.left {
+	flex: none;
+	color: var(--semantic-color-text-positive);
+	font-size: calc(12 * var(--gd-u, 1px));
+	font-variant-numeric: tabular-nums;
+}
+
+.left[data-spent] {
+	color: var(--warm);
+}
+
+.foot {
+	display: flex;
+	grid-column: 1 / -1;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px 12px;
+	margin-block-start: 8px;
+	padding-block-start: 6px;
+	border-block-start: 1px solid var(--line);
+}
+
+.auto {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.acts {
+	display: inline-flex;
+	gap: 2px;
+	margin-inline-start: auto;
+}
+
+.raw {
+	grid-column: 1 / -1;
+	max-block-size: 10rem;
+	margin: 6px 0 0;
+	padding: 8px 10px;
+	overflow: auto;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--gd-ground, var(--semantic-color-background-canvas));
+	color: var(--quiet);
+	font: 400 calc(11.5 * var(--gd-u, 1px)) / calc(17 * var(--gd-u, 1px)) var(--semantic-font-family-code);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.shelf[data-instant] :is(.drawer, .chevron, .quiet[aria-expanded]) {
+	transition: none;
+}
+
+/* The transcript's notice of the limit: a warning that waiting mends, said once. */
+[data-notice="negative"][data-semantic="negative"][data-provider-usage-limit-notice] {
+	--warm: var(--gd-warm, var(--semantic-color-icon-warning));
+
+	border: 1px solid color-mix(in oklab, var(--warm) 28%, transparent);
+	background-color: color-mix(in oklab, var(--warm) 7%, transparent);
+	color: var(--gd-text, var(--semantic-color-text-primary));
+}
+
+[data-provider-usage-limit-notice] > :first-child {
+	color: var(--warm);
+}
+
+/* The row too, or each try still takes its space. */
+[data-row-key]:has(> [data-provider-usage-limit-dup]),
+[data-provider-usage-limit-dup] {
+	display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.disclosure:hover,
+	.model:hover:not(:disabled),
+	.shelf .quiet:hover:not(:disabled) {
+		background: var(--hover);
+	}
+
+	.shelf .chip:hover:not(:disabled) {
+		background: var(--active);
+	}
+}
+
+@container recovery (width < 620px) {
+	.body {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 10px;
+	}
+
+	.column:first-child {
+		padding-inline-end: 0;
+	}
+
+	.column + .column {
+		padding-block-start: 10px;
+		padding-inline-start: 0;
+		border-block-start: 1px solid var(--line);
+		border-inline-start: 0;
+	}
+
+	.foot {
+		margin-block-start: 0;
+	}
+}
+
+/* Too narrow for one line: the time goes under the title, whole. */
+@container recovery (width < 460px) {
+	.copy {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0;
+		line-height: calc(16 * var(--gd-u, 1px));
+	}
+
+	.copy > * {
+		max-inline-size: 100%;
+	}
+
+	.sep {
+		display: none;
+	}
+}
+
+@media (width < 48rem) {
+	.shelf {
+		margin-inline: 8px;
+	}
+
+	.row {
+		min-block-size: 44px;
+	}
+
+	.disclosure {
+		min-block-size: max(36px, calc(36 * var(--gd-u, 1px)));
+	}
+
+	.chip,
+	.quiet {
+		min-block-size: max(34px, calc(34 * var(--gd-u, 1px)));
+	}
+
+	.model {
+		min-block-size: max(40px, calc(40 * var(--gd-u, 1px)));
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.shelf {
+		transition: opacity 120ms ease;
+
+		@starting-style {
+			transform: translateY(0);
+		}
+	}
+
+	.drawer {
+		transition: opacity 120ms ease;
+	}
+
+	.chevron {
+		transition: none;
+	}
+
+	.disclosure,
+	.chip,
+	.quiet,
+	.model,
+	.shelf button:active:not(:disabled):not(:focus-visible) {
+		transform: none;
+		transition:
+			background-color 120ms ease,
+			color 120ms ease;
+	}
+}

@@ -4,11 +4,11 @@
 	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	display: grid;
 	/* One width for every row's label, as long as the longest: the bars line up. */
-	grid-template-columns: minmax(58px, max-content) 1fr calc(34 * var(--gd-u)) calc(54 * var(--gd-u));
+	grid-template-columns: minmax(58px, max-content) 1fr calc(34 * var(--gd-u, 1px)) calc(54 * var(--gd-u, 1px));
 	gap: 12px 10px;
 	inline-size: min(316px, calc(100vw - 48px));
 	color: var(--semantic-color-text-primary);
-	font: 400 calc(12 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 calc(12 * var(--gd-u, 1px)) / calc(20 * var(--gd-u, 1px)) var(--semantic-font-family-ui);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -32,7 +32,7 @@
 	align-items: center;
 	column-gap: 8px;
 	margin-block-end: 3px;
-	font-size: calc(13 * var(--gd-u));
+	font-size: calc(13 * var(--gd-u, 1px));
 }
 
 .head > b {
@@ -47,8 +47,8 @@
 	margin-inline-start: auto;
 	padding-inline-start: 24px;
 	color: var(--quiet);
-	font-size: calc(12 * var(--gd-u));
-	line-height: calc(17 * var(--gd-u));
+	font-size: calc(12 * var(--gd-u, 1px));
+	line-height: calc(17 * var(--gd-u, 1px));
 }
 
 .row {
@@ -114,7 +114,7 @@
 	margin: 0;
 	padding-inline-start: 24px;
 	color: var(--quiet);
-	line-height: calc(17 * var(--gd-u));
+	line-height: calc(17 * var(--gd-u, 1px));
 }
 
 .note a {
@@ -172,6 +172,7 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.refresh[aria-busy="true"] svg {
-		animation-duration: 2.4s;
+		animation: none;
+		opacity: 0.55;
 	}
 }
