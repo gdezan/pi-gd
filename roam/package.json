@@ -17,7 +17,8 @@
 		"./questions/contract.web": "./plugins/questions/contract.web.ts",
 		"./subagent-threads/contract": "./plugins/subagent-threads/contract.ts",
 		"./text-generator/contract": "./plugins/text-generator/contract.ts",
-		"./text-generator/contract.worker": "./plugins/text-generator/contract.worker.ts"
+		"./text-generator/contract.worker": "./plugins/text-generator/contract.worker.ts",
+		"./web-search/contract": "./plugins/web-search/contract.ts"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "^1.10.0"

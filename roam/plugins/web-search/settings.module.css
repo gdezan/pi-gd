@@ -1,0 +1,63 @@
+/* Choices and fields on the rows' text line. */
+
+.choice,
+.numbers,
+.field {
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+.choice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 16px;
+	padding-block: 8px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.words {
+	display: flex;
+	flex: 1 1 15rem;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+/* As a row's label and the line under it. */
+.label {
+	color: var(--semantic-color-text-primary);
+}
+
+.hint {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.numbers {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+	align-items: start;
+	gap: 12px 16px;
+	padding-block: 16px 8px;
+}
+
+/* In the grid, its padding already sets the fields on the text line. */
+.numbers .field {
+	padding-inline: 0;
+}
+
+.numbers input {
+	font-variant-numeric: tabular-nums;
+}
+
+@media (width < 48rem) {
+	/* A smaller field makes a phone zoom in on it. */
+	.field input,
+	.field textarea {
+		font-size: max(16px, 1rem);
+	}
+
+	.choice button {
+		min-block-size: 34px;
+	}
+}

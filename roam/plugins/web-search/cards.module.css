@@ -1,0 +1,195 @@
+/* The web tools' results in a call's step: quiet facts, chips for domains, one link row per source. */
+
+.card {
+	--ws-u: var(--gd-u, 1px);
+	--ws-text: var(--gd-text, var(--semantic-color-text-primary));
+	--ws-quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--ws-line: var(--gd-line, var(--semantic-color-border-secondary));
+	--ws-hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--ws-active: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
+	--ws-warm: var(--gd-warm, var(--semantic-color-icon-warning));
+
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-inline-size: 0;
+	color: var(--ws-text);
+	font: 400 calc(13 * var(--ws-u)) / calc(20 * var(--ws-u)) var(--semantic-font-family-ui);
+	overflow-wrap: anywhere;
+}
+
+.card p,
+.card ul,
+.card h4,
+.card pre {
+	margin: 0;
+}
+
+.meta,
+.pills,
+.sourceFacts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+}
+
+.fact,
+.quiet,
+.heading {
+	color: var(--ws-quiet);
+	font-size: calc(12 * var(--ws-u));
+	font-variant-numeric: tabular-nums;
+}
+
+.heading {
+	font-weight: 500;
+}
+
+.chip,
+.pill {
+	max-inline-size: 100%;
+	padding: 0 6px;
+	border-radius: 5px;
+	background: var(--ws-active);
+	font-size: calc(12 * var(--ws-u));
+}
+
+.card .pills {
+	padding: 0;
+	list-style: none;
+}
+
+.warning {
+	padding-inline-start: 8px;
+	border-inline-start: 2px solid var(--ws-warm);
+	font-size: calc(12 * var(--ws-u));
+}
+
+.error {
+	color: var(--semantic-color-text-negative);
+	white-space: pre-wrap;
+}
+
+.section {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-inline-size: 0;
+}
+
+.answer {
+	min-inline-size: 0;
+}
+
+.card .answer p + p {
+	margin-block-start: 8px;
+}
+
+/* The card's text, not Markdown's reading face. */
+.answer :where(:not(pre, code, pre *)) {
+	font-family: inherit;
+	font-size: inherit;
+	line-height: inherit;
+}
+
+.card .sources {
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+	list-style: none;
+}
+
+.sources > li + li {
+	border-block-start: 1px solid var(--ws-line);
+}
+
+.source {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 6px 8px;
+	border-radius: 6px;
+	color: inherit;
+	text-decoration: none;
+	transition: background-color 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+a.source:active {
+	background: var(--ws-active);
+}
+
+@media (hover: hover) {
+	a.source:hover {
+		background: var(--ws-hover);
+	}
+}
+
+.title {
+	font-weight: 500;
+}
+
+.snippet {
+	display: -webkit-box;
+	overflow: hidden;
+	color: var(--ws-quiet);
+	font-size: calc(12 * var(--ws-u));
+	line-height: calc(18 * var(--ws-u));
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+.url {
+	align-self: flex-start;
+	max-inline-size: 100%;
+	color: var(--ws-quiet);
+	text-decoration: underline;
+	text-decoration-color: var(--ws-line);
+	text-underline-offset: 3px;
+}
+
+a.url:hover {
+	color: var(--ws-text);
+}
+
+.preview {
+	max-block-size: calc(260 * var(--ws-u));
+	overflow: auto;
+	padding: 8px 10px;
+	border: 1px solid var(--ws-line);
+	border-radius: 8px;
+	font: 400 calc(12 * var(--ws-u)) / calc(18 * var(--ws-u)) var(--semantic-typography-code-secondary-font-family);
+	white-space: pre-wrap;
+}
+
+@media (width < 48rem) {
+	.title {
+		font-size: calc(15 * var(--ws-u));
+	}
+
+	.fact,
+	.quiet,
+	.heading,
+	.chip,
+	.pill,
+	.snippet,
+	.warning {
+		font-size: calc(13 * var(--ws-u));
+	}
+
+	.source {
+		padding-block: 10px;
+	}
+
+	.url {
+		display: flex;
+		align-items: center;
+		min-block-size: 34px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.source {
+		transition: none;
+	}
+}

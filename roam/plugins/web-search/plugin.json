@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.web-search",
+	"version": "0.1.0",
+	"title": "Web search",
+	"description": "Provider-native web search through your OpenAI and Anthropic logins, plus a local page reader with PDF, GitHub, YouTube, and headless Chrome support.",
+	"icon": "public"
+}
