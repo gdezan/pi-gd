@@ -118,6 +118,8 @@ async function automatic(source: WriterSource, own: ModelChoice | null, context:
 async function writeWith(source: WriterSource, ask: Ask, choice: ModelChoice, context: Context): Promise<string> {
 	const options: SimpleStreamOptions = {
 		cacheRetention: "none",
+		// OpenCode refuses a request without one. Apart from the conversation's own, whose cache and routing it would share.
+		sessionId: `text-${source.session}`,
 		...(choice.thinking === "off" ? { maxTokens: ask.tokens ?? MAX_TOKENS } : { reasoning: choice.thinking }),
 		...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
 	};

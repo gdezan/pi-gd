@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - With gd-ui's Settings screen, Suggest the next prompt and Name new sessions are on its Common page.
+- OpenCode's models can write names and other texts: a request now has the session ID OpenCode requires.
 - Antigravity's models never write names, suggestions or commit words, as Google's terms require: the writer picker
   leaves them out, and another model writes. A session on one gets its suggestions from that model.
 - On a phone with all plugins on, the suggested prompt shows again as grey text, and Regenerate session name is in
