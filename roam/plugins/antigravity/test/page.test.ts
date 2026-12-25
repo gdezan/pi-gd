@@ -21,7 +21,22 @@ import {
 import { dropAgy, fakeAgy, prompts, script, sent } from "../../../test/fake-agy/agy.ts";
 import { assertButtonsReached } from "../../../test/pointer.ts";
 import { openShop, type Shop } from "../../../test/shop.ts";
-import { beside, gemini, idle, newSession, newWorld, PLUGIN, PLUGINS, say, type World, waiting } from "./world.ts";
+import {
+	beside,
+	chooseModel,
+	configure,
+	decide,
+	gemini,
+	idle,
+	newSession,
+	newWorld,
+	PLUGIN,
+	PLUGINS,
+	PROBE,
+	say,
+	type World,
+	waiting,
+} from "./world.ts";
 
 const BOX = "[data-main-foot] [data-composer] [role=textbox]";
 const APPROVAL = "[data-main-foot] [data-antigravity-approval]";
@@ -43,10 +58,15 @@ async function openedShop(viewport?: Viewport) {
 	world = await newWorld(page.server, page.as);
 }
 
-async function opened(colorScheme: "dark" | "light") {
-	await fakeAgy();
-	const plugins = [...PLUGINS, ...["gd-ui", "subagent-threads", "orchestrate"].map(beside), TEST_MODEL_PROVIDER];
-	page = await openPage({ plugins, as: owner, viewport: DESKTOP, colorScheme }, context);
+async function opened(colorScheme: "dark" | "light", viewport = DESKTOP, pace = 1, more: readonly string[] = []) {
+	await fakeAgy(pace);
+	const plugins = [
+		...PLUGINS,
+		...["gd-ui", "subagent-threads", "orchestrate"].map(beside),
+		TEST_MODEL_PROVIDER,
+		...more,
+	];
+	page = await openPage({ plugins, as: owner, viewport, colorScheme }, context);
 	world = await newWorld(page.server, page.as);
 	await mkdir(join(world.folder, "src"));
 	await writeFile(
@@ -104,21 +124,124 @@ for (const scheme of ["dark", "light"] as const)
 		await shot(`done-${scheme}`);
 		const lines = `[...document.querySelectorAll('[data-transcript-activity]')]`;
 		await browser.evaluate(`${lines}[0].click()`);
-		await browser.wait(`document.body.innerText.includes("Antigravity ran printf")`);
+		await browser.wait(`document.body.innerText.includes("Ran printf")`);
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		await shot(`steps-${scheme}`);
-		for (const words of ["Antigravity ran printf", "Antigravity edited"]) {
-			if (words.endsWith("edited")) {
+		for (const words of ["Ran printf", "Edited gaps.ts"]) {
+			if (words.startsWith("Edited")) {
 				await browser.evaluate(`${lines}[0].click()`);
 				await browser.evaluate(`${lines}[1].click()`);
-				await browser.wait(`document.body.innerText.includes("Antigravity edited")`);
+				await browser.wait(`document.body.innerText.includes("Edited gaps.ts")`);
 			}
 			await browser.evaluate(
 				`[...document.querySelectorAll('[data-transcript-steps] button')].find((each) => each.innerText.includes(${JSON.stringify(words)})).click()`,
 			);
 			await new Promise((resolve) => setTimeout(resolve, 700));
-			await shot(`step-${words.split(" ")[1]}-${scheme}`);
+			await shot(`step-${words.split(" ")[0]!.toLowerCase()}-${scheme}`);
 		}
+	});
+
+for (const [name, scheme, viewport] of [
+	["dark", "dark", { ...DESKTOP, height: 2000 }],
+	["light", "light", { ...DESKTOP, height: 2000 }],
+	["phone", "dark", { ...PHONE, height: 1400 }],
+] as const)
+	it(`words its steps as Pi's own rows (${name})`, { skip: BROWSER_SKIP }, async () => {
+		await opened(scheme, viewport, 100, [PROBE]);
+		const { browser } = page;
+		const main = await testModelProvider(
+			page.server,
+			{
+				workspace: world.pi,
+				by: page.as,
+				script: [
+					callAnswer("read", { path: "src/gaps.ts" }),
+					callAnswer("bash", { command: "rg -n HOUR src" }),
+					callAnswer("bash", { command: "ls src" }),
+					"That is where gaps are found.",
+				],
+			},
+			context,
+		);
+		const { session, address } = await newSession(world, { provider: main, model: "faux-1", thinking: "off" });
+		await say(world, session, "Where are gaps found?");
+		const first = await idle(world, session);
+		await chooseModel(world, session, gemini(world));
+		const hidden = (file: string, call: object) => ({ scraps: [file, call, call] });
+		await script([
+			{ pi: ["tool_search", { query: "pi__docs__tools" }] },
+			{ pi: ["tool_search", {}] },
+			{ pi: ["tool_call", { name: "pi__docs__tools__list", arguments: {} }] },
+			{ pi: ["tool_call", { name: "probe__slow", arguments: { word: "late" } }] },
+			{ result: null },
+			{ read: "src/gaps.ts" },
+			hidden("searched", { name: "grep_search", kind: "search", title: "Search", rawInput: { Query: "slept" } }),
+			{ run: "ls -la src" },
+			{ run: 'sh -c "\n  echo sleeping station\n"' },
+			{ run: "grep -c HOUR src/gaps.ts" },
+			{ run: "touch seen" },
+			{ run: "printf 'gaps: 1 failed\\n'; exit 1" },
+			{ edit: ["src/gaps.ts", "HOUR", "DAY"] },
+			hidden("looked", { name: "mcp_tides_lookup", kind: "other", title: "Run mcp_tides_lookup", rawInput: {} }),
+			{ subagent: ["Count the readings.\nOnly those in src.", "ls src"] },
+			{ question: ["Tea or coffee?", "Tea", "Coffee"] },
+			{ run: "rm -rf dist" },
+		]);
+		// Nothing asks until its question, so the steps before that stand on one line.
+		await configure(world, { approvals: "all" });
+		await say(world, session, "Now check it.");
+		await waiting(world);
+		await configure(world, { approvals: "ask" });
+		await decide(world, { replies: [{ selected: ["Coffee"] }] });
+		await decide(world, { allow: false });
+		await idle(world, session, first.entries.length + 2);
+		await page.open(address);
+		const lines = `[...document.querySelectorAll('[data-transcript-activity]')]`;
+		await browser.wait(`${lines}.length > 2`);
+		const count = await browser.evaluate<number>(`${lines}.length`);
+		const titles: string[] = [];
+		const steps = `[...document.querySelectorAll('[data-transcript-step]')]`;
+		for (let at = 0; at < count; at++) {
+			await browser.evaluate(`${lines}[${at}].click()`);
+			await browser.wait(`${steps}.length > 0`);
+			await new Promise((resolve) => setTimeout(resolve, 700));
+			titles.push(...(await browser.evaluate<string[]>(`${steps}.map((each) => each.innerText)`)));
+			await shot(`labels-${name}-${at}`);
+			if (name === "phone") await page.open(address);
+			else await browser.evaluate(`${lines}[${at}].click()`);
+			await browser.wait(`${steps}.length === 0 && ${lines}.length === ${count}`);
+		}
+		// A step's text is its title, then its second line where it has one.
+		const rows = titles.map((title) => title.split("\n"));
+		assert.deepEqual(
+			rows.map(([row]) => row),
+			[
+				"Read gaps.ts",
+				"Searched rg -n HOUR src",
+				"Ran ls src",
+				"Looked up Pi's tools for pi__docs__tools",
+				"Looked up Pi's tools",
+				"pi__docs__tools__list",
+				"probe__slow",
+				"Waited for a Pi tool",
+				"Read gaps.ts",
+				"Searched slept",
+				"Ran ls -la src",
+				'Ran sh -c " …',
+				"Searched grep -c HOUR src/gaps.ts",
+				"Ran touch seen",
+				"Ran printf 'gaps: 1 failed\\n'; exit 1",
+				"Edited gaps.ts",
+				"Used mcp_tides_lookup",
+				"Started a subagent: Count the readings. …",
+				"Ran ls src",
+				"Asked you",
+				"Ran rm -rf dist",
+			],
+		);
+		const second = (row: string) => rows.find(([first]) => first === row)![1];
+		assert.equal(second('Ran sh -c " …'), "sleeping station", "what came of it, not the command again");
+		assert.equal(second("Ran touch seen"), ",", "no second line without output");
 	});
 
 it("asks on a phone, and says which subagent asks and where", { skip: BROWSER_SKIP }, async () => {

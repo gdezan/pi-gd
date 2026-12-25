@@ -399,7 +399,7 @@ export default defineFacet((host, facet) => {
 			direct: true,
 			callers: ["model"],
 			description: "Pi's record of what Antigravity did by itself. It can't be called.",
-			parameters: obj({ action: Action, text: str(), subagent: opt(bool()) }),
+			parameters: obj({ action: Action, text: str(), query: opt(str()), subagent: opt(bool()) }),
 			execute: async ({ text }, api, context) => {
 				const key = conversationKey(api.conversationId);
 				const signal = context.abortSignal ?? new AbortController().signal;

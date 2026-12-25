@@ -6,7 +6,8 @@ your Google sign-in and your Google plan's quota.
 - **Add it**: Add a model provider → Antigravity. Its form has one notice to accept: what it uses, that Google may
   suspend an account from Antigravity, and which data settings apply. Then pick a Gemini model as any other.
 - **It works by itself**: agy keeps its own loop, tools and session. Pi shows what it says and does, in order: commands
-  with their output, edits as diffs, reads, searches, its own subagents, and the Pi tools it uses.
+  with their output, edits as diffs, reads, searches, its own subagents, and the Pi tools it uses. A step reads as Pi's
+  own does ("Ran npm test"); the line of a folded run says Antigravity.
 - **It asks you**: before a command, an edit, or a tool of an MCP server of its own, a card above the message box shows
   the whole command or the change. The same question is in the Inbox. A refusal ends its turn.
 - **It has Pi's tools**: history, documents, subagents and the rest. Those that only read, or write only in Pi itself (a

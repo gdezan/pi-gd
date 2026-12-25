@@ -64,12 +64,19 @@ export function antigravityProvider(tickets: WeakMap<Message, Ticket>) {
 			if (block.type === "thinking") block.thinking += delta;
 			events.push({ type: `${type}_delta`, contentIndex: reply.content.length - 1, delta, partial: reply });
 		};
-		const write = ({ call, action, text, subagent }: Activity) => {
+		const write = ({ call, action, text, args, subagent }: Activity) => {
+			// What a search of Pi's tools looked for, which its row says.
+			const query = action === "pi" && text === "tool_search" ? args?.query : undefined;
 			const toolCall: ToolCall = {
 				type: "toolCall",
 				id: call,
 				name: RECORD_TOOL,
-				arguments: { action, text: text.slice(0, ASKED_MAX), ...(subagent ? { subagent } : {}) },
+				arguments: {
+					action,
+					text: text.slice(0, ASKED_MAX),
+					...(typeof query === "string" && query !== "" ? { query: query.slice(0, ASKED_MAX) } : {}),
+					...(subagent ? { subagent } : {}),
+				},
 			};
 			const contentIndex = reply.content.push(toolCall) - 1;
 			events.push({ type: "toolcall_start", contentIndex, partial: reply });

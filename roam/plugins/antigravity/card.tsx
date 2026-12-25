@@ -1,4 +1,6 @@
-// What Antigravity did by itself, as cards of the transcript: named as its work, never as one of Pi's tools.
+// What Antigravity did by itself, as cards of the transcript, worded as Pi words its own rows. The line of a folded run
+// of steps says whose they are.
+import { lastName } from "@earendil-works/pi-roam/v1";
 import type { CardCall, Label, ToolCall, ToolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import type { Action, Change } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -14,38 +16,51 @@ const KINDS: Readonly<Record<Action, Label["kind"]>> = {
 	subagent: "agent",
 	question: "tool",
 };
-const DONE = {
-	command: "ran",
-	edit: "edited",
-	read: "read",
-	search: "searched",
-	pi: "usedPi",
-	tool: "used",
-	subagent: "delegated",
+const WORDS = {
+	command: ["ran", "running"],
+	edit: ["edited", "editing"],
+	read: ["read", "reading"],
+	search: ["searched", "searching"],
+	tool: ["used", "using"],
+	subagent: ["startedSubagent", "startingSubagent"],
 } as const;
-const NOW = {
-	command: "running",
-	edit: "editing",
-	read: "reading",
-	search: "searching",
-	pi: "usingPi",
-	tool: "using",
-	subagent: "delegated",
-} as const;
+/** The commands Pi's own `bash` rows call a search. */
+const SEARCH = /^\s*(rg|grep|egrep|fgrep|find|fd|ag|ack)(\s|$)/;
 
 /** The record's arguments, which Pi wrote (`provider.ts`). */
-function recorded({ args }: CardCall): { readonly action: Action; readonly text: string } {
-	const { action, text } = (args.kind === "object" ? args.value : {}) as { action?: Action; text?: string };
-	return { action: action !== undefined && action in KINDS ? action : "tool", text: text ?? "" };
+function recorded({ args }: CardCall) {
+	const { action, text, query } = (args.kind === "object" ? args.value : {}) as {
+		action?: Action;
+		text?: string;
+		query?: string;
+	};
+	return { action: action !== undefined && action in KINDS ? action : "tool", text: text ?? "", query: query ?? "" };
+}
+
+function headline(text: string): string {
+	const [first = "", ...rest] = text.trim().split("\n");
+	return rest.length === 0 ? first : `${first} …`;
 }
 
 function words(call: CardCall, running: boolean): Label {
-	const { action, text } = recorded(call);
+	const { action, text, query } = recorded(call);
 	const kind = KINDS[action];
+	const now = running ? 1 : 0;
 	if (action === "question") return { kind, verb: messages.message(running ? "asking" : "asked") };
-	const [line = ""] = text.split("\n");
-	const object = action === "pi" ? line.replace(/^pi__/, "").replaceAll("__", " ").replaceAll("_", "-") : line;
-	return { kind, verb: messages.message((running ? NOW : DONE)[action], object), object };
+	if (action === "pi") {
+		// The two MCP helpers are no tools of Pi's, so their rows say what they do.
+		if (text === "tool_result") return { kind, verb: messages.message(running ? "waiting" : "waited") };
+		if (text !== "tool_search") return { kind, verb: messages.message("piTool", text) };
+		const verb = messages.message(running ? "lookingUp" : "lookedUp", query);
+		return query === "" ? { kind: "search", verb } : { kind: "search", verb, object: query };
+	}
+	const object = action === "read" || action === "edit" ? lastName(text) || text : headline(text);
+	const search = action === "command" && SEARCH.test(object);
+	return {
+		kind: search ? "search" : kind,
+		verb: messages.message(WORDS[search ? "search" : action][now], object),
+		object,
+	};
 }
 
 const details = ({ details }: ToolCall) =>
@@ -61,6 +76,19 @@ export const recordCard: ToolCard = {
 	},
 	// The run's line counts the steps itself.
 	summary: (count) => ({ message: messages.message("itself"), count }),
+	// A step's second line. Without one of its own it shows the input's first line, which its title says already; ""
+	// leaves none.
+	description: (call) => {
+		const { action, text } = recorded(call);
+		const failed = call.status === "error";
+		if (action === "command") {
+			const lines = (details(call).output ?? call.output).trim().split("\n");
+			return failed ? lines[0] || call.output.split("\n")[0] : lines.at(-1);
+		}
+		if (failed) return undefined;
+		if (action === "read" || action === "edit") return text;
+		return action === "subagent" ? "" : undefined;
+	},
 	input: (call) => {
 		const { action, text } = recorded(call);
 		if (action === "command") return { code: text, language: "bash" };
