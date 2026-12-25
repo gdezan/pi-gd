@@ -103,3 +103,27 @@ it("reads each provider's limits with its own sign-in, and keeps the last ones w
 	assert.deepEqual(used(failed, "Anthropic")[0], ["Session", 70], "the last limits stay");
 	assert.match(named(failed, "Anthropic").note ?? "", /limited for now/);
 });
+
+it("reads Antigravity's limits from agy, and says when agy asks for a sign-in or is missing", async (test) => {
+	const first = await script<Answer>(LIMITS);
+	assert.deepEqual(used(first, "Antigravity"), [
+		["Gemini 5h", 5],
+		["Gemini wk", 3],
+		["Claude+GPT 5h", 0],
+		["Claude+GPT wk", 76],
+	]);
+	const [fiveHours] = named(first, "Antigravity").limits;
+	assert.ok(fiveHours!.evenPacePercent! > 0, "the window's length gives it a pace");
+
+	const { now } = Date;
+	test.mock.method(Date, "now", () => now() + 30_000);
+	answers.agy("signedOut");
+	const signedOut = named(await script<Answer>(REFRESH), "Antigravity");
+	assert.equal(signedOut.note, "Antigravity credentials are not configured; run `agy` to sign in");
+	assert.equal(signedOut.limits.length, 4, "the last limits stay");
+
+	test.mock.method(Date, "now", () => now() + 60_000);
+	answers.agy("missing");
+	const missing = named(await script<Answer>(REFRESH), "Antigravity");
+	assert.equal(missing.note, "Antigravity is not configured; install the `agy` CLI and sign in");
+});

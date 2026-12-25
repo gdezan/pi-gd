@@ -26,6 +26,7 @@ import {
 	type SessionObjects,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { SessionName, Settings, SettingsChange, SuggestedText, TextGeneratorKind } from "./contract.ts";
+import { offeredConversationOnly } from "./conversation-only.ts";
 import { PREFERRED_MODELS } from "./model-writer.ts";
 
 type Here = SessionObjects["here"];
@@ -33,8 +34,9 @@ type Here = SessionObjects["here"];
 const SESSION_FROM = `\`session\` is the \`workspace\` of a row of ${agentTool(Workspace.name, "workspaces")} of kind \`${agentKind(SessionWorkspace.name)}\`; left out, your own`;
 const FIELDS =
 	"`model` (writes names and other short texts; `null`: automatic, the first offered of " +
-	`${PREFERRED_MODELS.join(", ")}, else the session's own), \`names\` (name new sessions), \`suggestions\` (suggest ` +
-	"the next prompt, with each session's own model) and `nameInstructions` (what the namer is told beside the " +
+	`${PREFERRED_MODELS.join(", ")}, else the session's own; never an Antigravity model, which only holds ` +
+	"conversations), `names` (name new sessions), `suggestions` (suggest the next prompt, with each session's own " +
+	"model, or for an Antigravity session with `model`) and `nameInstructions` (what the namer is told beside the " +
 	"conversation)";
 
 export const textGeneratorTools: KindToolsDeclaration = {
@@ -132,4 +134,6 @@ async function checkOffered(here: Here, choice: NonNullable<SettingsChange["mode
 	const rows = await withTicks(models, "worker")!.list({}, ctx);
 	if (!rows.some((row) => row.provider === choice.provider && row.models.some(({ model }) => model === choice.model)))
 		throw invalid("args", `text-generator: ${choice.model} is not offered here`);
+	if (await offeredConversationOnly(models, choice, ctx))
+		throw invalid("args", `text-generator: ${choice.model} only holds conversations, so it can't write`);
 }

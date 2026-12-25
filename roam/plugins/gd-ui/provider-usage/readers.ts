@@ -1,6 +1,6 @@
 // Each provider's limits, read as T3 Code reads them: the same addresses, headers and fields (its `cliproxyApi.ts`,
-// `claudeUsageLimits.ts`, `claudeResetCredits.ts` and provider-opencode's `usageLimits.ts`). Every answer is untrusted
-// JSON: a field of another shape is left out.
+// `claudeUsageLimits.ts`, `claudeResetCredits.ts`, `antigravityUsageLimits.ts` and provider-opencode's
+// `usageLimits.ts`). Every answer is untrusted JSON: a field of another shape is left out.
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import type { Account, Limit, ResetCredits } from "./contract.ts";
 import { monthBefore } from "./limits.ts";
@@ -159,6 +159,57 @@ export function codexReading(answer: unknown): Reading {
 	};
 }
 
+/**
+ * What `agy usage --json` answers: model families (`groups`), each with a `bucket` per window counting what remains down
+ * from 1. Listed as T3 Code lists them: Gemini first, the five hours before the week.
+ */
+export function antigravityReading(answer: unknown): Reading {
+	const root = record(answer);
+	const command = record(root.command);
+	const { groups } = record(command.data);
+	if (root.status !== "SUCCESS" || command.name !== "usage" || !Array.isArray(groups))
+		throw new NoReading("Antigravity usage output was not a successful quota report");
+	const read = groups.map(record).flatMap((group) =>
+		list(group.buckets)
+			.map(record)
+			.flatMap((bucket): Limit[] => {
+				const id = text(bucket.id);
+				const remaining = bucket.remaining_fraction;
+				if (!isNumber(remaining)) return [];
+				const [name, kind, minutes] =
+					bucket.window === "5h"
+						? (["5h", "session", SESSION] as const)
+						: bucket.window === "weekly"
+							? (["wk", "weekly", WEEK] as const)
+							: ([text(bucket.name) || "quota", "weekly", null] as const);
+				const family = antigravityFamily(text(group.name), id);
+				// A window not yet used has no reset time, or the Unix epoch.
+				const resetsAt = time(bucket.reset_time);
+				return [
+					{
+						id,
+						kind,
+						label: `${family} ${name}`,
+						usedPercent: percent((1 - remaining) * 100),
+						resetsAt: resetsAt !== null && resetsAt > 0 ? resetsAt : null,
+						minutes,
+					},
+				];
+			}),
+	);
+	if (read.length === 0) throw new NoReading("Antigravity usage output contained no recognized windows");
+	const rank = ({ id }: Limit) => (id.startsWith("gemini-") ? 0 : id.startsWith("3p-") ? 1 : 2);
+	const limits = read.sort((a, b) => rank(a) - rank(b) || Number(a.kind === "weekly") - Number(b.kind === "weekly"));
+	return { limits, plan: null, resetCredits: null, note: null, link: null };
+}
+
+/** "Gemini Models" is "Gemini", "Claude and GPT models" is "Claude+GPT". */
+function antigravityFamily(group: string, bucket: string): string {
+	if (group) return group.replace(/\s*models?$/i, "").replace(/\s+and\s+/gi, "+");
+	if (bucket.startsWith("gemini-")) return "Gemini";
+	return bucket.startsWith("3p-") ? "Claude+GPT" : "Antigravity";
+}
+
 function codexCredits(value: unknown): ResetCredits | null {
 	const { availableCount, credits } = record(value);
 	if (!isNumber(availableCount) || availableCount <= 0) return null;
@@ -208,6 +259,7 @@ async function getJson(
 }
 
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const record = (value: unknown): Record<string, unknown> =>
 	typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 const list = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);

@@ -52,7 +52,8 @@ the fades stay.
 ## Settings
 
 Settings → Commits: what the main button does, and instructions for the model, such as "write in Portuguese". The model is
-the text generator's.
+the text generator's. An Antigravity model never writes ([why](../text-generator/README.md#models-that-only-hold-conversations)):
+with no other model, the dialog says so and you write the messages yourself.
 
 ## Agent tools
 

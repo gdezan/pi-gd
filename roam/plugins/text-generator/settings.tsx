@@ -1,5 +1,6 @@
 // The text generator's Settings part: each control writes only its own field.
 import { Field, TextArea } from "@earendil-works/elanor-react";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
 	RowList,
@@ -7,15 +8,17 @@ import {
 	SwitchRow,
 	type ThingSettingsProps,
 	useAction,
+	useHeld,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { useState } from "react";
-import { INSTRUCTIONS_MAX, type Settings, type TextGeneratorKind } from "./contract.ts";
+import { useMemo, useState } from "react";
+import { ConversationOnlyProviders, INSTRUCTIONS_MAX, type Settings, type TextGeneratorKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./settings.module.css";
 
 export const SETTINGS_READ = ["settings"] as const;
+const PROVIDERS = ["providers"] as const;
 
 export function TextGeneratorSettings({
 	held,
@@ -25,7 +28,7 @@ export function TextGeneratorSettings({
 	const { settings } = held.data;
 	const edit = readOnly ? undefined : held.can.edit;
 	const action = useAction(held);
-	const offered = useSessionModels(workspace, "new");
+	const writers = useWriters(workspace);
 	const { t } = useMessages(messages);
 	const [draft, setDraft] = useState<string>();
 	const set = (change: Partial<Settings>) => action.overlap((ctx) => edit!.setFields(change, ctx));
@@ -39,7 +42,7 @@ export function TextGeneratorSettings({
 			<RowNote>{`${t("note")} ${t("automatic")}`}</RowNote>
 			<RowList>
 				<ModelPicker
-					models={offered.kind === "ready" ? offered.rows : undefined}
+					models={writers}
 					onChange={edit === undefined ? undefined : (model) => void set({ model })}
 					onNone={edit === undefined ? undefined : () => void set({ model: null })}
 					value={settings.model}
@@ -72,5 +75,18 @@ export function TextGeneratorSettings({
 			</Field.Root>
 			<ErrorLine text={action.error} />
 		</>
+	);
+}
+
+/** The models that may write: those a new session may use, less the ones that only hold conversations. */
+function useWriters(workspace: WorkspaceId | undefined) {
+	const offered = useSessionModels(workspace, "new");
+	const params = useMemo(() => (workspace === undefined ? undefined : { workspace }), [workspace]);
+	const hold = useHeld(ConversationOnlyProviders, params, PROVIDERS);
+	const rows = offered.kind === "ready" ? offered.rows : undefined;
+	const only = hold.kind === "ready" ? hold.held.data.providers : null;
+	return useMemo(
+		() => (only === null ? undefined : rows?.filter(({ provider }) => !only.includes(provider))),
+		[rows, only],
 	);
 }

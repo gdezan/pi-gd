@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Antigravity's models never write names, suggestions or commit words, as Google's terms require: the writer picker
+  leaves them out, and another model writes. A session on one gets its suggestions from that model.
 - On a phone with all plugins on, the suggested prompt shows again as grey text, and Regenerate session name is in
   the command menu.
 - `TextWriter`: other plugins can have the text generator write a text.

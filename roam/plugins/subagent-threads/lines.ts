@@ -223,6 +223,9 @@ const parked = (status: string) => status === "sleeping" || status === "waiting"
 /** The question of a parked call that asks a person, whichever plugin's tool it is. */
 function questionIn(live: Readonly<LiveState> | undefined, marks: ReadonlyMap<number, Mark>): string {
 	for (const slot of live?.tools ?? []) {
+		// A call that works on beside its question says so in its details.
+		const { asks } = (slot.details ?? {}) as { readonly asks?: unknown };
+		if (typeof asks === "string") return startOf(asks);
 		if (!parked(slot.status)) continue;
 		const args = argsOf(slot.callId, marks);
 		const first = Array.isArray(args.questions) ? (args.questions[0] as { readonly question?: unknown }) : args;

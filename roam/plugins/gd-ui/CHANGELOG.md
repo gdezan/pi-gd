@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Provider usage shows Antigravity's five-hour and weekly limits, read with `agy usage --json`.
 - On a phone a session has one bar, not a bar and a header, which gives the conversation 52 px more. The number at its end
   opens the list of views, where you show, close, keep and add them. The project is first in the name's menu. In the bar
   shared with Radius the name is in the bar too.

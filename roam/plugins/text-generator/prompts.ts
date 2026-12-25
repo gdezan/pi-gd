@@ -61,9 +61,14 @@ export function nameAsk(turns: readonly Turn[], instructions: string, previous?:
 	};
 }
 
-/** Sent to the session's own model after its answer. T3 Code's `PROMPT_SUGGESTION_INSTRUCTION`. */
+/** Sent after a session's answer, to the session's own model where it may be. T3 Code's `PROMPT_SUGGESTION_INSTRUCTION`. */
 export const SUGGESTION_INSTRUCTION =
 	"Predict the human user's next message in their own words, under 20 words. Never mimic automatic notifications. If there's no clear follow-up, reply with nothing. Output only the message. Do not use tools.";
+
+/** The same question for a writer that isn't the session's model, over the conversation's latest messages. */
+export function suggestionAsk(turns: readonly Turn[]): Ask {
+	return { system: SUGGESTION_INSTRUCTION, text: `<conversation>\n${transcript(turns)}\n</conversation>` };
+}
 
 function oneLine(text: string): string {
 	return text

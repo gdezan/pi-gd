@@ -70,6 +70,3 @@ export function nextOpen(choices: readonly Choice[], at: number): number | undef
 	}
 	return undefined;
 }
-
-/** Whether a card above a message box asks request `part` now, so the transcript's need not. */
-export const ShownInDock = plugin("gdezan.questions").pageSlot<boolean>("docked", { initial: false });

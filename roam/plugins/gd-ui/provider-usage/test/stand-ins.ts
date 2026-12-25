@@ -1,6 +1,9 @@
-// Stand-ins for the providers: logins living in Pi, and the answers of their usage addresses. The answers' shapes are
-// those T3 Code's readers decode; its Codex CLI has none here, as a test must not start the real one.
-import { join } from "node:path";
+// Stand-ins for the providers: logins living in Pi, the answers of their usage addresses, and an `agy` first on the
+// PATH. The answers' shapes are those T3 Code's readers decode and `agy usage --json` prints; the Codex CLI has none
+// here, as a test must not start the real one.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import type { Context, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
@@ -17,6 +20,7 @@ export const LOGINS = [
 	{ name: "Work key", type: "anthropic", method: "api_key", token: "claude-key" },
 	{ name: "OpenCode Go", type: "opencode-go", method: "api_key", token: "go-key" },
 	{ name: "Radius", type: "radius", method: "oauth", token: "radius-token" },
+	{ name: "Antigravity", type: "antigravity", method: "oauth", token: "agy-token" },
 ] as const;
 
 export async function signIn(
@@ -39,12 +43,31 @@ export async function signIn(
 	}, context);
 }
 
-export type Answers = { claude: { status: number; session: number }; asked: string[] };
+export type Answers = {
+	claude: { status: number; session: number };
+	asked: string[];
+	/** What `agy` does next: print its report, ask for a sign-in, or be gone from the PATH. */
+	agy(does: "answers" | "signedOut" | "missing"): void;
+};
 
 /** Answers the usage addresses until `restore`; every other request goes on. */
 export function answerUsage(): Answers & { restore: () => void } {
 	const real = globalThis.fetch;
-	const answers: Answers = { claude: { status: 200, session: 42 }, asked: [] };
+	const bin = mkdtempSync(join(tmpdir(), "pi-usage-agy-"));
+	const path = process.env.PATH;
+	const agy: Answers["agy"] = (does) => {
+		rmSync(join(bin, "agy"), { force: true });
+		// Without the real `agy` anywhere: `sh` and `cat` are all the stand-in needs.
+		process.env.PATH = [bin, "/usr/bin", "/bin"].join(delimiter);
+		if (does === "missing") return;
+		const script =
+			does === "signedOut"
+				? `echo "Error: please sign in" >&2; exit 1`
+				: `[ "$*" = "--log-file /dev/null usage --json" ] || exit 2\ncat <<'END'\n${JSON.stringify(AGY_USAGE())}\nEND`;
+		writeFileSync(join(bin, "agy"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+	};
+	agy("answers");
+	const answers: Answers = { claude: { status: 200, session: 42 }, asked: [], agy };
 	globalThis.fetch = async (input, init) => {
 		const url = new URL(input instanceof Request ? input.url : input);
 		const token = new Headers(init?.headers).get("authorization");
@@ -63,6 +86,8 @@ export function answerUsage(): Answers & { restore: () => void } {
 	return Object.assign(answers, {
 		restore: () => {
 			globalThis.fetch = real;
+			process.env.PATH = path;
+			rmSync(bin, { recursive: true, force: true });
 		},
 	});
 }
@@ -80,6 +105,36 @@ const claudeUsage = (session: number) => ({
 	],
 	extra_usage: { is_enabled: false, monthly_limit: null, used_credits: null, utilization: null },
 });
+/** `agy usage --json` as agy 1.6.4 prints it, in the order it lists the windows. */
+const AGY_USAGE = () => {
+	const bucket = (id: string, window: string, remaining: number, resets?: number) => ({
+		id,
+		window,
+		remaining_fraction: remaining,
+		...(resets === undefined ? {} : { reset_time: within(resets) }),
+	});
+	return {
+		status: "SUCCESS",
+		command: {
+			name: "usage",
+			data: {
+				groups: [
+					{
+						name: "Gemini Models",
+						buckets: [
+							bucket("gemini-weekly", "weekly", 0.97, 2.1 * DAY),
+							bucket("gemini-5h", "5h", 0.95, 4.6 * HOUR),
+						],
+					},
+					{
+						name: "Claude and GPT models",
+						buckets: [bucket("3p-weekly", "weekly", 0.24, 1.8 * DAY), bucket("3p-5h", "5h", 1)],
+					},
+				],
+			},
+		},
+	};
+};
 const CLAUDE_CREDITS = () => ({
 	cedar_ember: {
 		eligible: true,

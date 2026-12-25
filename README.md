@@ -145,6 +145,7 @@ them.
 | [`commits`](roam/plugins/commits/README.md)                   | Commit, push and open a pull request, as one commit or split, in the text generator's words        |
 | [`subagent-threads`](roam/plugins/subagent-threads/README.md) | Each subagent where it started and ended, reviews with badges, and a pill above the message box    |
 | [`orchestrate`](roam/plugins/orchestrate/README.md)           | A mode in which the agent briefs subagents by role, each role on a model you choose                |
+| [`antigravity`](roam/plugins/antigravity/README.md)           | Gemini through Google's own Antigravity CLI and your Google plan                                   |
 
 The plugins share one `package.json`, lockfile, TypeScript and Biome setup, all in `roam/`. Every
 folder in `roam/plugins/` with a `plugin.json` is a plugin, so a new one needs no setup of its own.

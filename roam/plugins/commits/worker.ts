@@ -30,7 +30,7 @@ import {
 	thingHarness,
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { TextWriter } from "../text-generator/contract.worker.ts";
+import { noWriter, TextWriter } from "../text-generator/contract.worker.ts";
 import {
 	type Asked,
 	type ChangedFile,
@@ -188,6 +188,7 @@ export default defineFacet((host, facet) => {
 				return found;
 			} catch (error) {
 				asked.abortSignal?.throwIfAborted();
+				if (noWriter(error)) throw error;
 				report(`asking for a ${request}`, error);
 				throw invalid("args", `commits: the text generator gave no ${request}`, {
 					message: messages.message("noText"),

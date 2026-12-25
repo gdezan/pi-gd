@@ -11,13 +11,13 @@ import {
 	useCommand,
 	useHeld,
 	usePageSlot,
+	useRegistry,
 	useRequest,
 } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { QuestionRequest } from "./contract.ts";
+import { DockedRequests, ShownInDock } from "./contract.web.ts";
 import { type Docked, DockedContext } from "./docked.ts";
-import { ShownInDock } from "./draft.ts";
 import { messages } from "./messages.ts";
 import { questionsPlugin } from "./plugin.ts";
 import styles from "./questions.module.css";
@@ -68,6 +68,7 @@ function InConversation(props: {
 							conversation={conversation}
 							focus={focus}
 							key={request}
+							place={place}
 							request={request}
 							session={session}
 						/>,
@@ -82,7 +83,12 @@ function Asking({
 	session,
 	conversation,
 	focus,
-}: Pick<Docked, "session" | "conversation"> & { readonly request: RequestId; readonly focus: () => void }) {
+	place,
+}: Pick<Docked, "session" | "conversation"> & {
+	readonly request: RequestId;
+	readonly focus: () => void;
+	readonly place: HTMLElement;
+}) {
 	const state = useRequest(request);
 	const [, setDocked] = usePageSlot(ShownInDock, request);
 	useLayoutEffect(() => {
@@ -96,16 +102,18 @@ function Asking({
 		() => ({ session, conversation, reveal, leave: () => latest.current() }),
 		[session, conversation],
 	);
-	useCommand(AnswerQuestion, () => reveal.current?.());
+	// Another plugin's card has no `reveal`.
+	useCommand(AnswerQuestion, () => (reveal.current ?? (() => place.querySelector("button")?.focus()))());
 	return <DockedContext value={docked}>{state.renderForm()}</DockedContext>;
 }
 
-/** The oldest question open in `conversation` that the person may answer. */
+/** The oldest question open (or other request that stands here) in `conversation` that the person may answer. */
 function useWaiting(session: SessionId, conversation: ConversationKey): RequestId | undefined {
 	const hold = useHeld(RequestInbox, {}, ["revision"]);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const revision = held?.data.revision;
 	const { overlap } = useAction(held);
+	const docked = useRegistry(DockedRequests);
 	const [waiting, setWaiting] = useState<RequestId>();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `revision` says the Inbox changed, so it is read again.
 	useEffect(() => {
@@ -115,13 +123,13 @@ function useWaiting(session: SessionId, conversation: ConversationKey): RequestI
 			if (!current || page.kind !== "done") return;
 			const here = page.value.rows.filter(
 				({ type, conversation: asking }) =>
-					type === QuestionRequest.name && asking?.session === session && asking.key === conversation,
+					docked?.has(type) === true && asking?.session === session && asking.key === conversation,
 			);
 			setWaiting(here.at(-1)?.request);
 		});
 		return () => {
 			current = false;
 		};
-	}, [held?.plain, revision, session, conversation, overlap]);
+	}, [held?.plain, revision, session, conversation, overlap, docked]);
 	return waiting;
 }

@@ -6,7 +6,7 @@ import { checkValue } from "@earendil-works/pi-roam/v1";
 import { type RequestFormProps, useMessages, usePageSlot, useRequest } from "@earendil-works/pi-roam/v1/web";
 import type { ReactNode } from "react";
 import { Answered, type Asked } from "./contract.ts";
-import { ShownInDock } from "./draft.ts";
+import { ShownInDock } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import styles from "./questions.module.css";
 

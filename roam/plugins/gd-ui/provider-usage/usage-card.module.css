@@ -3,17 +3,34 @@
 	--fill: light-dark(oklch(45% 0 0), oklch(76% 0 0));
 	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	display: grid;
-	gap: 12px;
+	/* One width for every row's label, as long as the longest: the bars line up. */
+	grid-template-columns: minmax(58px, max-content) 1fr calc(34 * var(--gd-u)) calc(54 * var(--gd-u));
+	gap: 12px 10px;
 	inline-size: min(316px, calc(100vw - 48px));
 	color: var(--semantic-color-text-primary);
 	font: 400 calc(12 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	font-variant-numeric: tabular-nums;
 }
 
+.card > * {
+	grid-column: 1 / -1;
+}
+
+.card > section {
+	display: grid;
+	grid-template-columns: subgrid;
+	row-gap: 0;
+}
+
+.card > section > * {
+	grid-column: 1 / -1;
+}
+
 .head {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	column-gap: 8px;
 	margin-block-end: 3px;
 	font-size: calc(13 * var(--gd-u));
 }
@@ -25,24 +42,27 @@
 	white-space: nowrap;
 }
 
+/* The plan or a short note stands beside the name; a long note wraps under it, indented as the other notes are. */
 .head > span:last-child {
-	flex: none;
 	margin-inline-start: auto;
+	padding-inline-start: 24px;
 	color: var(--quiet);
 	font-size: calc(12 * var(--gd-u));
+	line-height: calc(17 * var(--gd-u));
 }
 
 .row {
 	display: grid;
-	grid-template-columns: 58px 1fr 34px 54px;
+	grid-template-columns: subgrid;
 	align-items: center;
-	gap: 10px;
 	min-block-size: 24px;
 	padding-inline-start: 24px;
 }
 
 .row > :first-child {
 	overflow: hidden;
+	/* A very long name is cut rather than squeezing the bar away. */
+	max-inline-size: 96px;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }

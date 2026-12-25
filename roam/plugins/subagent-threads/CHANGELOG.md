@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- A subagent whose tool waits for a person while it works on, as Antigravity's do, says that it asks.
 - Two entries for each subagent: where it started, and where its report came in, with what it came to.
 - Its type, such as Reviewer, stands in a column of its own beside the name.
 - A review shows its verdict and how many findings it has. Unfolded, each finding has a badge for its level, its reason and

@@ -53,10 +53,10 @@ for (const scheme of ["dark", "light"] as const)
 
 		await hover(BUTTON);
 		await browser.wait(shown(CARD));
-		await browser.wait(`document.querySelectorAll('${CARD} [data-provider-usage-limit]').length === 6`);
+		await browser.wait(`document.querySelectorAll('${CARD} [data-provider-usage-limit]').length === 10`);
 		assert.equal(
 			await browser.evaluate(`document.querySelectorAll('${CARD} [data-provider-usage-limit] u').length`),
-			6,
+			9,
 		);
 		await new Promise((resolve) => setTimeout(resolve, 400));
 		await shot(`2-card-${scheme}`);

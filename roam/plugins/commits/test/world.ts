@@ -28,6 +28,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Machine } from "@earendil-works/pi-roam/v1/environments";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -136,6 +137,8 @@ export type World = {
 	readonly pi: WorkspaceId;
 	/** A session at work in `folder`, its model answering `script`. */
 	session(folder: string, ...script: string[]): Promise<SessionId>;
+	/** A session at work in `folder` on `model`. */
+	sessionOn(folder: string, model: ModelChoice): Promise<SessionId>;
 	close(): Promise<void>;
 };
 
@@ -194,34 +197,35 @@ export async function over(server: TestServer, owner: PagePerson, drafts?: reado
 			await withTicks(thing, "edit")!.setFields({ model, names: false, suggestions: false }, ctx);
 		});
 	}
+	const sessionOn = async (folder: string, model: ModelChoice) => {
+		const machine = idOf(Machine, await asOwner((ctx) => first(Machine.name, ctx)))!;
+		return server.host.root(async (ctx) => {
+			const { workspace } = await makeWorkspace(
+				await ctx.get(Things, {}),
+				SessionWorkspace,
+				{
+					workspace: pi,
+					name: "Plants",
+					input: { model, location: { kind: "folder", location: { machine, folder: ids.folder(folder) } } },
+					by: { kind: "person", person: owner.person },
+				},
+				ctx,
+			);
+			return sessionOf(workspace);
+		}, context);
+	};
 	return {
 		server,
 		owner,
 		pi,
+		sessionOn,
 		session: async (folder, ...script) => {
 			const provider = await testModelProvider(
 				server,
 				{ workspace: pi, by: owner, script: script.length === 0 ? ["Done."] : script },
 				context,
 			);
-			const machine = idOf(Machine, await asOwner((ctx) => first(Machine.name, ctx)))!;
-			return server.host.root(async (ctx) => {
-				const { workspace } = await makeWorkspace(
-					await ctx.get(Things, {}),
-					SessionWorkspace,
-					{
-						workspace: pi,
-						name: "Plants",
-						input: {
-							model: { provider, model: ids.model("faux-1"), thinking: "off" },
-							location: { kind: "folder", location: { machine, folder: ids.folder(folder) } },
-						},
-						by: { kind: "person", person: owner.person },
-					},
-					ctx,
-				);
-				return sessionOf(workspace);
-			}, context);
+			return sessionOn(folder, { provider, model: ids.model("faux-1"), thinking: "off" });
 		},
 		close: () => server.close(context),
 	};

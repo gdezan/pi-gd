@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.antigravity",
+	"version": "0.1.0",
+	"title": "Antigravity",
+	"description": "Gemini in Pi through Google's own Antigravity CLI and your Google plan: it works with its own tools, asks you before commands and edits, and can use Pi's tools.",
+	"icon": "bolt",
+	"requires": ["pi.providers", "pi.harness", "pi.environments", "pi.sessions", "pi.transcript", "gdezan.questions"]
+}

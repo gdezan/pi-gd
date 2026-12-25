@@ -9,10 +9,12 @@
 		]
 	},
 	"exports": {
+		"./antigravity/contract": "./plugins/antigravity/contract.ts",
 		"./commits/contract": "./plugins/commits/contract.ts",
 		"./gd-ui/contract": "./plugins/gd-ui/contract.ts",
 		"./orchestrate/contract": "./plugins/orchestrate/contract.ts",
 		"./questions/contract": "./plugins/questions/contract.ts",
+		"./questions/contract.web": "./plugins/questions/contract.web.ts",
 		"./subagent-threads/contract": "./plugins/subagent-threads/contract.ts",
 		"./text-generator/contract": "./plugins/text-generator/contract.ts",
 		"./text-generator/contract.worker": "./plugins/text-generator/contract.worker.ts"

@@ -1,6 +1,7 @@
 // The text generator's settings (one thing in Pi) and what a session's worker makes: the next prompt it suggests,
 // and a new name for the session on request. Data only: every facet imports it.
 import {
+	arr,
 	bool,
 	editor,
 	int,
@@ -9,14 +10,17 @@ import {
 	obj,
 	opt,
 	participant,
+	Server,
 	Session,
 	SessionId,
 	type Static,
 	str,
 	union,
 	viewer,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { messages } from "./messages.ts";
 import { textGeneratorPlugin } from "./plugin.ts";
 
@@ -72,6 +76,18 @@ export const TextGeneratorKind = textGeneratorPlugin.thing("settings", {
 		},
 	},
 	seed: { name: "Text generator", input: {} },
+});
+
+/**
+ * The providers a new session in `workspace` may use whose models never write (`conversation-only.ts`), for the model
+ * picker; `null` until they are known.
+ */
+export const ConversationOnlyProviders = textGeneratorPlugin.remote("conversation-only", {
+	version: 1,
+	params: { workspace: WorkspaceId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { providers: union([arr(ProviderId), nul()]) },
 });
 
 /** A suggested next prompt: the conversation it is for and the answer it follows. */

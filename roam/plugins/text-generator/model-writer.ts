@@ -6,6 +6,7 @@
 // (`needs-model`): only the providers plugin holds the revision it asks for. Such a provider works through `Models`.
 import {
 	type Context,
+	type Ctx,
 	type Host,
 	type KindName,
 	type PiRoamPrincipal,
@@ -28,6 +29,9 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import type { InterfaceHeld } from "@earendil-works/pi-roam/v1/worker/harness";
 import type { ModelProviderRequests } from "@earendil-works/pi-roam/v1/worker/providers";
+import { NO_WRITER } from "./contract.worker.ts";
+import { conversationOnly, offeredConversationOnly } from "./conversation-only.ts";
+import { messages } from "./messages.ts";
 import { textGeneratorPlugin } from "./plugin.ts";
 import type { Ask } from "./prompts.ts";
 
@@ -49,7 +53,10 @@ export type WriterSource = {
 	readonly models: () => Models | undefined;
 };
 
-/** `ask` answered by `chosen`, or without one by the first model of `PREFERRED_MODELS` offered, else by `own`. */
+/**
+ * `ask` answered by `chosen`, or without one that may write (`conversation-only.ts`) by the first model of
+ * `PREFERRED_MODELS` offered, else by `own`.
+ */
 export async function write(
 	source: WriterSource,
 	ask: Ask,
@@ -57,22 +64,44 @@ export async function write(
 	own: ModelChoice | null,
 	context: Context,
 ): Promise<string> {
-	const choices = chosen !== null ? [chosen] : await automatic(source, own, context);
-	let refused: unknown = new PluginError(textGeneratorPlugin.id("no-model"), "text-generator: no model to write with");
+	const writes = async (choice: ModelChoice) => {
+		const inUse = source.models()?.getModel(choice.provider, choice.model);
+		if (inUse !== undefined) return !conversationOnly(inUse);
+		return source.host.root(
+			async (ctx) => !(await offeredConversationOnly(await sessionModels(source, ctx), choice, ctx)),
+			context,
+		);
+	};
+	const chosenWrites = chosen !== null && (await writes(chosen));
+	const choices = chosenWrites ? [chosen] : await automatic(source, own, context);
+	let passedOver = chosen !== null && !chosenWrites;
+	let refused: unknown;
 	for (const choice of choices) {
 		try {
+			if (!chosenWrites && !(await writes(choice))) {
+				passedOver = true;
+				continue;
+			}
 			return await writeWith(source, ask, choice, context);
 		} catch (error) {
 			if (!(error instanceof PluginError) || error.code !== NEEDS_MODEL) throw error;
 			refused = error;
 		}
 	}
-	throw refused;
+	if (refused !== undefined) throw refused;
+	if (passedOver)
+		throw new PluginError(NO_WRITER, "text-generator: only models that hold conversations are left to write with", {
+			message: messages.message("noWriter"),
+		});
+	throw new PluginError(textGeneratorPlugin.id("no-model"), "text-generator: no model to write with");
 }
+
+const sessionModels = (source: WriterSource, ctx: Ctx<PiRoamPrincipal>) =>
+	ctx.get(SessionModels, { workspace: source.session, agents: "own" });
 
 async function automatic(source: WriterSource, own: ModelChoice | null, context: Context): Promise<ModelChoice[]> {
 	const rows = await source.host.root(async (ctx) => {
-		const models = await ctx.get(SessionModels, { workspace: source.session, agents: "own" });
+		const models = await sessionModels(source, ctx);
 		await until(models.complete, (complete) => complete, ctx);
 		return withTicks(models, "worker")!.list({}, ctx);
 	}, context);
@@ -106,7 +135,7 @@ async function writeWith(source: WriterSource, ask: Ask, choice: ModelChoice, co
 			`text-generator: ${choice.model} is not offered here`,
 		);
 	const definition = await source.host.root(async (ctx) => {
-		const models = await ctx.get(SessionModels, { workspace: source.session, agents: "own" });
+		const models = await sessionModels(source, ctx);
 		return withTicks(models, "worker")!.definition({ provider: choice.provider, model: choice.model }, ctx);
 	}, context);
 	// The providers plugin answers pi-ai's definition of a chat model its rows offer (`unknown` in its schema).

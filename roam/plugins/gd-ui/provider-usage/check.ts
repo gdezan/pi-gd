@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import type { thingAs } from "@earendil-works/pi-roam/v1/server";
+import { AGY_MS, readAntigravity } from "./antigravity-cli.ts";
 import { readCodex } from "./codex-cli.ts";
 import type { Account } from "./contract.ts";
 import { NoReading, type Reading, readAnthropic, readOpenCodeGo } from "./readers.ts";
@@ -27,6 +28,8 @@ const READ_MS = 15_000;
 type Reader = {
 	/** Whether only a subscription has limits; an API key is billed by use. */
 	readonly subscription: boolean;
+	/** The reading's time limit, where it isn't `READ_MS`. */
+	readonly ms?: number;
 	read(key: () => Promise<string>, signal: AbortSignal): Promise<Reading>;
 };
 
@@ -35,6 +38,8 @@ const READERS: Readonly<Record<string, Reader>> = {
 	anthropic: { subscription: true, read: async (key, signal) => readAnthropic(await key(), signal) },
 	openai: codex,
 	"openai-codex": codex,
+	// `agy` owns its login, whatever the provider's own sign-in says.
+	antigravity: { subscription: false, ms: AGY_MS, read: (_key, signal) => readAntigravity(signal) },
 	"opencode-go": { subscription: false, read: async (key, signal) => readOpenCodeGo(await key(), signal) },
 };
 
@@ -89,7 +94,7 @@ async function readProvider(
 		if (auth.apiKey === undefined) throw new NoReading("Pi could not use its sign-in");
 		return auth.apiKey;
 	};
-	const timeout = AbortSignal.timeout(READ_MS);
+	const timeout = AbortSignal.timeout(reader.ms ?? READ_MS);
 	const signal = root.abortSignal === undefined ? timeout : AbortSignal.any([root.abortSignal, timeout]);
 	return reader.read(key, signal);
 }

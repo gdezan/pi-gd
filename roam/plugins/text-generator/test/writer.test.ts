@@ -21,6 +21,7 @@ import {
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -34,6 +35,7 @@ import {
 	owner as theOwner,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { dropAgy, fakeAgy, makeAntigravity, TEST_ANTIGRAVITY } from "../../../test/fake-agy/agy.ts";
 import { DEFAULT_SETTINGS, SessionText, type Settings, type SettingsChange, TextGeneratorKind } from "../contract.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -44,14 +46,19 @@ let t: TestServer;
 let owner: PagePerson;
 let pi: WorkspaceId;
 beforeEach(async () => {
-	t = await testServer({ plugins: [PLUGIN, TEST_MODEL_PROVIDER] }, context);
+	await fakeAgy();
+	t = await testServer({ plugins: [PLUGIN, TEST_MODEL_PROVIDER, ...TEST_ANTIGRAVITY] }, context);
 	owner = await theOwner(t, context);
 	pi = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 });
-afterEach(() => t?.close(context));
+afterEach(async () => {
+	await t?.close(context);
+	await dropAgy();
+});
 
 const asOwner = async <T>(run: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> =>
 	(await t.client(owner, context)).root(run, context);
+const antigravity = () => makeAntigravity(t, pi, owner, context);
 
 /** A new session as the start screen makes one: its first message names it. */
 async function newSession(...script: string[]): Promise<SessionId> {
@@ -60,7 +67,10 @@ async function newSession(...script: string[]): Promise<SessionId> {
 		{ workspace: pi, by: owner, script: script.length === 0 ? [WRITTEN] : script },
 		context,
 	);
-	const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+	return sessionWith({ provider, model: ids.model("faux-1"), thinking: "off" });
+}
+
+async function sessionWith(model: ModelChoice): Promise<SessionId> {
 	return t.host.root(async (ctx) => {
 		const { workspace } = await makeWorkspace(
 			await ctx.get(Things, {}),
@@ -269,4 +279,41 @@ it("lets an agent name a session and read its suggestion, only with a role there
 		}),
 	);
 	assert.deepEqual(allowed.slice(0, 2), [{ text: "Run the tests" }, { name: "Other model" }]);
+});
+
+it("writes for an Antigravity session with the chosen model alone, never with Antigravity's", async () => {
+	const provider = await testModelProvider(t, { workspace: pi, by: owner, script: [WRITTEN] }, context);
+	await change({ model: { provider, model: ids.model("faux-1"), thinking: "off" } });
+	const session = await sessionWith(await antigravity());
+	await say(session, FIRST);
+	await nameBecomes(session, WRITTEN);
+	// Asked again with the answer, as a suggestion of the session's own model is, it would say something else.
+	assert.equal((await suggested(session))?.text, WRITTEN);
+});
+
+it("passes over a chosen model that only holds conversations", async () => {
+	await change({ model: await antigravity() });
+	const session = await newSession(WRITTEN);
+	await say(session, FIRST);
+	await nameBecomes(session, WRITTEN);
+});
+
+it("writes nothing where only Antigravity is left, and says why", async () => {
+	const session = await sessionWith(await antigravity());
+	await say(session, FIRST);
+	await asOwner(async (ctx) => {
+		const made = withTicks(await ctx.get(SessionText, { session }), "send", "configure")!;
+		await assert.rejects(made.regenerateName({}, ctx), /only models that hold conversations/);
+		await new Promise((resolve) => setTimeout(resolve, 1_500));
+		assert.equal(made.suggestion.value, null);
+		assert.equal((await ctx.get(Workspace, { workspace: session })).info.value.name, FIRST);
+	});
+});
+
+it("refuses an agent that chooses Antigravity's model as the writer", async () => {
+	const choice = JSON.stringify(await antigravity());
+	const refusal = await byAgent<string>(
+		`return await generator.configure({ model: ${choice} }).then(() => "", String);`,
+	);
+	assert.match(refusal, /only holds conversations/);
 });

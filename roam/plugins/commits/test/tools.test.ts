@@ -1,7 +1,21 @@
 // The agents' tools, called from a script by a session's own agent, in the repository it works in.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
-import { byAgent, type Folder, newFolder, type World, world } from "./world.ts";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { owner, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { dropAgy, fakeAgy, makeAntigravity, TEST_ANTIGRAVITY } from "../../../test/fake-agy/agy.ts";
+import {
+	byAgent,
+	COMMITS,
+	changesNow,
+	type Folder,
+	GENERATOR,
+	newFolder,
+	onPage,
+	over,
+	type World,
+	world,
+} from "./world.ts";
 
 const DRAFT = JSON.stringify({
 	one: { title: "Care for the plants", body: "" },
@@ -27,6 +41,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
 	await w?.close();
+	await dropAgy();
 	folder.remove();
 });
 
@@ -67,4 +82,16 @@ it("lets an agent read, draft, commit in parts and change the settings, as a per
 	assert.deepEqual([(made as { state: string }).state, (made as { by: string }).by], ["done", "agent"]);
 	assert.equal(folder.git("log", "--reverse", "--format=%s"), "Start\nWater the plants\nNote the days\n");
 	assert.equal(folder.git("show", "HEAD~1:care.txt"), lines({ 3: "water" }));
+});
+
+it("says why nothing drafts a commit where only Antigravity's model is left", async () => {
+	await fakeAgy();
+	const server = await testServer({ plugins: [COMMITS, GENERATOR, ...TEST_ANTIGRAVITY] }, context);
+	const person = await owner(server, context);
+	w = await over(server, person);
+	const session = await w.sessionOn(folder.path, await makeAntigravity(server, w.pi, person, context));
+	const { snapshot } = await changesNow(w, session);
+	await onPage(w, session, async (commits, ctx) => {
+		await assert.rejects(commits.draft({ snapshot }, ctx), /only models that hold conversations/);
+	});
 });

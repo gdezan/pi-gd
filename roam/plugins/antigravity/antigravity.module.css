@@ -1,0 +1,133 @@
+/* The approval stands in the questions card's panel; its colors are gd-ui's, or Elanor's without it. */
+.approval,
+.patch,
+.output {
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--line: var(--gd-line, var(--semantic-color-border-secondary));
+	--well: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--code: calc(12 * var(--gd-u, 1px)) / calc(18 * var(--gd-u, 1px)) var(--semantic-font-family-code, monospace);
+}
+
+.approval {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-primary);
+	font: 400 calc(13 * var(--gd-u, 1px)) / calc(20 * var(--gd-u, 1px)) var(--semantic-font-family-ui);
+}
+
+.question {
+	margin: 0;
+	padding: 4px 6px 0;
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.note {
+	margin: 0;
+	padding-inline: 6px;
+	color: var(--quiet);
+	font: 400 calc(12 * var(--gd-u, 1px)) / calc(16 * var(--gd-u, 1px)) var(--semantic-font-family-ui);
+}
+
+.failed {
+	margin: 0;
+	padding-inline: 6px;
+	color: var(--semantic-color-text-negative);
+}
+
+.command,
+.patch pre,
+.output {
+	margin: 0;
+	overflow: auto;
+	max-block-size: min(40svh, 24rem);
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--well);
+	font: 400 var(--code);
+	tab-size: 2;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.command,
+.output {
+	padding: 8px 10px;
+}
+
+.patch {
+	min-inline-size: 0;
+	margin: 0;
+}
+
+.changes {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	overflow: auto;
+	max-block-size: min(40svh, 24rem);
+}
+
+.changes pre {
+	flex: none;
+	max-block-size: none;
+}
+
+.patch figcaption {
+	padding: 0 6px 4px;
+	color: var(--quiet);
+	font: 400 var(--code);
+	overflow-wrap: anywhere;
+}
+
+.patch pre {
+	padding-block: 6px;
+}
+
+.patch span {
+	display: block;
+	min-block-size: 1lh;
+	padding-inline: 10px;
+}
+
+.patch [data-line="added"] {
+	background: var(--semantic-color-background-fill-secondary-positive);
+	color: var(--semantic-color-text-on-secondary-fill-positive);
+}
+
+.patch [data-line="removed"] {
+	background: var(--semantic-color-background-fill-secondary-negative);
+	color: var(--semantic-color-text-on-secondary-fill-negative);
+}
+
+.patch [data-line="place"] {
+	color: var(--quiet);
+}
+
+.refuse {
+	color: var(--quiet);
+}
+
+.acts {
+	display: flex;
+	justify-content: flex-end;
+	gap: 6px;
+	padding-block-start: 2px;
+}
+
+.approval .acts > button {
+	min-block-size: max(28px, calc(28 * var(--gd-u, 1px)));
+	padding: 0 12px;
+	border-radius: 7px;
+	font: 500 calc(13 * var(--gd-u, 1px)) / calc(20 * var(--gd-u, 1px)) var(--semantic-font-family-ui);
+}
+
+@media (pointer: coarse) {
+	.approval {
+		font-size: calc(15 * var(--gd-u, 1px));
+	}
+}

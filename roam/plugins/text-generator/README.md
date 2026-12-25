@@ -11,11 +11,23 @@ Background writing in Pi Roam:
   after it, so the provider's prompt cache serves the whole conversation. Its cost counts in the session. It is kept with
   the conversation, so it is still there after the session's worker stopped. There is none when the last message was
   from a subagent, another session's agent or a plugin.
+  A session on an Antigravity model is the exception: the writer predicts from the latest messages instead, and without a
+  writer there is no suggestion.
 - **Regenerate session name**: in the command menu and in a session's menu in the sidebar, names the session again from the whole conversation. This one does
   replace a typed name.
 
 Other plugins can have it write too: `contract.worker.ts` has `TextWriter`, for a plugin's code on a session's worker.
 [`commits`](../commits/README.md) uses it.
+
+## Models that only hold conversations
+
+Google's terms allow `agy` as an agent you talk to, not as a backend for background requests. So a model with the API
+`antigravity-acp` never writes a name, a suggestion, a commit or a pull request (`conversation-only.ts`):
+
+- The settings don't list it, and `configure` refuses it.
+- Where it is the chosen model or the session's own, the next one in the normal order writes.
+- Where no other is left, Regenerate session name and Commits say so, automatic naming logs the same, and there is no
+  suggestion.
 
 ## Settings
 

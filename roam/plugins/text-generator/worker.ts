@@ -1,6 +1,6 @@
-// The text generator on a session's worker: it names a new session after its first message, and asks the session's
-// model for the next prompt after each answer of the main conversation. Neither ever holds up a run: each works beside
-// it.
+// The text generator on a session's worker: it names a new session after its first message, and asks for the next
+// prompt after each answer of the main conversation, the session's model where it may (`conversation-only.ts`), else the
+// writer. Neither ever holds up a run: each works beside it.
 //
 // Pi Roam names a session with its first message's words at once. This waits for that name and replaces it only while
 // it still stands, so a name someone chose stays.
@@ -15,7 +15,7 @@ import {
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { conversationId, conversationKey, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
+import { type ConversationKey, conversationId, conversationKey, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import {
 	type AssistantMessage,
@@ -44,17 +44,18 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
 import { DEFAULT_SETTINGS, SessionText, type Suggestion, TextGeneratorKind } from "./contract.ts";
-import { TextWriter } from "./contract.worker.ts";
+import { noWriter, TextWriter } from "./contract.worker.ts";
+import { conversationOnly } from "./conversation-only.ts";
 import { messages } from "./messages.ts";
 import { textOf, write } from "./model-writer.ts";
 import { textGeneratorPlugin } from "./plugin.ts";
 import { type Answered, logOutcome, predict, StoredSuggestion, spent } from "./predict.ts";
-import { type Ask, nameAsk, nameIn, saidOf, suggestionIn, type Turn, turnOf } from "./prompts.ts";
+import { type Ask, nameAsk, nameIn, saidOf, suggestionAsk, suggestionIn, type Turn, turnOf } from "./prompts.ts";
 import { AnyWriter, Calls, SuggestionNow } from "./registries.ts";
 import { textGeneratorTools } from "./tools.ts";
 
 const WRITE_MS = 45_000;
-/** A suggestion reads the whole conversation with the session's own model and thinking level. */
+/** A suggestion may read the whole conversation with the session's own model and thinking level. */
 const SUGGEST_MS = 120_000;
 /** How many entries one read takes, and how many reads look for messages: a long run is hundreds of tool rounds. */
 const PAGE = 200;
@@ -179,6 +180,23 @@ export default defineFacet((host, facet) => {
 			const from = inputAuthor(newest.find((each) => inputAuthor(each) !== undefined))?.kind;
 			// A webhook's news, a subagent's report or another session's message: nobody is typing here.
 			if (from !== "person") return none(entry, `the last message's sender is "${from}", not a person`);
+			const own = run.models.getModel(run.model.provider, run.model.modelId);
+			const made =
+				own !== undefined && conversationOnly(own)
+					? await writerSuggests(context)
+					: await ownSuggests(main, run, context);
+			if (made === undefined) return none(entry, "no model may write one");
+			const { found, cost } = made;
+			context.abortSignal?.throwIfAborted();
+			if ("none" in found) return none(entry, `${found.none} (${cost})`);
+			await commit(async (tx) => {
+				(await tx.doc(StoredSuggestion, conversationId(main))).last = { answer: entry, text: found.text };
+			});
+			context.abortSignal?.throwIfAborted();
+			suggestion.set({ conversation: main, answer: entry, text: found.text });
+			logOutcome(session, entry, `suggestion shown (${cost})`);
+		};
+		const ownSuggests = async (main: ConversationKey, run: Answered, context: Context) => {
 			const began = performance.now();
 			let reply: AssistantMessage;
 			busy.set(busy.value + 1);
@@ -191,15 +209,19 @@ export default defineFacet((host, facet) => {
 			await commit((tx) => recordUsage(tx, conversationId(main), "models", `${provider}/${model}`, usage));
 			const found =
 				reply.stopReason === "toolUse" ? { none: "the model asked for a tool" } : suggestionIn(textOf(reply));
-			context.abortSignal?.throwIfAborted();
-			const cost = spent(reply, performance.now() - began);
-			if ("none" in found) return none(entry, `${found.none} (${cost})`);
-			await commit(async (tx) => {
-				(await tx.doc(StoredSuggestion, conversationId(main))).last = { answer: entry, text: found.text };
-			});
-			context.abortSignal?.throwIfAborted();
-			suggestion.set({ conversation: main, answer: entry, text: found.text });
-			logOutcome(session, entry, `suggestion shown (${cost})`);
+			return { found, cost: spent(reply, performance.now() - began) };
+		};
+		/** For a session whose model only holds conversations: the writer, over the latest messages. */
+		const writerSuggests = async (context: Context) => {
+			const turns = turnsOf(await entries("descending", 8, context)).slice(-8);
+			const began = performance.now();
+			try {
+				const found = suggestionIn(await ask(suggestionAsk(turns), context));
+				return { found, cost: `the writer, ${((performance.now() - began) / 1000).toFixed(1)} s` };
+			} catch (error) {
+				if (!noWriter(error)) throw error;
+				return undefined;
+			}
 		};
 		/** Shows the stored suggestion again while its answer is still the conversation's newest entry. */
 		const restore = async () => {
@@ -264,6 +286,7 @@ export default defineFacet((host, facet) => {
 				try {
 					name = nameIn(await ask(nameAsk(read, generator().nameInstructions, info.value.name), bounded));
 				} catch (error) {
+					if (noWriter(error)) throw error;
 					reportError("text-generator: regenerating a session's name", error, BACKGROUND_CONTEXT);
 					name = "";
 				}

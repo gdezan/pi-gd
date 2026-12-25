@@ -2,12 +2,15 @@ import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { command, HowToVoteIcon, requestForm } from "@earendil-works/pi-roam/v1/web";
 import { type CardArgs, composerPart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import { ASK_TOOL, QuestionRequest } from "./contract.ts";
+import { DockedRequests } from "./contract.web.ts";
 import { AnswerQuestion, QuestionDock } from "./dock.tsx";
 import { messages } from "./messages.ts";
 import { questionsPlugin } from "./plugin.ts";
 import { QuestionForm } from "./question-form.tsx";
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
+	host.serve(DockedRequests, { compose: (table) => new Set(table.map(({ value }) => value)) });
+	self.contribute(DockedRequests, QuestionRequest.name);
 	requestForm(self, QuestionRequest, QuestionForm, {
 		icon: HowToVoteIcon,
 		title: messages.message("requestTitle"),

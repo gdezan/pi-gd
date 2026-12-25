@@ -27,7 +27,7 @@
 	font: inherit;
 }
 
-.dock > .card {
+.dock > * {
 	max-block-size: min(60svh, 40rem);
 	padding: 6px;
 	border: 1px solid var(--line);
@@ -38,7 +38,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	.dock > .card {
+	.dock > * {
 		animation: rise 220ms cubic-bezier(0.23, 1, 0.32, 1);
 	}
 

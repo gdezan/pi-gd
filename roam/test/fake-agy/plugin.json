@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "zz.test-antigravity",
+	"version": "0.1.0",
+	"title": "Test Antigravity",
+	"description": "For Antigravity's tests: a slow Pi tool, slow records, and what every model is given."
+}
