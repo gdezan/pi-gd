@@ -1,13 +1,6 @@
 import { IconButton, Tabs } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import {
-	CloseIcon,
-	ContextMenu,
-	useMessages,
-	useNarrowViewport,
-	usePopup,
-	useRegistry,
-} from "@earendil-works/pi-roam/v1/web";
+import { CloseIcon, ContextMenu, useMessages, usePopup, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import {
 	type PaneId,
 	PaneTab,
@@ -92,24 +85,21 @@ export function HeaderParts({ session }: { readonly session: SessionId }) {
 	);
 }
 
-export function Head({
+function Head({
 	tabs,
 	insertBefore,
 	end,
 	actions,
 	title,
 	facts,
-	listed = tabs,
 }: Omit<PaneTabBarProps, "band" | "focused"> & {
 	readonly title?: ReactNode;
 	readonly facts?: ReactNode;
-	/** The tabs of the menu, where the strip leaves some out. */
-	readonly listed?: readonly PaneTabModel[];
 }) {
 	const { t } = useMessages(messages);
 	const strip = useRef<HTMLDivElement>(null);
 	const addView = useShows("addView");
-	const active = listed.find((tab) => tab.active);
+	const active = tabs.find((tab) => tab.active);
 	const insert = <span className={styles.insert} data-pane-insert="" />;
 	return (
 		<>
@@ -147,7 +137,7 @@ export function Head({
 							actions.show(pane);
 						}}
 						shown={active.pane}
-						tabs={listed}
+						tabs={tabs}
 					/>
 				)}
 			</div>
@@ -159,8 +149,6 @@ export function Head({
 export function ViewTab({ tab, index, tabs, actions }: PaneTabProps) {
 	const { t } = useMessages(messages);
 	const popup = usePopup();
-	// A phone's bar names the session over its views.
-	const narrow = useNarrowViewport();
 	const { pane, icon: Icon } = tab;
 	return (
 		<ContextMenu.Root popup={popup}>
@@ -191,7 +179,7 @@ export function ViewTab({ tab, index, tabs, actions }: PaneTabProps) {
 							<Icon />
 						</span>
 					)}
-					{pane === CHAT && !narrow ? (
+					{pane === CHAT ? (
 						<ChatTitle fallback={tab.title} />
 					) : (
 						<span className={styles.title} data-pane-title="">

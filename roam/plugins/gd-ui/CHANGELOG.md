@@ -2,10 +2,13 @@
 
 ## [Unreleased]
 
+- On a phone a session has one bar, not a bar and a header, which gives the conversation 52 px more. The number at its end
+  opens the list of views, where you show, close, keep and add them. The project is first in the name's menu. In the bar
+  shared with Radius the name is in the bar too.
 - Text size: Settings sets the size of the interface, the conversation and code, each for a computer and for a phone,
   with a preview. Agents read and set them with `config` and `configure`. The defaults are the look as it was.
-- gd-ui has a phone form: the session list, its ⋯ with Snooze and an Archive you can undo, a header with the views,
-  Changes and other plugins' buttons, the session's name with its menu in the bar, how many other sessions need you,
+- gd-ui has a phone form: the session list, its ⋯ with Snooze and an Archive you can undo, a bar with the session's name
+  and its menu, Changes, other plugins' buttons, the open views and how many other sessions need you,
   one message box and the command menu. Settings says where a piece differs there.
 - On a phone, gd-ui and one more button fit beside Send. The offline notice with **Continue on** shows there, and also
   where the sidebar has no session list.

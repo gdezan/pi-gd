@@ -64,10 +64,12 @@ Examples to match: the command menu (`command-menu.module.css`), the Commit dial
 Below 48rem, Pi Roam's phone width:
 
 - **Surfaces:** the bar and the drawer are ground, and one sheet with 14 px top corners fills the rest.
+- **The bar:** one line, 44 px high, that holds everything over a session. The name takes the room the rest leaves, so a new
+  part must be an icon, and the bar has room for about one more.
 - **Rows:** 40 px high, a session's two lines 57 px. Names are 15 px, facts 13 px.
 - **Controls:** 34 to 40 px, and never under 24 px. What a pointer reveals stays in sight, or goes in a row's ⋯.
 - **Fields:** text of 16 px or more, as a phone zooms in on less. On iOS gd-ui holds that at every chosen size.
-- **A header's button:** gd-ui puts `data-gd-brief` around the buttons beside a session's tabs. A button there shows its icon
+- **A header's button:** gd-ui puts `data-gd-brief` around other plugins' buttons in the bar. A button there shows its icon
   alone and keeps its words for screen readers, unless it acts at once: Commits' Push stays named.
 
 ## affectUI as a reference

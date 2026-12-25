@@ -259,7 +259,7 @@ it(
 	},
 );
 
-it("says Push beside a phone's tabs, where Commit is an icon", { skip: BROWSER_SKIP }, async () => {
+it("says Push in a phone's bar, where Commit is an icon", { skip: BROWSER_SKIP }, async () => {
 	await opened(["I'd rather not."], "dark", { ...PHONE, width: 320 });
 	const { browser } = page;
 	const button = '[data-gd-phone-head] [data-commits-button=""]';
@@ -269,9 +269,9 @@ it("says Push beside a phone's tabs, where Commit is an icon", { skip: BROWSER_S
 			return { width: button.getBoundingClientRect().width, icon: button.querySelector("svg").innerHTML };
 		})()`);
 	await seen(button);
-	await tap(browser, "[data-coding-add]");
+	await tap(browser, "[data-gd-views]");
 	await tap(browser, '[data-coding-add-item="pi.files.pane"]');
-	await seen("[data-pane-tab][data-active] [data-pane-close]");
+	await seen("[data-gd-view-shown]");
 	const commit = await looks();
 	assert.equal(await text(button), "Commit…");
 	folder.git("add", ".");
@@ -290,8 +290,8 @@ it("says Push beside a phone's tabs, where Commit is an icon", { skip: BROWSER_S
 	assert.equal(new Set([commit.icon, pull.icon, push.icon]).size, 3);
 	await assertButtonsReached(browser, "[data-gd-phone-head]", [
 		"[data-commits-button]",
-		"[data-coding-add]",
-		"[data-pane-group-menu]",
+		"[data-gd-changes]",
+		"[data-gd-views]",
 	]);
 	await shot("11-push");
 	await tap(browser, button);

@@ -48,10 +48,17 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 
 - **Drawer**: the same list. A row's ⋯ holds everything for that session: Snooze or Wake first, then Pi Roam's own
   items, with an Archive you can undo. Undo shows in the drawer, or under the bar once it is closed.
-- **Bar**: how many other sessions need you, which opens the next one, and the session's name, which opens Rename, Share,
-  Settings and Archive. You are at the drawer's foot.
-- **Session header**: the project, the lines changed, what other plugins add, and +. With more views open it has their
-  tabs, and the lines changed stand for the Changes tab. A second press closes it.
+- **One bar** over a session, in place of a bar and a header:
+  - How many other sessions need you, which opens the next one.
+  - The session's name. Its menu starts with the project and branch, which open where the session works, then has Rename,
+    Share, Settings and Archive. With another view open, that view's name stands first: "Files · Buffer readings".
+  - The lines changed, which open the diff; a second press closes it.
+  - What other plugins add, such as Commit.
+  - The number of open views, with a dot for something new. It opens the list of views: show one, close one or all, or add
+    one. **Keep** holds on to a file that the next one you open would replace. Back also returns to the chat.
+  - Where the bar is narrow or its text large, the counts stand one over the other, then the name loses its arrow, and
+    at last an icon stands for the counts. The bar shared with Radius keeps its height, so text in it grows less.
+- **Your name** is at the drawer's foot.
 - **One sheet** under the bar in place of several, and **one message box**, whose text is large enough that a phone
   doesn't zoom in on it.
 - **Run on** stands in the message box, and its menu has rows for a finger. A long machine name is cut short, so that the
@@ -59,8 +66,7 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 - **Clones and folders**: a clone's notice over the message box, its row under the project in the drawer and its card.
   "Folders…" in a project's ⋯ and Add to another machine open as sheets from the bottom.
 
-In the bar shared with Radius, that bar's own menu keeps your profile and the Inbox, and the session's name is in its
-header.
+In the bar shared with Radius the same parts stand beside that bar's own menu, which keeps your profile and the Inbox.
 
 Where nothing hovers, as on a tablet or a phone on its side, a session's row shows Snooze or Wake, and Archive is in its
 ⋯.

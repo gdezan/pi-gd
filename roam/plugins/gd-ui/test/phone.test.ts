@@ -1,4 +1,4 @@
-// gd-ui on a phone, worked with a finger: every control its drawer and its head show does what it says.
+// gd-ui on a phone, worked with a finger: every control its drawer and its bar show does what it says.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
@@ -25,7 +25,10 @@ const PLUGINS = join(import.meta.dirname, "..", "..");
 const GD_UI = join(PLUGINS, "gd-ui");
 const COMMITS = [join(PLUGINS, "commits"), join(PLUGINS, "text-generator")];
 const DRAWER = "[data-coding-drawer]";
-const HEAD = "[data-gd-phone-head]";
+const BAR = "[data-title-bar]";
+const HEAD = `${BAR} [data-gd-phone-head]`;
+const NAME = `${HEAD} [data-gd-phone-title] button`;
+const VIEWS = `${HEAD} [data-gd-views]`;
 const SHEET = "[data-things-row-sheet]";
 const FIELD = "[data-composer-field]";
 /** Longer than any phone is wide. */
@@ -54,6 +57,13 @@ const gone = (selector: string) =>
 	page.browser.wait(
 		`![...document.querySelectorAll(${JSON.stringify(selector)})].some((each) => each.checkVisibility())`,
 	);
+const shown = (view: string) => there(`[data-coding-strip-body="${view}"]`);
+/** Opens the list of views and presses `words` there. */
+async function view(words: string): Promise<void> {
+	await press(VIEWS);
+	await choose(words);
+	await gone(SHEET);
+}
 const titled = (name: string) => says("[data-gd-phone-title]", name);
 const row = (name: string) => `${DRAWER} [data-gd-sessions] [data-gd-session="${opens.sessions[name]}"]`;
 const at = (name: string) => `/w/${opens.pi}/${opens.shop}/${opens.sessions[name]}?app=pi.coding.app`;
@@ -108,6 +118,31 @@ async function assertFingers(scope: string): Promise<void> {
 		});
 	})()`);
 	assert.deepEqual(wrong, []);
+}
+/** Fails unless the bar is one line whose parts stand apart inside it, with `room` px or more for the name. */
+async function assertOneLine(room: number): Promise<void> {
+	await assertFingers(BAR);
+	const found = await page.browser.evaluate<{ readonly wrong: readonly string[]; readonly name: number }>(`(() => {
+		const header = document.querySelector("${BAR}");
+		const bar = header.getBoundingClientRect();
+		const parts = [...header.querySelectorAll("button, a")].filter((each) => each.checkVisibility())
+			.map((each) => ({ name: each.ariaLabel || each.textContent, box: each.getBoundingClientRect() }))
+			.sort((a, b) => a.box.left - b.box.left);
+		const wrong = parts.flatMap(({ name, box }, at) => [
+			...(box.left < 0 || box.right > innerWidth || box.top < bar.top - 0.5 || box.bottom > bar.bottom + 0.5 ? [name + " leaves the bar"] : []),
+			...(at > 0 && box.left < parts[at - 1].box.right - 0.5 ? [name + " stands on " + parts[at - 1].name] : []),
+		]);
+		for (const each of header.querySelectorAll("button *, a *")) {
+			const { top, bottom } = each.getBoundingClientRect();
+			if (each.checkVisibility() && (top < bar.top - 0.5 || bottom > bar.bottom + 0.5)) wrong.push((each.textContent || each.tagName) + " is cut by the bar");
+		}
+		const text = document.querySelector("${NAME} [data-pane-title]");
+		if (document.querySelector("${BAR} [data-title-bar-more]")?.checkVisibility()) wrong.push("the bar folds a part");
+		if (text.scrollHeight > text.clientHeight + 1) wrong.push("the name is cut at its foot");
+		return { wrong, name: document.querySelector("${NAME}").getBoundingClientRect().width };
+	})()`);
+	assert.deepEqual(found.wrong, []);
+	assert.ok(found.name >= room, `the name has ${found.name}px`);
 }
 function cleanClone(): string {
 	const root = mkdtempSync(join(tmpdir(), "clean-"));
@@ -234,7 +269,7 @@ it("opens the next session as the one shown is archived, and Undo comes back", {
 	assert.deepEqual(errors(), []);
 });
 
-it("holds the views, the changes and Commit over a session", { skip: BROWSER_SKIP }, async () => {
+it("holds the name, the changes, Commit and the views in one bar", { skip: BROWSER_SKIP }, async () => {
 	const { pi, shop, start } = await world([GD_UI, ...COMMITS]);
 	const session = await start(shop, LONG, "here", [
 		callAnswer("bash", { command: "git status --short" }),
@@ -244,21 +279,31 @@ it("holds the views, the changes and Commit over a session", { skip: BROWSER_SKI
 	await open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
 	await says(`${HEAD} [data-gd-changes]`, "+1");
 	await says(`${HEAD} [data-commits-button]`, "Commit…");
+	await says(VIEWS, "1");
 	await titled(LONG);
-	await assertFingers(HEAD);
-	await assertFingers("[data-title-bar]");
-	await shot("5-head");
+	await assertOneLine(110);
+	await shot("5-bar");
+	assert.equal(
+		await browser.evaluate(
+			`document.querySelector("[data-coding-session]").getBoundingClientRect().top - document.querySelector("${BAR}").getBoundingClientRect().bottom`,
+		),
+		0,
+		"the conversation starts under the bar",
+	);
 
-	await press(`${HEAD} [data-gd-place]`);
-	await says("[data-popup-open], [role=dialog]", "main");
-	await browser.escape();
-	await gone("[role=dialog]");
+	await press(NAME);
+	await choose("shop · main");
+	await says("[data-gd-place-sheet]", "main");
+	await browser.settled("[data-gd-place-sheet]");
+	await shot("5-place");
+	await browser.back();
+	await gone("[data-gd-place-sheet]");
 	for (const [words, opened] of [
 		["Rename…", "[data-command-menu]"],
 		["Share…", "[data-sheet-close]"],
 		["Archive…", "[data-command-menu]"],
 	] as const) {
-		await press("[data-gd-phone-title] button");
+		await press(NAME);
 		await choose(words);
 		await there(opened);
 		await browser.back();
@@ -270,50 +315,130 @@ it("holds the views, the changes and Commit over a session", { skip: BROWSER_SKI
 	await browser.escape();
 	await gone("[data-commits-dialog]");
 
-	const shown = (view: string) => there(`[data-coding-strip-body="${view}"]`);
+	const viewing = `${HEAD} [data-gd-view-shown]`;
 	await press(`${HEAD} [data-gd-changes]`);
 	await shown("side:pi.vcs.changes");
+	await says(viewing, "Changes");
 	await there(`${HEAD} [data-gd-changes][aria-pressed="true"]`);
 	await shot("6-changes");
-	await press(`${HEAD} [data-pane-tab="transcript"]`);
+	await view("Chat");
 	await shown("transcript");
+	await gone(viewing);
 	await there(`${HEAD} [data-gd-changes][aria-pressed="false"]`);
 	await press(`${HEAD} [data-gd-changes]`);
 	await shown("side:pi.vcs.changes");
 	await press(`${HEAD} [data-gd-changes]`);
 	await shown("transcript");
-	await there(`${HEAD} [data-gd-place]`);
+	await says(VIEWS, "1");
 
-	for (const words of ["Files", "Terminals"]) {
-		await press(`${HEAD} [data-coding-add]`);
-		await choose(words);
-		await says(`${HEAD} [data-pane-tab][data-active]`, words);
+	for (const words of ["Terminals", "Files"]) {
+		await view(words);
+		await says(viewing, words);
 	}
-	await assertFingers(HEAD);
+	await says(VIEWS, "3");
+	await titled(LONG);
+	await assertOneLine(110);
 	await shot("7-several");
-	assert.equal(
-		await browser.evaluate(`document.querySelector('${HEAD} [data-commits-button]').textContent`),
-		"Commit…",
-		"the icon keeps its name",
-	);
 	await browser.back();
 	await shown("transcript");
-	await press(`${HEAD} [data-pane-group-menu]`);
-	await choose("Files");
-	await says(`${HEAD} [data-pane-tab][data-active]`, "Files");
-	await press(`${HEAD} [data-pane-tab][data-active] [data-pane-close]`);
-	await gone(`${HEAD} [data-pane-tab]:not([data-pane-tab="transcript"]):not([data-pane-tab*="terminal"])`);
-	await press(`${HEAD} [data-pane-group-menu]`);
-	await choose("Close");
-	await there(`${HEAD} [data-gd-place]`);
+	await gone(viewing);
+	await view("Files");
+	await says(viewing, "Files");
+	await press(VIEWS);
+	await browser.settled(SHEET);
+	await assertFingers(SHEET);
+	await shot("8-views");
+	// Closing another view leaves the list open; closing the one shown goes back to what was under it.
+	await press(`${SHEET} [data-gd-view-close*="terminals"]`);
+	await gone(`${SHEET} [data-gd-view*="terminals"]`);
+	await says(VIEWS, "2");
+	await press(`${SHEET} [data-gd-view-close]`);
+	await gone(SHEET);
+	await shown("transcript");
+	await says(VIEWS, "1");
+	for (const words of ["Files", "Terminals"]) await view(words);
+	await view("Close all");
+	await shown("transcript");
+	await says(VIEWS, "1");
+
+	// A file opens as a preview, which the next one replaces until it is kept.
+	await view("Files");
+	await press("[data-files-entry]");
+	await says(viewing, "store.ts");
+	await press(VIEWS);
+	await press("[data-gd-view-keep]");
+	await gone("[data-gd-view-keep]");
+	await browser.back();
+	await gone(SHEET);
+	await view("New…");
+	await there("[data-things-add], [role=dialog]");
+	await browser.back();
+	await view("Chat");
 
 	await press("[data-transcript-activity]");
 	await says("[data-step]", "git status");
 	await press("[data-transcript-activity]");
 	await gone("[data-step]");
-	await press("[data-gd-phone-title] button");
+	await press(NAME);
 	await choose("Settings");
 	await gone(HEAD);
+	assert.deepEqual(errors(), []);
+});
+
+it("keeps its bar in one line on a narrow phone, at the largest text size too", { skip: BROWSER_SKIP }, async () => {
+	const { pi, shop, start } = await world([GD_UI, ...COMMITS], 320);
+	const { browser } = page;
+	const session = await start(shop, LONG, "here", ["Done."]);
+	await open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
+	for (const part of ["[data-gd-changes]", "[data-commits-button]"]) await there(`${HEAD} ${part}`);
+	await there(`${BAR} [data-gd-waiting]`);
+	await assertOneLine(110);
+	await view("Files");
+	const height = () => browser.evaluate<number>(`document.querySelector("${BAR}").getBoundingClientRect().height`);
+	assert.equal(await height(), 44);
+	await turn({ sizes: { interface: { phone: 20 } } });
+	await browser.wait(`document.documentElement.style.getPropertyValue("--gd-interface-phone") !== ""`);
+	await assertOneLine(80);
+	await shot("20-largest");
+	await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
+	await browser.wait(`document.querySelector("${BAR}").getBoundingClientRect().height > 60`);
+	const changes = `${HEAD} [data-gd-changes]`;
+	await there(`${changes} svg`);
+	await assertOneLine(70);
+	await shot("21-largest-doubled");
+	await press(changes);
+	await says('[data-coding-strip-body="side:pi.vcs.changes"]', "store.ts");
+	await press(changes);
+	await shown("side:pi.files.pane");
+	await browser.evaluate(`document.documentElement.style.fontSize = ""`);
+	await turn({ sizes: { interface: { phone: 15 } }, changes: false });
+	await gone(changes);
+	assert.deepEqual(errors(), []);
+});
+
+it("closes the list of views with the last view, where none can be added", { skip: BROWSER_SKIP }, async () => {
+	await world();
+	const { browser } = page;
+	await open(at(GAPS));
+	await view("Files");
+	await view("Chat");
+	await shown("transcript");
+	await turn({ addView: false });
+	await press(VIEWS);
+	await gone("[data-coding-add-menu]");
+	await press(`${SHEET} [data-gd-view-close]`);
+	await gone(SHEET);
+	await gone(VIEWS);
+	await press(`${HEAD} [data-gd-changes]`);
+	await shown("side:pi.vcs.changes");
+	await says(VIEWS, "2");
+	await new Promise((done) => setTimeout(done, 1000));
+	assert.equal(await browser.evaluate(`document.querySelectorAll("${SHEET}").length`), 0, "the list stays closed");
+	await press(VIEWS);
+	await press(`${SHEET} [data-gd-view-close]`);
+	await shown("transcript");
+	await gone(SHEET);
+	await gone(VIEWS);
 	assert.deepEqual(errors(), []);
 });
 
@@ -321,12 +446,12 @@ it("keeps the Changes button visible with nothing changed, on a narrow phone", {
 	const { pi, shop, start } = await world([GD_UI], 320);
 	const session = await start(shop, "Nothing changed", "here", ["Done."], cleanClone());
 	await open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
-	await press(`${HEAD} [data-coding-add]`);
-	await choose("Changes");
+	await view("Changes");
 	const button = `${HEAD} [data-gd-changes][aria-pressed="true"]`;
 	await there(button);
 	await shot("15-no-changes");
-	assert.equal(await page.browser.text(button), "Changes", "no lines are counted");
+	assert.equal(await page.browser.text(button), "", "no lines are counted");
+	await says(`${HEAD} [data-gd-view-shown]`, "Changes");
 	assert.equal(await page.browser.evaluate(`document.querySelector('${button} svg').checkVisibility()`), true);
 	await press(button);
 	await there(`[data-coding-strip-body="transcript"]`);
@@ -472,42 +597,55 @@ it("lists many projects, and every sign of a folded one under its name", { skip:
 	assert.deepEqual(errors(), []);
 });
 
-it("shares the bar with Radius: its menu stays, and the head names the session", { skip: BROWSER_SKIP }, async () => {
-	await world([GD_UI, join(PLUGINS, "..", "test", "radius-bar")]);
-	// Radius says where its own controls leave the bar free.
-	await page.browser.call("Page.addScriptToEvaluateOnNewDocument", {
-		source: `addEventListener("DOMContentLoaded", () => {
+it(
+	"shares the bar with Radius: its menu stays beside the session's name and views",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		await world([GD_UI, ...COMMITS, join(PLUGINS, "..", "test", "radius-bar")]);
+		const { browser } = page;
+		// Radius says where its own controls leave the bar free.
+		await page.browser.call("Page.addScriptToEvaluateOnNewDocument", {
+			source: `addEventListener("DOMContentLoaded", () => {
 			const { style } = document.documentElement;
 			for (const [name, value] of [["x", "48px"], ["y", "47px"], ["width", "294px"], ["height", "48px"]])
 				style.setProperty("--titlebar-area-" + name, value);
 			for (const [side, inset] of [["top", "47px"], ["right", "0px"], ["bottom", "34px"], ["left", "0px"]])
 				style.setProperty("--safe-area-inset-" + side, inset);
 		})`,
-	});
-	await open(at(OUTAGES));
-	await there("[data-shared-phone-bar] [data-phone-menu]");
-	await says(HEAD, OUTAGES);
-	await assertFingers(HEAD);
-	await assertFingers("[data-title-bar]");
-	await shot("10-radius");
-	await openDrawer();
-	await gone(`${DRAWER} [data-account]`);
-	await shot("11-radius-drawer");
-	await press(`${row(GAPS)} [data-coding-row]`);
-	await says(HEAD, GAPS);
-	for (const words of ["Files", "Terminals"]) {
-		await press(`${HEAD} [data-coding-add]`);
-		await choose(words);
-	}
-	await says(`${HEAD} [data-pane-tab][data-active]`, "Terminals");
-	await says(`${HEAD} [data-pane-title]`, GAPS);
-	await assertFingers(HEAD);
-	await shot("14-radius-several");
-	await press(`${HEAD} button[aria-label^=${JSON.stringify(GAPS)}]`);
-	await choose("Rename…");
-	await there("[data-command-menu]");
-	assert.deepEqual(errors(), []);
-});
+		});
+		await open(at(OUTAGES));
+		await there("[data-shared-phone-bar] [data-phone-menu]");
+		await titled(OUTAGES);
+		await assertOneLine(110);
+		await shot("10-radius");
+		await openDrawer();
+		await gone(`${DRAWER} [data-account]`);
+		await shot("11-radius-drawer");
+		await press(`${row(GAPS)} [data-coding-row]`);
+		await titled(GAPS);
+		for (const words of ["Files", "Terminals"]) await view(words);
+		await says(`${HEAD} [data-gd-view-shown]`, "Terminals");
+		await titled(GAPS);
+		await assertOneLine(110);
+		await shot("14-radius-several");
+		await there(`${HEAD} [data-commits-button]`);
+		await turn({ sizes: { interface: { phone: 20 } } });
+		await browser.wait(`document.documentElement.style.getPropertyValue("--gd-interface-phone") !== ""`);
+		await assertOneLine(70);
+		await shot("22-radius-largest");
+		await turn({ sizes: { interface: { phone: 15 } } });
+		await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
+		await browser.wait(`getComputedStyle(document.documentElement).fontSize === "32px"`);
+		await browser.wait(`document.documentElement.style.getPropertyValue("--gd-interface-phone") === ""`);
+		await assertOneLine(70);
+		await shot("23-radius-doubled");
+		await browser.evaluate(`document.documentElement.style.fontSize = ""`);
+		await press(NAME);
+		await choose("Rename…");
+		await there("[data-command-menu]");
+		assert.deepEqual(errors(), []);
+	},
+);
 
 it("runs a session on another machine by touch, and opens its project's folders", { skip: BROWSER_SKIP }, async () => {
 	const { shop } = await world([GD_UI, join(PLUGINS, "orchestrate")], 320);

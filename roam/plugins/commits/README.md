@@ -12,7 +12,7 @@ one for the pull request, with the files and descriptions folded under them. All
   its ⋯. When one commit fits, the dialog says why.
 - **Leave out what is still in flight**: uncheck a commit, or a file in it. It stays in your files, uncommitted, and the
   pull request's text and branch name no longer mention that commit.
-- **On a phone** the button is an icon beside the session's tabs. **Push** keeps its word there: it runs at once.
+- **On a phone** the button is an icon in the session's bar. **Push** keeps its word there: it runs at once.
 - **How far to go**: the arrow beside the main button chooses between Commit, Commit & push, and Commit & open PR. The
   choice is kept. From the base branch, a pull request gets a new branch of its own.
 - **Write again** asks for other words. Ctrl+Enter runs from any field.

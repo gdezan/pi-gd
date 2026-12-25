@@ -33,6 +33,7 @@ export function ChangesButton({ repository }: { readonly repository: Repository 
 	const narrow = useNarrowViewport();
 	if (tabs === undefined) return null;
 	const { added, removed } = repository;
+	const touched = added + removed > 0;
 	const press = () => {
 		if (!open) return tabs.open({ kind: "part", part });
 		// A group's body names the view it shows: behind another tab, a press brings the changes forward first.
@@ -48,12 +49,22 @@ export function ChangesButton({ repository }: { readonly repository: Repository 
 			data-gd-changes=""
 			density="compact"
 			hierarchy="tertiary"
-			iconStart={<CallSplitIcon />}
+			iconStart={narrow ? undefined : <CallSplitIcon />}
 			onClick={press}
 		>
-			<span className={styles.changesWord}>{t("changes")}</span>
-			{added === 0 ? null : <span className={styles.added}>+{added}</span>}
-			{removed === 0 ? null : <span className={styles.removed}>−{removed}</span>}
+			{narrow ? (
+				<span className={styles.changesIcon}>
+					<CallSplitIcon />
+				</span>
+			) : (
+				<span className={styles.changesWord}>{t("changes")}</span>
+			)}
+			{!touched ? null : (
+				<span className={styles.counts}>
+					{added === 0 ? null : <span className={styles.added}>+{added}</span>}
+					{removed === 0 ? null : <span className={styles.removed}>−{removed}</span>}
+				</span>
+			)}
 		</Button>
 	);
 }

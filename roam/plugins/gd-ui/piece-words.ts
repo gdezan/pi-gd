@@ -27,10 +27,10 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 	],
 	header: [
 		"Session name on its sheet",
-		"The project and session name in place of the Chat tab. On a phone the name is in the bar above, with its menu.",
+		"The project and session name in place of the Chat tab. On a phone one bar holds the name, the tools and the number of open views.",
 	],
 	changes: ["Changes", "Lines added and removed, opening the diff."],
-	addView: ["Add a view", "The + for files, terminals and changes."],
+	addView: ["Add a view", "The + for files, terminals and changes. On a phone these are in the list of open views."],
 	box: ["One message box", "The model and the figures are inside the box, not under it."],
 	machine: [
 		"Machine",

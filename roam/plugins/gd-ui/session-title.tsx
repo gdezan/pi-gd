@@ -3,10 +3,12 @@ import {
 	ArchiveIcon,
 	CallSplitIcon,
 	EditIcon,
+	FolderIcon,
 	KeyboardArrowDownIcon,
 	Menu,
 	PersonAddIcon,
 	Popover,
+	RowSheet,
 	SettingsIcon,
 	Share,
 	SheetFrame,
@@ -16,6 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useOpenCommandMenu } from "@earendil-works/pi-roam/v1/web/commands";
 import { PlacePage, SessionLocation, usePlaceActs } from "@earendil-works/pi-roam/v1/web/sessions";
+import { type ReactNode, useState } from "react";
 import { ContinueOn } from "./continue-on.tsx";
 import { messages } from "./messages.ts";
 import { useSessionName } from "./session-name.tsx";
@@ -59,17 +62,9 @@ export function SessionPlace({ session, branch }: PlaceProps) {
 			<Popover.Portal>
 				<Popover.Positioner align="start" sideOffset={6}>
 					<Popover.Popup>
-						<div className={styles.facts}>
+						<PlaceFacts branch={branch} session={session}>
 							<Popover.Title render={<span className={styles.factsTitle} />}>{t("where")}</Popover.Title>
-							<SessionLocation session={session} />
-							<ContinueOn session={session} />
-							{branch === undefined || branch === "" ? null : (
-								<span className={styles.branch} title={t("branch")}>
-									<CallSplitIcon />
-									{branch}
-								</span>
-							)}
-						</div>
+						</PlaceFacts>
 					</Popover.Popup>
 				</Popover.Positioner>
 			</Popover.Portal>
@@ -77,10 +72,43 @@ export function SessionPlace({ session, branch }: PlaceProps) {
 	);
 }
 
-/** The session's name, opening what can be done with it. */
-export function SessionMenu({ session, fallback }: { readonly session: SessionId; readonly fallback: string }) {
+function PlaceFacts({ session, branch, children }: PlaceProps & { readonly children?: ReactNode }) {
 	const { t } = useMessages(messages);
-	const { name = fallback } = useSessionName(session);
+	return (
+		<div className={styles.facts}>
+			{children}
+			<SessionLocation session={session} />
+			<ContinueOn session={session} />
+			{branch === undefined || branch === "" ? null : (
+				<span className={styles.branch} title={t("branch")}>
+					<CallSplitIcon />
+					{branch}
+				</span>
+			)}
+		</div>
+	);
+}
+
+/**
+ * The session's name, opening what can be done with it. `view` is said before it; `withPlace` starts the menu with the
+ * session's project, which opens where it works.
+ */
+export function SessionMenu({
+	session,
+	fallback,
+	view,
+	branch,
+	withPlace = false,
+}: {
+	readonly session: SessionId;
+	readonly fallback: string;
+	readonly view?: string | undefined;
+	readonly branch?: string | undefined;
+	readonly withPlace?: boolean;
+}) {
+	const { t } = useMessages(messages);
+	const { name = fallback, place } = useSessionName(session);
+	const [placed, setPlaced] = useState(false);
 	const acts = usePlaceActs(session);
 	const menu = useOpenCommandMenu();
 	const links = useLinks();
@@ -92,7 +120,16 @@ export function SessionMenu({ session, fallback }: { readonly session: SessionId
 			<Menu.Root>
 				<Menu.Trigger
 					render={
-						<button aria-label={`${name}: ${t("sessionActions")}`} className={styles.crumb} type="button">
+						<button
+							aria-label={`${view === undefined ? "" : `${view}, `}${name}: ${t("sessionActions")}`}
+							className={styles.crumb}
+							type="button"
+						>
+							{view === undefined ? null : (
+								<span className={styles.view} data-gd-view-shown="">
+									{view}
+								</span>
+							)}
 							<span className={styles.title} data-pane-title="">
 								{name}
 							</span>
@@ -103,6 +140,15 @@ export function SessionMenu({ session, fallback }: { readonly session: SessionId
 				<Menu.Portal>
 					<Menu.Positioner align="start" sideOffset={6}>
 						<Menu.Popup data-gd-session-menu="">
+							{withPlace ? (
+								<>
+									<Menu.Item data-gd-place="" icon={<FolderIcon />} onClick={() => setPlaced(true)}>
+										{place ?? t("where")}
+										{branch ? <span className={styles.menuBranch}> · {branch}</span> : null}
+									</Menu.Item>
+									<Menu.Separator />
+								</>
+							) : null}
 							{acts?.rename && menu ? (
 								<Menu.Item icon={<EditIcon />} onClick={() => act("rename", t("rename"))}>
 									{t("rename")}
@@ -126,6 +172,17 @@ export function SessionMenu({ session, fallback }: { readonly session: SessionId
 					</Menu.Positioner>
 				</Menu.Portal>
 			</Menu.Root>
+			{placed ? (
+				<RowSheet
+					data={{ "data-gd-place-sheet": "" }}
+					Icon={FolderIcon}
+					line={place === undefined ? null : t("where")}
+					onClose={() => setPlaced(false)}
+					title={place ?? t("where")}
+				>
+					{() => <PlaceFacts branch={branch} session={session} />}
+				</RowSheet>
+			) : null}
 			{sheet.isOpen(SHARE) ? (
 				<SheetFrame onClose={sheet.close} title={t("share").replace("…", "")}>
 					<Share inSheet workspace={session} />

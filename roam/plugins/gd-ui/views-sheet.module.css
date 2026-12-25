@@ -1,0 +1,126 @@
+/* The views button in a phone's bar and its sheet (views-sheet.tsx). The rows stand as Pi Roam's own beside them. */
+
+.button.button {
+	position: relative;
+	inline-size: clamp(34px, calc(30 * var(--gd-u)), 56px);
+	block-size: max(40px, calc(30 * var(--gd-u)));
+	min-inline-size: 0;
+	min-block-size: 0;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.count {
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	min-inline-size: calc(20 * var(--gd-u));
+	block-size: calc(20 * var(--gd-u));
+	padding-inline: 3px;
+	border: 1.5px solid currentColor;
+	border-radius: 5px;
+	font: 600 calc(12 * var(--gd-u)) / 1 var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+}
+
+.dot,
+.unopened {
+	inline-size: 7px;
+	block-size: 7px;
+	border-radius: 50%;
+	background: var(--semantic-color-icon-information);
+}
+
+.dot {
+	position: absolute;
+	inset-block-start: calc(50% - 10 * var(--gd-u) - 3px);
+	inset-inline-end: calc(50% - 10 * var(--gd-u) - 3px);
+	box-shadow: 0 0 0 2px var(--gd-ground);
+}
+
+.sheet {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.view {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+.view[data-current] {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.show {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-inline-size: 0;
+	min-block-size: var(--semantic-dimension-size-x-large);
+	padding: 0 var(--semantic-dimension-space-padding-small);
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	text-align: start;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.show:active {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.show svg {
+	flex: none;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+	color: var(--semantic-color-icon-secondary);
+}
+
+.title {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.view[data-current] > .show > .title {
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.title[data-pending] {
+	font-style: italic;
+}
+
+.fresh {
+	flex: none;
+	color: var(--semantic-color-text-information, var(--semantic-color-icon-information));
+	font: 500 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+}
+
+.keep {
+	flex: none;
+	min-block-size: 40px;
+	padding-inline: 10px;
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: 500 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	cursor: pointer;
+}
+
+.close.close {
+	flex: none;
+	inline-size: 44px;
+	block-size: 44px;
+}
+
+.show:focus-visible,
+.keep:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
+}

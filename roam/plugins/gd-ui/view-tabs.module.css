@@ -228,6 +228,30 @@
 	white-space: nowrap;
 }
 
+/* The view a phone shows, before its session's name. */
+.view {
+	flex: none;
+	max-inline-size: 70%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.view::after {
+	content: "·";
+	margin-inline-start: 5px;
+	color: var(--gd-text-quiet);
+}
+
+.view + .title {
+	margin-inline-start: 3px;
+	color: var(--gd-text-quiet);
+	font-weight: 400;
+}
+
+.menuBranch {
+	color: var(--gd-text-quiet);
+}
+
 .tab[data-active] .title {
 	font-weight: var(--semantic-font-weight-ui-selected);
 }
@@ -332,6 +356,10 @@
 	margin-inline-end: 2px;
 }
 
+.counts {
+	display: contents;
+}
+
 .added,
 .removed {
 	font-size: 0.875em;
@@ -355,9 +383,50 @@
 	}
 }
 
-/* On a narrow phone the counts say enough, and the tabs need the room. */
-@media (width < 360px) {
-	.changes:has(.added, .removed) svg {
+/* In a phone's bar the counts say enough, one over the other where the name needs the room. */
+[data-gd-phone-head] .changes.changes {
+	min-inline-size: 34px;
+	min-block-size: max(34px, calc(30 * var(--gd-u)));
+	padding-inline: 6px;
+	font-size: calc(14 * var(--gd-u));
+}
+
+[data-gd-phone-head] .counts {
+	display: flex;
+}
+
+@container (inline-size < 19em) {
+	[data-gd-phone-head] .counts {
+		display: grid;
+		justify-items: end;
+		line-height: 1.25;
+	}
+
+	[data-gd-phone-head] .added + .removed {
+		margin: 0;
+	}
+}
+
+.changesIcon {
+	display: flex;
+}
+
+.changesIcon svg {
+	inline-size: min(calc(16 * var(--gd-u)), 28px);
+	block-size: min(calc(16 * var(--gd-u)), 28px);
+}
+
+.changesIcon:has(+ .counts) {
+	display: none;
+}
+
+/* Text enlarged twice over leaves room for the icon alone. */
+@container (inline-size < 8em) {
+	.changesIcon:has(+ .counts) {
+		display: flex;
+	}
+
+	[data-gd-phone-head] .changesIcon + .counts {
 		display: none;
 	}
 }

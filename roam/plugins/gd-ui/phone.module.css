@@ -1,130 +1,109 @@
-/* What a phone draws its own way (below 48rem): the bar and the drawer on the ground, one sheet under the bar, the
- * session's head over its views. The rest of gd-ui's sheets hold at every width. */
+/* What a phone draws its own way (below 48rem): the bar, with the session's name and tools, and the drawer on the
+ * ground, one sheet under the bar. The rest of gd-ui's sheets hold at every width. */
 
 /* Pi Roam leaves this room over a session without its own strip of tabs. */
-[data-coding-session]:has([data-gd-phone-head]) {
+[data-coding-session]:has([data-gd-phone-strip]) {
 	padding-block-start: 0;
 }
 
+/* The session's part of the bar has all the room the others leave, so the bar never folds it into its ⋯. The 2px keep
+ * the parts' sum under the bar's width, which Pi Roam reads rounded. */
+[data-title-bar] [data-title-bar-slot="items"]:has([data-gd-phone-head]) {
+	flex: 1 1 auto;
+	gap: 0;
+}
+
+[data-title-bar] [data-title-bar-item]:has(> [data-gd-phone-head]) {
+	flex: 1 1 0;
+	order: 1;
+	min-inline-size: 0;
+	margin-inline-end: 2px;
+}
+
+/* Its em is a phone's 16px at the chosen text size, so what gives way follows how much text fits. */
 .head {
+	container-type: inline-size;
 	display: flex;
-	flex: none;
+	flex: 1;
 	align-items: center;
 	gap: 2px;
-	box-sizing: border-box;
-	min-block-size: 44px;
 	min-inline-size: 0;
-	padding-inline: 8px 6px;
-}
-
-:root:not([data-gd-ui~="sheets"]) .head {
-	border-block-end: 1px solid var(--gd-line);
-}
-
-/* The session's name over its tabs, where the bar has none. */
-.named {
-	display: flex;
-	align-items: center;
-	min-block-size: 36px;
-	margin-block-end: -4px;
-	padding-inline: 8px;
-}
-
-.head [data-gd-place]:only-child {
-	flex: 0 1 auto;
-	max-inline-size: 100%;
-}
-
-/* A finger scrolls the tabs; nothing drags them. Only the one shown can be closed, as in Pi Roam's own strip. */
-.head [data-pane-tab] {
-	block-size: max(32px, calc(32 * var(--gd-u)));
-	max-inline-size: 11rem;
-	touch-action: pan-x;
-}
-
-.head [data-pane-tab][data-active] {
-	background: var(--semantic-color-background-fill-ghost-neutral-active);
-}
-
-.head [data-pane-tab]:not([data-active]) [data-pane-close],
-.head [data-pane-tab] [role="tab"] > [aria-hidden] {
-	display: none;
-}
-
-.head [data-strip] {
-	mask-image: linear-gradient(
-		to right,
-		transparent,
-		#000 var(--fade-start, 0px),
-		#000 calc(100% - var(--fade-end, 0px)),
-		transparent
-	);
-}
-
-.head [data-strip][data-before] {
-	--fade-start: 20px;
-}
-
-.head [data-strip][data-after] {
-	--fade-end: 20px;
-}
-
-.head [data-pane-tab] :is(button, [role="tab"]) {
-	font-size: calc(14 * var(--gd-u));
-	-webkit-touch-callout: none;
+	font-size: calc(16 * var(--gd-u));
 	user-select: none;
 }
 
-.head [data-pane-group-menu],
-.add.add {
-	position: relative;
-	inline-size: 34px;
-	block-size: 34px;
-	min-inline-size: 0;
-	min-block-size: 0;
-}
-
-.parts {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-}
-
-.dot {
-	position: absolute;
-	inset-block-start: 6px;
-	inset-inline-end: 6px;
-	inline-size: 6px;
-	block-size: 6px;
-	border-radius: 50%;
-	background: var(--semantic-color-icon-information);
-}
-
-.choices {
-	overflow-y: auto;
-	overscroll-behavior: contain;
-}
-
-/* The session's name in the bar: all of the bar's height for a finger. */
 .name {
+	container-type: inline-size;
 	display: flex;
+	flex: 1 1 0;
+	align-items: center;
 	min-inline-size: 0;
+	margin: 0;
+	font: inherit;
 }
 
 .name > button {
 	block-size: auto;
-	min-block-size: 40px;
-	padding-inline: 4px;
-	font-size: calc(16 * var(--gd-u));
+	min-block-size: max(40px, calc(32 * var(--gd-u)));
+	padding-inline: 6px 2px;
+	font-size: 1em;
+	line-height: 1.375;
 }
 
-[data-title-bar] h1:has(> .name) {
-	align-self: center;
+.mark {
+	display: inline-flex;
+	flex: none;
+	margin-inline-start: 4px;
+}
+
+.mark svg {
+	inline-size: 1em;
+	block-size: 1em;
+}
+
+.parts {
+	display: flex;
+	flex: none;
 	align-items: center;
-	overflow: visible;
+}
+
+/* A name cut to a word needs the room more than its signs. */
+@container (inline-size < 8em) {
+	.mark,
+	.name > button > svg {
+		display: none;
+	}
+}
+
+@container (inline-size < 5em) {
+	.name [data-gd-view-shown] {
+		flex-shrink: 1;
+		max-inline-size: none;
+	}
+
+	.name [data-gd-view-shown]::after,
+	.name [data-gd-view-shown] + [data-pane-title] {
+		display: none;
+	}
 }
 
 @media (width < 48rem) {
+	/* One line for every screen of Coding, so that it doesn't move from one to the next. */
+	:root[data-gd-ui~="header"]:has([data-coding-app="phone"]) header[data-standalone-phone-bar] {
+		block-size: max(44px, calc(34 * var(--gd-u)));
+		min-block-size: 0;
+	}
+
+	:root[data-gd-ui~="header"] header[data-standalone-phone-bar] [data-coding-rail-open] {
+		inline-size: 44px;
+		block-size: 44px;
+	}
+
+	/* The host sets the height of a bar it shares, so text in it grows no further than our own bar of that height. */
+	header[data-shared-phone-bar] {
+		--gd-u: min(calc(0.0625rem * var(--gd-interface)), calc(var(--titlebar-area-height, 48px) / 34));
+	}
+
 	:root[data-gd-ui~="sheets"] [data-coding-app="phone"],
 	:root[data-gd-ui~="sheets"]:has([data-coding-app="phone"]) :is([data-frame], header[data-title-bar]) {
 		border-color: transparent;

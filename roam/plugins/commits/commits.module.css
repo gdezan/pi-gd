@@ -106,10 +106,21 @@
 	display: none;
 }
 
-/* Beside a phone's tabs gd-ui's header has room for the icon alone, still named by its words. */
+/* In a phone's bar gd-ui has room for the icon alone, still named by its words. All of it grows with the bar's text. */
+[data-gd-brief] :is(.headerButton.headerButton, .pullLink) {
+	--px: var(--gd-u, 1px);
+	block-size: max(34px, calc(30 * var(--px)));
+	font-size: calc(13 * var(--px));
+	line-height: calc(20 * var(--px));
+}
+
+[data-gd-brief] :is(.headerButton, .pullLink) svg {
+	inline-size: min(calc(16 * var(--px)), 28px);
+	block-size: min(calc(16 * var(--px)), 28px);
+}
+
 [data-gd-brief] :is(.headerButton.headerButton, .pullLink):has(.headerWords) {
-	inline-size: 34px;
-	block-size: 34px;
+	inline-size: clamp(34px, calc(30 * var(--px)), 42px);
 	justify-content: center;
 	padding: 0;
 	box-shadow: none;
