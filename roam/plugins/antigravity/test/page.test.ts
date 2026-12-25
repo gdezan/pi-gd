@@ -34,6 +34,7 @@ import {
 	PLUGINS,
 	PROBE,
 	say,
+	stop,
 	type World,
 	waiting,
 } from "./world.ts";
@@ -124,10 +125,10 @@ for (const scheme of ["dark", "light"] as const)
 		await shot(`done-${scheme}`);
 		const lines = `[...document.querySelectorAll('[data-transcript-activity]')]`;
 		await browser.evaluate(`${lines}[0].click()`);
-		await browser.wait(`document.body.innerText.includes("Ran printf")`);
+		await browser.wait(`document.body.innerText.includes("Tried to run printf")`);
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		await shot(`steps-${scheme}`);
-		for (const words of ["Ran printf", "Edited gaps.ts"]) {
+		for (const words of ["Tried to run printf", "Edited gaps.ts"]) {
 			if (words.startsWith("Edited")) {
 				await browser.evaluate(`${lines}[0].click()`);
 				await browser.evaluate(`${lines}[1].click()`);
@@ -137,7 +138,7 @@ for (const scheme of ["dark", "light"] as const)
 				`[...document.querySelectorAll('[data-transcript-steps] button')].find((each) => each.innerText.includes(${JSON.stringify(words)})).click()`,
 			);
 			await new Promise((resolve) => setTimeout(resolve, 700));
-			await shot(`step-${words.split(" ")[0]!.toLowerCase()}-${scheme}`);
+			await shot(`step-${words.startsWith("Edited") ? "edited" : "ran"}-${scheme}`);
 		}
 	});
 
@@ -230,20 +231,64 @@ for (const [name, scheme, viewport] of [
 				'Ran sh -c " …',
 				"Searched grep -c HOUR src/gaps.ts",
 				"Ran touch seen",
-				"Ran printf 'gaps: 1 failed\\n'; exit 1",
+				"Tried to run printf 'gaps: 1 failed\\n'; exit 1",
 				"Edited gaps.ts",
 				"Used mcp_tides_lookup",
 				"Started a subagent: Count the readings. …",
 				"Ran ls src",
 				"Asked you",
-				"Didn't run rm -rf dist",
+				"Tried to run rm -rf dist",
 			],
 		);
 		const second = (row: string) => rows.find(([first]) => first === row)![1];
 		assert.equal(second('Ran sh -c " …'), "sleeping station", "what came of it, not the command again");
 		assert.equal(second("Ran touch seen"), ",", "no second line without output");
-		assert.equal(second("Didn't run rm -rf dist"), ",", "only `refused` says why");
+		assert.equal(second("Tried to run rm -rf dist"), ",", "only `refused` says why");
 	});
+
+it(
+	"never says a refused or failed command ran, also on the line of a turn that goes on",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		await opened("dark");
+		const { browser } = page;
+		// The refused command is asked about beside the turn, so the turn goes on after the refusal.
+		await script([{ run: "echo 'gaps: 1 failed'; exit 1" }, { background: "rm -rf dist" }, { wait: 30_000 }]);
+		const { session, address } = await newSession(world);
+		await page.open(address);
+		await browser.type(BOX, "Check it.");
+		await browser.enter();
+		await decide(world, { allow: true });
+		await browser.wait(`document.querySelector('${APPROVAL}')?.textContent.includes("rm -rf dist")`);
+		await browser.click("[data-antigravity-refuse]");
+		// The line's item for the step, which it rolls past once settled. Each question ends a line.
+		const lines = `[...document.querySelectorAll('[data-transcript-activity]')]`;
+		const line = `${lines}.find((each) => each.innerText.includes("rm -rf dist"))`;
+		await browser.wait(`${line}?.innerText.includes("1 failed")`);
+		assert.equal(await browser.evaluate(`document.querySelector('[data-transcript-working]') !== null`), true);
+		const said = await browser.evaluate<string>(`${line}.innerText`);
+		assert.equal(said.split("\n")[0], "Tried to run rm -rf dist");
+		await stop(world, session);
+		await idle(world, session);
+		await browser.wait(`${lines}.length === 2`);
+		const steps = `[...document.querySelectorAll('[data-transcript-step]')]`;
+		const rows: string[][] = [];
+		for (const at of [0, 1]) {
+			await browser.evaluate(`${lines}[${at}].click()`);
+			await browser.wait(`${steps}.length === 1`);
+			await new Promise((resolve) => setTimeout(resolve, 700));
+			await shot(`tried-${at}`);
+			rows.push(await browser.evaluate<string[]>(`${steps}[0].innerText.split("\\n")`));
+			await browser.evaluate(`${lines}[${at}].click()`);
+			await browser.wait(`${steps}.length === 0`);
+		}
+		const [failed, refused] = rows;
+		assert.equal(failed![0], "Tried to run echo 'gaps: 1 failed'; exit 1");
+		assert.ok(failed!.includes("gaps: 1 failed") && failed!.includes("exit 1"), `${failed}`);
+		assert.equal(refused![0], "Tried to run rm -rf dist");
+		assert.deepEqual(refused!.slice(1, 3), [",", "refused"], "no second line beside `refused`");
+	},
+);
 
 it("asks on a phone, and says which subagent asks and where", { skip: BROWSER_SKIP }, async () => {
 	await openedShop(PHONE);

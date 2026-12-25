@@ -16,20 +16,17 @@ const KINDS: Readonly<Record<Action, Label["kind"]>> = {
 	subagent: "agent",
 	question: "tool",
 };
+/** Each action's verb once it ran, while it runs, and once it failed or was refused, so nothing says whether it ran. */
 const WORDS = {
-	command: ["ran", "running"],
-	edit: ["edited", "editing"],
-	read: ["read", "reading"],
-	search: ["searched", "searching"],
-	tool: ["used", "using"],
-	subagent: ["startedSubagent", "startingSubagent"],
+	command: ["ran", "running", "triedToRun"],
+	edit: ["edited", "editing", "triedToEdit"],
+	read: ["read", "reading", "triedToRead"],
+	search: ["searched", "searching", "triedToSearch"],
+	tool: ["used", "using", "triedToUse"],
+	subagent: ["startedSubagent", "startingSubagent", "triedToStartSubagent"],
 } as const;
 /** The commands Pi's own `bash` rows call a search. */
 const SEARCH = /^\s*(rg|grep|egrep|fgrep|find|fd|ag|ack)(\s|$)/;
-
-// A label gets no `details`. A row asks a failed call's `failure` before it draws its words, and both get the same
-// arguments object.
-const refused = new WeakSet<object>();
 
 /** The record's arguments, which Pi wrote (`provider.ts`). */
 function recorded({ args }: CardCall) {
@@ -49,24 +46,23 @@ function headline(text: string): string {
 function words(call: CardCall, running: boolean): Label {
 	const { action, text, query } = recorded(call);
 	const kind = KINDS[action];
-	const now = running ? 1 : 0;
+	const failed = call.status === "error";
 	if (action === "question") return { kind, verb: messages.message(running ? "asking" : "asked") };
-	const object = action === "read" || action === "edit" ? lastName(text) || text : headline(text);
-	if (call.args.kind === "object" && refused.has(call.args.value)) {
-		const verb = action === "command" ? "notRun" : action === "edit" ? "notEdited" : "notUsed";
-		return { kind, verb: messages.message(verb, object), object };
-	}
 	if (action === "pi") {
 		// The two MCP helpers are no tools of Pi's, so their rows say what they do.
 		if (text === "tool_result") return { kind, verb: messages.message(running ? "waiting" : "waited") };
-		if (text !== "tool_search") return { kind, verb: messages.message("piTool", text) };
-		const verb = messages.message(running ? "lookingUp" : "lookedUp", query);
-		return query === "" ? { kind: "search", verb } : { kind: "search", verb, object: query };
+		if (text === "tool_search") {
+			const verb = messages.message(running ? "lookingUp" : "lookedUp", query);
+			return query === "" ? { kind: "search", verb } : { kind: "search", verb, object: query };
+		}
+		if (!failed) return { kind, verb: messages.message("piTool", text) };
 	}
+	const object = action === "read" || action === "edit" ? lastName(text) || text : headline(text);
 	const search = action === "command" && SEARCH.test(object);
+	const verbs = WORDS[search ? "search" : action === "pi" ? "tool" : action];
 	return {
 		kind: search ? "search" : kind,
-		verb: messages.message(WORDS[search ? "search" : action][now], object),
+		verb: messages.message(verbs[failed ? 2 : running ? 1 : 0], object),
 		object,
 	};
 }
@@ -79,10 +75,7 @@ export const recordCard: ToolCard = {
 	running: (call) => words(call, true),
 	failure: (call) => {
 		const { state, exitCode } = details(call);
-		if (state === "refused") {
-			if (call.args.kind === "object") refused.add(call.args.value);
-			return messages.message("refusedShort");
-		}
+		if (state === "refused") return messages.message("refusedShort");
 		return typeof exitCode === "number" && exitCode !== 0 ? messages.message("exit", exitCode) : undefined;
 	},
 	// The run's line counts the steps itself.
