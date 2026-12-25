@@ -122,14 +122,17 @@ async function byAgent<T>(code: string, before?: (session: SessionId) => Promise
 	});
 }
 
-async function say(session: SessionId, text: string): Promise<void> {
+async function say(session: SessionId, text: string, to?: "people"): Promise<void> {
 	await asOwner(async (ctx) => {
 		const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
 		const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the agent", ctx))).rows;
 		const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
 		const main = (await until(agent.main, (key) => key !== null, within("the main conversation", ctx)))!;
 		const feed = await ctx.get(AgentConversation, { session, conversation: main });
-		await withTicks(feed, "send")!.submit({ parts: [text], whenBusy: "steer", requestId: uuidv7() }, ctx);
+		await withTicks(feed, "send")!.submit(
+			{ parts: [text], whenBusy: "steer", ...(to === undefined ? {} : { to }), requestId: uuidv7() },
+			ctx,
+		);
 	});
 }
 
@@ -172,6 +175,31 @@ it("keeps the suggestion after the session's worker stopped", async () => {
 		const made = withTicks(await ctx.get(SessionText, { session }), "send")!;
 		assert.deepEqual(await made.current({}, ctx), shown);
 		assert.deepEqual(made.suggestion.value, shown);
+	});
+});
+
+it("keeps the stored suggestion after a non-turn entry, and clears it on a new turn", async () => {
+	const session = await newSession("Answered.", "Run the tests", "");
+	await say(session, FIRST);
+	const shown = await suggested(session);
+	await say(session, "note to teammate", "people");
+	t = await t.restart(context);
+	await asOwner(async (ctx) => {
+		const made = withTicks(await ctx.get(SessionText, { session }), "send")!;
+		assert.deepEqual(await made.current({}, ctx), shown);
+		assert.deepEqual(made.suggestion.value, shown);
+	});
+	await say(session, "Follow up");
+	await asOwner(async (ctx) => {
+		const made = withTicks(await ctx.get(SessionText, { session }), "send")!;
+		await until(made.suggestion, (now) => now === null, within("the cleared suggestion", ctx));
+		await new Promise((resolve) => setTimeout(resolve, 1_500));
+		assert.equal(made.suggestion.value, null);
+	});
+	t = await t.restart(context);
+	await asOwner(async (ctx) => {
+		const made = withTicks(await ctx.get(SessionText, { session }), "send")!;
+		assert.equal(await made.current({}, ctx), null);
 	});
 });
 

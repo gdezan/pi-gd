@@ -5,12 +5,14 @@ Background writing in Pi Roam:
 - **Session names**: a small model writes a short name for a new session from its first message. Pi Roam's own name (the message's
   first words) shows until then. A name someone typed is never replaced.
 - **Next prompt**: after each answer in a session's main conversation, a likely next message shows as grey text in the
-  empty message box. Tab (or the button) uses it, Escape dismisses it, typing hides it.
+  empty message box. Tab, Right Arrow (or the button) uses it, Escape dismisses it while the box is empty and no popup
+  menu is open, and typing hides it without dismissing it.
   The session's own model predicts it: the run's last request once more, with the answer and
   [T3 Code's instruction](https://github.com/pingdotgg/t3code/blob/main/packages/provider-core/src/server/promptSuggestion.ts)
   after it, so the provider's prompt cache serves the whole conversation. Its cost counts in the session. It is kept with
-  the conversation, so it is still there after the session's worker stopped. There is none when the last message was
-  from a subagent, another session's agent or a plugin.
+  the conversation across worker restarts and non-turn entries (such as chat-mode messages to people or mode switches)
+  until the next run starts. There is none when the last message was from a subagent, another session's agent or a
+  plugin.
   A session on an Antigravity model is the exception: the writer predicts from the latest messages instead, and without a
   writer there is no suggestion.
 - **Regenerate session name**: in the command menu and in a session's menu in the sidebar, names the session again from the whole conversation. This one does

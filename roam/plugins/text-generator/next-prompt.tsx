@@ -14,14 +14,14 @@ import { messages } from "./messages.ts";
 import styles from "./next-prompt.module.css";
 import { RegenerateName, RegeneratePage } from "./regenerate-name.tsx";
 
-/** The answer whose suggestion the person dismissed or sent over, by session. */
+/** The answer whose suggestion the person dismissed with Escape, by session. */
 const Dismissed = plugin("gdezan.text-generator").pageSlot<number>("dismissed", { initial: 0 });
 
 const READ = ["suggestion"] as const;
 
 export function NextPrompt(props: ComposerButtonProps) {
 	const { session } = props.where;
-	return session === undefined ? null : <InSession {...props} session={session} />;
+	return session === undefined ? null : <InSession key={session} {...props} session={session} />;
 }
 
 function InSession({ where, insert, focus, session }: ComposerButtonProps & { readonly session: SessionId }) {
@@ -53,29 +53,26 @@ function InSession({ where, insert, focus, session }: ComposerButtonProps & { re
 		prompt.setAttribute("data-next-prompt", text);
 		prompt.setAttribute("aria-description", label);
 		const onKey = (event: KeyboardEvent) => {
-			if (event.isComposing || event.defaultPrevented) return;
+			if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
 			const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
-			if (!prompt.hasAttribute("data-empty")) {
-				if (event.key === "Enter" && plain) dismiss(answer);
+			if (
+				!plain ||
+				!prompt.hasAttribute("data-empty") ||
+				prompt.hasAttribute("data-popup-open") ||
+				getComputedStyle(button.current!).display === "none"
+			)
 				return;
-			}
-			if (!plain || getComputedStyle(button.current!).display === "none") return;
-			if (event.key === "Tab") latest.current.insert(text);
+			if (event.key === "Tab" || event.key === "ArrowRight") latest.current.insert(text);
 			else if (event.key === "Escape") dismiss(answer);
 			else return;
 			event.preventDefault();
 			event.stopPropagation();
 		};
-		const onClick = (event: MouseEvent) => {
-			if ((event.target as Element).closest("[data-composer-send]") !== null) dismiss(answer);
-		};
 		prompt.addEventListener("keydown", onKey, true);
-		field.addEventListener("click", onClick, true);
 		return () => {
 			prompt.removeAttribute("data-next-prompt");
 			prompt.removeAttribute("aria-description");
 			prompt.removeEventListener("keydown", onKey, true);
-			field.removeEventListener("click", onClick, true);
 		};
 	}, [field, text, answer, label, dismiss]);
 
@@ -94,6 +91,7 @@ function InSession({ where, insert, focus, session }: ComposerButtonProps & { re
 			className={styles.accept}
 			data-next-prompt-accept=""
 			onClick={() => {
+				if (!field.querySelector<HTMLElement>("[data-message]")?.hasAttribute("data-empty")) return;
 				insert(text);
 				focus();
 			}}

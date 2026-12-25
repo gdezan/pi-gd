@@ -1,22 +1,22 @@
 /* The suggestion takes the placeholder's place in the empty field and wraps, so all of it can be read: it and the
  * empty line share one grid cell, which grows the field with it. */
 [data-composer-field]:not(:has([data-composer-stop], [data-composer-chat-mode="on"]))
-	[data-message][data-empty][data-next-prompt]:not([data-composing]) {
+	[data-message][data-empty][data-next-prompt]:not([data-composing], [data-disabled], [data-readonly]) {
 	display: grid;
 	padding-inline-end: 4rem;
 }
 
 [data-composer-field]:not(:has([data-composer-stop], [data-composer-chat-mode="on"]))
-	[data-message][data-empty][data-next-prompt]:not([data-composing])
+	[data-message][data-empty][data-next-prompt]:not([data-composing], [data-disabled], [data-readonly])
 	> *,
 [data-composer-field]:not(:has([data-composer-stop], [data-composer-chat-mode="on"]))
-	[data-message][data-empty][data-next-prompt]:not([data-composing])::before {
+	[data-message][data-empty][data-next-prompt]:not([data-composing], [data-disabled], [data-readonly])::before {
 	grid-area: 1 / 1;
 	min-inline-size: 0;
 }
 
 [data-composer-field]:not(:has([data-composer-stop], [data-composer-chat-mode="on"]))
-	[data-message][data-empty][data-next-prompt]:not([data-composing])::before {
+	[data-message][data-empty][data-next-prompt]:not([data-composing], [data-disabled], [data-readonly])::before {
 	content: attr(data-next-prompt) / "";
 	position: static;
 	overflow: visible;
@@ -71,8 +71,8 @@
 	}
 }
 
-/* Only in an empty field at rest: not over words, a running agent (its Stop), or chat mode, which writes to people. */
-[data-composer-field]:not(:has([data-message][data-empty])) .accept,
+/* Only in an empty editable field at rest: not over words, a running agent (its Stop), or chat mode. */
+[data-composer-field]:not(:has([data-message][data-empty]:not([data-disabled], [data-readonly]))) .accept,
 [data-composer-field]:has([data-composer-stop], [data-composer-chat-mode="on"]) .accept {
 	display: none;
 }

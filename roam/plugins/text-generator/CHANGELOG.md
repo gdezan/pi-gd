@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Next prompt suggestions match T3 Code's persistence: only Escape in an empty composer (with no popup open) or a new
+  run clears one; typing, completion menus, failed or empty sends, and non-turn entries keep it, and Right Arrow also
+  accepts it.
 - With gd-ui's Settings screen, Suggest the next prompt and Name new sessions are on its Common page.
 - OpenCode's models can write names and other texts: a request now has the session ID OpenCode requires.
 - Antigravity's models never write names, suggestions or commit words, as Google's terms require: the writer picker

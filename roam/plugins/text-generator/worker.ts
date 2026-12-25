@@ -223,7 +223,7 @@ export default defineFacet((host, facet) => {
 				return undefined;
 			}
 		};
-		/** Shows the stored suggestion again while its answer is still the conversation's newest entry. */
+		/** Shows the stored suggestion again while its answer is still the conversation's latest turn. */
 		const restore = async () => {
 			const open = await until(harness, (now) => now !== undefined && !now.closing, BACKGROUND_CONTEXT);
 			await until(settings, (now) => now?.known === true && !now.ended, BACKGROUND_CONTEXT);
@@ -231,9 +231,11 @@ export default defineFacet((host, facet) => {
 			const at = conversationId(main);
 			const stored = (await open!.durable.snapshot(StoredSuggestion, at, BACKGROUND_CONTEXT))?.last;
 			if (stored === null || stored === undefined) return;
-			const [newest] = await entries("descending", 1, BACKGROUND_CONTEXT);
+			const latest = (await entries("descending", 1, BACKGROUND_CONTEXT)).find(
+				(entry) => inputAuthor(entry) !== undefined || entry.model?.[0]?.role === "assistant",
+			);
 			// A request of this worker's makes the stored one old, even before its entry is written.
-			if (asked === undefined && answered === undefined && newest?.id === stored.answer)
+			if (asked === undefined && answered === undefined && latest?.id === stored.answer)
 				suggestion.set({ conversation: main, ...stored });
 		};
 		const none = (entry: EntryId | undefined, why: string) => logOutcome(session, entry, `no suggestion: ${why}`);
