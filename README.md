@@ -127,6 +127,8 @@ suggestion request.
 - **OpenAI shared plan (`openai/*`)**: pairs `/login openai` with Pi's `openai-codex` login (or
   `$CODEX_HOME/auth.json` / `~/.codex/auth.json`) for the same account; clears the meter if
   verification fails.
+- **Antigravity**: install `agy` and sign in; `/usage` then runs `agy usage --json`. The extension
+  never reads Antigravity's login.
 - **Cursor (`cursor/*`)**: reads Cursor desktop's login read-only (separate from `pi-cursor-sdk`);
   macOS may prompt for Keychain access to **Cursor Safe Storage**.
 

@@ -1,280 +1,126 @@
 /**
- * Antigravity (Google's agentic CLI, `agy`) quota.
- *
- * Antigravity ships as a Gemini CLI sibling, so its OAuth token lives under
- * ~/.gemini/antigravity-cli/ rather than a directory of its own. Tokens are
- * ordinary Google OAuth refreshed at oauth2.googleapis.com with the client
- * credentials `agy` itself embeds; they are duplicated here so the extension
- * needs no external secret. The Gemini CLI client (public knowledge, also
- * used by `agy`) refreshes consumer-account tokens; Antigravity's own client
- * covers managed accounts.
- *
- * Ported from the scoutr bridge's usage/antigravity.ts, which sourced the
- * clients from an env secret instead.
+ * Antigravity (Google's agentic CLI, `agy`) quota, read the way T3 Code does:
+ * run `agy usage --json`. Google's terms prohibit using Antigravity's
+ * credentials in outside software, so the CLI alone owns its login and this
+ * adapter never touches it.
  */
 
-import { readFile, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { execFile } from "node:child_process";
+import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import type { Snapshot, Window } from "./types.ts";
 import { clampPercent, finite, snapshot } from "./types.ts";
 import { windowSecondsFor } from "./windows.ts";
 
-const ANTIGRAVITY_TIMEOUT_MS = 10_000;
-const TOKEN_SKEW_MS = 5 * 60 * 1000;
-const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const PROBE_TIMEOUT_MS = 30_000;
 
-/** `agy` uses two OAuth clients — one per auth_method (consumer vs managed). */
-const OAUTH_CLIENTS = [
-  {
-    id: "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
-    secret: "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",
-  },
-  {
-    id: "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com",
-    secret: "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",
-  },
-];
-let workingClientIndex = 0;
-
-/** This install talks to the `daily-` channel; the production host is the fallback. */
-const QUOTA_HOSTS = [
-  "https://daily-cloudcode-pa.googleapis.com",
-  "https://cloudcode-pa.googleapis.com",
-];
-const QUOTA_PATH = "/v1internal:retrieveUserQuotaSummary";
-
-// ── Record helpers ────────────────────────────────────────────────────
+const runFile = promisify(execFile);
 
 function record(value: unknown): Record<string, unknown> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   return value as Record<string, unknown>;
 }
 
-function stringField(recordValue: Record<string, unknown>, key: string): string | undefined {
-  const value = recordValue[key];
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-function resetAtFrom(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return Math.round(value > 10_000_000_000 ? value / 1000 : value);
-  }
-  if (typeof value !== "string" || value.trim() === "") return undefined;
-  const parsed = Date.parse(value.trim());
-  return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : undefined;
-}
-
-// ── Token file ────────────────────────────────────────────────────────
-
-function tokenPath(): string {
-  return join(homedir(), ".gemini", "antigravity-cli", "antigravity-oauth-token");
-}
-
-interface AntigravityToken {
-  access: string;
-  refresh?: string;
-  /** Epoch ms, parsed from the Go RFC3339 `expiry` field. */
-  expires?: number;
-}
-
-async function readAntigravityToken(path: string): Promise<AntigravityToken | undefined> {
-  let file: unknown;
-  try {
-    file = JSON.parse(await readFile(path, "utf8"));
-  } catch (error) {
-    // A missing token file means the user has not signed in yet; any other
-    // read failure is a real error worth surfacing.
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-  const token = record(record(file)?.token);
-  const access = stringField(token ?? {}, "access_token");
-  if (!access) return undefined;
-  const expiryRaw = stringField(token!, "expiry");
-  const expiry = expiryRaw !== undefined ? Date.parse(expiryRaw) : Number.NaN;
-  return {
-    access,
-    refresh: stringField(token!, "refresh_token"),
-    expires: Number.isFinite(expiry) ? expiry : undefined,
-  };
-}
-
-/**
- * Refresh via Google and merge the result back into the token file.
- *
- * Unlike Anthropic and OpenAI, Google does not rotate installed-app refresh
- * tokens, so the write-back here only advances the access token and expiry —
- * but it still matters, otherwise every poll would burn a fresh exchange.
- */
-async function refreshAntigravityToken(
-  path: string,
-  token: AntigravityToken,
-): Promise<AntigravityToken> {
-  if (!token.refresh) {
-    throw new Error(
-      "Antigravity OAuth token expired and no refresh token is stored; run `agy` to sign in",
-    );
-  }
-
-  const attempt = async (client: { id: string; secret: string }) =>
-    fetch(GOOGLE_TOKEN_URL, {
-      method: "POST",
-      signal: AbortSignal.timeout(ANTIGRAVITY_TIMEOUT_MS),
-      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: token.refresh!,
-        client_id: client.id,
-        client_secret: client.secret,
-      }),
-    });
-
-  // Start from the client that worked last time, then fall through to the other.
-  const order = [workingClientIndex, ...OAUTH_CLIENTS.keys()].filter(
-    (index, position, all) => all.indexOf(index) === position,
-  );
-
-  let lastDetail = "";
-  for (const index of order) {
-    const response = await attempt(OAUTH_CLIENTS[index]!);
-    if (response.ok) {
-      const body = record(await response.json());
-      const access = stringField(body ?? {}, "access_token");
-      if (!access) throw new Error("Antigravity token refresh returned no access token");
-      const expiresIn = finite(body!.expires_in) ?? 3600;
-      workingClientIndex = index;
-
-      const refresh = stringField(body!, "refresh_token") ?? token.refresh;
-      const file = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-      file.token = {
-        ...(record(file.token) ?? {}),
-        access_token: access,
-        refresh_token: refresh,
-        expiry: new Date(Date.now() + expiresIn * 1000).toISOString(),
-      };
-      await writeFile(path, JSON.stringify(file), "utf8");
-
-      return { access, refresh, expires: Date.now() + expiresIn * 1000 };
-    }
-    const detail = await response.text().catch(() => "");
-    lastDetail = `${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`;
-    void response.body?.cancel().catch(() => undefined);
-  }
-
-  throw new Error(`Antigravity token refresh failed (${lastDetail}); run \`agy\` to sign in`);
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
 // ── Quota parsing ─────────────────────────────────────────────────────
 
+const WINDOW_NAMES: Record<string, string> = { "5h": "5h", weekly: "wk" };
+
 /**
- * Flatten the quota summary into windows.
- *
- * Shape: `groups[]` are model families ("Gemini Models", "Claude and GPT
- * models") and each carries `buckets[]` per window. `remainingFraction` counts
+ * `command.data.groups[]` are model families ("Gemini Models", "Claude and GPT
+ * models") and each carries `buckets[]` per window. `remaining_fraction` counts
  * down from 1.0, so it inverts into the used-percent the rest of the UI shows.
  */
-export function parseAntigravityUsage(value: unknown): Snapshot {
+function parseAntigravityUsage(value: unknown): Snapshot {
   const root = record(value);
-  const groups = (root?.groups ?? record(root?.response)?.groups) as unknown;
-  if (!Array.isArray(groups)) throw new Error("Antigravity quota response contained no groups");
+  const command = record(root?.command);
+  const groups = record(command?.data)?.groups;
+  if (root?.status !== "SUCCESS" || command?.name !== "usage" || !Array.isArray(groups)) {
+    throw new Error("Antigravity usage output was not a successful quota report");
+  }
 
   const windows: Window[] = [];
-  for (const group of groups) {
-    const groupRecord = record(group);
-    if (!groupRecord) continue;
-    const groupName = stringField(groupRecord, "displayName") ?? "";
-    const buckets = groupRecord.buckets;
-    if (!Array.isArray(buckets)) continue;
-    for (const bucket of buckets) {
-      const bucketRecord = record(bucket);
-      if (!bucketRecord) continue;
-      const remaining = finite(bucketRecord.remainingFraction);
-      if (remaining === undefined) continue;
-      const resetAt = resetAtFrom(bucketRecord.resetTime);
-      const name = windowName(bucketRecord);
+  for (const group of groups.map(record)) {
+    if (!group || !Array.isArray(group.buckets)) continue;
+    for (const entry of group.buckets) {
+      const bucket = record(entry);
+      const remaining = finite(bucket?.remaining_fraction);
+      if (!bucket || remaining === undefined) continue;
+      // An untouched bucket has no reset time, or the Unix epoch: its window has not started.
+      const resetMs = Date.parse(text(bucket.reset_time));
+      const resetAt = resetMs > 0 ? Math.floor(resetMs / 1000) : undefined;
+      const name = WINDOW_NAMES[text(bucket.window)] ?? (text(bucket.name) || "quota");
       windows.push({
-        label: groupName === "" ? name : `${shortGroup(groupName)} ${name}`,
+        label: `${familyName(text(group.name), text(bucket.id))} ${name}`,
         usedPercent: clampPercent((1 - remaining) * 100),
         // Drives the meter's elapsed-time guide; the group prefix is not a window.
-        windowSeconds: windowSecondsFor(name, resetAt),
+        windowSeconds: windowSecondsFor(name),
         resetAt,
       });
     }
   }
 
   const result = snapshot(windows);
-  if (!result) throw new Error("Antigravity quota response contained no recognized windows");
+  if (!result) throw new Error("Antigravity usage output contained no recognized windows");
   return result;
 }
 
 /** "Gemini Models" -> "Gemini", "Claude and GPT models" -> "Claude+GPT". */
-function shortGroup(name: string): string {
-  return (
-    name
-      .replace(/\s*models?\s*$/i, "")
-      .replace(/\s+and\s+/gi, "+")
-      .trim() || name
-  );
+function familyName(group: string, bucketId: string): string {
+  if (group) return group.replace(/\s*models?$/i, "").replace(/\s+and\s+/gi, "+");
+  if (bucketId.startsWith("gemini-")) return "Gemini";
+  return bucketId.startsWith("3p-") ? "Claude+GPT" : "Antigravity";
 }
 
-/**
- * The window part of a bar label, e.g. "wk" — the group prefix is added by the
- * caller, which also needs this part alone to resolve the window's span.
- *
- * The API's own `displayName` is prose ("Weekly Limit Remaining") and far too
- * long to sit beside Codex's "5h"/"7d", so the machine-readable `window` is
- * preferred and the prose is only a fallback.
- */
-function windowName(bucket: Record<string, unknown>): string {
-  if (bucket.window === "daily") return "day";
-  if (bucket.window === "weekly") return "wk";
-  if (bucket.window === "monthly") return "mo";
-  const display = stringField(bucket, "displayName");
-  if (display) return display.trim();
-  return stringField(bucket, "bucketId") ?? "quota";
+// ── CLI probe ─────────────────────────────────────────────────────────
+
+/** The Windows installer's folder is not on the PATH of a process started before the install. */
+function agyCommands(): string[] {
+  const localAppData = process.platform === "win32" ? process.env.LOCALAPPDATA : undefined;
+  return localAppData ? ["agy", join(localAppData, "agy", "bin", "agy.exe")] : ["agy"];
 }
 
-// ── Fetch ─────────────────────────────────────────────────────────────
-
-async function requestQuota(host: string, access: string): Promise<Response> {
-  return fetch(`${host}${QUOTA_PATH}`, {
-    method: "POST",
-    signal: AbortSignal.timeout(ANTIGRAVITY_TIMEOUT_MS),
-    headers: {
-      authorization: `Bearer ${access}`,
-      "content-type": "application/json",
-      accept: "application/json",
-      "user-agent": "antigravity",
-    },
-    body: JSON.stringify({}),
-  });
+async function runAgyUsage(): Promise<string> {
+  for (const command of agyCommands()) {
+    // A discarded log keeps each poll from adding a file to agy's log folder
+    // and repointing its `cli.log` away from a running conversation.
+    const run = runFile(command, ["--log-file", devNull, "usage", "--json"], {
+      // Keeps agy from treating the current project as its workspace.
+      cwd: tmpdir(),
+      env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
+      timeout: PROBE_TIMEOUT_MS,
+      killSignal: "SIGKILL",
+      windowsHide: true,
+    });
+    run.child.stdin?.end();
+    try {
+      return (await run).stdout;
+    } catch (error) {
+      const failure = error as { code?: string | number; killed?: boolean; stderr?: string };
+      if (failure.code === "ENOENT") continue;
+      if (failure.killed) {
+        throw new Error(`Antigravity usage probe timed out after ${PROBE_TIMEOUT_MS / 1000}s`);
+      }
+      const stderr = failure.stderr?.trim() ?? "";
+      if (/please sign in/i.test(stderr)) {
+        throw new Error("Antigravity credentials are not configured; run `agy` to sign in");
+      }
+      if (/unexpected argument "usage"/.test(stderr)) {
+        throw new Error("Update Antigravity (`agy`) to 1.5.22 or newer to see limits");
+      }
+      const detail = stderr.split("\n").at(-1);
+      throw new Error(
+        `Antigravity usage probe failed (${failure.code})${detail ? `: ${detail}` : ""}`,
+      );
+    }
+  }
+  throw new Error("Antigravity is not configured; install the `agy` CLI and sign in");
 }
 
-/** Fetch Antigravity subscription quota, refreshing the Google token when it has expired. */
 export async function fetchAntigravityUsage(): Promise<Snapshot> {
-  const path = tokenPath();
-  let token = await readAntigravityToken(path);
-  if (!token) throw new Error("Antigravity credentials are not configured; run `agy` to sign in");
-  if (token.expires !== undefined && token.expires - TOKEN_SKEW_MS <= Date.now()) {
-    token = await refreshAntigravityToken(path, token);
-  }
-
-  let lastStatus = 0;
-  for (const host of QUOTA_HOSTS) {
-    let response = await requestQuota(host, token.access);
-    if (response.status === 401) {
-      void response.body?.cancel().catch(() => undefined);
-      token = await refreshAntigravityToken(path, token);
-      response = await requestQuota(host, token.access);
-    }
-    if (response.ok) {
-      return parseAntigravityUsage(await response.json());
-    }
-    lastStatus = response.status;
-    void response.body?.cancel().catch(() => undefined);
-    // 404 means this channel does not serve the RPC; anything else is a real failure.
-    if (response.status !== 404) break;
-  }
-  throw new Error(`Antigravity quota request returned ${lastStatus}`);
+  return parseAntigravityUsage(JSON.parse(await runAgyUsage()));
 }

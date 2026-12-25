@@ -19,7 +19,7 @@ type ProviderSpec = {
   name: string;
   /** model.provider values this adapter owns. */
   providers: readonly string[];
-  /** auth.json top-level key; omit for adapters that read their own store (Claude, Antigravity). */
+  /** auth.json top-level key; omit for adapters whose login another program owns. */
   authKey?: string;
   /** Fetch a fresh snapshot using stored credentials. */
   fetch: (auth: AuthEntry) => Promise<Snapshot>;
