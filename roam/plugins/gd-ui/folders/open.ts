@@ -4,7 +4,7 @@ import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { cell } from "../cell.ts";
 
-export type AddFrom = "session" | "start" | "new" | "folders";
+export type AddFrom = "session" | "start" | "folders";
 
 export type AddRequest = {
 	readonly place: WorkspaceId;

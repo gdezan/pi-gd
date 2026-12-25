@@ -7,7 +7,9 @@
 .notice,
 .tool,
 .menu,
-.backdrop {
+.backdrop,
+.sectionProblem,
+.sectionLink {
 	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	--text: var(--gd-text, var(--semantic-color-text-primary));
 	--line: var(--gd-line, var(--semantic-color-border-secondary));
@@ -946,4 +948,45 @@
 			transform: none;
 		}
 	}
+}
+
+/* What the branch's line in gd-ui's card unfolds to, in the columns of its line. */
+.sectionProblem {
+	max-block-size: 140px;
+	margin: 2px 11px 6px 36px;
+	padding: 7px 10px;
+	overflow: auto;
+	border-radius: 8px;
+	background: var(--active);
+	color: var(--quiet);
+	font: 400 calc(11.5 * var(--gd-u, 1px)) / calc(17 * var(--gd-u, 1px)) var(--mono);
+	white-space: pre-wrap;
+}
+
+.sectionLink {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-block-size: 30px;
+	padding-inline: 36px 11px;
+	border-radius: 9px;
+	color: var(--text);
+	font: 400 calc(13 * var(--gd-u, 1px)) / calc(20 * var(--gd-u, 1px)) var(--ui);
+	text-decoration: none;
+}
+
+.sectionLink svg {
+	inline-size: 13px;
+	block-size: 13px;
+	color: var(--quiet);
+}
+
+@media (hover: hover) {
+	.sectionLink:hover {
+		background: var(--hover);
+	}
+}
+
+.sectionLink:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
 }

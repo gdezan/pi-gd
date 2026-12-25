@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- The session's card: one button at the end of the header names the machine and what is wrong or changed, with the next
+  step joined to it. It opens one line per section: where the session works, the files changed, Commits' branch, and
+  what other plugins add to `CardSections`. It replaces the changes button and the machine in the message box; on the
+  start screen the machine is a word in the line under the box. The Machine switch moved to the header's group.
+- New session and a project's + start on the machine in use, without asking: the open session's, else the project's last
+  session's, else the default folder. The "Run on" menu on a project's + is gone; choose another machine on the start
+  screen.
 - Settings is a new screen, in sections: a navigation in groups beside the entry you opened, a Common page with the
   everyday settings and what differs from the default, search by "/", and what a project inherits apart from what is set
   there. The **Settings screen** switch gives Pi Roam's own back.
@@ -25,14 +32,13 @@
 - The comment editor stays on screen when the keyboard scrolls the quoted text away, and a citation's pencil and × work
   on the first tap on a phone.
 - Run on: the message box names the machine a session runs on, and a press moves it to another, also before the session
-  starts. A project's + lists every machine, not only those its sessions use. The Machine switch turns it off.
+  starts. The Machine switch turns it off.
 - Add to another machine: from Run on or Folders, clone a project's repository to a machine that lacks it, with the
   Git-ignored files you choose. A notice, a row in the sidebar, its row in Run on and a card follow the clone, with
   Cancel, Retry and Try again.
 - Folders: a dialog with every folder of a project by machine, which one new sessions start in, add and remove. Copies
   of the repository on a machine are found by their Git remote and offered. Agents get the `folders` tools.
-- On a phone too: Run on in the message box, the machine choice on a project's + and a clone's row in the drawer, its
-  notice and card, and Folders and Add to another machine as sheets.
+- On a phone too: Run on in the message box, a clone's row in the drawer, its notice and card, and Folders and Add to another machine as sheets.
 - Took over the Favorite models, Provider usage and Citations plugins, each with its own switch: Favorite models,
   Provider usage and Comment on a selection. Saved favorites, sent citations and the agent tools stay as they were.
   Deploying gd-ui removes the three old plugin folders.

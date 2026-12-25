@@ -54,9 +54,8 @@ export const watchStart = (place: string, id: string) => watch(place, [...(watch
 /** The person chose for themselves: nothing is chosen by itself any more. */
 export const forgetStart = (place: string) => watch(place, []);
 
-const chosenByClones = new WeakSet<LocationChoice>();
-/** Whether a start screen's choice was made here, not by the person. */
-export const byClone = (choice: LocationChoice | null) => choice !== null && chosenByClones.has(choice);
+/** A start screen's choices that the page made, not the person. */
+export const chosenByPage = new WeakSet<LocationChoice>();
 
 const matches = (clone: Clone) => (each: Watched) => each.id === clone.id || each.at === keyOf(clone);
 
@@ -344,7 +343,7 @@ function StartNotices({
 			if (done && !entry.chosen && start !== undefined) {
 				const location = { machine: clone.machine, folder: clone.saved! };
 				const choice: LocationChoice = { kind: "folder", location };
-				chosenByClones.add(choice);
+				chosenByPage.add(choice);
 				start.onChange(choice);
 				setChose(t("cloned", folders.name, machines.find((each) => each.id === clone.machine)?.name ?? ""));
 				changed = true;

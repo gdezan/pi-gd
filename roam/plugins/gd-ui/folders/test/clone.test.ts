@@ -111,7 +111,9 @@ async function world({ owner = "slow", copy = false, viewport = DESKTOP } = {}):
 
 const browser = () => opens!.page.browser;
 
-const BUTTON = "[data-composer] [data-gd-run-on]";
+/** The card's button in a session's header, and the machine's word on the start screen. */
+const BUTTON = "[data-gd-card]";
+const START_ON = "[data-coding-start-composer] [data-gd-run-on]";
 const SESSION = "[data-gd-clone-dock=session]";
 const START = "[data-gd-clone-dock=start]";
 const ROW = "[data-gd-clone-row]";
@@ -158,10 +160,23 @@ async function shot(name: string): Promise<void> {
 
 const item = (machine: string) =>
 	`[...document.querySelectorAll("[data-gd-run-on-machine]")].find((each) => each.textContent.includes(${q(machine)}))`;
-async function menu(): Promise<void> {
-	await has(BUTTON);
-	await browser().click(BUTTON);
-	await browser().settled("[data-gd-run-on-machine]");
+/** Opens the machines: of a session in its card, else in the start screen's menu. */
+async function menu(press = (selector: string) => browser().click(selector)): Promise<void> {
+	await has(`${BUTTON}, ${START_ON}`);
+	if (await browser().evaluate<boolean>(`document.querySelector(${q(START_ON)}) !== null`)) {
+		await press(START_ON);
+		await browser().settled("[data-gd-run-on-machine]");
+		return;
+	}
+	await press(BUTTON);
+	await has("[data-gd-card-body] [data-gd-section=machine]");
+	// It stands unfolded where it is the only section.
+	await browser().evaluate(
+		`document.querySelector('[data-gd-section=machine] [data-gd-section-toggle][aria-expanded=false]')?.click()`,
+	);
+	await browser().settled("[data-gd-card-body]");
+	await has("[data-gd-run-on-machine]");
+	await still();
 }
 async function row(machine: string, says: string): Promise<void> {
 	await browser().wait(`${item(machine)}?.textContent.includes(${q(says)})`);
@@ -196,8 +211,7 @@ it("uses a copy it found with one press, and keeps it", { skip: BROWSER_SKIP }, 
 	await row(DESK, "Found");
 	await shot("found-menu");
 	await pick(DESK);
-	await reads(BUTTON, DESK);
-	await reads("[data-coding-start-places]", `at ${DESK}`);
+	await reads(START_ON, DESK);
 	// Listed now: with another folder chosen, and no session working there, it is still the project's.
 	await menu();
 	await pickFirst();
@@ -219,6 +233,8 @@ it("follows a clone a session asked for, over a reload, and goes on there", { sk
 	await reads(SESSION, `Cloning ${name} to ${DESK}`);
 	await reads(`${SESSION} [role=progressbar]`, "Receiving objects");
 	await reads(ROW, `Cloning to ${DESK}`);
+	// The button names where the copy goes, not where the session is.
+	await browser().wait(`document.querySelector('${BUTTON}').ariaLabel.includes("Cloning to ${DESK}")`);
 	await shot("running");
 
 	await browser().click(ROW);
@@ -227,7 +243,7 @@ it("follows a clone a session asked for, over a reload, and goes on there", { sk
 	await browser().escape();
 	await gone("[data-gd-clone-popup]");
 
-	// Its row in Run on is no choice yet: it opens the same popover.
+	// Its row among the machines is no choice yet: it opens the same popover.
 	await menu();
 	await row(DESK, "Receiving objects ·");
 	await shot("running-menu");
@@ -263,8 +279,7 @@ it("chooses a clone on the start screen that asked for it", { skip: BROWSER_SKIP
 	await browser().reload();
 	await reads(START, "Chosen here when it is done");
 	await at.hurry();
-	await reads(BUTTON, DESK);
-	await reads("[data-coding-start-places]", `at ${DESK}`);
+	await reads(START_ON, DESK);
 	await gone(`${START} [data-gd-clone-phase]`);
 	await shot("start-done");
 	assert.equal(await browser().evaluate(`document.querySelector("${CARD}") === null`), true);
@@ -279,17 +294,17 @@ it(
 		await at.page.open(notesStart(at));
 		await cloneToDesk();
 		await has(`${START} [data-gd-clone-phase]`);
-		const host = await browser().text(BUTTON);
-		// Pi Roam's own control, not Run on.
-		await press("[data-coding-start-places]", "Change folder");
+		const host = await browser().text(START_ON);
+		// Pi Roam's own page, not one of the rows.
+		await menu();
+		await browser().click("[data-gd-run-on-other]");
 		const home = `[...document.querySelectorAll("[data-command-menu] [role=option]")].find((each) => each.textContent.startsWith("Home"))`;
 		await browser().wait(`${home} !== undefined`);
 		await browser().evaluate(`${home}.click()`);
 		await gone(`${START} [data-gd-clone-phase]`);
 		await at.hurry();
 		await reads(CARD, "Cloned");
-		assert.equal(await browser().text(BUTTON), host);
-		assert.equal(await browser().evaluate(`document.body.textContent.includes("at ${DESK}")`), false);
+		assert.equal(await browser().text(START_ON), host);
 		await shot("card-done");
 		await assertButtonsReached(browser(), CARD, ["button[data-outlined]", CLOSE]);
 		await press(CARD, "New session");
@@ -424,10 +439,8 @@ it(
 		await at.page.open(notes(at));
 		const fits = async () =>
 			assert.equal(await browser().evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
-		await has(BUTTON);
-		await tap(browser(), BUTTON);
+		await menu((selector) => tap(browser(), selector));
 		await row(DESK, "Add the project here…");
-		await browser().settled("[data-gd-run-on-menu]");
 		await pick(DESK);
 		await reads(DIALOG, "+ 2 files");
 		await browser().settled(DIALOG);

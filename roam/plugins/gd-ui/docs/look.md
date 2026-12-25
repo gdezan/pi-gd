@@ -52,6 +52,10 @@ any other value.
   control's as `max(28px, calc(28 * var(--gd-u)))`, so that it only grows. Another plugin takes it as
   `var(--gd-u, 1px)`.
 - **Rows:** one line each, 32 to 36 px high. What a person needs only sometimes folds under its row.
+- **A card of lines** (`card.module.css`): a panel of 40 px lines, 48 px on a phone, every line in the same columns: an
+  18 px icon, a name at weight 500, quiet facts, at most one outlined button, and a chevron where the line unfolds in
+  place. One is unfolded at a time, a thin line stands between groups, and a line with nothing to say is left out. Add a
+  line through `CardSections`; don't draw one.
 - **Controls:** 26 to 28 px high with 6 to 8 px corners; tags and chips 5 px.
 - **Motion:** 120 ms for a hover or a check, 200 ms to unfold, 220 to 240 ms to enter, on
   `cubic-bezier(0.23, 1, 0.32, 1)`. What a key opens many times a day appears at once. With reduced motion only fades stay.
@@ -73,8 +77,10 @@ Below 48rem, Pi Roam's phone width:
 - **Rows:** 40 px high, a session's two lines 57 px. Names are 15 px, facts 13 px.
 - **Controls:** 34 to 40 px, and never under 24 px. What a pointer reveals stays in sight, or goes in a row's ⋯.
 - **Fields:** text of 16 px or more, as a phone zooms in on less. On iOS gd-ui holds that at every chosen size.
-- **A header's button:** gd-ui puts `data-gd-brief` around other plugins' buttons in the bar. A button there shows its icon
-  alone and keeps its words for screen readers, unless it acts at once: Commits' Push stays named.
+- **A header's button:** gd-ui puts `data-gd-brief` around the card's button and other plugins' buttons in the bar. A
+  button there shows its icon alone and keeps its words for screen readers, unless it acts at once: Commits' Push stays
+  named. A button that is the session's next step says so with `data-gd-next` and its words with `data-gd-next-words`,
+  and gd-ui joins it to the card's button. `data-gd-next-icon` marks an icon that shows only where the words don't.
 
 ## affectUI as a reference
 

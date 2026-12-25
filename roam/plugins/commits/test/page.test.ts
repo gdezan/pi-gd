@@ -135,9 +135,9 @@ it("splits the changes, moves a file, and opens a pull request", { skip: BROWSER
 	await browser.wait(`document.querySelector('[data-commits-commit="2"]').textContent.includes("2 files")`);
 	await settled();
 	await browser.click("[data-commits-run]");
-	await browser.wait(CLOSED);
 	await seen('[data-commits-button="running"]');
 	await shot("5-running");
+	await browser.wait(CLOSED);
 	await seen('[data-commits-notice="done"]');
 	await shot("6-done");
 	assert.match(await text("[data-commits-notice]"), /Pull request #42 is open2 commits onplant-care/);
@@ -255,7 +255,11 @@ it(
 			await browser.evaluate("document.querySelector('[data-commits-run]').hasAttribute('data-disabled')"),
 			true,
 		);
-		assert.deepEqual(browser.errors, []);
+		// Without gd-ui, what Commits adds to its card is reported and ignored.
+		assert.deepEqual(
+			browser.errors.filter((each) => !each.startsWith("chord page: Object { kind: host")),
+			[],
+		);
 	},
 );
 
@@ -290,7 +294,7 @@ it("says Push in a phone's bar, where Commit is an icon", { skip: BROWSER_SKIP }
 	assert.equal(new Set([commit.icon, pull.icon, push.icon]).size, 3);
 	await assertButtonsReached(browser, "[data-gd-phone-head]", [
 		"[data-commits-button]",
-		"[data-gd-changes]",
+		"[data-gd-card]",
 		"[data-gd-views]",
 	]);
 	await shot("11-push");

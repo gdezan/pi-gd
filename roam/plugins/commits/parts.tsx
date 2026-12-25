@@ -111,14 +111,24 @@ export function Counts({ added, removed }: { readonly added: number; readonly re
 	);
 }
 
-export function PullLink({ pull }: { readonly pull: NonNullable<Run["pull"]> }) {
+/** `next`: the header's, which gd-ui joins to its card's button. */
+export function PullLink({ pull, next }: { readonly pull: NonNullable<Run["pull"]>; readonly next?: boolean }) {
 	const { t } = useMessages(messages);
 	return (
-		<a className={styles.pullLink} data-commits-pull="" href={pull.url} rel="noreferrer" target="_blank">
-			<span className={styles.headerIcon}>
+		<a
+			className={styles.pullLink}
+			data-commits-pull=""
+			data-gd-next={next ? "" : undefined}
+			href={pull.url}
+			rel="noreferrer"
+			target="_blank"
+		>
+			<span className={styles.headerIcon} data-gd-next-icon="">
 				<PullIcon />
 			</span>
-			<span className={styles.headerWords}>{t("viewPull", pull.number)}</span>
+			<span className={styles.headerWords} data-gd-next-words="">
+				{t("viewPull", pull.number)}
+			</span>
 			<OpenInNewIcon />
 		</a>
 	);

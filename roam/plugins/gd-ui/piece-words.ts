@@ -33,12 +33,15 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 		"Session name on its sheet",
 		"The project and session name in place of the Chat tab. On a phone one bar holds the name, the tools and the number of open views.",
 	],
-	changes: ["Changes", "Lines added and removed, opening the diff."],
+	changes: [
+		"Changes",
+		"In the session's card, the files changed with their lines, opening the diff; on its button, the lines added and removed.",
+	],
 	addView: ["Add a view", "The + for files, terminals and changes. On a phone these are in the list of open views."],
 	box: ["One message box", "The model and the figures are inside the box, not under it."],
 	machine: [
 		"Machine",
-		"The machine a session runs on, beside the model. Press it, or a project's +, to choose another folder or machine. Off, Folders… goes too. Shown with more than one machine; a phone cuts a long name short.",
+		"The machine a session runs on, on the card's button at the end of the header; its card moves the session to another folder or machine. A new session takes the machine in use, named in the start screen's line with more than one machine. Off, Folders… goes too.",
 	],
 	context: ["Context", "A ring for how full the context is, opening its figures."],
 	cost: [

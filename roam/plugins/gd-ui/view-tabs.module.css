@@ -7,6 +7,8 @@
 	align-items: center;
 	gap: 6px;
 	box-sizing: border-box;
+	/* What stands at the head's end gives way to its width, not the window's (card.module.css). */
+	container-type: inline-size;
 	min-block-size: var(--gd-head);
 	min-inline-size: 0;
 	padding-inline: 12px 10px;
@@ -319,15 +321,10 @@
 	gap: 4px;
 }
 
-.tools svg {
+.tools > :not([data-gd-joint]) svg {
 	inline-size: 18px;
 	block-size: 18px;
 	color: var(--semantic-color-icon-secondary);
-}
-
-.tools .changes svg {
-	inline-size: 16px;
-	block-size: 16px;
 }
 
 /* Without sheets a line still parts the head from the view. */
@@ -335,105 +332,8 @@
 	border-block-end: 1px solid var(--gd-line);
 }
 
-.changes.changes {
-	gap: 6px;
-	min-block-size: 28px;
-	border-radius: 8px;
-	padding-inline: 8px;
-	color: var(--semantic-color-text-secondary);
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
-	font-variant-numeric: tabular-nums;
-	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
-	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);
-}
-
-.changes.changes[aria-pressed="true"] {
-	background: var(--semantic-color-background-fill-ghost-neutral-active);
-	color: var(--semantic-color-text-primary);
-}
-
-.changesWord:not(:last-child) {
-	margin-inline-end: 2px;
-}
-
-.counts {
-	display: contents;
-}
-
-.added,
-.removed {
-	font-size: 0.875em;
-}
-
-.added {
-	color: var(--semantic-color-text-positive);
-}
-
-.added + .removed {
-	margin-inline-start: 5px;
-}
-
-.removed {
-	color: var(--semantic-color-text-negative);
-}
-
-@container (inline-size < 26rem) {
-	.changesWord {
-		display: none;
-	}
-}
-
-/* In a phone's bar the counts say enough, one over the other where the name needs the room. */
-[data-gd-phone-head] .changes.changes {
-	min-inline-size: 34px;
-	min-block-size: max(34px, calc(30 * var(--gd-u)));
-	padding-inline: 6px;
-	font-size: calc(14 * var(--gd-u));
-}
-
-[data-gd-phone-head] .counts {
-	display: flex;
-}
-
-@container (inline-size < 19em) {
-	[data-gd-phone-head] .counts {
-		display: grid;
-		justify-items: end;
-		line-height: 1.25;
-	}
-
-	[data-gd-phone-head] .added + .removed {
-		margin: 0;
-	}
-}
-
-.changesIcon {
-	display: flex;
-}
-
-.changesIcon svg {
-	inline-size: min(calc(16 * var(--gd-u)), 28px);
-	block-size: min(calc(16 * var(--gd-u)), 28px);
-}
-
-.changesIcon:has(+ .counts) {
-	display: none;
-}
-
-/* Text enlarged twice over leaves room for the icon alone. */
-@container (inline-size < 8em) {
-	.changesIcon:has(+ .counts) {
-		display: flex;
-	}
-
-	[data-gd-phone-head] .changesIcon + .counts {
-		display: none;
-	}
-}
-
 @media (forced-colors: active) {
-	.tab[data-active],
-	.changes.changes[aria-pressed="true"] {
+	.tab[data-active] {
 		outline: 1px solid Highlight;
 	}
 }

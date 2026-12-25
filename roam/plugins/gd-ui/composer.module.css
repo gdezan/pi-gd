@@ -90,10 +90,8 @@
 	min-inline-size: 0;
 }
 
-/* The machine is in the tray before the footer moves in, and stands between the pickers and the figures. */
 .pickers {
 	flex: 0 1 auto;
-	order: -1;
 }
 
 .besideModel {
@@ -107,25 +105,10 @@
 	display: none;
 }
 
-/* The start screen's footer takes the model and the machine as they mount: the machine stands last, as in a session. */
-.besideModel ~ [data-gd-run-on] {
-	order: 2;
-	margin-inline-start: 2px;
-}
-
 .details {
 	flex: none;
 	gap: 2px;
 	margin-inline-start: auto;
-}
-
-/* On a phone the machine takes what the model and the buttons leave, up to its name and down to its icon. */
-@media (width < 48rem) {
-	:is(.tray, [data-composer-footer]) > [data-gd-run-on] {
-		flex: 1 1 0;
-		min-inline-size: 48px;
-		max-inline-size: max-content;
-	}
 }
 
 /* The model and its thinking level read as one: "Claude Opus 5.5 Medium ⌄". */

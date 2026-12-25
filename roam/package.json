@@ -12,6 +12,7 @@
 		"./antigravity/contract": "./plugins/antigravity/contract.ts",
 		"./commits/contract": "./plugins/commits/contract.ts",
 		"./gd-ui/contract": "./plugins/gd-ui/contract.ts",
+		"./gd-ui/contract.web": "./plugins/gd-ui/contract.web.ts",
 		"./orchestrate/contract": "./plugins/orchestrate/contract.ts",
 		"./questions/contract": "./plugins/questions/contract.ts",
 		"./questions/contract.web": "./plugins/questions/contract.web.ts",

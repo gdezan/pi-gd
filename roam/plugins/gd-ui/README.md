@@ -18,24 +18,33 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 - **One project on several machines**: a branch shows where it isn't the main one, a triangle says that two copies changed
   the same file. While a machine is offline its sessions offer to continue on another one; so does the project's name in
   the session's header.
-- **Run on**: with more than one machine, the message box names the one a session runs on. Press it to choose another,
-  before the first message or later. A project's + offers the same for a new session. Each folder of the project is one
-  press. On a machine without one, a copy of the repository found there is one press too, which also adds it; else the
-  menu brings the project there. After T3 Code's "Run on".
+- **The session's card**: the button at the end of a session's header names the machine it works on, with the lines
+  changed, or else with what is wrong: the machine offline, a section's warning, or a ring for a clone under way. Joined
+  to it stands the next step, Commit…, Push or Open PR…, still one press. The button opens a card with one line per
+  section: where the session works, the files changed, and what other plugins add, such as Commits' branch. A line
+  unfolds in place, one at a time, and has at most one button. On a phone the card is a sheet from the bottom.
+- **Where it works**: the card's first line. It unfolds to the project's other folders and machines, each "Continue on …"
+  in one press. On a machine without the project, a copy of the repository found there is one press too, which also
+  adds it; else the row brings the project there. After T3 Code's "Run on".
+- **New sessions start where you are**: New session and a project's + never ask for a machine. The start screen takes
+  the machine of the open session, else of the project's last session, else the project's default folder. With more than
+  one machine, its line ends "on artemis": press the name to choose another. A machine that is offline or has no folder
+  of the project is passed over. In the folder the open session works in, the new one works too. A message sent before
+  the machine is known waits for it.
 - **Add to another machine**: clones the project's repository to a machine that lacks it, over SSH or HTTPS, and copies
   the Git-ignored files you choose; the `.env` files are chosen for you. A folder there that has the repository already is
   used as it is. After T3 Code.
 - **Following a clone**: a notice over the message box of the session that asked, or under the start screen that asked,
-  a row under the project in the sidebar, the machine's row in Run on, and a card when it ends where nothing else shows
+  a row under the project in the sidebar, the machine's row in the session's card, and a card when it ends where nothing else shows
   it. Cancel, Retry and, for files that were not copied, Try again. A folder can be worked in only once it is whole. A
   clone goes on while you do other things, also over a reload and a restart of Pi. When it is done, the start screen
   chooses the folder and the session offers "Continue on …".
-- **Folders**: "Folders…" in a project's ⋯ menu, "Manage folders…" in Run on and "Folders of …" in the command menu show
+- **Folders**: "Folders…" in a project's ⋯ menu, "Manage folders…" among the machines and "Folders of …" in the command menu show
   the project's folders by machine: which one new sessions start in, what each has checked out, add and remove. Removing
   deletes no files.
 - **Session header**: the project and the session's name. The project opens where the session works and its branch; the
-  name opens Rename, Share, Settings and Archive. Beside them, the lines changed, and what other
-  plugins add to a session's header.
+  name opens Rename, Share, Settings and Archive. At the header's end, the card's button, and what other plugins add to
+  a session's header.
 - **One message box**: the model, its thinking level and a ring for the context are inside the box.
 - **Quieter conversation**: "Worked for 1m 36s" for a finished run, its steps unfolding under it.
 - **Command menu**: Ctrl+K opens a compact panel with the sessions you last worked in, then the commands in groups.
@@ -43,6 +52,14 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 - **[Favorite models](docs/favorite-models.md)**: the model picker lists your starred models until you search.
 - **[Provider usage](docs/provider-usage.md)**: how much you have used of your providers' limits, beside Inbox.
 - **[Comments on answers](docs/citations.md)**: select text in an agent's answer to quote it in your reply.
+
+## A line in the card, for other plugins
+
+`contract.web.ts` has the registry `CardSections`. An entry is an id, a group (`"work"`, or `"runs"` for what runs for the
+session) and a component. The component gets `{ session, Section }` and draws one `<Section>` with `icon`, `lead`,
+`facts`, `action`, `attention` and `children`, or nothing while it has nothing to say. gd-ui draws every row. The
+component stays mounted while the card is closed, so that its `attention` reaches the button. Commits' branch line is
+`../commits/branch-section.tsx`: it declares the registry by its name, so that it needs no gd-ui to build.
 
 ## On a phone
 
@@ -52,17 +69,18 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
   - How many other sessions need you, which opens the next one.
   - The session's name. Its menu starts with the project and branch, which open where the session works, then has Rename,
     Share, Settings and Archive. With another view open, that view's name stands first: "Files · Buffer readings".
-  - The lines changed, which open the diff; a second press closes it.
-  - What other plugins add, such as Commit.
+  - The card's button, naming the machine, and the next step as its icon. Push keeps its word: it runs at once. The
+    card shows the lines changed, and opens and closes the diff.
+  - What other plugins add.
   - The number of open views, with a dot for something new. It opens the list of views: show one, close one or all, or add
     one. **Keep** holds on to a file that the next one you open would replace. Back also returns to the chat.
-  - Where the bar is narrow or its text large, the counts stand one over the other, then the name loses its arrow, and
-    at last an icon stands for the counts. The bar shared with Radius keeps its height, so text in it grows less.
+  - A long machine name is cut short. Where the bar is narrow or its text large, an icon stands for it. The bar shared with Radius keeps its
+    height, so text in it grows less.
 - **Your name** is at the drawer's foot.
 - **One sheet** under the bar in place of several, and **one message box**, whose text is large enough that a phone
   doesn't zoom in on it.
-- **Run on** stands in the message box, and its menu has rows for a finger. A long machine name is cut short, so that the
-  model stays readable. A project's + in the drawer offers the same folders and machines.
+- **The card** has rows for a finger, and scrolls where it is taller than the screen. A narrow window keeps the machine
+  and the next step's icon on the button.
 - **Clones and folders**: a clone's notice over the message box, its row under the project in the drawer and its card.
   "Folders…" in a project's ⋯ and Add to another machine open as sheets from the bottom.
 
@@ -183,7 +201,7 @@ A project's folders and clones have their own, under `gdezan__gd_ui__folders__`:
 
 | Tool | What a person does instead |
 | --- | --- |
-| `list` | Reads Folders, Run on and how each clone stands. It has the saved folders, not those only a session works in |
+| `list` | Reads Folders, the machines' rows and how each clone stands. It has the saved folders, not those only a session works in |
 | `add` | Adds a folder, or picks a found copy |
 | `remove` | Presses "Remove from project" in Folders |
 | `find` | Sees the copies found on a machine |
@@ -194,7 +212,7 @@ A project's folders and clones have their own, under `gdezan__gd_ui__folders__`:
 | `retry` | Presses Retry, or Try again for files that were not copied |
 | `dismiss` | Presses Dismiss or "Remove from project" on an ended clone |
 
-A session's own folder, which Run on also offers, is read with `pi__sessions__session__config`.
+A session's own folder, which the card also offers, is read with `pi__sessions__session__config`.
 
 `config` answers `sizes` beside the switches, and `configure` takes any part of it. A default resets a switch or a size;
 both tools' descriptions give the defaults:
@@ -211,8 +229,9 @@ Every session's agents may use them. What a session needs is in Pi Roam's own to
 name, model, thinking level, machine, folder and archiving (`pi__sessions__session`). The machines are
 `pi__things__workspace__things` of kind `pi__environments__machine`; `configure` moves a session to one, and `make` starts
 one there. The command menu lists sessions, which
-`pi__things__workspace` finds too, and Pi Roam's own commands. The lines changed are `git diff --numstat` in
-the session's folder.
+`pi__things__workspace` finds too, and Pi Roam's own commands. The files and lines changed are `git diff --numstat` in
+the session's folder. The card's branch line is Commits' `changes` and `commit` tools. Opening the card, unfolding a
+line and showing the Changes view change only what is on screen.
 
 ## Limits
 
@@ -237,14 +256,20 @@ the session's folder.
   Sessions of a project inside it don't count.
 - The default folder is the project's session default. A person sets it with one press in Folders. An agent needs Admin
   for `pi__sessions__defaults__configure`, which it asks for with `ask_elevation`.
-- Only `https` and `ssh` remotes can be cloned. For a project without one, Run on asks for a folder that is there.
+- Only `https` and `ssh` remotes can be cloned. For a project without one, the machine's row asks for a folder that is
+  there.
 - At most 200 ignored files are copied, none over 1 MB, and folders Git ignores whole, like `node_modules`, are left
   out. A copied file keeps its permissions between Linux machines; one from Windows gets mode 600.
-- Run on and Folders tell copies of a repository by their Git remote. The warning that two copies changed the same file
+- The machines' rows and Folders tell copies of a repository by their Git remote. The warning that two copies changed the same file
   still counts two copies as one repository when their folders have the same name.
 - A notice you close stays closed in that browser only. A person with no role at Pi gets no card when a clone ends.
-- The Machine switch turns off Run on, also on a project's +, "Folders…" and its command.
-- A new session with a machine picked from + is made at once, empty. Pi Roam's start screen takes no machine from a link.
+- The Machine switch turns off the card's first line, the start screen's word, the machine in use for new sessions,
+  "Folders…" and its command. It needs the Session header switch.
+- With nothing changed and nothing to commit, the card has no changes line: open the diff from the header's +.
+- On the start screen outside a project, Pi Roam's own words name another machine, so the word after them is its icon.
+- The start screen's line leaves out the folder and Pi Roam's "Change folder": the word's menu has both.
+- Which machine is in use is what this browser has on screen. A session an agent starts takes the location it is given.
+- Outside a project, the machine in use gets a scratch folder; a default folder set there stays.
 - A failure says what Pi Roam keeps of it, which is a short reason. After a day it is quiet, with the others.
 - With all things shown in the sidebar, Pi Roam draws its own list. Archive is always its own.
 - A pin is a person's own mark, which Pi Roam keeps from agents, so they have no tool for it.

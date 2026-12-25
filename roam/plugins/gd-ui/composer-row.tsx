@@ -5,17 +5,12 @@ import styles from "./composer.module.css";
 import { OfflineNotice } from "./continue-on.tsx";
 import { CloneNotices } from "./folders/clone-notice.tsx";
 import { useShows } from "./look.tsx";
-import { SessionRunOn, StartRunOn } from "./run-on.tsx";
+import { StartRunOn } from "./run-on.tsx";
 import { StepsInPlace } from "./steps-in-place.tsx";
 
-/** The room inside the message box, between Attach and Send, that a session's footer and its machine move into. */
-export function ComposerTray({ where: { session, conversation } }: ComposerButtonProps) {
-	const machine = useShows("machine");
-	return (
-		<span className={styles.tray} data-gd-tray="">
-			{machine && session !== undefined ? <SessionRunOn conversation={conversation} session={session} /> : null}
-		</span>
-	);
+/** The room inside the message box, between Attach and Send, that a session's footer moves into. */
+export function ComposerTray() {
+	return <span className={styles.tray} data-gd-tray="" />;
 }
 
 /**
@@ -33,9 +28,20 @@ export function ComposerHold(props: ComposerButtonProps) {
 					<StepsInPlace {...props} />
 					<OfflineNotice where={props.where} />
 				</>
-			) : box ? (
-				<BesideStartModel>{machine ? <StartRunOn workspace={workspace} /> : null}</BesideStartModel>
-			) : null}
+			) : (
+				<>
+					{box ? (
+						<InStart part="[data-composer-footer]">
+							<BesideModel />
+						</InStart>
+					) : null}
+					{machine ? (
+						<InStart part="[data-coding-start-places]">
+							<StartRunOn workspace={workspace} />
+						</InStart>
+					) : null}
+				</>
+			)}
 			<CloneNotices {...props} />
 		</>
 	);
@@ -44,21 +50,13 @@ export function ComposerHold(props: ComposerButtonProps) {
 /** A place for another plugin's button that belongs with the model. */
 const BesideModel = () => <span className={styles.besideModel} data-gd-beside-model="" />;
 
-/** The same on the start screen, whose footer is Pi Roam's own; its machine goes there too. */
-function BesideStartModel({ children }: { readonly children: ReactNode }) {
-	const [footer, setFooter] = useState<Element>();
-	if (footer !== undefined)
-		return createPortal(
-			<>
-				<BesideModel />
-				{children}
-			</>,
-			footer,
-		);
+/** Puts `children` into a part of the start screen, which is Pi Roam's own. */
+function InStart({ part, children }: { readonly part: string; readonly children: ReactNode }) {
+	const [target, setTarget] = useState<Element>();
+	if (target !== undefined) return createPortal(children, target);
 	const find = (here: HTMLElement | null) => {
-		const box = here?.closest("[data-composer-below]")?.parentElement;
-		const found = box?.querySelector("[data-composer-footer]");
-		if (found) setFooter(found);
+		const found = here?.closest("[data-coding-start-composer]")?.querySelector(part);
+		if (found) setTarget(found);
 	};
 	return <span hidden ref={find} />;
 }

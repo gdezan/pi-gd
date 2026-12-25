@@ -1,49 +1,86 @@
-.button {
+/* The word in the start screen's line, after the project's. */
+.start {
 	display: inline-flex;
-	flex: 0 1 auto;
 	align-items: center;
-	gap: 5px;
+	gap: var(--semantic-dimension-space-gap-xx-small);
 	min-inline-size: 0;
-	block-size: max(28px, calc(28 * var(--gd-u)));
-	padding-inline: 6px;
-	border: 0;
-	border-radius: 7px;
-	background: none;
 	color: var(--semantic-color-text-secondary);
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	white-space: nowrap;
 }
 
-.button > svg {
-	flex: none;
-	inline-size: 15px;
-	block-size: 15px;
-	color: var(--gd-text-quiet);
-}
-
-button.button {
+.word {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-inline-size: 0;
+	min-block-size: max(26px, calc(26 * var(--gd-u, 1px)));
+	padding-inline: 4px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	font-weight: 600;
 	cursor: pointer;
 	transition: background-color 120ms ease;
 }
 
-button.button:is([data-popup-open], :active) {
+.word > svg {
+	flex: none;
+	inline-size: 15px;
+	block-size: 15px;
+}
+
+.word > svg:last-child {
+	color: var(--semantic-color-text-secondary);
+}
+
+.word:is([data-popup-open], :active) {
 	background: var(--semantic-color-background-fill-ghost-neutral-active);
 }
 
-button.button:focus-visible {
+.word:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
 }
 
 @media (hover: hover) {
-	button.button:hover:not([data-popup-open]) {
+	.word:hover:not([data-popup-open]) {
 		background: var(--semantic-color-background-fill-ghost-neutral-hover);
 	}
 }
 
+.offline {
+	font-weight: 400;
+}
+
 .name {
 	overflow: hidden;
-	max-inline-size: 140px;
+	max-inline-size: 200px;
 	text-overflow: ellipsis;
+}
+
+/* The line's × stays at its end, after the machine. */
+[data-coding-start-places]:has(> [data-gd-start-on]) > span:not([data-gd-start-on]) {
+	display: contents;
+}
+
+[data-coding-start-places]:has(> [data-gd-start-on]) [data-coding-start-reset] {
+	order: 1;
+}
+
+/* The word says where, and its menu holds the folder and the way to another: Pi Roam's own words for them go. */
+[data-coding-start-places]:has(> [data-gd-start-on])
+	> :is(span:has([data-sessions-location]):not(:has([data-coding-where])), [data-coding-start-change-folder]) {
+	display: none;
+}
+
+/* Outside a project Pi Roam names another machine inside its own words, which nothing can cut: the word is its icon. */
+[data-coding-start-places]:has(
+		[data-coding-where] :is([data-sessions-location-joiner], [data-coding-start-scratch] > span)
+	)
+	[data-gd-start-on]
+	> :is(span, button > .name) {
+	display: none;
 }
 
 .menu {
@@ -114,10 +151,14 @@ button.button:focus-visible {
 	block-size: 16px;
 }
 
-.note,
 .nothing {
 	margin: 0;
 	padding: 6px 10px;
 	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
+}
+
+/* Where a new session runs shows once the machine in use is known, so that no other one shows first. */
+[data-coding-start-composer]:has([data-gd-deciding]) [data-coding-start-places] {
+	visibility: hidden;
 }

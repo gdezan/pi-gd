@@ -1,14 +1,17 @@
-// Which machine a session runs on, after T3 Code's "Run on": a button in the message box, and the same menu on a
-// project's +. A folder of the project is one press; on a machine without one, the menu brings the project there.
+// Which machine a session runs on, after T3 Code's "Run on": the first section of the card in a session's header, and a
+// word in the start screen's line. A folder of the project is one press; on a machine without one, it brings the project
+// there. A new session starts on the machine in use.
 import { lastName, Pi, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import type { ConversationKey, Location } from "@earendil-works/pi-roam/v1/harness";
+import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import type { LocationChoice, LocationChoiceOrNull } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	AddIcon,
 	CheckIcon,
 	ChevronRightIcon,
 	CloudOffIcon,
 	type CommandResult,
 	ComputerIcon,
+	createPortal,
 	ErrorLine,
 	FolderOpenIcon,
 	KeyboardArrowDownIcon,
@@ -37,26 +40,31 @@ import {
 	type ReactElement,
 	type ReactNode,
 	type RefObject,
+	useCallback,
+	useContext,
 	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
+import cardStyles from "./card.module.css";
+import { CardContext, useCard } from "./card-section.tsx";
 import { cell, put } from "./cell.ts";
+import type { CardSection, SectionProps } from "./contract.web.ts";
 import { FolderPage } from "./folder-page.tsx";
-import { ClonePopup, CloneSign, useProgress } from "./folders/clone-body.tsx";
-import { byClone, forgetStart, starts, watchStart } from "./folders/clone-notice.tsx";
+import { ClonePopup, CloneSign, running, useProgress } from "./folders/clone-body.tsx";
+import { chosenByPage, forgetStart, starts, watchStart } from "./folders/clone-notice.tsx";
 import type { Clone } from "./folders/contract.ts";
 import folderStyles from "./folders/folders.module.css";
 import { useShort } from "./folders/frame.tsx";
 import { openAdd, openFolders } from "./folders/open.ts";
 import { Spinner } from "./folders/parts.tsx";
 import { type ProjectFolders, pending, useFolders, useFound, useKeep, useLook } from "./folders/use-folders.tsx";
+import { useShows } from "./look.tsx";
 import { useCheckoutWords } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
-import { Tip } from "./rail-controls.tsx";
 import styles from "./run-on.module.css";
-import { checkouts, keyOf, type MachineSeen, useMachineList } from "./session-feeds.tsx";
+import { checkouts, choiceKey, keyOf, type MachineSeen, useMachineList } from "./session-feeds.tsx";
 import { useSessionPlace } from "./session-name.tsx";
 
 type HandledCommand = ReturnType<typeof commandsAt>[number];
@@ -71,64 +79,78 @@ type Picks = {
 	/** Where the session works; for one that isn't made yet, what is chosen for it. */
 	readonly at?: LocationChoice | undefined;
 	readonly onPick: (choice: LocationChoice) => CommandResult;
-	/** A session's message box, the start screen's, or a project's +. */
-	readonly from: "session" | "start" | "new";
+	/** A session's card or the start screen's word. */
+	readonly from: "session" | "start";
 	/** The session that asks for a clone. */
 	readonly session?: SessionId | undefined;
 	/** What a machine's folders are read through outside a project. */
-	readonly workspace?: WorkspaceId | undefined;
+	readonly workspace: WorkspaceId;
+	/** Pi Roam's own page of folders, once `find` has seen that it is there. */
 	readonly onOther?: (() => void) | undefined;
+	/** Looks for Pi Roam's page from where its command is handled. */
+	readonly find: (from: Element | null) => void;
+	/** In a session: what the card's line says. */
+	readonly head?: Head | undefined;
+	/** On the start screen: the word that opens the menu. */
+	readonly start?: { readonly title: string; readonly trigger: ReactElement } | undefined;
+};
+
+type Head = {
+	readonly Section: ComponentType<SectionProps>;
+	readonly machine: MachineSeen;
+	readonly error: string | undefined;
 };
 
 type Menus = Picks & {
 	readonly popup: Popup;
 	readonly anchor: RefObject<HTMLButtonElement | null>;
-	readonly trigger: ReactElement;
-	readonly title: string;
 };
 
-export function RunOnMenu({
-	onOpen,
-	...menu
-}: Omit<Menus, "popup" | "anchor"> & { readonly onOpen?: (() => void) | undefined }) {
-	const own = usePopup();
-	const anchor = useRef<HTMLButtonElement>(null);
-	const popup = {
-		...own,
-		onOpenChange: (open: boolean) => {
-			if (open) onOpen?.();
-			own.onOpenChange(open);
+type ShellProps = Menus & {
+	readonly manage?: (() => void) | undefined;
+	/** A clone of the project under way. */
+	readonly clone?: Clone | undefined;
+	readonly children?: ReactNode;
+};
+
+function RunOnMenu(picks: Picks) {
+	const popup = usePopup();
+	const own = useRef<HTMLButtonElement>(null);
+	const card = useContext(CardContext);
+	const anchor = card?.button ?? own;
+	const props = {
+		...picks,
+		anchor,
+		popup: {
+			...popup,
+			onOpenChange: (open: boolean) => {
+				if (open) picks.find(anchor.current);
+				popup.onOpenChange(open);
+			},
 		},
 	};
-	const props = { ...menu, popup, anchor };
-	return menu.place === undefined ? <PlainMenu {...props} /> : <ProjectMenu {...props} place={menu.place} />;
+	return picks.place === undefined ? <PlainMenu {...props} /> : <ProjectMenu {...props} place={picks.place} />;
 }
 
-function Shell({
-	popup,
-	anchor,
-	trigger,
-	title,
-	from,
-	onOther,
-	manage,
-	children,
-}: Menus & { readonly manage?: (() => void) | undefined; readonly children: ReactNode }) {
+function Shell(props: ShellProps) {
+	return props.head === undefined ? <MenuShell {...props} /> : <CardShell {...props} head={props.head} />;
+}
+
+function MenuShell({ popup, anchor, start, onOther, manage, children }: ShellProps) {
 	const { t } = useMessages(messages);
-	const other = from === "new" ? undefined : onOther;
 	return (
 		<Menu.Root popup={popup}>
-			<Menu.Trigger ref={anchor} render={trigger} />
+			<Menu.Trigger ref={anchor} render={start!.trigger} />
 			<Menu.Portal>
-				<Menu.Positioner align="start" sideOffset={6}>
+				<Menu.Positioner align="center" sideOffset={6}>
 					<Menu.Popup className={styles.menu} data-gd-run-on-menu="">
 						<Menu.Group>
-							<Menu.GroupLabel className={styles.title}>{title}</Menu.GroupLabel>
+							<Menu.GroupLabel className={styles.title}>{start!.title}</Menu.GroupLabel>
 							{children}
 						</Menu.Group>
-						{other === undefined && manage === undefined ? null : <Menu.Separator />}
-						{other === undefined ? null : (
-							<Menu.Item data-gd-run-on-other="" icon={<FolderOpenIcon />} onClick={other}>
+						{onOther === undefined && manage === undefined ? null : <Menu.Separator />}
+						{onOther === undefined ? null : (
+							<Menu.Item data-gd-run-on-other="" icon={<FolderOpenIcon />} onClick={onOther}>
 								{t("otherFolder")}
 							</Menu.Item>
 						)}
@@ -137,12 +159,111 @@ function Shell({
 								{t("manage")}
 							</Menu.Item>
 						)}
-						{from === "session" ? <p className={styles.note}>{t("filesStay")}</p> : null}
 					</Menu.Popup>
 				</Menu.Positioner>
 			</Menu.Portal>
 		</Menu.Root>
 	);
+}
+
+/** The card's first section: the place in use, unfolding to the others. */
+function CardShell({
+	head: { Section, machine, error },
+	machines,
+	at,
+	place,
+	workspace,
+	onOther,
+	manage,
+	clone,
+	find,
+	children,
+}: Omit<ShellProps, "popup" | "anchor" | "onPick"> & { readonly head: Head }) {
+	const { t } = useMessages(messages);
+	const card = useCard();
+	const short = useShort(place ?? workspace, machine.id);
+	const { id, name, off } = machine;
+	const folder = at?.kind === "folder" ? at.location.folder : undefined;
+	const tip = t("runsOn", off ? t("nameOffline", name) : name, folder ?? t("newScratch"));
+	const { tellMachine, close, repository } = card;
+	const going = clone && t("goingTo", machines.find((each) => each.id === clone.machine)?.name ?? "");
+	useLayoutEffect(() => {
+		tellMachine({ id, name, off, tip, clone, going });
+		return () => tellMachine(undefined);
+	}, [tellMachine, id, name, off, tip, clone, going]);
+	// The branch stands here only while no line of work says it.
+	const branch = card.working || repository === undefined ? "" : ` · ${repository.branch}`;
+	const links = useCallback((element: HTMLDivElement | null) => find(element), [find]);
+	const slot = card.slots.machine;
+	const line = (
+		<Section
+			attention={error}
+			facts={
+				off ? (
+					<span className={cardStyles.warm}>{t("offline")}</span>
+				) : clone ? (
+					<CloneWords clone={clone} going={going!} />
+				) : (
+					`${folder === undefined ? t("newScratch") : short(folder)}${branch}`
+				)
+			}
+			icon={off ? <CloudOffIcon /> : <ComputerIcon />}
+			lead={name}
+		>
+			{children === undefined ? undefined : (
+				<>
+					{children}
+					<p className={cardStyles.note}>{t("filesStay")}</p>
+					<div className={cardStyles.links} ref={links}>
+						{onOther === undefined ? null : (
+							<button
+								className={cardStyles.link}
+								data-gd-run-on-other=""
+								onClick={() => {
+									close();
+									onOther();
+								}}
+								type="button"
+							>
+								{t("otherFolder")}
+							</button>
+						)}
+						{manage === undefined ? null : (
+							<button
+								className={cardStyles.link}
+								data-gd-run-on-manage=""
+								onClick={() => {
+									close();
+									manage();
+								}}
+								type="button"
+							>
+								{t("manage")}
+							</button>
+						)}
+					</div>
+				</>
+			)}
+		</Section>
+	);
+	return (
+		<>
+			{line}
+			{/* Whole, and with the line folded too: the button cuts it short. */}
+			{error === undefined || slot === undefined
+				? null
+				: createPortal(
+						<div className={cardStyles.failed}>
+							<ErrorLine text={error} />
+						</div>,
+						slot,
+					)}
+		</>
+	);
+}
+
+function CloneWords({ clone, going }: { readonly clone: Clone; readonly going: string }) {
+	return `${going} · ${useProgress(clone).percent}%`;
 }
 
 /** Outside a project there are no folders to list: each machine gets a scratch folder. */
@@ -154,11 +275,12 @@ function PlainMenu(props: Menus) {
 	return (
 		<Shell {...props}>
 			{machines.map((machine) => {
-				if (machine.off) return <OffRow key={machine.id} machine={machine} />;
+				if (machine.off)
+					return <OffRow current={chosen?.machine === machine.id} key={machine.id} machine={machine} />;
 				if (chosen?.machine === machine.id)
 					return (
 						<Row
-							end={<Chosen />}
+							current
 							icon={<ComputerIcon />}
 							key={machine.id}
 							machine={machine}
@@ -179,6 +301,7 @@ function PlainMenu(props: Menus) {
 					);
 					return (
 						<Row
+							adds
 							icon={<ComputerIcon />}
 							key={machine.id}
 							machine={machine}
@@ -190,7 +313,7 @@ function PlainMenu(props: Menus) {
 				const isChosen = at?.kind === "scratch" && at.machine === machine.id;
 				return (
 					<Row
-						end={isChosen ? <Chosen /> : null}
+						current={isChosen}
 						icon={<ComputerIcon />}
 						key={machine.id}
 						machine={machine}
@@ -204,7 +327,7 @@ function PlainMenu(props: Menus) {
 }
 
 function ProjectMenu(props: Menus & { readonly place: WorkspaceId }) {
-	const { place, machines, at, from, anchor } = props;
+	const { place, machines, at, anchor } = props;
 	const folders = useFolders(place);
 	// The search for copies starts as the project is first shown, so that the menu opens with its answer.
 	const search = useFound(folders);
@@ -213,20 +336,11 @@ function ProjectMenu(props: Menus & { readonly place: WorkspaceId }) {
 	const [clone, setClone] = useState<string>();
 	const popover = usePopup();
 	const shown = folders?.clones.find((each) => keyOf(each) === clone && pending(each));
-	const open = shown !== undefined && popover.open;
+	const card = useContext(CardContext);
 	const show = (key: string) => {
 		setClone(key);
 		popover.onOpenChange(true);
 	};
-	useEffect(() => {
-		const button = anchor.current;
-		if (!open || button === null) return;
-		// The + shows only while its line is pointed at or a popup of it is open.
-		button.dataset.popupOpen = "";
-		return () => {
-			delete button.dataset.popupOpen;
-		};
-	}, [open, anchor]);
 	const pick = (choice: LocationChoice) => {
 		if (choice.kind === "folder") keep(choice.location);
 		return props.onPick(choice);
@@ -246,19 +360,30 @@ function ProjectMenu(props: Menus & { readonly place: WorkspaceId }) {
 			elsewhere.current = true;
 			props.onOther?.();
 		});
-	const listed = new Set([...(folders?.all ?? []), ...(folders?.clones.filter(pending) ?? [])].map(keyOf));
+	const cloning = folders?.clones.filter(pending) ?? [];
+	const listed = new Set([...(folders?.all ?? []), ...cloning].map(keyOf));
 	return (
 		<>
-			<Shell {...props} manage={listed.size < 2 ? undefined : () => openFolders(place)} onOther={onOther}>
+			<Shell
+				{...props}
+				clone={cloning.find(running)}
+				manage={listed.size < 2 ? undefined : () => openFolders(place)}
+				onOther={onOther}
+			>
 				{folders === undefined ? null : (
-					<FolderRows {...props} folders={folders} onClone={show} onPick={pick} search={search} />
+					<FolderRows
+						{...props}
+						folders={folders}
+						onClone={show}
+						onPick={(choice) => {
+							card?.moved();
+							return pick(choice);
+						}}
+						search={search}
+					/>
 				)}
 			</Shell>
-			{from === "new"
-				? null
-				: machines.map((machine) =>
-						machine.off ? null : <Home key={machine.id} machine={machine} place={place} />,
-					)}
+			{machines.map((machine) => (machine.off ? null : <Home key={machine.id} machine={machine} place={place} />))}
 			{shown === undefined || folders === undefined ? null : (
 				<Popover.Root popup={popover}>
 					<ClonePopup
@@ -337,7 +462,8 @@ function FolderRows({
 		<>
 			{folders.feeds}
 			{machines.map((machine) => {
-				if (machine.off) return <OffRow key={machine.id} machine={machine} />;
+				if (machine.off)
+					return <OffRow current={chosen?.machine === machine.id} key={machine.id} machine={machine} />;
 				const own = listed.filter((each) => each.machine === machine.id);
 				const clones = cloning.filter((each) => each.machine === machine.id);
 				if (own.length + clones.length > 0)
@@ -382,7 +508,7 @@ function FolderRows({
 				if (at?.kind === "scratch" && at.machine === machine.id)
 					return (
 						<Row
-							end={<Chosen />}
+							current
 							icon={<ComputerIcon />}
 							key={machine.id}
 							machine={machine}
@@ -404,11 +530,12 @@ function FolderRows({
 				const only = remote === false || folders.calls === undefined;
 				return (
 					<Row
+						adds
 						icon={<ComputerIcon />}
 						key={machine.id}
 						machine={machine}
 						onClick={() => (only ? choose(machine) : add(machine))}
-						says={t(only ? "chooseFolder" : "addHere")}
+						says={only ? t("chooseFolder") : t("addHere", name)}
 					/>
 				);
 			})}
@@ -442,12 +569,14 @@ function FolderRow({
 	const checkout = checkouts.use().get(keyOf(at));
 	return (
 		<Row
+			current={chosen}
 			disabled={missing}
-			end={chosen ? <Chosen /> : found ? <span className={folderStyles.tag}>{t("foundTag")}</span> : null}
+			end={found ? <span className={folderStyles.tag}>{t("foundTag")}</span> : null}
 			icon={<ComputerIcon />}
 			machine={machine}
 			onClick={onPick}
 			path={short(at.folder)}
+			stays
 			missing={missing}
 			tail={missing ? t("folderMissing") : checkout?.branch || branch}
 			tip={found ?? (checkout === undefined ? at.folder : `${at.folder}: ${words(checkout)}`)}
@@ -466,6 +595,7 @@ function CloningRow({
 	readonly onClick: () => void;
 }) {
 	const { t } = useMessages(messages);
+	const card = useContext(CardContext);
 	const progress = useProgress(clone);
 	const says =
 		clone.state === "failed" ? t("cloneFailed") : clone.state === "cancelled" ? t("cloneCancelled") : progress.brief;
@@ -474,6 +604,7 @@ function CloningRow({
 			end={<ChevronRightIcon className={folderStyles.opens} />}
 			icon={<CloneSign clone={clone} />}
 			machine={machine}
+			name={card === undefined ? undefined : t("goingTo", machine.name)}
 			onClick={onClick}
 			opens
 			says={says}
@@ -481,16 +612,19 @@ function CloningRow({
 	);
 }
 
-const Chosen = () => <CheckIcon className={styles.chosen} data-gd-run-on-chosen="" />;
-
-function OffRow({ machine }: { readonly machine: MachineSeen }) {
+/** `current`: the session works there, which the card's first line already says. */
+function OffRow({ machine, current }: { readonly machine: MachineSeen; readonly current?: boolean }) {
 	const { t } = useMessages(messages);
-	return <Row disabled icon={<CloudOffIcon />} machine={machine} says={t("offline")} />;
+	return <Row current={current} disabled icon={<CloudOffIcon />} machine={machine} says={t("offline")} />;
 }
 
-/** The machine over what a press on it uses or does. A path loses its start and a branch its end. */
+/**
+ * The machine over what a press on it uses or does, in a menu or in the card. A path loses its start and a branch its
+ * end.
+ */
 function Row({
 	machine,
+	name,
 	icon,
 	says,
 	path,
@@ -498,11 +632,15 @@ function Row({
 	missing,
 	tip,
 	end,
+	current,
 	disabled,
 	opens,
+	adds,
+	stays,
 	onClick,
 }: {
 	readonly machine: MachineSeen;
+	readonly name?: string | undefined;
 	readonly icon: ReactNode;
 	readonly says?: string;
 	readonly path?: string;
@@ -511,50 +649,84 @@ function Row({
 	readonly missing?: boolean | undefined;
 	readonly tip?: string;
 	readonly end?: ReactNode;
+	/** Where the session works: chosen in a menu, and the card's own first line. */
+	readonly current?: boolean | undefined;
 	readonly disabled?: boolean | undefined;
 	readonly opens?: boolean;
+	/** A press brings the project to the machine. */
+	readonly adds?: boolean;
+	/** A press moves the session, so the card stays to show it. */
+	readonly stays?: boolean;
 	readonly onClick?: () => void;
 }) {
-	return (
-		<Menu.Item
-			aria-haspopup={opens ? "dialog" : undefined}
-			data-gd-run-on-machine={machine.id}
-			disabled={disabled ?? false}
-			icon={icon}
-			onClick={onClick}
-			title={tip}
-		>
-			<span className={styles.item}>
-				<span className={styles.words} data-gd-run-on-words="">
-					<span>{machine.name}</span>
-					{path === undefined ? (
-						<span className={styles.says}>{says}</span>
-					) : (
-						<span className={folderStyles.where}>
-							<span className={styles.says} data-path="">
-								<bdi>{path}</bdi>
-							</span>
-							{tail ? (
-								<span className={`${folderStyles.tail} ${missing ? styles.whole : ""}`}> · {tail}</span>
-							) : null}
-						</span>
-					)}
+	const { t } = useMessages(messages);
+	const card = useContext(CardContext);
+	if (card !== undefined && current) return null;
+	const words = (
+		<span className={styles.item}>
+			<span className={styles.words} data-gd-run-on-words="">
+				<span>
+					{name ?? (card !== undefined && path !== undefined ? t("continueOn", machine.name) : machine.name)}
 				</span>
-				{end}
+				{path === undefined ? (
+					<span className={styles.says}>{says}</span>
+				) : (
+					<span className={folderStyles.where}>
+						<span className={styles.says} data-path="">
+							<bdi>{path}</bdi>
+						</span>
+						{tail ? (
+							<span className={`${folderStyles.tail} ${missing ? styles.whole : ""}`}> · {tail}</span>
+						) : null}
+					</span>
+				)}
 			</span>
-		</Menu.Item>
+			{end}
+			{current ? <CheckIcon className={styles.chosen} data-gd-run-on-chosen="" /> : null}
+		</span>
+	);
+	if (card === undefined)
+		return (
+			<Menu.Item
+				aria-haspopup={opens ? "dialog" : undefined}
+				data-gd-run-on-machine={machine.id}
+				disabled={disabled ?? false}
+				icon={icon}
+				onClick={onClick}
+				title={tip}
+			>
+				{words}
+			</Menu.Item>
+		);
+	return (
+		<button
+			aria-disabled={disabled || undefined}
+			aria-haspopup={opens ? "dialog" : undefined}
+			className={cardStyles.item}
+			data-gd-run-on-machine={machine.id}
+			onClick={() => {
+				if (disabled) return;
+				if (!stays) card.close();
+				onClick?.();
+			}}
+			title={tip}
+			type="button"
+		>
+			{adds ? <AddIcon /> : icon}
+			{words}
+		</button>
 	);
 }
 
-/** The machine by name in the message box. Not shown while there is only the machine Pi runs on. */
-function RunOnButton({
+/** The machine by name: the card's first section, or the start screen's word, which one machine alone does without. */
+function RunOn({
 	workspace,
 	place,
 	at,
 	onPick,
 	from,
 	session,
-	error,
+	section,
 }: {
 	readonly workspace: WorkspaceId;
 	readonly place: WorkspaceId | undefined;
@@ -563,68 +735,71 @@ function RunOnButton({
 	readonly onPick: Picks["onPick"] | undefined;
 	readonly from: Picks["from"];
 	readonly session?: SessionId;
-	readonly error?: string | undefined;
+	/** In a session, where its line is drawn and why the last move failed. */
+	readonly section?: Omit<Head, "machine"> | undefined;
 }) {
 	const { t } = useMessages(messages);
 	const all = useMachineList(workspace);
 	const project = useProject(place);
 	const commandMenu = useRegistry(CommandMenu);
-	const button = useRef<HTMLButtonElement>(null);
 	// Pi Roam's own page, which knows the folder the session works in and the way back to the project's. An open menu
-	// hides the commands of what is under it, so this one is found as the menu opens.
+	// hides the commands of what is under it, so this one is found from there.
 	const [change, setChange] = useState<HandledCommand>();
-	const findChange = () => setChange(commandsAt(button.current).find(({ command }) => command === CHANGE_LOCATION));
+	const find = useCallback(
+		(from: Element | null) => setChange(commandsAt(from).find(({ command }) => command === CHANGE_LOCATION)),
+		[],
+	);
 	const device = all?.find(({ here }) => here)?.id;
 	const choice = at ?? (device === undefined ? undefined : ({ kind: "scratch", machine: device } as const));
 	const machine = choice?.kind === "folder" ? choice.location.machine : choice?.machine;
 	const shown = all?.find(({ id }) => id === machine);
 	const usable = all?.filter((each) => each.usable) ?? [];
-	if (shown === undefined || (shown.here && usable.length < 2)) return null;
-	const folder = choice?.kind === "folder" ? choice.location.folder : t("newScratch");
-	const face = (
-		<>
-			{shown.off ? <CloudOffIcon /> : <ComputerIcon />}
-			<span className={styles.name}>{shown.name}</span>
-		</>
-	);
-	const tip = t("runsOn", shown.off ? t("nameOffline", shown.name) : shown.name, folder);
-	if (onPick === undefined)
-		return (
-			<Tip side="top" text={tip}>
-				<span className={styles.button} data-gd-run-on={shown.id}>
-					{face}
-				</span>
-			</Tip>
+	if (shown === undefined || (section === undefined && shown.here && usable.length < 2)) return null;
+	const picks = {
+		at: choice,
+		find,
+		from,
+		machines: usable,
+		onOther: change && (() => runCommand(CHANGE_LOCATION, () => change.handler.run(undefined), commandMenu)),
+		place: project,
+		session,
+		workspace,
+	};
+	if (section !== undefined) {
+		const head = { ...section, machine: shown };
+		return onPick === undefined ? (
+			<CardShell {...picks} head={head} />
+		) : (
+			<RunOnMenu {...picks} head={head} onPick={onPick} />
 		);
+	}
+	const folder = choice?.kind === "folder" ? choice.location.folder : t("newScratch");
+	const tip = t("runsOn", shown.off ? t("nameOffline", shown.name) : shown.name, folder);
 	return (
-		<>
+		<span className={styles.start} data-gd-start-on="">
+			<span>{t("on")}</span>
 			<RunOnMenu
-				at={choice}
-				from={from}
-				machines={usable}
-				onOpen={findChange}
-				onOther={change && (() => runCommand(CHANGE_LOCATION, () => change.handler.run(undefined), commandMenu))}
-				onPick={onPick}
-				place={project}
-				session={session}
-				title={t("runOn")}
-				workspace={workspace}
-				trigger={
-					<button
-						aria-label={`${t("runOn")}: ${tip}`}
-						className={styles.button}
-						data-gd-run-on={shown.id}
-						ref={button}
-						title={tip}
-						type="button"
-					>
-						{face}
-						<KeyboardArrowDownIcon />
-					</button>
-				}
+				{...picks}
+				onPick={onPick!}
+				start={{
+					title: t("startOn"),
+					trigger: (
+						<button
+							aria-label={`${t("startOn")}: ${tip}`}
+							className={styles.word}
+							data-gd-run-on={shown.id}
+							title={tip}
+							type="button"
+						>
+							{shown.off ? <CloudOffIcon /> : <ComputerIcon />}
+							<span className={styles.name}>{shown.name}</span>
+							{shown.off ? <span className={styles.offline}>({t("offline")})</span> : null}
+							<KeyboardArrowDownIcon />
+						</button>
+					),
+				}}
 			/>
-			<ErrorLine text={error} />
-		</>
+		</span>
 	);
 }
 
@@ -634,14 +809,17 @@ function useProject(place: WorkspaceId | undefined): WorkspaceId | undefined {
 	return held.kind === "ready" && held.held.data.info.kind !== Pi.name ? place : undefined;
 }
 
-export function SessionRunOn({
+export const MachineSection: CardSection["component"] = ({ session, Section }) =>
+	useShows("machine") ? <SessionPlace Section={Section} session={session} /> : null;
+
+function SessionPlace({
 	session,
-	conversation,
+	Section,
 }: {
 	readonly session: SessionId;
-	readonly conversation: ConversationKey | undefined;
+	readonly Section: ComponentType<SectionProps>;
 }) {
-	const where = useConversationLocation(session, conversation);
+	const where = useConversationLocation(session, undefined);
 	const place = useSessionPlace(session);
 	const agent = useSessionAgent(session, NOTHING);
 	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
@@ -653,12 +831,12 @@ export function SessionRunOn({
 		return action.overlap((ctx) => configure.moveLocation({ conversation: key, location: choice.location }, ctx));
 	};
 	return (
-		<RunOnButton
+		<RunOn
 			at={{ kind: "folder", location: chosen }}
-			error={action.error}
 			from="session"
 			onPick={configure === undefined ? undefined : move}
 			place={place}
+			section={{ Section, error: action.error }}
 			session={session}
 			workspace={session}
 		/>
@@ -690,9 +868,6 @@ export function StartLocationCommand(props: LocationCommandProps) {
 	);
 }
 
-const choiceKey = (choice: LocationChoiceOrNull) =>
-	choice === null ? "" : choice.kind === "folder" ? keyOf(choice.location) : choice.machine;
-
 function TellStart({ workspace, value, onChange }: Extract<LocationCommandProps, { kind: "start" }>) {
 	const nearest = useNearestDefaults(workspace);
 	const preset = nearest.kind === "ready" ? nearest.defaults?.location : undefined;
@@ -701,7 +876,8 @@ function TellStart({ workspace, value, onChange }: Extract<LocationCommandProps,
 	useLayoutEffect(() => {
 		const was = before.current;
 		before.current = value;
-		if (was === value || byClone(value) || (choiceKey(was) === choiceKey(value) && value === preset)) return;
+		if (was === value || (value !== null && chosenByPage.has(value))) return;
+		if (choiceKey(was) === choiceKey(value) && value === preset) return;
 		forgetStart(workspace);
 	}, [workspace, value, preset]);
 	useLayoutEffect(() => {
@@ -714,6 +890,6 @@ function TellStart({ workspace, value, onChange }: Extract<LocationCommandProps,
 export function StartRunOn({ workspace }: { readonly workspace: WorkspaceId }) {
 	const start = starts.use().get(workspace);
 	return start === undefined ? null : (
-		<RunOnButton at={start.value} from="start" onPick={start.onChange} place={workspace} workspace={workspace} />
+		<RunOn at={start.value} from="start" onPick={start.onChange} place={workspace} workspace={workspace} />
 	);
 }

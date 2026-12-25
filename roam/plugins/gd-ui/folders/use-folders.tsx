@@ -57,13 +57,29 @@ export type ProjectFolders = {
 const NOTHING = [] as const;
 const INFO = ["info"] as const;
 
-/** The project's folders; `undefined` until its thing and defaults are here. */
-export function useFolders(place: WorkspaceId): ProjectFolders | undefined {
+/**
+ * What a project's folders come from: its folders thing, read for `read`, and its own folder, the default of its
+ * sessions.
+ */
+export function useFolderReads<const R extends readonly (typeof STATE)[number][]>(place: WorkspaceId, read: R) {
 	const listed = useThings(place, { kind: FoldersKind, from: "here" });
 	const row = listed.kind === "ready" ? listed.rows[0] : undefined;
-	const hold = useThing(FoldersKind, place, row === undefined ? undefined : idOf(FoldersKind, row), STATE);
-	const held = hold.kind === "ready" ? hold.held : undefined;
+	const hold = useThing(FoldersKind, place, row === undefined ? undefined : idOf(FoldersKind, row), read);
 	const nearest = useNearestDefaults(place);
+	const chosen = nearest.kind === "ready" && nearest.home === place ? nearest.defaults?.location : undefined;
+	return {
+		/** A read is under way; none is for a project without the thing. */
+		loading:
+			listed.kind === "loading" || (row !== undefined && hold.kind === "loading") || nearest.kind === "loading",
+		held: hold.kind === "ready" ? hold.held : undefined,
+		nearest,
+		own: chosen?.kind === "folder" ? chosen.location : undefined,
+	};
+}
+
+/** The project's folders; `undefined` until its thing and defaults are here. */
+export function useFolders(place: WorkspaceId): ProjectFolders | undefined {
+	const { held, nearest, own } = useFolderReads(place, STATE);
 	const info = useWorkspace(place, INFO);
 	const recent = useSelection(RecentSessions, { workspace: place });
 	// Its own sessions: a project inside it has folders of its own.
@@ -73,8 +89,6 @@ export function useFolders(place: WorkspaceId): ProjectFolders | undefined {
 	const name = info.kind === "ready" ? info.held.data.info.name : "";
 	if (held === undefined || nearest.kind !== "ready") return undefined;
 
-	const chosen = nearest.home === place ? nearest.defaults?.location : undefined;
-	const own = chosen?.kind === "folder" ? chosen.location : undefined;
 	const { folders, removed, clones } = held.data;
 	const all = new Map<string, ProjectFolder>();
 	const have = (at: Location, saved: Folder | undefined) => {
@@ -217,8 +231,8 @@ export function useLook(
 }
 
 /**
- * Lists a folder chosen for a session when it has the project's repository, or the project has none. For Run on and the
- * folder page.
+ * Lists a folder chosen for a session when it has the project's repository, or the project has none. For the machines'
+ * rows and the folder page.
  */
 export function useKeep(folders: ProjectFolders | undefined): (at: Location) => void {
 	const calls = folders?.calls;

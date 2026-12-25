@@ -2,7 +2,6 @@
 // and one line for the quiet and the snoozed ones. Archive stays Pi Roam's own, after it; so does the whole list while it
 // shows all things.
 import { type Context, Pi, type SelectionRow, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { type LocationChoice, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
 	ArchiveIcon,
@@ -24,22 +23,12 @@ import { CloneRows } from "./folders/clone-row.tsx";
 import type { Clone } from "./folders/contract.ts";
 import { useFolders as useProjectFolders } from "./folders/use-folders.tsx";
 import { ArrowForwardIcon } from "./icons.tsx";
-import { snoozing, useShows } from "./look.tsx";
+import { snoozing } from "./look.tsx";
 import { SharedFiles } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
-import { RunOnMenu } from "./run-on.tsx";
 import { howOf, leaving, leftFrom, type SessionActs, settle, useSessionActs, useShown } from "./session-acts.ts";
-import {
-	AsksFeed,
-	asks,
-	checkoutsAt,
-	FoldersFeed,
-	listed,
-	MachinesFeed,
-	useMachineList,
-	useNow,
-} from "./session-feeds.tsx";
+import { AsksFeed, asks, checkoutsAt, FoldersFeed, listed, MachinesFeed, useNow } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
 import { RowButton, type Session, SessionItem, type SessionRowOf, StandingSign, sessionModel } from "./session-row.tsx";
 import { useSlides } from "./slides.ts";
@@ -290,51 +279,13 @@ function ProjectEnd({
 }) {
 	const { t } = useMessages(messages);
 	const copies = checkoutsAt.use().get(place) ?? [];
-	const held = useWorkspace(place, NOTHING);
-	const make = held.kind === "ready" ? held.held.can.make : undefined;
-	// Who may use a machine is said at each place.
-	const usable = useMachineList(place)?.filter((machine) => machine.usable) ?? NOTHING;
-	const picks = useShows("machine");
 	const label = t("newSessionIn", name);
-	const start = (location: LocationChoice) =>
-		void acts.overlap(async (ctx) => {
-			const made = await make?.makeWorkspace(
-				{
-					kind: SessionWorkspace.name,
-					name: t("newSession"),
-					input: { location, nameFromFirstMessage: true },
-				},
-				ctx,
-			);
-			if (made !== undefined) acts.show(made.workspace);
-		});
 	return (
 		<span className={styles.end}>
 			<span className={styles.add}>
-				{picks && usable.length > 1 && make !== undefined ? (
-					<RunOnMenu
-						from="new"
-						machines={usable}
-						onPick={start}
-						place={place}
-						title={t("newSessionIn", name)}
-						trigger={
-							<button aria-label={label} className={styles.button} data-gd-new-in="" title={label} type="button">
-								<AddIcon />
-							</button>
-						}
-					/>
-				) : (
-					<a
-						aria-label={label}
-						className={styles.button}
-						data-gd-new-in=""
-						href={acts.startAt(place)}
-						title={label}
-					>
-						<AddIcon />
-					</a>
-				)}
+				<a aria-label={label} className={styles.button} data-gd-new-in="" href={acts.startAt(place)} title={label}>
+					<AddIcon />
+				</a>
 			</span>
 			<SharedFiles copies={copies} />
 		</span>

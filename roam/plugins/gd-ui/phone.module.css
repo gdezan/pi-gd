@@ -61,12 +61,6 @@
 	block-size: 1em;
 }
 
-.parts {
-	display: flex;
-	flex: none;
-	align-items: center;
-}
-
 /* A name cut to a word needs the room more than its signs. */
 @container (inline-size < 8em) {
 	.mark,

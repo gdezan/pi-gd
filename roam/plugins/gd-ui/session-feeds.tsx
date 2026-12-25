@@ -2,6 +2,7 @@
 import { RequestInbox, type SessionId, type WorkspaceId, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
+import type { LocationChoiceOrNull } from "@earendil-works/pi-roam/v1/sessions";
 import { Vcs } from "@earendil-works/pi-roam/v1/vcs";
 import { useAction, useHeld, useThings } from "@earendil-works/pi-roam/v1/web";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
@@ -46,6 +47,8 @@ export type Checkout = {
 /** Each checkout's state by `keyOf` its location. */
 export const checkouts = cell<ReadonlyMap<string, Checkout>>(new Map());
 export const keyOf = ({ machine, folder }: Location) => `${machine}\n${folder}`;
+export const choiceKey = (choice: LocationChoiceOrNull) =>
+	choice === null ? "" : choice.kind === "folder" ? keyOf(choice.location) : choice.machine;
 
 let clock = Date.now();
 const ticks = new Set<() => void>();

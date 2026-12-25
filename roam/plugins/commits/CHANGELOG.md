@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A branch line in gd-ui's session card: the branch, how the work stands, and the header button's next step.
+- The header's button and the branch line follow a move to another folder or machine, also one an agent makes.
 - With gd-ui's Settings screen, what the main button does is on its Common page.
 - Antigravity's models never draft. With no other model, the dialog and the tools say so.
 - The button is in gd-ui's bar on a phone too, and grows with the interface text size. Commit, Open PR and Push have an icon each.

@@ -278,8 +278,7 @@
 .item:has([data-popup-open], :focus-visible) :has(> [data-coding-more]),
 .item:has([data-popup-open], :focus-visible) > .acts,
 .shelf:has(:focus-visible) > .acts,
-.head:has(:focus-visible, [data-popup-open]) .add,
-.add:has([data-popup-open]) {
+.head:has(:focus-visible, [data-popup-open]) .add {
 	opacity: 1;
 	pointer-events: auto;
 }

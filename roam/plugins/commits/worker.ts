@@ -13,7 +13,7 @@ import {
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { type ConversationKey, conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { type ConversationKey, conversationKey, type Location } from "@earendil-works/pi-roam/v1/harness";
 import {
 	admitBySessionAccess,
 	defineExtension,
@@ -25,6 +25,7 @@ import {
 import {
 	HarnessPlugins,
 	HeldThings,
+	type OpenHarness,
 	SessionHarness,
 	SessionSettings,
 	thingHarness,
@@ -42,6 +43,7 @@ import {
 	type Run,
 	type RunInput,
 	SessionCommits,
+	type ShownRepository,
 	type Split,
 } from "./contract.ts";
 import { ANSWER_TOKENS, askFor, draftIn, type Request, splitIn } from "./draft.ts";
@@ -66,7 +68,9 @@ type Engine = {
 };
 
 const EngineNow = commitsPlugin.registry<Engine, Engine | undefined>("engine-now", { version: 1 });
-const RepositoryNow = commitsPlugin.registry<Repository | null, Repository | null>("repository-now", { version: 1 });
+const RepositoryNow = commitsPlugin.registry<ShownRepository | null, ShownRepository | null>("repository-now", {
+	version: 1,
+});
 const RunNow = commitsPlugin.registry<Run | null, Run | null>("run-now", { version: 1 });
 
 export default defineFacet((host, facet) => {
@@ -107,7 +111,7 @@ export default defineFacet((host, facet) => {
 		const harness = self.registry(SessionHarness);
 		const settings = self.registry(SessionSettings);
 		const { host: worker } = self.registry(WorkerRuntime).value;
-		const shown = self.writable<Repository | null>(null);
+		const shown = self.writable<ShownRepository | null>(null);
 		const run = self.writable<Run | null>(null);
 		const busy = self.writable(0);
 		let chosen = () => DEFAULT_SETTINGS;
@@ -119,32 +123,42 @@ export default defineFacet((host, facet) => {
 			const now = settings.value;
 			return now?.known === true && !now.ended ? now.main : undefined;
 		};
-		/** Where a conversation works (left out, the main one); `undefined` outside a repository. */
+		/** Where a conversation works (left out, the main one); without `git` where no repository can be read. */
 		const placeOf = async (conversation: ConversationKey | undefined, context: Context) => {
 			const open = (await until(harness, (now) => now !== undefined && !now.closing, context))!;
 			await open.ready(context);
 			const which = conversation ?? main();
 			const location = which === undefined ? undefined : await open.location(which, context);
 			const env = location === undefined ? undefined : await open.env(location, context);
-			if (location === undefined || env === undefined) return undefined;
+			const nowhere = { location, git: undefined };
+			if (location === undefined || env === undefined) return nowhere;
 			const at = new Machine(env, location.folder);
 			const root = await rootOf(at, context);
-			return root === undefined ? undefined : { git: at.in(root), root, folder: location.folder };
+			return root === undefined ? nowhere : { location, git: at.in(root), root, folder: location.folder };
 		};
 		const must = async (conversation: ConversationKey | undefined, context: Context) => {
 			const place = await placeOf(conversation, context);
-			if (place === undefined)
+			if (place.git === undefined)
 				throw invalid("args", "commits: the conversation works in no git repository", {
 					message: messages.message("noRepository"),
 				});
 			return place;
 		};
-		const show = (repository: Repository | undefined) => shown.set(repository ?? null);
+		/** `keyOf` where the session works; `undefined` before the watcher first told. */
+		let worksAt: string | undefined;
+		/** A read that ends after a move is of the place left: it is not shown over the new one's. */
+		const show = (repository: Repository | undefined, at: Location | undefined) => {
+			if (worksAt !== undefined && keyOf(at) !== worksAt) return;
+			shown.set(repository === undefined || at === undefined ? null : { ...repository, at });
+		};
+		/** Whether what is shown is the repository at `root` on `machine`. */
+		const isShown = (machine: Location["machine"], root: string) =>
+			shown.value?.at.machine === machine && shown.value.root === root;
 		const refresh = (context: Context) => {
 			followed = true;
 			reading ??= (async () => {
 				const place = await placeOf(undefined, context);
-				show(place && (await repositoryAt(place.git, place.root, context)));
+				show(place.git && (await repositoryAt(place.git, place.root, context)), place.location);
 			})().finally(() => {
 				reading = undefined;
 			});
@@ -153,6 +167,45 @@ export default defineFacet((host, facet) => {
 		const refreshBeside = () => {
 			refresh(bounded(READ_MS)).catch((error: unknown) => report("reading the repository", error));
 		};
+		/** A move drops what was read of the place left, also an agent's, and reads the new one. */
+		const moved = async (open: OpenHarness, context: Context) => {
+			const which = main();
+			const key = keyOf(which === undefined ? undefined : await open.location(which, context));
+			if (key === worksAt) return;
+			worksAt = key;
+			if (!followed) return;
+			if (keyOf(shown.value?.at) !== key) shown.set(null);
+			// A read under way may be of the place left: the next one starts after it.
+			void Promise.resolve(reading)
+				.catch(() => {})
+				.then(refreshBeside);
+		};
+		self.onLive(async (context) => {
+			let open: OpenHarness | undefined;
+			let watch: { stop(): Promise<unknown> } | undefined;
+			try {
+				// Each harness the worker opens: a reload makes a new one.
+				for (;;) {
+					const next = (await until(
+						harness,
+						(now) => now !== undefined && !now.closing && now !== open,
+						context,
+					))!;
+					open = next;
+					await watch?.stop();
+					const locations = await next.locations.watch(context);
+					watch = locations;
+					await moved(next, context);
+					locations.start(async (call) => {
+						if (call.kind === "value") await moved(next, context);
+					});
+				}
+			} catch (error) {
+				if (!context.abortSignal?.aborted) report("following where the session works", error);
+			} finally {
+				await watch?.stop();
+			}
+		});
 		const recentTitles = async (git: Machine, range: string, count: number, context: Context) =>
 			((await git.ask(["log", "--no-merges", "--format=%s", `--max-count=${count}`, range, "--"], context)) ?? "")
 				.split("\n")
@@ -211,12 +264,12 @@ export default defineFacet((host, facet) => {
 			refresh: () => refresh(bounded(READ_MS)),
 			changes: async (conversation, context) => {
 				const place = await placeOf(conversation, context);
-				if (place === undefined) return undefined;
+				if (place.git === undefined) return undefined;
 				const [repository, snapshot] = await Promise.all([
 					repositoryAt(place.git, place.root, context),
 					takeSnapshot(place.git, context),
 				]);
-				if (conversation === undefined || conversation === main()) show(repository);
+				if (conversation === undefined || conversation === main()) show(repository, place.location);
 				const entries = await entriesOf(place.git, snapshot, context);
 				return { repository, snapshot: snapshot.id, files: entries.map(({ file }) => file) };
 			},
@@ -224,14 +277,16 @@ export default defineFacet((host, facet) => {
 			split: (asked, context) => ask("split", asked, splitIn, context),
 			start: async (input, by, context) => {
 				if (run.value?.state === "running") throw underWay();
-				const { git, root } = await must(input.conversation, context);
-				const known = input.upTo === "pull" || shown.value?.root !== root ? undefined : shown.value;
+				const { git, root, location } = await must(input.conversation, context);
+				const known = input.upTo === "pull" || !isShown(location.machine, root) ? undefined : shown.value!;
 				const repository = await repositoryAt(git, root, context, known);
 				const { branch, steps, go } = await prepare(git, repository, input, context);
 				// Another start may have come first while this one was read.
 				if ((run.value as Run | null)?.state === "running") throw underWay();
 				const id = uuidv7();
-				run.set({ id, root, by, branch, steps: [...steps], state: "running", problem: "", pull: repository.pull });
+				const { machine } = location;
+				const { pull } = repository;
+				run.set({ id, machine, root, by, branch, steps: [...steps], state: "running", problem: "", pull });
 				const tell = (change: Partial<Run>) => run.set({ ...run.value!, ...change });
 				busy.set(busy.value + 1);
 				go(tell, BACKGROUND_CONTEXT)
@@ -246,7 +301,7 @@ export default defineFacet((host, facet) => {
 					)
 					.then(async (state) => {
 						// The new state first, so nobody sees the run over beside the changes it committed.
-						if (root === shown.value?.root)
+						if (isShown(machine, root))
 							await refresh(bounded(READ_MS)).catch((error: unknown) => report("reading the repository", error));
 						tell({ state });
 					})
@@ -268,6 +323,8 @@ export default defineFacet((host, facet) => {
 		]);
 	});
 });
+
+const keyOf = (location: Location | undefined) => (location ? `${location.machine}\n${location.folder}` : "");
 
 const underWay = () => invalid("args", "commits: another run is under way", { message: messages.message("busy") });
 

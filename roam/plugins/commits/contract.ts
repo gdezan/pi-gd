@@ -20,7 +20,8 @@ import {
 	union,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
-import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { ConversationKey, Location } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
 import { commitsPlugin } from "./plugin.ts";
 
@@ -60,8 +61,7 @@ export const CommitsKind = commitsPlugin.thing("git", {
 
 const PullRequest = obj({ number: int(), url: str() });
 
-/** The repository a conversation works in, as far as committing, pushing and pull requests need it. */
-export const Repository = obj({
+const REPOSITORY = {
 	root: str(),
 	/** `""` while no branch is checked out. */
 	branch: str(),
@@ -84,8 +84,14 @@ export const Repository = obj({
 	pulls: oneOf("ready", "not-github", "no-gh", "signed-out"),
 	/** The branch's open pull request. */
 	pull: union([PullRequest, nul()]),
-});
+};
+/** The repository a conversation works in, as far as committing, pushing and pull requests need it. */
+export const Repository = obj(REPOSITORY);
 export type Repository = Static<typeof Repository>;
+
+/** As pages get it: with where it was read, which the session may have left since. */
+export const ShownRepository = obj({ ...REPOSITORY, at: Location });
+export type ShownRepository = Static<typeof ShownRepository>;
 
 export const Hunk = obj({
 	from: described(int(), "Its first line in the changed file"),
@@ -164,6 +170,8 @@ export type Step = Static<typeof Step>;
 
 export const Run = obj({
 	id: str(),
+	/** With `root`, the repository it ran in: two machines can hold one under the same path. */
+	machine: MachineId,
 	root: str(),
 	by: oneOf("person", "agent"),
 	branch: str(),
@@ -193,7 +201,7 @@ export const SessionCommits = commitsPlugin.remote("session", {
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
-	state: { repository: union([Repository, nul()]), run: union([Run, nul()]) },
+	state: { repository: union([ShownRepository, nul()]), run: union([Run, nul()]) },
 	methods: {
 		refresh: method(obj({}), nul()),
 		changes: method(obj(At), ChangesAnswer),

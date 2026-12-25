@@ -1,6 +1,19 @@
 // Commits on a real session worker in a real repository: what ends up in each commit, byte for byte.
 import assert from "node:assert/strict";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
+import {
+	BACKGROUND_CONTEXT as context,
+	idOf,
+	type KindName,
+	ThingsList,
+	until,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Machine } from "@earendil-works/pi-roam/v1/environments";
+import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
+import { ids, within } from "@earendil-works/pi-roam/v1/testing";
 import { changesNow, type Folder, hook, newFolder, onPage, runNow, type World, world } from "./world.ts";
 
 const numbered = (count: number, change: (line: number) => string | undefined = () => undefined, end = "\n") =>
@@ -117,6 +130,61 @@ it("drafts a split, and commits, pushes and opens the pull request it reviewed",
 
 	const after = await onPage(w, session, async (commits) => commits.repository.value);
 	assert.deepEqual([after?.branch, after?.pull?.number, after?.ahead, after?.dirty], ["plant-care", 42, 0, true]);
+});
+
+it("shows no read of the folder the session has left, however late that read ends", async () => {
+	const other = newFolder();
+	other.write("tides.txt", "high\n");
+	other.git("add", ".");
+	other.git("commit", "--quiet", "-m", "Start");
+	other.git("switch", "--quiet", "--create", "tides");
+	// While `hold` is there, a snapshot of the first folder waits in a filter that says `held`.
+	const [hold, held] = ["hold", "held"].map((name) => join(dirname(folder.path), name)) as [string, string];
+	folder.write(".git/info/attributes", "slow.txt filter=slow\n");
+	folder.git("config", "filter.slow.clean", `touch '${held}'; while [ -e '${hold}' ]; do sleep 0.05; done; cat`);
+	folder.write("slow.txt", "1\n");
+	try {
+		w = await world([]);
+		const session = await w.session(folder.path);
+		await onPage(w, session, (commits, ctx) => commits.refresh({}, ctx));
+		writeFileSync(hold, "");
+		const late = changesNow(w, session);
+		// The wait ends with a case that timed out, and with `hold`, which a case that failed removes.
+		const { abortSignal } = within("the filter to hold the read", context);
+		const holding = async () => {
+			while (existsSync(hold) && !existsSync(held)) {
+				abortSignal!.throwIfAborted();
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			}
+		};
+		await Promise.race([holding(), late.then(() => assert.fail("the read did not wait in the filter"))]);
+
+		await (await w.server.client(w.owner, context)).root(async (ctx) => {
+			const first = async (workspace: string, kind: KindName) => {
+				const list = await ctx.get(ThingsList, { workspace: workspace as typeof w.pi, kind, from: "" });
+				return (await until(list.list, ({ rows }) => rows.length > 0, within(kind, ctx))).rows[0]!;
+			};
+			const thing = idOf(AgentKind, await first(session, AgentKind.name))!;
+			const agent = await ctx.get(AgentKind.contract, { workspace: session, thing });
+			const machine = idOf(Machine, await first(w.pi, Machine.name))!;
+			await withTicks(agent, "configure")!.moveLocation(
+				{ location: { machine, folder: ids.folder(other.path) } },
+				ctx,
+			);
+		}, context);
+		const shown = () =>
+			onPage(w, session, (commits, ctx) =>
+				until(commits.repository, (now) => now?.branch === "tides", within("the new folder", ctx)),
+			);
+		await shown();
+
+		rmSync(hold);
+		assert.equal((await late).repository.branch, "main");
+		assert.equal((await onPage(w, session, async (commits) => commits.repository.value))?.branch, "tides");
+	} finally {
+		rmSync(hold, { force: true });
+		other.remove();
+	}
 });
 
 it("commits renames, deletions, odd names, binaries and divided files exactly, and leaves the rest", async () => {

@@ -15,6 +15,7 @@ import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
 import { LocationCommand } from "@earendil-works/pi-roam/v1/web/sessions";
 import { ThingSettingsPane, WorkspaceSettingsPane } from "@earendil-works/pi-roam/v1/web/things";
 import {
+	Composer,
 	ComposerFooterView,
 	type ComposerPart,
 	ComposerParts,
@@ -25,6 +26,7 @@ import { CommandMenuHold } from "./command-menu.tsx";
 import "./composer.module.css";
 import { ComposerFooter, ComposerHold, ComposerTray } from "./composer-row.tsx";
 import { GdUiKind } from "./contract.ts";
+import { CardSections } from "./contract.web.ts";
 import { PressWatch } from "./entrance.ts";
 import { ModelPickerView } from "./favorite-models/model-picker.tsx";
 import { favoriteModelsWeb } from "./favorite-models/web.tsx";
@@ -33,6 +35,7 @@ import { FoldersCommandHold, foldersAction, foldersCommand, shownProject } from 
 import "./ground.module.css";
 import "./text.module.css";
 import { FollowLook, lookNow, watchLook } from "./look.tsx";
+import { HeldComposer, KeepComposer, OpenSessionHold, ownComposer } from "./machine-in-use.tsx";
 import { messages } from "./messages.ts";
 import { PhoneHead } from "./phone-head.tsx";
 import { type Look, shows } from "./pieces.ts";
@@ -63,10 +66,13 @@ export default defineFacet((host, self) => {
 	pageHold(self, FollowLook);
 	pageHold(self, CommandMenuHold);
 	pageHold(self, KeepLocationCommand);
+	pageHold(self, KeepComposer);
+	pageHold(self, OpenSessionHold);
 	pageHold(self, CloneCards);
 	pageHold(self, FolderDialogs);
 	pageHold(self, FoldersCommandHold);
 	self.contribute(Translations, messages.translations);
+	host.serve(CardSections, { compose: (table) => table.flatMap(({ value }) => value) });
 	favoriteModelsWeb(host, self);
 	providerUsageWeb(host, self);
 	citationsWeb(host, self);
@@ -85,7 +91,12 @@ export default defineFacet((host, self) => {
 					tray.set(trayParts(lookNow()));
 					commands.set(projectCommands());
 				};
-				const stops = [watchLook(follow), ownLocationCommand.watch(follow), shownProject.watch(follow)];
+				const stops = [
+					watchLook(follow),
+					ownLocationCommand.watch(follow),
+					ownComposer.watch(follow),
+					shownProject.watch(follow),
+				];
 				return () => {
 					for (const stop of stops) stop();
 				};
@@ -124,7 +135,11 @@ const replacements = (look: Look) => [
 		: []),
 	...(look.box ? [componentOf(ComposerFooterView, ComposerFooter, { replaces: true })] : []),
 	...(shows(look, "machine") && ownLocationCommand.now() !== undefined
-		? [componentOf(LocationCommand, StartLocationCommand, { replaces: true })]
+		? [
+				componentOf(LocationCommand, StartLocationCommand, { replaces: true }),
+				// Its machine is put on the screen through the one above.
+				...(ownComposer.now() === undefined ? [] : [componentOf(Composer, HeldComposer, { replaces: true })]),
+			]
 		: []),
 	...(look.favorites ? [componentOf(ModelPicker, ModelPickerView, { replaces: true })] : []),
 ];

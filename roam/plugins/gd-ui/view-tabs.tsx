@@ -1,6 +1,6 @@
 import { IconButton, Tabs } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { CloseIcon, ContextMenu, useMessages, usePopup, useRegistry } from "@earendil-works/pi-roam/v1/web";
+import { CloseIcon, ContextMenu, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
 import {
 	type PaneId,
 	PaneTab,
@@ -9,10 +9,9 @@ import {
 	type PaneTabModel,
 	type PaneTabProps,
 } from "@earendil-works/pi-roam/v1/web/layout";
-import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
-import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { Fragment, type ReactNode, useRef } from "react";
-import { ChangesButton, useChangesView, useRepository } from "./changes-button.tsx";
+import { SessionCard } from "./card.tsx";
+import { useChangesView, useRepository } from "./changes.tsx";
 import { useSheetEntrance } from "./entrance.ts";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
@@ -35,6 +34,7 @@ export function ViewTabs(props: PaneTabBarProps) {
 			{...band}
 			className={styles.band}
 			data-focused={focused ? "" : undefined}
+			data-gd-band=""
 			data-pane-solo={tabs.length === 1 ? tabs[0]?.pane : undefined}
 		>
 			<span hidden ref={probe} />
@@ -45,44 +45,14 @@ export function ViewTabs(props: PaneTabBarProps) {
 
 function ChatHead(props: PaneTabBarProps & { readonly session: SessionId }) {
 	const { session, tabs } = props;
-	const { repository, changes } = useHeadChanges(session);
+	const repository = useRepository(session, useChangesView().offered);
 	const title =
 		tabs.length === 1 && tabs[0] !== undefined ? (
 			<span {...tabs[0].mark} className={styles.crumbs}>
 				<SessionTitle branch={repository?.branch} fallback={tabs[0].title} session={session} />
 			</span>
 		) : undefined;
-	const facts = (
-		<>
-			{changes}
-			<HeaderParts session={session} />
-		</>
-	);
-	return <Head {...props} facts={facts} title={title} />;
-}
-
-/** The session's repository, and the button for its changes where there is something to see. */
-export function useHeadChanges(session: SessionId) {
-	const { open, offered } = useChangesView();
-	const repository = useRepository(session, offered);
-	const touched = repository !== undefined && repository.added + repository.removed > 0;
-	const shown = useShows("changes") && repository !== undefined && (touched || open);
-	return { repository, changes: shown ? <ChangesButton repository={repository} /> : undefined };
-}
-
-const MAIN = ["main"] as const;
-
-/** What other plugins add to a session's header, which Pi Roam's own Coding screen has no place for. */
-export function HeaderParts({ session }: { readonly session: SessionId }) {
-	const agent = useSessionAgent(session, MAIN);
-	const conversation = agent.kind === "ready" ? agent.held.data.main : null;
-	const parts = useRegistry(SessionParts);
-	if (conversation === null) return null;
-	return parts?.map((entry) =>
-		entry.slot === "header" ? (
-			<entry.component conversation={conversation} key={entry.part} session={session} />
-		) : null,
-	);
+	return <Head {...props} facts={<SessionCard repository={repository} session={session} />} title={title} />;
 }
 
 function Head({

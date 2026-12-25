@@ -104,9 +104,15 @@ it("tells which machine a session is on, and what two copies both changed", { sk
 
 	await hover(browser, row(OUTAGES));
 	await browser.click(`[data-gd-project="${shop}"] [data-gd-new-in]`);
-	await browser.settled("[role=menuitem]");
+	// The project was last worked on at the desk.
+	await browser.wait(
+		`document.querySelector('[data-coding-start-composer] [data-gd-run-on]')?.textContent === "${DESK}"`,
+	);
 	await shot("3-new-on");
-	await choose(DESK);
+	const field = "[data-coding-start-composer] [role=textbox]";
+	await browser.click(field);
+	await browser.type(field, "Count the readings");
+	await browser.click("[data-composer-send]");
 	await browser.wait(`document.querySelectorAll('[data-gd-project="${shop}"] [data-gd-session]').length === 4`);
 	await browser.wait(
 		`document.querySelector('${LIST} [data-gd-session]:has([data-active]) [data-gd-machine]')?.textContent === "${DESK}"`,

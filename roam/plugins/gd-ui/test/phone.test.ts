@@ -1,8 +1,6 @@
 // gd-ui on a phone, worked with a finger: every control its drawer and its bar show does what it says.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
@@ -32,6 +30,8 @@ const NAME = `${HEAD} [data-gd-phone-title] button`;
 const VIEWS = `${HEAD} [data-gd-views]`;
 const SHEET = "[data-things-row-sheet]";
 const FIELD = "[data-composer-field]";
+const CARD = `${HEAD} [data-gd-card]`;
+const BODY = "[data-gd-card-body]";
 /** Longer than any phone is wide. */
 const LONG = "Keep readings from every tide station while the uplink is down";
 const HOME = "/?app=pi.coding.app";
@@ -59,6 +59,13 @@ const gone = (selector: string) =>
 		`![...document.querySelectorAll(${JSON.stringify(selector)})].some((each) => each.checkVisibility())`,
 	);
 const shown = (view: string) => there(`[data-coding-strip-body="${view}"]`);
+/** Shows or hides the Changes view from the session's card. */
+async function changes(): Promise<void> {
+	await press(CARD);
+	await page.browser.settled(BODY);
+	await press(`${BODY} [data-gd-section="changes"] [data-gd-section-action]`);
+	await gone(BODY);
+}
 /** Opens the list of views and presses `words` there. */
 async function view(words: string): Promise<void> {
 	await press(VIEWS);
@@ -145,15 +152,6 @@ async function assertOneLine(room: number): Promise<void> {
 	assert.deepEqual(found.wrong, []);
 	assert.ok(found.name >= room, `the name has ${found.name}px`);
 }
-function cleanClone(): string {
-	const root = mkdtempSync(join(tmpdir(), "clean-"));
-	const git = (cwd: string, ...args: string[]) =>
-		execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "pipe" });
-	git(root, "init", "-q", "-b", "main", "origin");
-	git(join(root, "origin"), "commit", "-q", "--allow-empty", "-m", "First");
-	git(root, "clone", "-q", "origin", "clone");
-	return join(root, "clone");
-}
 /** The desk has no page facet, which Pi Roam says in the console. */
 const errors = () => page.browser.errors.filter((text) => !text.startsWith("chord page: Object { kind: host"));
 
@@ -230,16 +228,16 @@ it("lists the sessions by what they need, and does everything to one from its â‹
 	await act(GAPS, "Unpin");
 	await there(`${place} [data-gd-session="${opens.sessions[GAPS]}"]`);
 
-	// With two machines, + asks which one; the first is this one.
+	// + opens the start screen on the machine each project was last worked on.
+	const starts = "[data-coding-start-composer] [data-gd-run-on]";
 	await press(`${DRAWER} [data-gd-project="${notes}"] [data-gd-new-in]`);
-	await press("[data-gd-run-on-machine]");
 	await gone(DRAWER);
-	await titled("New session");
+	await says(starts, hostname());
+	await gone("[data-gd-run-on-machine]");
 	await openDrawer();
 	await press(`${place} [data-gd-new-in]`);
-	await choose(DESK);
-	await titled("New session");
 	await gone(DRAWER);
+	await says(starts, DESK);
 	await openDrawer();
 	await press(`${DRAWER} [data-gd-need-you]`);
 	await gone(DRAWER);
@@ -270,7 +268,7 @@ it("opens the next session as the one shown is archived, and Undo comes back", {
 	assert.deepEqual(errors(), []);
 });
 
-it("holds the name, the changes, Commit and the views in one bar", { skip: BROWSER_SKIP }, async () => {
+it("holds the name, the machine, Commit and the views in one bar", { skip: BROWSER_SKIP }, async () => {
 	const { pi, shop, start } = await world([GD_UI, ...COMMITS]);
 	const session = await start(shop, LONG, "here", [
 		callAnswer("bash", { command: "git status --short" }),
@@ -278,7 +276,7 @@ it("holds the name, the changes, Commit and the views in one bar", { skip: BROWS
 	]);
 	const { browser } = page;
 	await open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
-	await says(`${HEAD} [data-gd-changes]`, "+1");
+	await says(CARD, hostname());
 	await says(`${HEAD} [data-commits-button]`, "Commitâ€¦");
 	await says(VIEWS, "1");
 	await titled(LONG);
@@ -317,18 +315,16 @@ it("holds the name, the changes, Commit and the views in one bar", { skip: BROWS
 	await gone("[data-commits-dialog]");
 
 	const viewing = `${HEAD} [data-gd-view-shown]`;
-	await press(`${HEAD} [data-gd-changes]`);
+	await changes();
 	await shown("side:pi.vcs.changes");
 	await says(viewing, "Changes");
-	await there(`${HEAD} [data-gd-changes][aria-pressed="true"]`);
 	await shot("6-changes");
 	await view("Chat");
 	await shown("transcript");
 	await gone(viewing);
-	await there(`${HEAD} [data-gd-changes][aria-pressed="false"]`);
-	await press(`${HEAD} [data-gd-changes]`);
+	await changes();
 	await shown("side:pi.vcs.changes");
-	await press(`${HEAD} [data-gd-changes]`);
+	await changes();
 	await shown("transcript");
 	await says(VIEWS, "1");
 
@@ -391,7 +387,7 @@ it("keeps its bar in one line on a narrow phone, at the largest text size too", 
 	const { browser } = page;
 	const session = await start(shop, LONG, "here", ["Done."]);
 	await open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
-	for (const part of ["[data-gd-changes]", "[data-commits-button]"]) await there(`${HEAD} ${part}`);
+	for (const part of ["[data-gd-card]", "[data-commits-button]"]) await there(`${HEAD} ${part}`);
 	await there(`${BAR} [data-gd-waiting]`);
 	await assertOneLine(110);
 	await view("Files");
@@ -403,17 +399,14 @@ it("keeps its bar in one line on a narrow phone, at the largest text size too", 
 	await shot("20-largest");
 	await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
 	await browser.wait(`document.querySelector("${BAR}").getBoundingClientRect().height > 60`);
-	const changes = `${HEAD} [data-gd-changes]`;
-	await there(`${changes} svg`);
+	await there(`${CARD} svg`);
 	await assertOneLine(70);
 	await shot("21-largest-doubled");
-	await press(changes);
+	await changes();
 	await says('[data-coding-strip-body="side:pi.vcs.changes"]', "store.ts");
-	await press(changes);
+	await changes();
 	await shown("side:pi.files.pane");
 	await browser.evaluate(`document.documentElement.style.fontSize = ""`);
-	await turn({ sizes: { interface: { phone: 15 } }, changes: false });
-	await gone(changes);
 	assert.deepEqual(errors(), []);
 });
 
@@ -430,7 +423,7 @@ it("closes the list of views with the last view, where none can be added", { ski
 	await press(`${SHEET} [data-gd-view-close]`);
 	await gone(SHEET);
 	await gone(VIEWS);
-	await press(`${HEAD} [data-gd-changes]`);
+	await changes();
 	await shown("side:pi.vcs.changes");
 	await says(VIEWS, "2");
 	await new Promise((done) => setTimeout(done, 1000));
@@ -440,22 +433,6 @@ it("closes the list of views with the last view, where none can be added", { ski
 	await shown("transcript");
 	await gone(SHEET);
 	await gone(VIEWS);
-	assert.deepEqual(errors(), []);
-});
-
-it("keeps the Changes button visible with nothing changed, on a narrow phone", { skip: BROWSER_SKIP }, async () => {
-	const { pi, shop, start } = await world([GD_UI], 320);
-	const session = await start(shop, "Nothing changed", "here", ["Done."], cleanClone());
-	await open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
-	await view("Changes");
-	const button = `${HEAD} [data-gd-changes][aria-pressed="true"]`;
-	await there(button);
-	await shot("15-no-changes");
-	assert.equal(await page.browser.text(button), "", "no lines are counted");
-	await says(`${HEAD} [data-gd-view-shown]`, "Changes");
-	assert.equal(await page.browser.evaluate(`document.querySelector('${button} svg').checkVisibility()`), true);
-	await press(button);
-	await there(`[data-coding-strip-body="transcript"]`);
 	assert.deepEqual(errors(), []);
 });
 
@@ -652,30 +629,36 @@ it("runs a session on another machine by touch, and opens its project's folders"
 	const { shop } = await world([GD_UI, join(PLUGINS, "orchestrate")], 320);
 	const { browser } = page;
 	await open(at(GAPS));
-	const button = `${FIELD} [data-gd-run-on]`;
-	await there(button);
+	await there(CARD);
 	await there(`${FIELD} [data-orchestrate]`);
 	const fits = async () =>
 		assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
-	// A name no phone has room for gives way to the model, the other buttons and Send.
-	const lengthen = () =>
+	// A name no phone has room for gives way to the session's and to the views.
+	const lengthen = (selector: string) =>
 		browser.evaluate(
-			`{ const names = document.createTreeWalker(document.querySelector('[data-composer] [data-gd-run-on]'), NodeFilter.SHOW_TEXT); while (names.nextNode()) if (names.currentNode.data === ${JSON.stringify(hostname())}) names.currentNode.data = "gabriels-workstation-in-the-attic"; }`,
+			`{ const names = document.createTreeWalker(document.querySelector('${selector}'), NodeFilter.SHOW_TEXT); while (names.nextNode()) if (names.currentNode.data === ${JSON.stringify(hostname())}) names.currentNode.data = "gabriels-workstation-in-the-attic"; }`,
 		);
-	await lengthen();
-	const controls = [button, "[data-orchestrate]", "[data-composer-send]", "[data-composer-attach]"];
-	await assertButtonsReached(browser, FIELD, controls);
+	await lengthen(CARD);
+	await assertButtonsReached(browser, HEAD, ["[data-gd-card]", "[data-gd-views]"]);
+	await assertButtonsReached(browser, FIELD, ["[data-orchestrate]", "[data-composer-send]", "[data-composer-attach]"]);
 	await assertFingers(FIELD);
 	await fits();
 	await shot("16-run-on");
 
-	await press(button);
+	await press(CARD);
+	await browser.settled(BODY);
+	await press(`${BODY} [data-gd-section="machine"] [data-gd-section-toggle]`);
 	await says("[data-gd-run-on-machine]", DESK);
-	await browser.settled("[data-gd-run-on-menu]");
+	await browser.wait("document.getAnimations().every(({ effect }) => effect.getTiming().iterations === Infinity)");
+	await assertFingers(BODY);
 	await fits();
-	await shot("17-run-on-menu");
-	await choose(DESK);
-	await says(button, DESK);
+	await shot("17-run-on-card");
+	await press(`${BODY} [data-gd-run-on-machine]`);
+	// The card stays, with the new place on its line.
+	await says(`${BODY} [data-gd-section="machine"]`, DESK);
+	await says(CARD, DESK);
+	await browser.back();
+	await gone(BODY);
 	await openDrawer();
 	await says(`${row(GAPS)} [data-gd-machine]`, DESK);
 
@@ -704,13 +687,10 @@ it("runs a session on another machine by touch, and opens its project's folders"
 	);
 
 	await page.open(`/w/${opens.pi}/${shop}?app=pi.coding.app`);
-	await there("[data-coding-start-composer] [data-gd-run-on]");
-	await lengthen();
-	await assertButtonsReached(browser, "[data-composer]", [
-		"[data-gd-run-on]",
-		"[data-composer-send]",
-		"[data-composer-attach]",
-	]);
+	const start = "[data-coding-start-composer]";
+	await there(`${start} [data-gd-run-on]`);
+	await lengthen(`${start} [data-gd-run-on]`);
+	await assertButtonsReached(browser, start, ["[data-gd-run-on]", "[data-composer-send]", "[data-composer-attach]"]);
 	await fits();
 	await shot("19-start");
 	assert.deepEqual(errors(), []);

@@ -336,7 +336,7 @@ it("clones to the second machine with .env, until the folder is in the list", { 
 	const { pi, notes, sessions } = await world();
 	const { browser, open } = opens.page;
 	await open(`/w/${pi}/${notes}/${sessions[EXPORT]}?app=pi.coding.app`);
-	await browser.wait("document.querySelector('[data-composer] [data-gd-run-on]') !== null");
+	await browser.wait("document.querySelector('[data-gd-card]') !== null");
 	for (const type of ["keyDown", "keyUp"])
 		await browser.call("Input.dispatchKeyEvent", {
 			type,

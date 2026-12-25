@@ -336,7 +336,7 @@ export function CloneBody({ clone, place, project, machine, calls, move, onClose
 	);
 }
 
-/** The popover of a clone's row, in the sidebar or in Run on: it focuses itself, so that no press cancels by itself. */
+/** The popover of a clone's row, in the sidebar or at a machine's row: it focuses itself, so that no press cancels by itself. */
 export function ClonePopup({
 	label,
 	anchor,
@@ -356,7 +356,7 @@ export function ClonePopup({
 					data-gd-clone-popup=""
 					finalFocus={anchor ?? true}
 					initialFocus={popup}
-					// From Run on it hangs in the composer's entry, which would cancel the press.
+					// On the start screen it hangs in the composer's entry, which would cancel the press.
 					onMouseDown={(event) => event.stopPropagation()}
 					ref={popup}
 					tabIndex={-1}
