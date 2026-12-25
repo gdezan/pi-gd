@@ -161,13 +161,13 @@ export default defineFacet((host) => {
 /** As `world`, with `ECHO` in the text generator's place, which commits imports from the folder beside its own. */
 export async function echoWorld(): Promise<World> {
 	const root = mkdtempSync(join(tmpdir(), "pi-commits-echo-"));
-	const [commits, generator] = [join(root, "commits"), join(root, "text-generator")];
-	cpSync(COMMITS, commits, { recursive: true, filter: (path) => basename(path) !== "test" });
+	const [git, generator] = [join(root, "gd-git"), join(root, "text-generator")];
+	cpSync(COMMITS, git, { recursive: true, filter: (path) => basename(path) !== "test" });
 	mkdirSync(generator);
 	for (const file of ["plugin.json", "plugin.ts", "contract.worker.ts"])
 		cpSync(join(GENERATOR, file), join(generator, file));
 	writeFileSync(join(generator, "worker.ts"), ECHO);
-	const server = await testServer({ plugins: [commits, generator, TEST_MODEL_PROVIDER] }, context);
+	const server = await testServer({ plugins: [git, generator, TEST_MODEL_PROVIDER] }, context);
 	const world = await over(server, await theOwner(server, context));
 	return {
 		...world,

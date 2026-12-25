@@ -17,11 +17,11 @@ import type { Run } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { ButtonShown, DialogOf, RUN, useCommits, WatchedRun } from "./page-state.ts";
 import { Branch, CommitIcon, PullLink, Spinner, Tool } from "./parts.tsx";
-import { commitsPlugin } from "./plugin.ts";
+import { gitPlugin } from "./plugin.ts";
 import { madeCount, progressWords, resultWords } from "./run-words.ts";
 
 export const OpenCommit: Command = {
-	id: commitsPlugin.id("commit"),
+	id: gitPlugin.id("commit"),
 	title: messages.message("commandTitle"),
 	icon: CommitIcon,
 };

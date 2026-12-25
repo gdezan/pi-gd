@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The plugin is now Git (`gdezan.git`), which took Commits over. Settings saved for Commits start over. Its agent tools
+  are under `gdezan__git__commits__`.
 - A branch line in gd-ui's session card: the branch, how the work stands, and the header button's next step.
 - The header's button and the branch line follow a move to another folder or machine, also one an agent makes.
 - With gd-ui's Settings screen, what the main button does is on its Common page.

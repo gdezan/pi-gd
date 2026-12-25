@@ -1,6 +1,6 @@
-import { commitsPlugin } from "./plugin.ts";
+import { gitPlugin } from "./plugin.ts";
 
-export const messages = commitsPlugin.messages({
+export const messages = gitPlugin.messages({
 	en: {
 		kindTitle: "Commits",
 		tickRead: "Read",

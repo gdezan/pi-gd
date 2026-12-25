@@ -10,10 +10,10 @@
 	},
 	"exports": {
 		"./antigravity/contract": "./plugins/antigravity/contract.ts",
-		"./commits/contract": "./plugins/commits/contract.ts",
 		"./compaction/contract": "./plugins/compaction/contract.ts",
 		"./gd-ui/contract": "./plugins/gd-ui/contract.ts",
 		"./gd-ui/contract.web": "./plugins/gd-ui/contract.web.ts",
+		"./gd-git/contract": "./plugins/gd-git/contract.ts",
 		"./orchestrate/contract": "./plugins/orchestrate/contract.ts",
 		"./provider-usage/contract": "./plugins/provider-usage/contract.ts",
 		"./questions/contract": "./plugins/questions/contract.ts",

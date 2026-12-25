@@ -27,13 +27,13 @@ export type CommonSetting = {
 	}>;
 };
 
-const registryOf = (name: "gdezan.commits" | "gdezan.text-generator") =>
+const registryOf = (name: "gdezan.git" | "gdezan.text-generator") =>
 	plugin(name).registry<readonly CommonSetting[], readonly CommonSetting[]>("common-settings", { version: 1 });
-const COMMITS = registryOf("gdezan.commits");
+const GIT = registryOf("gdezan.git");
 const TEXT_GENERATOR = registryOf("gdezan.text-generator");
 
 export function useCommonSettings(): readonly CommonSetting[] {
-	const commits = useRegistry(COMMITS) ?? [];
+	const commits = useRegistry(GIT) ?? [];
 	const writer = useRegistry(TEXT_GENERATOR) ?? [];
 	return [...commits, ...writer].sort((a, b) => a.order - b.order);
 }

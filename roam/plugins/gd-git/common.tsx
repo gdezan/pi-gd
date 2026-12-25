@@ -14,7 +14,7 @@ import { PickRow, useAction, useMessages, useThing, ValueRow } from "@earendil-w
 import { type ComponentType, useEffect } from "react";
 import { CommitsKind, DEFAULT_SETTINGS, type Settings, type UpTo } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { commitsPlugin } from "./plugin.ts";
+import { gitPlugin } from "./plugin.ts";
 import { SETTINGS_READ } from "./settings.tsx";
 
 type Place = { readonly workspace: WorkspaceId; readonly row: ManagedRow };
@@ -41,7 +41,7 @@ function useSettings({ workspace, row }: Place) {
 
 /** `offered`: whether Common has its row. */
 function setting(field: keyof Settings, order: number, offered: boolean): CommonSetting {
-	const part = `gdezan.commits.${field}`;
+	const part = `gdezan.git.${field}`;
 	return {
 		part,
 		order,
@@ -103,7 +103,7 @@ function setting(field: keyof Settings, order: number, offered: boolean): Common
 
 const commonSettings: readonly CommonSetting[] = [setting("upTo", 20, true), setting("instructions", 60, false)];
 
-const CommonSettings = commitsPlugin.registry<readonly CommonSetting[], readonly CommonSetting[]>("common-settings", {
+const CommonSettings = gitPlugin.registry<readonly CommonSetting[], readonly CommonSetting[]>("common-settings", {
 	version: 1,
 });
 

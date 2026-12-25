@@ -1,0 +1,225 @@
+// Git worktrees: where a new session works, the worktrees Pi made, and when they are removed. The thing seeded in Pi
+// holds the defaults; the one in a project overrides them and holds that project's worktrees. Data only: every facet
+// imports it.
+import {
+	arr,
+	bool,
+	EpochMs,
+	editor,
+	FolderPath,
+	int,
+	method,
+	nul,
+	obj,
+	oneOf,
+	opt,
+	participant,
+	SessionId,
+	type Static,
+	str,
+	union,
+	viewer,
+} from "@earendil-works/pi-roam/v1";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { Location } from "@earendil-works/pi-roam/v1/harness";
+import { messages } from "../messages.ts";
+import { gitPlugin } from "../plugin.ts";
+
+/** Where a new session works: the folder it is given, or a worktree of its own. */
+export const WorkspaceMode = oneOf("local", "worktree");
+export type WorkspaceMode = Static<typeof WorkspaceMode>;
+
+/** What the inactivity rule starts at when a person turns it on. */
+export const DEFAULT_INACTIVE_DAYS = 7;
+export const INACTIVE_DAYS_MAX = 3650;
+
+const INACTIVE_DAYS = union([int({ min: 1, max: INACTIVE_DAYS_MAX }), nul()]);
+
+/** When a managed worktree is removed by itself. Every rule that is on may remove it. */
+export const CleanupRules = obj({
+	onPrMerged: bool(),
+	/** Days without activity; `null`: this rule is off. */
+	inactiveDays: INACTIVE_DAYS,
+	onNoActiveSessions: bool(),
+});
+export type CleanupRules = Static<typeof CleanupRules>;
+export const DEFAULT_CLEANUP_RULES: CleanupRules = {
+	onPrMerged: false,
+	inactiveDays: null,
+	onNoActiveSessions: false,
+};
+
+/** `inherit`: Global's rules (in Global, `cleanup` as it is). `off`: none. `custom`: `cleanup`. */
+export const ProjectCleanupMode = oneOf("inherit", "off", "custom");
+export type ProjectCleanupMode = Static<typeof ProjectCleanupMode>;
+
+/** What a worktrees thing stores, in Global and in a project alike. */
+export const ProjectWorktreeOverrides = obj({
+	/** `null`: Global's (in Global, `local`). */
+	defaultMode: union([WorkspaceMode, nul()]),
+	cleanupMode: ProjectCleanupMode,
+	cleanup: CleanupRules,
+});
+export type ProjectWorktreeOverrides = Static<typeof ProjectWorktreeOverrides>;
+export const DEFAULT_PROJECT_WORKTREE_OVERRIDES: ProjectWorktreeOverrides = {
+	defaultMode: null,
+	cleanupMode: "inherit",
+	cleanup: DEFAULT_CLEANUP_RULES,
+};
+
+/** What applies at a place. */
+export const WorktreeSettings = obj({ defaultMode: WorkspaceMode, cleanup: CleanupRules });
+export type WorktreeSettings = Static<typeof WorktreeSettings>;
+export const DEFAULT_WORKTREE_SETTINGS: WorktreeSettings = { defaultMode: "local", cleanup: DEFAULT_CLEANUP_RULES };
+
+/** What applies in a project with `project` under Global's `global`; in no project, leave `project` out. */
+export function worktreeSettings(
+	global: ProjectWorktreeOverrides,
+	project: ProjectWorktreeOverrides = DEFAULT_PROJECT_WORKTREE_OVERRIDES,
+): WorktreeSettings {
+	const rules = project.cleanupMode === "inherit" ? global : project;
+	return {
+		defaultMode: project.defaultMode ?? global.defaultMode ?? DEFAULT_WORKTREE_SETTINGS.defaultMode,
+		cleanup: rules.cleanupMode === "off" ? DEFAULT_CLEANUP_RULES : rules.cleanup,
+	};
+}
+
+/** The fields given change, the others stay. */
+export const WorktreeSettingsChange = obj({
+	defaultMode: opt(union([WorkspaceMode, nul()])),
+	cleanupMode: opt(ProjectCleanupMode),
+	cleanup: opt(obj({ onPrMerged: opt(bool()), inactiveDays: opt(INACTIVE_DAYS), onNoActiveSessions: opt(bool()) })),
+});
+export type WorktreeSettingsChange = Static<typeof WorktreeSettingsChange>;
+
+/** A worktree Pi made and may remove. */
+export const WorktreeRecord = obj({
+	id: str(),
+	machine: MachineId,
+	/** The main checkout it was made from. */
+	repoRoot: FolderPath,
+	path: FolderPath,
+	branch: str(),
+	baseBranch: str(),
+	/** It started from the base branch on the remote. */
+	startFromOrigin: bool(),
+	createdAt: EpochMs,
+	lastActiveAt: EpochMs,
+	sessions: arr(SessionId),
+	/** Its first branch name was replaced. */
+	renamed: bool(),
+});
+export type WorktreeRecord = Static<typeof WorktreeRecord>;
+
+export const WorktreePull = obj({ number: int(), url: str(), merged: bool() });
+export type WorktreePull = Static<typeof WorktreePull>;
+
+/** A managed worktree as it is now. */
+export const WorktreeInfo = obj({
+	record: WorktreeRecord,
+	/** Its folder is there. */
+	exists: bool(),
+	dirty: bool(),
+	/** The number of changed and untracked files. */
+	dirtyCount: int(),
+	activeSessions: arr(SessionId),
+	archivedSessions: arr(SessionId),
+	/** A session in it is working now. */
+	running: bool(),
+	pull: union([WorktreePull, nul()]),
+});
+export type WorktreeInfo = Static<typeof WorktreeInfo>;
+
+export const BranchChoice = obj({
+	name: str(),
+	isDefault: bool(),
+	hasRemote: bool(),
+	/** Commits the remote branch has and this one doesn't, as of the last fetch. */
+	remoteAhead: int(),
+	/** Commits this branch has and the remote one doesn't. */
+	remoteBehind: int(),
+	current: bool(),
+});
+export type BranchChoice = Static<typeof BranchChoice>;
+
+/** What a new worktree of a folder's repository can start from. */
+export const RepoBranches = obj({
+	/** `false`: the folder is in no git repository, and the fields below are empty. */
+	isGitRepo: bool(),
+	repoRoot: str(),
+	/** `""` while no branch is checked out. */
+	currentBranch: str(),
+	defaultBranch: str(),
+	dirty: bool(),
+	branches: arr(BranchChoice),
+});
+export type RepoBranches = Static<typeof RepoBranches>;
+
+export const CreateWorktree = obj({
+	/** A folder of the repository to make it from. */
+	location: Location,
+	/** Left out: the branch checked out there. */
+	baseBranch: opt(str({ max: 200 })),
+	startFromOrigin: opt(bool()),
+});
+export type CreateWorktree = Static<typeof CreateWorktree>;
+
+export const CreatedWorktree = obj({
+	worktree: WorktreeRecord,
+	/** Env files of the main checkout linked, and copied where a link could not be made. */
+	envSymlinked: int(),
+	envCopied: int(),
+	fetchedRemote: bool(),
+});
+export type CreatedWorktree = Static<typeof CreatedWorktree>;
+
+const CleanupEntry = obj({ id: str(), path: str(), branch: str(), reason: str() });
+
+export const CleanupResult = obj({ removed: arr(CleanupEntry), skipped: arr(CleanupEntry) });
+export type CleanupResult = Static<typeof CleanupResult>;
+
+export const WorktreesKind = gitPlugin.thing("worktrees", {
+	version: 1,
+	// The one seeded in Pi and one the server makes in each project: the nearest applies.
+	override: true,
+	state: {
+		settings: ProjectWorktreeOverrides,
+		worktrees: arr(WorktreeRecord),
+		lastSweepAt: union([EpochMs, nul()]),
+	},
+	methods: {
+		/** The repository a folder is in, and the branches a worktree can start from. */
+		branches: method(obj({ location: Location }), RepoBranches),
+		/** The managed worktrees as they are now; with `machine`, those there. */
+		list: method(obj({ machine: opt(MachineId) }), arr(WorktreeInfo)),
+		create: method(CreateWorktree, CreatedWorktree),
+		/** Records that a session works in a worktree, and that it was used now. */
+		attachSession: method(obj({ worktreeId: str(), session: SessionId }), nul()),
+		/** Refuses one with changes or shared by sessions without `force`. The branch stays. */
+		remove: method(obj({ worktreeId: str(), force: opt(bool()) }), obj({ removed: bool(), branch: str() })),
+		/** Makes a missing worktree again at its path. */
+		restore: method(obj({ worktreeId: str() }), obj({ restored: bool(), error: opt(str()) })),
+		/** Runs the cleanup rules now; `dryRun` only says what they would do. */
+		cleanup: method(obj({ dryRun: opt(bool()) }), CleanupResult),
+		setSettings: method(WorktreeSettingsChange),
+	},
+	ticks: {
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["settings", "worktrees", "lastSweepAt", "branches", "list"],
+			atLeast: viewer,
+		},
+		use: {
+			label: messages.message("tickUse"),
+			gives: ["read", "create", "attachSession", "restore"],
+			atLeast: participant,
+		},
+		edit: {
+			label: messages.message("tickEdit"),
+			gives: ["use", "remove", "cleanup", "setSettings"],
+			// A session's agents are Participants of their project.
+			atLeast: { people: editor, agents: participant },
+		},
+	},
+	seed: { name: "Worktrees", input: {} },
+});

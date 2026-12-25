@@ -17,7 +17,7 @@ Background writing in Pi Roam:
   replace a typed name.
 
 Other plugins can have it write too: `contract.worker.ts` has `TextWriter`, for a plugin's code on a session's worker.
-[`commits`](../commits/README.md) uses it.
+[`gd-git`](../gd-git/README.md) uses it.
 
 ## Models that only hold conversations
 

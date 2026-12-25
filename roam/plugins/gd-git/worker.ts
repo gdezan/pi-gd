@@ -1,4 +1,4 @@
-// Commits on a session's worker, where its agents work: what the repository is like, the draft for its changes, and the
+// Git on a session's worker, where its agents work: what the repository is like, the draft for its changes, and the
 // run that commits them. A run belongs to the worker, not to the page or the tool that started it, so it ends however
 // they leave.
 import {
@@ -45,16 +45,18 @@ import {
 	SessionCommits,
 	type ShownRepository,
 	type Split,
+	WorktreesKind,
 } from "./contract.ts";
 import { ANSWER_TOKENS, askFor, draftIn, type Request, splitIn } from "./draft.ts";
 import { CommandFailed, Machine } from "./git.ts";
 import { messages } from "./messages.ts";
-import { commitsPlugin } from "./plugin.ts";
+import { gitPlugin } from "./plugin.ts";
 import { localState, repositoryAt, rootOf } from "./repository.ts";
 import { rulesFor, switchesIn, writtenIn } from "./rules.ts";
 import { prepare } from "./run.ts";
 import { entriesOf, snapshotOf, takeSnapshot } from "./snapshot.ts";
 import { commitsTools } from "./tools.ts";
+import { worktreesTools } from "./worktrees/tools.ts";
 
 const ASK_MS = 180_000;
 const READ_MS = 120_000;
@@ -67,14 +69,15 @@ type Engine = {
 	readonly start: (input: RunInput, by: Run["by"], context: Context) => Promise<string>;
 };
 
-const EngineNow = commitsPlugin.registry<Engine, Engine | undefined>("engine-now", { version: 1 });
-const RepositoryNow = commitsPlugin.registry<ShownRepository | null, ShownRepository | null>("repository-now", {
+const EngineNow = gitPlugin.registry<Engine, Engine | undefined>("engine-now", { version: 1 });
+const RepositoryNow = gitPlugin.registry<ShownRepository | null, ShownRepository | null>("repository-now", {
 	version: 1,
 });
-const RunNow = commitsPlugin.registry<Run | null, Run | null>("run-now", { version: 1 });
+const RunNow = gitPlugin.registry<Run | null, Run | null>("run-now", { version: 1 });
 
 export default defineFacet((host, facet) => {
 	thingTools(facet, CommitsKind, commitsTools);
+	thingTools(facet, WorktreesKind, worktreesTools);
 	host.serve(EngineNow, { compose: (table) => table[0]?.value });
 	host.serve(RepositoryNow, { compose: (table) => table[0]?.value ?? null });
 	host.serve(RunNow, { compose: (table) => table[0]?.value ?? null });
@@ -107,7 +110,7 @@ export default defineFacet((host, facet) => {
 		{ admit: admitBySessionAccess(SessionCommits) },
 	);
 
-	contribute(host, commitsPlugin.id("engine"), (self) => {
+	contribute(host, gitPlugin.id("engine"), (self) => {
 		const harness = self.registry(SessionHarness);
 		const settings = self.registry(SessionSettings);
 		const { host: worker } = self.registry(WorkerRuntime).value;
@@ -311,7 +314,7 @@ export default defineFacet((host, facet) => {
 		});
 		self.contribute(HarnessPlugins, [
 			defineExtension({
-				name: commitsPlugin.id("follow"),
+				name: gitPlugin.id("follow"),
 				hooks: [
 					hook(GenerationTask, {
 						onRunEnd: (_end, api) => {

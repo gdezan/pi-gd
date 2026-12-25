@@ -64,7 +64,7 @@ A screen of settings (`settings-screen/`) is the sheet in two columns, a `--gd-l
 navigation rows are 32 px, the chosen one `--gd-panel-active`. Rows that belong together stand in one card on
 `--gd-panel` with 12 px corners, each 44 px or more, a line between them.
 
-Examples to match: the command menu (`command-menu.module.css`), the Commit dialog (`../commits`) and the question card
+Examples to match: the command menu (`command-menu.module.css`), the Commit dialog (`../gd-git`) and the question card
 (`../questions`).
 
 ## On a phone

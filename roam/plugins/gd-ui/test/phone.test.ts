@@ -22,7 +22,7 @@ import { openGdUi } from "./open-gd-ui.ts";
 
 const PLUGINS = join(import.meta.dirname, "..", "..");
 const GD_UI = join(PLUGINS, "gd-ui");
-const COMMITS = [join(PLUGINS, "commits"), join(PLUGINS, "text-generator")];
+const COMMITS = [join(PLUGINS, "gd-git"), join(PLUGINS, "text-generator")];
 const DRAWER = "[data-coding-drawer]";
 const BAR = "[data-title-bar]";
 const HEAD = `${BAR} [data-gd-phone-head]`;

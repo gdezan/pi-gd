@@ -59,7 +59,7 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 session) and a component. The component gets `{ session, Section }` and draws one `<Section>` with `icon`, `lead`,
 `facts`, `action`, `attention` and `children`, or nothing while it has nothing to say. gd-ui draws every row. The
 component stays mounted while the card is closed, so that its `attention` reaches the button. Commits' branch line is
-`../commits/branch-section.tsx`: it declares the registry by its name, so that it needs no gd-ui to build.
+`../gd-git/branch-section.tsx`: it declares the registry by its name, so that it needs no gd-ui to build.
 
 ## On a phone
 
@@ -108,7 +108,7 @@ entry, in Coding, in a session's tab and on a phone. Off, Pi Roam's own screen i
   below. **This place** has the place's name, what it opens with, what it inherits, Move, Archive and Delete.
 
 Commits and Text generator each serve their rows in a registry of their own, `common-settings`, which the screen reads
-by name (`settings-screen/common-settings.ts`, `../commits/common.tsx`). Neither side imports the other, so each runs
+by name (`settings-screen/common-settings.ts`, `../gd-git/common.tsx`). Neither side imports the other, so each runs
 without it.
 
 If the screen fails, it says so and offers **Use Pi Roam's settings**, which turns the piece off. After T3 Code's
@@ -187,7 +187,7 @@ The Settings screen draws Pi Roam's own controls in another shape. Agents reach 
 | Tools | What a person does in Settings |
 | --- | --- |
 | `gdezan__gd_ui__look__configure` | Turns the Settings screen piece off and on, and sets the conversation's text size |
-| `gdezan__text_generator__settings__configure`, `gdezan__commits__git__configure` | Common's rows of those plugins, and their Reset |
+| `gdezan__text_generator__settings__configure`, `gdezan__git__commits__configure` | Common's rows of those plugins, and their Reset |
 | `pi__sessions__defaults__configure` | Picks the model for new sessions |
 | `pi__things__workspace__things`, `workspaces` | Reads the list, what is set here and above, and what is disabled here |
 | `pi__things__workspace__rename`, `move`, `remove`, `archive` | An entry's ⋯, and This place |

@@ -71,10 +71,10 @@ import {
 const ASKING = {
 	"": "bash edit read write",
 	gdezan__antigravity__models: "configure refresh start_fresh",
-	gdezan__commits__git: "commit configure draft split",
 	gdezan__favorite_models__favorites: "add remove",
 	gdezan__gd_ui__folders: "add cancel clone dismiss remove retry",
 	gdezan__gd_ui__look: "configure snooze wake",
+	gdezan__git__commits: "commit configure draft split",
 	gdezan__orchestrate__mode: "configure",
 	gdezan__provider_usage__usage: "arm_auto_resume cancel_auto_resume refresh resume_now set_auto_resume_default",
 	gdezan__subagent_threads__lines: "all_well check_in",
@@ -458,7 +458,7 @@ it("lets Pi's tools act on the computer only after the same question", async () 
 });
 
 it("asks for every tool of Pi and of our plugins but those that read, or write in Pi alone", async () => {
-	await begin(1, ["gd-ui", "text-generator", "commits", "provider-usage"].map(beside));
+	await begin(1, ["gd-ui", "text-generator", "gd-git", "provider-usage"].map(beside));
 	const { session } = await newSession(world);
 	await say(world, session, "Hi.");
 	await idle(world, session);

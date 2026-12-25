@@ -1,7 +1,10 @@
-# Commits
+# Git
 
 Commit, push and open a pull request from a Pi Roam session, with the words written by the
-[text generator](../text-generator/README.md)'s small model.
+[text generator](../text-generator/README.md)'s small model. It also holds the settings and the records of git worktrees
+of their own for sessions (`worktrees/contract.ts`).
+
+The plugin is `gdezan.git`. Its folder is `gd-git`, because Pi Roam has a `git` folder of its own.
 
 **Commit…** in the session's header opens a dialog with everything in it before anything runs: one line for each commit and
 one for the pull request, with the files and descriptions folded under them. All of it can be changed.
@@ -59,7 +62,7 @@ with no other model, the dialog says so and you write the messages yourself.
 
 ## Agent tools
 
-In a session's scripts, under `gdezan__commits__git__`:
+In a session's scripts, under `gdezan__git__commits__`:
 
 | Tool | What a person does instead |
 | --- | --- |
@@ -70,8 +73,10 @@ In a session's scripts, under `gdezan__commits__git__`:
 | `config` | Reads Settings → Commits |
 | `configure` | Changes them |
 
-They act in the repository the calling conversation works in, so a subagent in a worktree commits there. A session's own
-agents can already run `git`; anyone who may write to a session may commit in it.
+Under `gdezan__git__worktrees__`, `list` reads the managed worktrees and `config` the worktree settings in effect.
+
+The commit tools act in the repository the calling conversation works in, so a subagent in a worktree commits there. A
+session's own agents can already run `git`; anyone who may write to a session may commit in it.
 
 ## Limits
 
@@ -92,7 +97,7 @@ The commands for every plugin are in the repo's `README.md`, under "Pi Roam plug
 `roam/`:
 
 ```sh
-npm test -- "plugins/commits/test/*.test.ts"
+npm test -- "plugins/gd-git/test/*.test.ts"
 ```
 
 The look follows gd-ui's panels and affectUI's [Commit Trail](https://www.affectui.com/components/commit-trail) and

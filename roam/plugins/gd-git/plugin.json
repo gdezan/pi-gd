@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.git",
+	"version": "0.1.0",
+	"title": "Git",
+	"description": "Commit, push and open a pull request from a session, with messages written by the text generator, and give sessions git worktrees of their own that are cleaned up when they are done.",
+	"icon": "call_split",
+	"requires": ["gdezan.text-generator"]
+}

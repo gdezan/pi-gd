@@ -1,4 +1,4 @@
-// The Commit dialog's height (commits/motion.ts): it follows what it holds, in the curve gd-ui's own motion has.
+// The Commit dialog's height (gd-git/motion.ts): it follows what it holds, in the curve gd-ui's own motion has.
 import { type RefObject, useLayoutEffect, useRef } from "react";
 import { EASE_OUT, moves, stillness } from "../entrance.ts";
 

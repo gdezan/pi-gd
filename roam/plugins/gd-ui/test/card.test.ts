@@ -24,11 +24,11 @@ import { GdUiKind, type LookChange } from "../contract.ts";
 
 const PLUGINS = join(import.meta.dirname, "..", "..");
 const GD_UI = join(PLUGINS, "gd-ui");
-const COMMITS = [join(PLUGINS, "commits"), join(PLUGINS, "text-generator")];
+const COMMITS = [join(PLUGINS, "gd-git"), join(PLUGINS, "text-generator")];
 const CARD = "[data-gd-card]";
 const BODY = "[data-gd-card-body]";
 const NEXT = "[data-gd-next]";
-const BRANCH = "gdezan.commits.branch";
+const BRANCH = "gdezan.git.branch";
 const DIALOG = "[data-commits-dialog]";
 const section = (id: string) => `${BODY} [data-gd-section="${id}"]`;
 const toggle = (id: string) => `${section(id)} [data-gd-section-toggle]`;

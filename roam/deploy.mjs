@@ -19,7 +19,7 @@ if (named.length === 0 || unknown.length > 0) {
 }
 
 // What a plugin took over: with a deployed copy of one left beside it, Pi refuses the plugin ("served twice").
-const RETIRED = { "gd-ui": ["citations", "favorite-models"] };
+const RETIRED = { "gd-ui": ["citations", "favorite-models"], "gd-git": ["commits"] };
 
 const plugins = join(homedir(), ".config", "pi", "plugins");
 await mkdir(plugins, { recursive: true });

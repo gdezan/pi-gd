@@ -48,7 +48,7 @@ afterEach(async () => {
 it("lets an agent read, draft, commit in parts and change the settings, as a person does in the dialog", async () => {
 	w = await world([DRAFT]);
 	const code = `
-		const git = tools.gdezan.commits.git;
+		const git = tools.gdezan.git.commits;
 		const before = await git.config({});
 		const configured = await git.configure({ upTo: "commit", instructions: "Short titles" });
 		const none = await git.configure({}).then(() => "none", String);

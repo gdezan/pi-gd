@@ -12,7 +12,7 @@ import {
 } from "./contract.ts";
 import type { Commit } from "./plan.ts";
 
-const page = plugin("gdezan.commits");
+const page = plugin("gdezan.git");
 
 export type Mode = "one" | "split";
 export type Words = { readonly title: string; readonly body: string };

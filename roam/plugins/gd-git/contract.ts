@@ -1,5 +1,5 @@
-// Commits: the settings (one thing in Pi), and what a session's worker reads and does in the repository the session
-// works in. Data only: every facet imports it.
+// Git: the commit settings (one thing in Pi), what a session's worker reads and does in the repository the session works
+// in, and the worktrees (`worktrees/contract.ts`). Data only: every facet imports it.
 import {
 	arr,
 	bool,
@@ -23,7 +23,9 @@ import {
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { ConversationKey, Location } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
-import { commitsPlugin } from "./plugin.ts";
+import { gitPlugin } from "./plugin.ts";
+
+export * from "./worktrees/contract.ts";
 
 export const INSTRUCTIONS_MAX = 2_000;
 export const TITLE_MAX = 300;
@@ -42,7 +44,7 @@ export const DEFAULT_SETTINGS: Settings = { upTo: "pull", instructions: "" };
 export const SettingsChange = obj({ upTo: opt(FIELDS.upTo), instructions: opt(FIELDS.instructions) });
 export type SettingsChange = Static<typeof SettingsChange>;
 
-export const CommitsKind = commitsPlugin.thing("git", {
+export const CommitsKind = gitPlugin.thing("commits", {
 	version: 1,
 	state: { settings: Settings },
 	methods: { setFields: method(SettingsChange) },
@@ -196,7 +198,7 @@ export const ChangesAnswer = union([NoRepository, obj({ kind: lit("changes"), ch
 export type ChangesAnswer = Static<typeof ChangesAnswer>;
 
 /** The repository of one session, served by the session's worker. State is about its main conversation's. */
-export const SessionCommits = commitsPlugin.remote("session", {
+export const SessionCommits = gitPlugin.remote("session", {
 	version: 1,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),

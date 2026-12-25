@@ -9,7 +9,7 @@ import { CommitDialog } from "./dialog.tsx";
 import { CommitsInSession, OpenCommit } from "./in-session.tsx";
 import { messages } from "./messages.ts";
 import { CommitIcon } from "./parts.tsx";
-import { commitsPlugin } from "./plugin.ts";
+import { gitPlugin } from "./plugin.ts";
 import { CommitsSettings, SETTINGS_READ } from "./settings.tsx";
 
 export default defineFacet((host, self) => {
@@ -20,10 +20,10 @@ export default defineFacet((host, self) => {
 		configuration: true,
 		settings: { component: CommitsSettings, read: SETTINGS_READ },
 	});
-	self.contribute(SessionParts, [{ slot: "header", part: commitsPlugin.id("button"), component: CommitButton }]);
+	self.contribute(SessionParts, [{ slot: "header", part: gitPlugin.id("button"), component: CommitButton }]);
 	// gd-ui's card of a session, where it is there to read this.
-	self.contribute(CardSections, [{ id: commitsPlugin.id("branch"), group: "work", component: BranchSection }]);
-	composerPart(self, { slot: "below", part: commitsPlugin.id("in-session"), component: CommitsInSession });
+	self.contribute(CardSections, [{ id: gitPlugin.id("branch"), group: "work", component: BranchSection }]);
+	composerPart(self, { slot: "below", part: gitPlugin.id("in-session"), component: CommitsInSession });
 	command(self, OpenCommit);
 	pageHold(self, CommitDialog);
 	commonFacet(host, self);

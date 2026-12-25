@@ -28,7 +28,7 @@ import { assertButtonsReached, tap } from "../../../test/pointer.ts";
 import { CERTIFICATES, openShop, type Shop } from "../../../test/shop.ts";
 
 const PLUGINS = join(import.meta.dirname, "..", "..");
-const ALL = ["gd-ui", "commits", "text-generator"].map((name) => join(PLUGINS, name));
+const ALL = ["gd-ui", "gd-git", "text-generator"].map((name) => join(PLUGINS, name));
 const BROKEN = join(PLUGINS, "..", "test", "broken");
 const NAV = "[data-gd-settings-nav]";
 const ENTRY = "[data-gd-settings-entry]";
