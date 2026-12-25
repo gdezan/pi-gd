@@ -73,10 +73,32 @@ In a session's scripts, under `gdezan__git__commits__`:
 | `config` | Reads Settings → Commits |
 | `configure` | Changes them |
 
-Under `gdezan__git__worktrees__`, `list` reads the managed worktrees and `config` the worktree settings in effect.
+Under `gdezan__git__worktrees__`:
+
+| Tool | What a person does instead |
+| --- | --- |
+| `list` | Reads the managed worktrees: folder, branch, sessions, changes, pull request |
+| `branches` | Opens the branch picker |
+| `create` | Starts a session in a new worktree |
+| `restore` | Presses Recreate worktree |
+| `remove` | Removes a worktree; its branch stays |
+| `cleanup` | Runs the cleanup rules now, or previews them with `dryRun` |
+| `config` | Reads the worktree settings |
+| `configure` | Changes the project's, or Pi's defaults with `global` |
 
 The commit tools act in the repository the calling conversation works in, so a subagent in a worktree commits there. A
 session's own agents can already run `git`; anyone who may write to a session may commit in it.
+
+## Managed worktrees
+
+Pi makes each one in `~/.pi/worktrees/<repository>/` on a temporary `pi/…` branch, with the main checkout's ignored
+`.env` files linked into it. After a session's first message the text generator's model names the branch; when it takes
+longer than 15 seconds or fails, the temporary name stays. A missing folder is made again before the session's next
+request.
+
+Every hour, cleanup removes worktrees by the rules in settings; it never removes one with uncommitted changes, one a
+session is working in or one several sessions share. When a session is removed for good, its clean worktree that no other
+session has goes too, whatever the rules. A branch is never deleted.
 
 ## Limits
 
@@ -103,4 +125,4 @@ npm test -- "plugins/gd-git/test/*.test.ts"
 The look follows gd-ui's panels and affectUI's [Commit Trail](https://www.affectui.com/components/commit-trail) and
 [Email Draft](https://www.affectui.com/components/email-draft); no code of theirs is used.
 
-The tests commit in real repositories with a folder as the remote, and a stand-in for `gh`.
+The tests use real repositories with a folder as the remote, and a stand-in for `gh`.

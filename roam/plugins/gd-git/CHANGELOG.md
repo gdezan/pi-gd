@@ -4,6 +4,8 @@
 
 - The plugin is now Git (`gdezan.git`), which took Commits over. Settings saved for Commits start over. Its agent tools
   are under `gdezan__git__commits__`.
+- Managed git worktrees: a session can work in one of its own, on a branch the text generator names after the first
+  message. Cleanup rules remove them; their branches stay. Its agent tools are under `gdezan__git__worktrees__`.
 - A branch line in gd-ui's session card: the branch, how the work stands, and the header button's next step.
 - The header's button and the branch line follow a move to another folder or machine, also one an agent makes.
 - With gd-ui's Settings screen, what the main button does is on its Common page.

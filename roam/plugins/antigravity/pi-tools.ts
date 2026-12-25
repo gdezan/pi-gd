@@ -66,7 +66,7 @@ export const FREE_TOOLS: ReadonlySet<string> = new Set([
 	...under("gdezan__gd_ui__folders", "find ignored list plan"),
 	...under("gdezan__gd_ui__look", "config snoozed"),
 	...under("gdezan__git__commits", "changes config"),
-	...under("gdezan__git__worktrees", "list config"),
+	...under("gdezan__git__worktrees", "list config branches"),
 	...under("gdezan__orchestrate__mode", "status"),
 	...under("gdezan__provider_usage__usage", "limits get_usage recovery_status"),
 	...under("gdezan__subagent_threads__lines", "activity"),

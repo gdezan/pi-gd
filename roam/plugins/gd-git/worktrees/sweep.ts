@@ -1,0 +1,153 @@
+// What a managed worktree is like now, and when it is removed by itself: the sweep of the cleanup rules, and what
+// happens to one whose last session is removed. A branch is never deleted.
+import {
+	BACKGROUND_CONTEXT,
+	type Context,
+	type Reference,
+	reportError,
+	type SessionId,
+} from "@earendil-works/pi-roam/v1";
+import type { Things } from "@earendil-works/pi-roam/v1/server";
+import type { MachineHost } from "@earendil-works/pi-roam/v1/server/environments";
+import { CommandFailed } from "../git.ts";
+import type { CleanupResult, CleanupRules, WorktreeInfo, WorktreeRecord } from "./contract.ts";
+import { changesIn, GONE, inspectWorktree, isCheckedOut, removeWorktree } from "./git-ops.ts";
+
+const DAY_MS = 86_400_000;
+/** A worktree is made before its session: until then, having none says nothing about it. */
+const UNCLAIMED_MS = 10 * 60_000;
+
+type ThingsRef = Reference<typeof Things>;
+export type ReachRecord = (record: WorktreeRecord) => Promise<MachineHost>;
+
+/** The sessions of a worktree that still exist, and whether one of them is working. */
+export async function sessionsOf(things: ThingsRef, sessions: readonly SessionId[], context: Context) {
+	const found = sessions.length === 0 ? [] : await things.archivedOf({ workspaces: [...sessions] }, context);
+	const at = new Map(found.map(({ workspace, archived }) => [workspace as string, archived]));
+	const activeSessions = sessions.filter((session) => at.get(session) === false);
+	const archivedSessions = sessions.filter((session) => at.get(session) === true);
+	const facts = activeSessions.length === 0 ? [] : await things.factsOf({ rows: activeSessions }, context);
+	return { activeSessions, archivedSessions, running: facts.some(({ attention }) => attention === "working") };
+}
+
+/** `problem`: why nothing is known of its folder. */
+export async function lookAt(things: ThingsRef, reach: ReachRecord, record: WorktreeRecord, context: Context) {
+	const [sessions, found] = await Promise.all([
+		sessionsOf(things, record.sessions, context),
+		reach(record)
+			.then(async (at) => ({ problem: undefined, at, ...(await inspectWorktree(at, record, context)) }))
+			.catch((error: unknown) => {
+				context.abortSignal?.throwIfAborted();
+				const problem = error instanceof CommandFailed ? error.said : "its machine can't be reached";
+				return { problem, at: undefined, ...GONE, exists: true };
+			}),
+	]);
+	return { ...sessions, ...found };
+}
+
+export async function worktreeInfo(
+	things: ThingsRef,
+	reach: ReachRecord,
+	record: WorktreeRecord,
+	context: Context,
+): Promise<WorktreeInfo> {
+	const { problem: _, at: __, headMerged: ___, ...info } = await lookAt(things, reach, record, context);
+	return { record, ...info };
+}
+
+/** The rule that removes a worktree now, if one does. */
+function ruleFor(
+	rules: CleanupRules,
+	record: WorktreeRecord,
+	{ headMerged, activeSessions }: { readonly headMerged: boolean; readonly activeSessions: readonly SessionId[] },
+): string | undefined {
+	const now = Date.now();
+	if (rules.onPrMerged && headMerged) return "its pull request is merged";
+	if (rules.inactiveDays !== null && now - record.lastActiveAt >= rules.inactiveDays * DAY_MS)
+		return `inactive for ${rules.inactiveDays} days`;
+	const unclaimed = record.sessions.length === 0 && now - record.createdAt < UNCLAIMED_MS;
+	if (rules.onNoActiveSessions && activeSessions.length === 0 && !unclaimed) return "no active sessions";
+	return undefined;
+}
+
+export type Sweep = {
+	readonly things: ThingsRef;
+	readonly records: readonly WorktreeRecord[];
+	readonly rules: CleanupRules;
+	readonly reach: ReachRecord;
+	/** Forgets a worktree. */
+	readonly drop: (record: WorktreeRecord) => Promise<unknown>;
+	readonly dryRun: boolean;
+};
+
+/**
+ * Removes the worktrees the rules say to, but never one with changes, one a session is working in or one several
+ * sessions share. A removed one stays known while it has sessions, so their next message makes it again.
+ */
+export async function sweep(
+	{ things, records, rules, reach, drop, dryRun }: Sweep,
+	context: Context,
+): Promise<CleanupResult> {
+	const result: CleanupResult = { removed: [], skipped: [] };
+	if (!rules.onPrMerged && rules.inactiveDays === null && !rules.onNoActiveSessions) return result;
+	for (const record of records) {
+		context.abortSignal?.throwIfAborted();
+		const { id, path, branch } = record;
+		const skip = (reason: string) => result.skipped.push({ id, path, branch, reason });
+		const found = await lookAt(things, reach, record, context);
+		if (found.problem !== undefined) {
+			skip(found.problem);
+			continue;
+		}
+		const reason = ruleFor(rules, record, found);
+		const claimed = found.activeSessions.length + found.archivedSessions.length > 0;
+		// A folder already gone is only forgotten, once nothing would make it again.
+		if (reason === undefined || (!found.exists && claimed)) continue;
+		const blocked = found.dirty
+			? "it has uncommitted changes"
+			: found.running
+				? "a session is working in it"
+				: found.activeSessions.length > 1
+					? "several sessions share it"
+					: undefined;
+		if (blocked !== undefined) {
+			skip(blocked);
+			continue;
+		}
+		if (!dryRun) {
+			try {
+				await removeWorktree(found.at!, record, { force: false }, context);
+			} catch (error) {
+				if (!(error instanceof CommandFailed)) throw error;
+				skip(error.said);
+				continue;
+			}
+			if (!claimed) await drop(record);
+		}
+		result.removed.push({ id, path, branch, reason });
+	}
+	return result;
+}
+
+/**
+ * After session `record` was in is removed for good: a worktree nobody else has goes with it, unless it has changes or
+ * its machine can't be asked.
+ */
+export async function removeAbandoned(
+	{ things, reach, drop }: Pick<Sweep, "things" | "reach" | "drop">,
+	record: WorktreeRecord,
+	context: Context,
+): Promise<void> {
+	const { activeSessions, archivedSessions } = await sessionsOf(things, record.sessions, context);
+	if (activeSessions.length + archivedSessions.length > 0) return;
+	try {
+		const at = await reach(record);
+		if ((await isCheckedOut(at.env, record.path, context)) && (await changesIn(at.env, record.path, context)) > 0)
+			return;
+		await removeWorktree(at, record, { force: false }, context);
+		await drop(record);
+	} catch (error) {
+		// Kept: a later cleanup finds it. The session's removal goes on.
+		reportError(`git: the worktree ${record.path} stays`, error, BACKGROUND_CONTEXT);
+	}
+}

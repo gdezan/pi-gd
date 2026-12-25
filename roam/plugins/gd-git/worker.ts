@@ -7,6 +7,7 @@ import {
 	contribute,
 	defineFacet,
 	invalid,
+	type Reference,
 	reportError,
 	until,
 	uuidv7,
@@ -56,6 +57,7 @@ import { rulesFor, switchesIn, writtenIn } from "./rules.ts";
 import { prepare } from "./run.ts";
 import { entriesOf, snapshotOf, takeSnapshot } from "./snapshot.ts";
 import { commitsTools } from "./tools.ts";
+import { worktreesExtension } from "./worktrees/rename.ts";
 import { worktreesTools } from "./worktrees/tools.ts";
 
 const ASK_MS = 180_000;
@@ -113,11 +115,12 @@ export default defineFacet((host, facet) => {
 	contribute(host, gitPlugin.id("engine"), (self) => {
 		const harness = self.registry(SessionHarness);
 		const settings = self.registry(SessionSettings);
-		const { host: worker } = self.registry(WorkerRuntime).value;
+		const { host: worker, session } = self.registry(WorkerRuntime).value;
 		const shown = self.writable<ShownRepository | null>(null);
 		const run = self.writable<Run | null>(null);
 		const busy = self.writable(0);
 		let chosen = () => DEFAULT_SETTINGS;
+		let worktrees: readonly Reference<typeof WorktreesKind.contract>[] = [];
 		const held = self.registry(HeldThings);
 		let reading: Promise<void> | undefined;
 		let followed = false;
@@ -263,6 +266,10 @@ export default defineFacet((host, facet) => {
 			chosen = () => reads?.settings.value ?? DEFAULT_SETTINGS;
 			return {};
 		});
+		thingHarness(self, WorktreesKind, (things) => {
+			worktrees = things.map(({ ref }) => ref);
+			return {};
+		});
 		self.contribute(EngineNow, {
 			refresh: () => refresh(bounded(READ_MS)),
 			changes: async (conversation, context) => {
@@ -313,6 +320,14 @@ export default defineFacet((host, facet) => {
 			},
 		});
 		self.contribute(HarnessPlugins, [
+			worktreesExtension({
+				session,
+				harness: () => harness.value,
+				main,
+				held: () => worktrees,
+				write: (ask, context) =>
+					worker.root(async (ctx) => (await ctx.get(TextWriter, {})).write(ask, ctx), context),
+			}),
 			defineExtension({
 				name: gitPlugin.id("follow"),
 				hooks: [

@@ -20,6 +20,7 @@ import {
 	union,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { Location } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "../messages.ts";
@@ -84,13 +85,17 @@ export function worktreeSettings(
 	};
 }
 
-/** The fields given change, the others stay. */
-export const WorktreeSettingsChange = obj({
+const CHANGE = {
 	defaultMode: opt(union([WorkspaceMode, nul()])),
 	cleanupMode: opt(ProjectCleanupMode),
 	cleanup: opt(obj({ onPrMerged: opt(bool()), inactiveDays: opt(INACTIVE_DAYS), onNoActiveSessions: opt(bool()) })),
-});
+};
+
+/** The fields given change, the others stay. */
+export const WorktreeSettingsChange = obj(CHANGE);
 export type WorktreeSettingsChange = Static<typeof WorktreeSettingsChange>;
+/** A change as an agent asks for it: with `global`, of Pi's defaults. */
+export const WorktreeSettingsAsked = obj({ ...CHANGE, global: opt(bool()) });
 
 /** A worktree Pi made and may remove. */
 export const WorktreeRecord = obj({
@@ -158,7 +163,7 @@ export type RepoBranches = Static<typeof RepoBranches>;
 export const CreateWorktree = obj({
 	/** A folder of the repository to make it from. */
 	location: Location,
-	/** Left out: the branch checked out there. */
+	/** Left out: the repository's default branch, else the one checked out there. */
 	baseBranch: opt(str({ max: 200 })),
 	startFromOrigin: opt(bool()),
 });
@@ -202,6 +207,8 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 		/** Runs the cleanup rules now; `dryRun` only says what they would do. */
 		cleanup: method(obj({ dryRun: opt(bool()) }), CleanupResult),
 		setSettings: method(WorktreeSettingsChange),
+		/** Records the name a worktree's first branch was given (or kept). */
+		markRenamed: method(obj({ worktreeId: str(), branch: str() })),
 	},
 	ticks: {
 		read: {
@@ -211,7 +218,7 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 		},
 		use: {
 			label: messages.message("tickUse"),
-			gives: ["read", "create", "attachSession", "restore"],
+			gives: ["read", "create", "attachSession", "restore", "markRenamed"],
 			atLeast: participant,
 		},
 		edit: {
@@ -222,4 +229,11 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 		},
 	},
 	seed: { name: "Worktrees", input: {} },
+});
+
+/** Every project and worktrees thing, which the server follows to give each project one of its own. */
+export const ProjectWorktreeThings = gitPlugin.selection("project-worktrees", {
+	kinds: [Project, WorktreesKind],
+	depth: "below",
+	sort: [{ by: "touchedAt", dir: "desc" }],
 });

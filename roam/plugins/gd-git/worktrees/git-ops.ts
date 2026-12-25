@@ -1,0 +1,431 @@
+// The git work of managed worktrees, on the machine that holds them: over its `ExecutionEnv`, so the server's cleanup
+// and a session's worker run the same commands.
+import { randomBytes } from "node:crypto";
+import {
+	appendedPath,
+	BACKGROUND_CONTEXT,
+	type Context,
+	type FolderPath,
+	invalid,
+	lastName,
+	parentPath,
+} from "@earendil-works/pi-roam/v1";
+import type { MachineHost } from "@earendil-works/pi-roam/v1/server/environments";
+import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
+import { CommandFailed, Machine } from "../git.ts";
+import type { BranchChoice, RepoBranches, WorktreePull } from "./contract.ts";
+
+export type Host = Pick<MachineHost, "env" | "home" | "platform">;
+
+/** `ExecutionEnv.exec` timeouts are in seconds. */
+const READ_S = 30;
+const FETCH_S = 15;
+const GH_S = 15;
+/** A large checkout and its hooks take minutes. */
+const CHECKOUT_S = 15 * 60;
+const AT_ONCE = 16;
+
+/** Nothing waits on a prompt or a window, and git answers in the words this code reads. */
+const QUIET = { GIT_OPTIONAL_LOCKS: "0", GCM_INTERACTIVE: "never", SSH_ASKPASS_REQUIRE: "never", LANGUAGE: "C" };
+
+const run = (at: Machine, argv: readonly string[], context: Context, timeout = READ_S) =>
+	at.run(argv, context, { timeout, env: QUIET });
+
+async function must(at: Machine, args: readonly string[], context: Context, timeout = READ_S): Promise<string> {
+	const argv = ["git", ...args];
+	const output = await run(at, argv, context, timeout);
+	if (output.exitCode !== 0) throw new CommandFailed(argv, output);
+	return output.stdout;
+}
+
+/** One line git answers, or `undefined` when it says no. */
+async function line(at: Machine, args: readonly string[], context: Context): Promise<string | undefined> {
+	const { exitCode, stdout } = await run(at, ["git", ...args], context);
+	return exitCode === 0 ? stdout.trim() : undefined;
+}
+
+const hasRef = async (at: Machine, ref: string, context: Context) =>
+	(await line(at, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], context)) !== undefined;
+
+const exists = async (env: ExecutionEnv, path: string, context: Context) => {
+	const found = await env.exists(path, context);
+	if (!found.ok) throw found.error;
+	return found.value;
+};
+
+/** A worktree is there with its `.git` file: a folder without one is only what a removal left. */
+export const isCheckedOut = (env: ExecutionEnv, path: string, context: Context) =>
+	exists(env, appendedPath(path, ".git")!, context);
+
+type Repo = { readonly root: FolderPath; readonly current: string; readonly defaultBranch: string };
+
+/** The repository `folder` is part of; `undefined` for one that is in none, or only lies untracked inside one. */
+async function repositoryOf(env: ExecutionEnv, folder: string, context: Context): Promise<Repo | undefined> {
+	if (!(await exists(env, folder, context))) throw invalid("args", `git: there is no folder ${folder}`);
+	const at = new Machine(env, folder);
+	const top = await line(at, ["rev-parse", "--show-toplevel"], context);
+	if (top === undefined) return undefined;
+	// A home directory that is a repository of its own would otherwise take every folder below it.
+	const prefix = await line(at, ["rev-parse", "--show-prefix"], context);
+	if (prefix && !(await line(at, ["ls-files", "--", "."], context))) return undefined;
+	const common = await line(at, ["rev-parse", "--path-format=absolute", "--git-common-dir"], context);
+	const main = common !== undefined && lastName(common) === ".git" ? parentPath(common)! : top;
+	const placed = await env.canonicalPath(main, context);
+	if (!placed.ok) throw placed.error;
+	const root = placed.value as FolderPath;
+	const current = (await line(at, ["branch", "--show-current"], context)) ?? "";
+	return { root, current, defaultBranch: await defaultBranchOf(at, current, context) };
+}
+
+async function defaultBranchOf(at: Machine, current: string, context: Context): Promise<string> {
+	const head = await line(at, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], context);
+	if (head !== undefined) return head.replace("refs/remotes/origin/", "");
+	for (const name of ["main", "master"]) if (await hasRef(at, `refs/heads/${name}`, context)) return name;
+	return current;
+}
+
+const NO_REPOSITORY: RepoBranches = {
+	isGitRepo: false,
+	repoRoot: "",
+	currentBranch: "",
+	defaultBranch: "",
+	dirty: false,
+	branches: [],
+};
+
+export async function inspectBranches(host: Host, folder: string, context: Context): Promise<RepoBranches> {
+	const repo = await repositoryOf(host.env, folder, context);
+	if (repo === undefined) return NO_REPOSITORY;
+	const at = new Machine(host.env, folder);
+	const [refs, status] = await Promise.all([
+		must(
+			at,
+			["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads", "refs/remotes/origin"],
+			context,
+		),
+		must(at, ["status", "--porcelain"], context),
+	]);
+	const names = refs.split("\n");
+	const remote = new Set(names.filter((name) => name.startsWith("refs/remotes/origin/")));
+	const local = names.filter((name) => name.startsWith("refs/heads/")).map((name) => name.slice(11));
+	const branches: BranchChoice[] = [];
+	for (let from = 0; from < local.length; from += AT_ONCE)
+		branches.push(
+			...(await Promise.all(
+				local.slice(from, from + AT_ONCE).map(async (name) => {
+					const hasRemote = remote.has(`refs/remotes/origin/${name}`);
+					const range = `refs/heads/${name}...refs/remotes/origin/${name}`;
+					const counts = hasRemote
+						? await line(at, ["rev-list", "--left-right", "--count", range], context)
+						: undefined;
+					const [behind = 0, ahead = 0] = (counts ?? "").split(/\s+/).filter(Boolean).map(Number);
+					return {
+						name,
+						isDefault: name === repo.defaultBranch,
+						current: name === repo.current,
+						hasRemote,
+						remoteAhead: ahead,
+						remoteBehind: behind,
+					};
+				}),
+			)),
+		);
+	const rank = (branch: BranchChoice) => (branch.current ? 0 : branch.isDefault ? 1 : 2);
+	return {
+		isGitRepo: true,
+		repoRoot: repo.root,
+		currentBranch: repo.current,
+		defaultBranch: repo.defaultBranch,
+		dirty: status.trim() !== "",
+		branches: branches.sort((a, b) => rank(a) - rank(b)),
+	};
+}
+
+/** `wanted` as a branch name no local or remote branch takes (T3 Code's `resolveAvailableBranchName`). */
+export async function freeBranchName(
+	env: ExecutionEnv,
+	folder: string,
+	wanted: string,
+	context: Context,
+): Promise<string> {
+	const at = new Machine(env, folder);
+	const refs = await must(at, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"], context);
+	// Loose refs can live on a case-insensitive file system.
+	const taken = new Set(
+		refs
+			.split("\n")
+			.filter(Boolean)
+			.map((ref) => ref.replace(/^refs\/(heads|remotes\/origin)\//, "").toLowerCase()),
+	);
+	const parents = (name: string) =>
+		name
+			.split("/")
+			.map((_, at, parts) => parts.slice(0, at).join("/"))
+			.slice(1);
+	// A branch nested under a name blocks it as surely as one with the name.
+	const blocked = new Set([...taken, ...[...taken].flatMap(parents)]);
+	// An ancestor branch blocks every name beneath it, so flatten to a sibling.
+	const name = parents(wanted.toLowerCase()).some((parent) => taken.has(parent))
+		? wanted.replaceAll("/", "-")
+		: wanted;
+	let free = name;
+	for (let suffix = 1; blocked.has(free.toLowerCase()); suffix++) free = `${name}-${suffix}`;
+	return free;
+}
+
+/** Links one env file into a worktree, or copies it where no link can be made (Windows without the right). */
+async function share(host: Host, source: string, target: string, context: Context): Promise<"linked" | "copied"> {
+	const at = new Machine(host.env, host.home);
+	const link =
+		host.platform === "windows"
+			? [
+					"powershell",
+					"-NoProfile",
+					"-NonInteractive",
+					"-Command",
+					"New-Item -ItemType SymbolicLink -Path $env:PI_GD_LINK -Target $env:PI_GD_TARGET -ErrorAction Stop",
+				]
+			: ["ln", "-s", "--", source, target];
+	const linked = await at.run(link, context, { timeout: READ_S, env: { PI_GD_LINK: target, PI_GD_TARGET: source } });
+	if (linked.exitCode === 0) return "linked";
+	if (host.platform === "windows") {
+		const bytes = await host.env.readBinaryFile(source, context);
+		if (!bytes.ok) throw bytes.error;
+		const written = await host.env.writeFile(target, bytes.value, context);
+		if (!written.ok) throw written.error;
+	} else await at.must(["cp", "-p", "--", source, target], context, { timeout: READ_S });
+	return "copied";
+}
+
+/**
+ * Gives a worktree the main checkout's ignored `.env` files, which git leaves behind. Nothing there is overwritten, and
+ * a file the worktree would not ignore is left out: it would show as a change, ready to be committed.
+ */
+async function shareEnvFiles(host: Host, root: string, path: string, context: Context) {
+	const listed = await must(
+		new Machine(host.env, root),
+		[
+			"ls-files",
+			"--others",
+			"--ignored",
+			"--exclude-standard",
+			"--directory",
+			"-z",
+			"--",
+			":(glob)**/.env",
+			":(glob)**/.env.*",
+		],
+		context,
+	);
+	const files = listed
+		.split("\0")
+		.filter((file) => /(^|\/)\.env(\.[^/]*)?$/.test(file) && !file.split("/").includes("node_modules"));
+	const made = { linked: 0, copied: 0 };
+	for (const file of files) {
+		const target = appendedPath(path, file)!;
+		if (await exists(host.env, target, context)) continue;
+		if ((await line(new Machine(host.env, path), ["check-ignore", "--quiet", "--", file], context)) === undefined)
+			continue;
+		const parent = await host.env.createDir(parentPath(target)!, { recursive: true }, context);
+		if (!parent.ok) throw parent.error;
+		made[await share(host, appendedPath(root, file)!, target, context)]++;
+	}
+	return { envSymlinked: made.linked, envCopied: made.copied };
+}
+
+export type NewWorktree = {
+	/** A folder of the repository it is made from. */
+	readonly repoPath: string;
+	/** Left out: the default branch, else the one checked out there. */
+	readonly baseBranch?: string | undefined;
+	readonly startFromOrigin?: boolean | undefined;
+};
+
+export async function createWorktree(
+	host: Host,
+	{ repoPath, baseBranch, startFromOrigin = true }: NewWorktree,
+	context: Context,
+) {
+	const { env } = host;
+	const repo = await repositoryOf(env, repoPath, context);
+	if (repo === undefined) throw invalid("args", `git: ${repoPath} is in no git repository`);
+	const at = new Machine(env, repoPath);
+	const base = baseBranch ?? (repo.defaultBranch || repo.current || "HEAD");
+	if (base !== "HEAD" && (await line(at, ["check-ref-format", "--branch", base], context)) === undefined)
+		throw invalid("args", `git: ${base} is no branch name`);
+
+	const local = `refs/heads/${base}`;
+	const remote = `refs/remotes/origin/${base}`;
+	let fetched = false;
+	if (startFromOrigin && base !== "HEAD" && (await line(at, ["remote", "get-url", "origin"], context)) !== undefined) {
+		try {
+			await must(at, ["fetch", "--no-tags", "origin", base], context, FETCH_S);
+			fetched = await hasRef(at, remote, context);
+		} catch (error) {
+			// Offline, or the remote has no such branch: the local one serves.
+			context.abortSignal?.throwIfAborted();
+			if (!(error instanceof CommandFailed)) throw error;
+		}
+	}
+	let start = fetched ? remote : (await hasRef(at, local, context)) ? local : undefined;
+	start ??= (await hasRef(at, remote, context)) ? remote : undefined;
+	if (start === undefined && baseBranch !== undefined) throw invalid("args", `git: there is no branch ${base}`);
+
+	const slug =
+		lastName(repo.root)
+			.replace(/[^A-Za-z0-9._-]+/g, "-")
+			.replace(/^[.-]+/, "") || "repository";
+	const parent = appendedPath(host.home, `.pi/worktrees/${slug}`)!;
+	const short = randomBytes(4).toString("hex");
+	let path = appendedPath(parent, short)!;
+	for (let n = 2; await exists(env, path, context); n++) path = appendedPath(parent, `${short}-${n}`)!;
+	const made = await env.createDir(parent, { recursive: true }, context);
+	if (!made.ok) throw made.error;
+	const branch = await freeBranchName(env, repo.root, `pi/${short}`, context);
+	const root = new Machine(env, repo.root);
+	try {
+		await must(
+			root,
+			["worktree", "add", "--no-track", "-b", branch, "--", path, start ?? "HEAD"],
+			context,
+			CHECKOUT_S,
+		);
+		const placed = await env.canonicalPath(path, context);
+		if (!placed.ok) throw placed.error;
+		const shared = await shareEnvFiles(host, repo.root, placed.value, context);
+		context.abortSignal?.throwIfAborted();
+		return {
+			repoRoot: repo.root,
+			path: placed.value as FolderPath,
+			branch,
+			baseBranch: base,
+			fetchedRemote: fetched,
+			...shared,
+		};
+	} catch (error) {
+		await discardWorktree(host, { repoRoot: repo.root, path, branch });
+		throw error;
+	}
+}
+
+/** Takes back a worktree nobody has seen: its folder and its new branch. */
+export async function discardWorktree(
+	{ env }: Host,
+	{ repoRoot, path, branch }: { readonly repoRoot: string; readonly path: string; readonly branch: string },
+) {
+	const root = new Machine(env, repoRoot);
+	await env.remove(path, { recursive: true, force: true }, BACKGROUND_CONTEXT);
+	await run(root, ["git", "worktree", "remove", "--force", "--", path], BACKGROUND_CONTEXT);
+	await run(root, ["git", "branch", "-D", "--", branch], BACKGROUND_CONTEXT);
+}
+
+export type Inspected = {
+	/** Its folder is there. */
+	readonly exists: boolean;
+	readonly dirty: boolean;
+	readonly dirtyCount: number;
+	readonly pull: WorktreePull | null;
+	/** The pull request is merged, and its head is the commit checked out. */
+	readonly headMerged: boolean;
+};
+
+export const GONE: Inspected = { exists: false, dirty: false, dirtyCount: 0, pull: null, headMerged: false };
+
+/** The number of changed and untracked files in a checkout. */
+export async function changesIn(env: ExecutionEnv, path: string, context: Context): Promise<number> {
+	const status = await must(new Machine(env, path), ["status", "--porcelain", "--untracked-files=all"], context);
+	return status.split("\n").filter(Boolean).length;
+}
+
+export async function inspectWorktree(
+	{ env }: Host,
+	{ path, branch }: { readonly path: string; readonly branch: string },
+	context: Context,
+): Promise<Inspected> {
+	if (!(await isCheckedOut(env, path, context))) return GONE;
+	const at = new Machine(env, path);
+	const dirtyCount = await changesIn(env, path, context);
+	const current = (await line(at, ["branch", "--show-current"], context)) || branch;
+	const pull = await pullOf(at, current, context);
+	return { exists: true, dirty: dirtyCount > 0, dirtyCount, ...pull };
+}
+
+/** The branch's pull request, where `gh` can tell. */
+async function pullOf(at: Machine, branch: string, context: Context) {
+	const none = { pull: null, headMerged: false };
+	if ((await line(at, ["remote"], context)) === "") return none;
+	try {
+		const fields = "number,url,state,mergedAt,headRefOid";
+		const { exitCode, stdout } = await run(at, ["gh", "pr", "view", branch, "--json", fields], context, GH_S);
+		if (exitCode !== 0) return none;
+		const { number, url, state, mergedAt, headRefOid } = JSON.parse(stdout) as Record<string, unknown>;
+		if (typeof number !== "number" || typeof url !== "string") return none;
+		const merged = state === "MERGED" || typeof mergedAt === "string";
+		const headMerged = merged && headRefOid === (await line(at, ["rev-parse", "HEAD"], context));
+		return { pull: { number, url, merged }, headMerged };
+	} catch {
+		// No gh, or an answer that is none.
+		context.abortSignal?.throwIfAborted();
+		return none;
+	}
+}
+
+/** Removes a worktree's folder, or forgets one already gone. Its branch stays. */
+export async function removeWorktree(
+	{ env }: Host,
+	{ repoRoot, path }: { readonly repoRoot: string; readonly path: string },
+	{ force }: { readonly force: boolean },
+	context: Context,
+): Promise<void> {
+	const root = new Machine(env, repoRoot);
+	// Only this one is forgotten: `git worktree prune` would also drop one on a drive that is away.
+	if (!(await isCheckedOut(env, path, context))) {
+		if (await exists(env, repoRoot, context))
+			await run(root, ["git", "worktree", "remove", "--force", "--", path], context);
+		return;
+	}
+	const args = [
+		"-c",
+		"status.showUntrackedFiles=all",
+		"worktree",
+		"remove",
+		...(force ? ["--force"] : []),
+		"--",
+		path,
+	];
+	await must(root, args, context, CHECKOUT_S);
+}
+
+/**
+ * Makes a missing worktree again at its path, on its branch: the local one, else the one pushed to the remote, else a
+ * new one from its base (T3 Code's `restoreMissingWorktree`). Answers whether there was anything to do.
+ */
+export async function restoreWorktree(
+	host: Host,
+	{ repoRoot, path, branch, baseBranch }: Readonly<Record<"repoRoot" | "path" | "branch" | "baseBranch", string>>,
+	context: Context,
+): Promise<boolean> {
+	const { env } = host;
+	if (await isCheckedOut(env, path, context)) return false;
+	if (!(await exists(env, repoRoot, context))) throw invalid("args", `git: the repository ${repoRoot} is gone`);
+	const root = new Machine(env, repoRoot);
+	await run(root, ["git", "worktree", "remove", "--force", "--", path], context);
+	const made = await env.createDir(parentPath(path)!, { recursive: true }, context);
+	if (!made.ok) throw made.error;
+	let add: string[];
+	if (await hasRef(root, `refs/heads/${branch}`, context)) add = ["--", path, branch];
+	else if (await hasRef(root, `refs/remotes/origin/${branch}`, context))
+		add = ["--track", "-b", branch, "--", path, `refs/remotes/origin/${branch}`];
+	else {
+		let start = "HEAD";
+		for (const ref of [`refs/heads/${baseBranch}`, `refs/remotes/origin/${baseBranch}`])
+			if (await hasRef(root, ref, context)) {
+				start = ref;
+				break;
+			}
+		add = ["--no-track", "-b", branch, "--", path, start];
+	}
+	await must(root, ["worktree", "add", ...add], context, CHECKOUT_S);
+	await shareEnvFiles(host, repoRoot, path, context);
+	return true;
+}

@@ -1,0 +1,478 @@
+// Managed worktrees on the server: the thing every project gets, its methods, the store that keeps what each one holds,
+// and the cleanup that runs at the start, hourly and when a session is removed.
+import {
+	arr,
+	bool,
+	type Context,
+	type Ctx,
+	contribute,
+	type EpochMs,
+	eq,
+	type FacetHost,
+	int,
+	invalid,
+	json,
+	method,
+	obj,
+	opt,
+	PI_WORKSPACE,
+	type PiRoamPrincipal,
+	queries,
+	query,
+	type Reference,
+	reportError,
+	SelectionList,
+	SessionId,
+	str,
+	ThingId,
+	untilAborted,
+	uuidv7,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { makeThing, ServerRuntime, serveSelections, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+	checkMachine,
+	MachineConnections,
+	type MachineKeep,
+	machineAnswer,
+	reachMachine,
+} from "@earendil-works/pi-roam/v1/server/environments";
+import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
+import { CommandFailed } from "../git.ts";
+import { messages } from "../messages.ts";
+import { gitPlugin } from "../plugin.ts";
+import {
+	DEFAULT_PROJECT_WORKTREE_OVERRIDES,
+	ProjectWorktreeOverrides,
+	ProjectWorktreeThings,
+	WorktreeRecord,
+	WorktreeSettings,
+	WorktreeSettingsChange,
+	WorktreesKind,
+	worktreeSettings,
+} from "./contract.ts";
+import {
+	changesIn,
+	createWorktree,
+	discardWorktree,
+	inspectBranches,
+	isCheckedOut,
+	removeWorktree,
+	restoreWorktree,
+} from "./git-ops.ts";
+import { removeAbandoned, sessionsOf, sweep, worktreeInfo } from "./sweep.ts";
+
+/** Long enough that a restart's own work comes first. */
+const FIRST_SWEEP_MS = 60_000;
+const SWEEP_MS = 3_600_000;
+const ROWS_MAX = 500;
+
+const Records = gitPlugin.table("worktrees", {
+	version: 1,
+	columns: { thing: str<ThingId>(), id: str(), record: json(WorktreeRecord, { version: 1 }) },
+	key: ["thing", "id"],
+});
+
+const Place = obj({ settings: ProjectWorktreeOverrides, lastSweepAt: int() });
+
+const Places = gitPlugin.table("worktree-places", {
+	version: 1,
+	columns: { thing: str<ThingId>(), settings: json(ProjectWorktreeOverrides, { version: 1 }), lastSweepAt: int() },
+	key: ["thing"],
+});
+
+const OfThing = obj({ thing: ThingId });
+const OfWorktree = obj({ thing: ThingId, id: str() });
+const Home = obj({ thing: ThingId, workspace: WorkspaceId });
+
+/** Server code of this plugin only: it checks no caller. */
+const Store = gitPlugin.local("worktrees-store", {
+	version: 1,
+	params: {},
+	members: {
+		records: queries(WorktreeRecord, { of: OfThing }),
+		places: queries(Place, { of: OfThing }),
+		of: method(OfThing, arr(WorktreeRecord)),
+		all: method(obj({}), arr(obj({ thing: ThingId, record: WorktreeRecord }))),
+		put: method(obj({ thing: ThingId, record: WorktreeRecord })),
+		/** These three answer whether the worktree is there. */
+		attach: method(obj({ thing: ThingId, id: str(), session: SessionId }), bool()),
+		detach: method(obj({ thing: ThingId, id: str(), session: SessionId }), bool()),
+		renamed: method(obj({ thing: ThingId, id: str(), branch: str() }), bool()),
+		drop: method(OfWorktree),
+		configure: method(obj({ thing: ThingId, change: WorktreeSettingsChange })),
+		/** What applies to a thing's worktrees: its settings over Global's. */
+		effective: method(OfThing, WorktreeSettings),
+		swept: method(OfThing),
+		clear: method(OfThing),
+		/** The worktrees things there are, and where each one is, as the keeper sees them. */
+		homes: method(obj({ rows: arr(Home) })),
+		/** `undefined`: the keeper has not seen the thing yet. */
+		home: method(OfThing, obj({ workspace: opt(WorkspaceId) })),
+	},
+});
+
+export function worktreesServer(host: FacetHost<PiRoamPrincipal>) {
+	serveStore(host);
+	serveKind(host);
+	keepWorktrees(host);
+}
+
+function serveStore(host: FacetHost<PiRoamPrincipal>) {
+	host.serve(Store, (_params, self) => {
+		const records = self.table(Records);
+		const places = self.table(Places);
+		const things = self.get(Things, {});
+		let homes = new Map<ThingId, WorkspaceId>();
+
+		const change = (
+			{ thing, id }: { readonly thing: ThingId; readonly id: string },
+			to: (record: WorktreeRecord) => WorktreeRecord,
+			ctx: Context,
+		) =>
+			self.tx(async (tx) => {
+				const row = await tx.get(records, { thing, id });
+				if (row === undefined) return false;
+				tx.put(records, { thing, id, record: to(row.record) });
+				return true;
+			}, ctx);
+		const placeOf = async (thing: ThingId, ctx: Context) =>
+			(await self.tx((tx) => tx.get(places, { thing }), ctx)) ?? {
+				thing,
+				settings: DEFAULT_PROJECT_WORKTREE_OVERRIDES,
+				lastSweepAt: 0,
+			};
+
+		return {
+			records: self.queries(
+				records,
+				{ map: ({ record }) => record },
+				{ of: ({ thing }: { thing: ThingId }) => query(Records).where((row) => eq(row.thing, thing)) },
+			),
+			places: self.queries(
+				places,
+				{ map: ({ settings, lastSweepAt }) => ({ settings, lastSweepAt }) },
+				{ of: ({ thing }: { thing: ThingId }) => query(Places).where((row) => eq(row.thing, thing)) },
+			),
+			of: ({ thing }, ctx) =>
+				self.tx(async (tx) => {
+					const found: WorktreeRecord[] = [];
+					for await (const row of tx.rows(
+						records,
+						query(Records).where((r) => eq(r.thing, thing)),
+					))
+						found.push(row.record);
+					return found;
+				}, ctx),
+			all: (_args, ctx) =>
+				self.tx(async (tx) => {
+					const found: { thing: ThingId; record: WorktreeRecord }[] = [];
+					for await (const { thing, record } of tx.rows(records, query(Records))) found.push({ thing, record });
+					return found;
+				}, ctx),
+			put: ({ thing, record }, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(records, { thing, id: record.id, record });
+					return null;
+				}, ctx),
+			attach: ({ session, ...at }, ctx) =>
+				change(
+					at,
+					(record) => ({
+						...record,
+						sessions: [...new Set([...record.sessions, session])],
+						lastActiveAt: Date.now() as EpochMs,
+					}),
+					ctx,
+				),
+			detach: ({ session, ...at }, ctx) =>
+				change(at, (record) => ({ ...record, sessions: record.sessions.filter((each) => each !== session) }), ctx),
+			renamed: ({ branch, ...at }, ctx) => change(at, (record) => ({ ...record, branch, renamed: true }), ctx),
+			drop: (at, ctx) =>
+				self.tx(async (tx) => {
+					tx.delete(records, at);
+					return null;
+				}, ctx),
+			configure: async ({ thing, change: { cleanup, ...fields } }, ctx) => {
+				const now = await placeOf(thing, ctx);
+				const settings = { ...now.settings, ...fields, cleanup: { ...now.settings.cleanup, ...cleanup } };
+				return self.tx(async (tx) => {
+					tx.put(places, { ...now, settings });
+					return null;
+				}, ctx);
+			},
+			effective: async ({ thing }, ctx) => {
+				const pi = await things.pi({}, ctx);
+				const global = [...homes].find(([, workspace]) => workspace === pi)?.[0];
+				const own = (await placeOf(thing, ctx)).settings;
+				return global === undefined || global === thing
+					? worktreeSettings(own)
+					: worktreeSettings((await placeOf(global, ctx)).settings, own);
+			},
+			swept: async ({ thing }, ctx) => {
+				const now = await placeOf(thing, ctx);
+				return self.tx(async (tx) => {
+					tx.put(places, { ...now, lastSweepAt: Date.now() });
+					return null;
+				}, ctx);
+			},
+			clear: ({ thing }, ctx) =>
+				self.tx(async (tx) => {
+					tx.deleteWhere(records, (row) => eq(row.thing, thing));
+					tx.deleteWhere(places, (row) => eq(row.thing, thing));
+					return null;
+				}, ctx),
+			homes: async ({ rows }) => {
+				homes = new Map(rows.map(({ thing, workspace }) => [thing, workspace]));
+				return null;
+			},
+			home: async ({ thing }) => ({ workspace: homes.get(thing) }),
+		};
+	});
+}
+
+/** A machine's host as the server reaches it, whoever asked. */
+async function connect(
+	things: Reference<typeof Things>,
+	keep: MachineKeep,
+	workspace: WorkspaceId,
+	machine: MachineId,
+	context: Context,
+) {
+	const at = await reachMachine(things, keep, workspace, machine, context);
+	if (at === undefined) throw invalid("args", "git: that machine is not available here");
+	return at;
+}
+
+/** Git's own words, for whoever asked. */
+async function said<T>(run: () => Promise<T>): Promise<T> {
+	try {
+		return await run();
+	} catch (error) {
+		if (!(error instanceof CommandFailed)) throw error;
+		throw invalid("args", error.message, { message: messages.message("failed", error.said) });
+	}
+}
+
+function serveKind(host: FacetHost<PiRoamPrincipal>) {
+	thingServer(host, WorktreesKind, {
+		implement: ({ thing, workspace, caller, self }) => {
+			const store = self.get(Store, {});
+			const things = self.get(Things, {});
+			const keep = self.registry(MachineConnections);
+			/** A machine the caller may use, connected now. */
+			const on = async (machine: MachineId, context: Context) => {
+				checkMachine(machine, caller, await machineAnswer(things, workspace, machine, caller, context));
+				return connect(things, keep.value, workspace, machine, context);
+			};
+			const recordOf = async (id: string, context: Ctx<PiRoamPrincipal>) => {
+				const record = (await store.of({ thing }, context)).find((each) => each.id === id);
+				if (record === undefined) throw invalid("args", "git: there is no such worktree");
+				return record;
+			};
+			const found = (there: boolean) => {
+				if (!there) throw invalid("args", "git: there is no such worktree");
+				return null;
+			};
+			const place = () => self.liveQuery(store.places.of, { thing }, { first: 1 });
+
+			return {
+				settings: () =>
+					self.derive([place()], ([{ rows }]) => rows[0]?.settings ?? DEFAULT_PROJECT_WORKTREE_OVERRIDES),
+				worktrees: () =>
+					self.derive([self.liveQuery(store.records.of, { thing }, { first: ROWS_MAX })], ([{ rows }]) => rows),
+				lastSweepAt: () => self.derive([place()], ([{ rows }]) => (rows[0]?.lastSweepAt || null) as EpochMs | null),
+				branches: ({ location }, ctx) =>
+					said(async () => inspectBranches(await on(location.machine, ctx), location.folder, ctx)),
+				list: async ({ machine }, ctx) => {
+					const records = (await store.of({ thing }, ctx)).filter(
+						(record) => machine === undefined || record.machine === machine,
+					);
+					return Promise.all(
+						records.map((record) => worktreeInfo(things, (each) => on(each.machine, ctx), record, ctx)),
+					);
+				},
+				create: ({ location, baseBranch, startFromOrigin }, ctx) =>
+					said(async () => {
+						const { machine, folder } = location;
+						const at = await on(machine, ctx);
+						const { envSymlinked, envCopied, fetchedRemote, ...made } = await createWorktree(
+							at,
+							{ repoPath: folder, baseBranch, startFromOrigin },
+							ctx,
+						);
+						const now = Date.now() as EpochMs;
+						const worktree = {
+							id: uuidv7(),
+							machine,
+							...made,
+							startFromOrigin: fetchedRemote,
+							createdAt: now,
+							lastActiveAt: now,
+							sessions: [],
+							renamed: false,
+						};
+						try {
+							await store.put({ thing, record: worktree }, ctx);
+						} catch (error) {
+							await discardWorktree(at, worktree);
+							throw error;
+						}
+						return { worktree, envSymlinked, envCopied, fetchedRemote };
+					}),
+				attachSession: async ({ worktreeId, session }, ctx) =>
+					found(await store.attach({ thing, id: worktreeId, session }, ctx)),
+				markRenamed: async ({ worktreeId, branch }, ctx) =>
+					found(await store.renamed({ thing, id: worktreeId, branch }, ctx)),
+				remove: ({ worktreeId, force = false }, ctx) =>
+					said(async () => {
+						const record = await recordOf(worktreeId, ctx);
+						const at = await on(record.machine, ctx);
+						if (!force) {
+							if (
+								(await isCheckedOut(at.env, record.path, ctx)) &&
+								(await changesIn(at.env, record.path, ctx)) > 0
+							)
+								throw invalid("args", "git: the worktree has uncommitted changes; force removes them too");
+							if ((await sessionsOf(things, record.sessions, ctx)).activeSessions.length > 0)
+								throw invalid("args", "git: sessions work in the worktree; force removes it all the same");
+						}
+						await removeWorktree(at, record, { force }, ctx);
+						await store.drop({ thing, id: worktreeId }, ctx);
+						return { removed: true, branch: record.branch };
+					}),
+				restore: async ({ worktreeId }, ctx) => {
+					const record = await recordOf(worktreeId, ctx);
+					try {
+						return { restored: await restoreWorktree(await on(record.machine, ctx), record, ctx) };
+					} catch (error) {
+						ctx.abortSignal?.throwIfAborted();
+						const why = error instanceof CommandFailed ? error.said : String((error as Error).message ?? error);
+						return { restored: false, error: why };
+					}
+				},
+				cleanup: async ({ dryRun = false }, ctx) => {
+					const result = await sweep(
+						{
+							things,
+							records: await store.of({ thing }, ctx),
+							rules: (await store.effective({ thing }, ctx)).cleanup,
+							reach: (record) => on(record.machine, ctx),
+							drop: (record) => store.drop({ thing, id: record.id }, ctx),
+							dryRun,
+						},
+						ctx,
+					);
+					if (!dryRun) await store.swept({ thing }, ctx);
+					return result;
+				},
+				setSettings: (change, ctx) => store.configure({ thing, change }, ctx),
+			};
+		},
+		deleted: async (thing, ctx) => {
+			await (await ctx.get(Store, {})).clear({ thing }, ctx);
+		},
+	});
+}
+
+/** One worktrees thing in every project, the sweeps, and what a removed session leaves. */
+function keepWorktrees(host: FacetHost<PiRoamPrincipal>) {
+	serveSelections(host, [ProjectWorktreeThings]);
+	contribute(host, gitPlugin.id("worktrees-keeper"), (self) => {
+		const runtime = self.registry(ServerRuntime);
+		const keep = self.registry(MachineConnections);
+
+		self.contribute(SessionRemoved, async (session, ctx) => {
+			const store = await ctx.get(Store, {});
+			const things = await ctx.get(Things, {});
+			for (const { thing, record } of await store.all({}, ctx)) {
+				if (!record.sessions.includes(session)) continue;
+				const at = { thing, id: record.id };
+				await store.detach({ ...at, session }, ctx);
+				const home = (await store.home({ thing }, ctx)).workspace ?? (await things.pi({}, ctx));
+				await removeAbandoned(
+					{
+						things,
+						reach: (each) => connect(things, keep.value, home, each.machine, ctx),
+						drop: () => store.drop(at, ctx),
+					},
+					{ ...record, sessions: record.sessions.filter((each) => each !== session) },
+					ctx,
+				);
+			}
+		});
+
+		self.onLive(async (life) => {
+			await runtime.value.host
+				.root(async (ctx) => {
+					const store = await ctx.get(Store, {});
+					const things = await ctx.get(Things, {});
+					const pi = await things.pi({}, ctx);
+					const list = await ctx.get(SelectionList, {
+						screen: "gdezan-git-worktrees",
+						selection: ProjectWorktreeThings.name,
+						workspace: PI_WORKSPACE,
+					});
+					let homes: { thing: ThingId; workspace: WorkspaceId }[] = [];
+					const watched = await list.list.watch(ctx);
+					const keepThings = async ({ rows, moreAfter }: typeof watched.value) => {
+						const worktrees = rows.filter((row) => row.kind === WorktreesKind.name);
+						homes = worktrees.map((row) => ({ thing: row.row as ThingId, workspace: row.parent }));
+						await store.homes({ rows: homes }, ctx);
+						// With rows still to come, a project's thing may be among them.
+						if (moreAfter) return void (await list.more(ctx));
+						const have = new Set(worktrees.map((row) => row.parent));
+						// Global's seeded thing first: one made before it would stand for it, and Global would get none.
+						if (!have.has(pi)) return;
+						for (const row of rows) {
+							const workspace = row.row as WorkspaceId;
+							if (row.kind !== Project.name || have.has(workspace)) continue;
+							const by = { kind: "plugin", plugin: gitPlugin.name } as const;
+							const args = { workspace, name: "Worktrees", input: {}, by, key: workspace };
+							await makeThing(things, WorktreesKind, args, ctx).catch((error: unknown) =>
+								reportError("git: a project's worktrees", error, ctx),
+							);
+						}
+					};
+
+					const sweepAll = async () => {
+						for (const { thing, workspace } of homes)
+							try {
+								await sweep(
+									{
+										things,
+										records: await store.of({ thing }, ctx),
+										rules: (await store.effective({ thing }, ctx)).cleanup,
+										reach: (record) => connect(things, keep.value, workspace, record.machine, ctx),
+										drop: (record) => store.drop({ thing, id: record.id }, ctx),
+										dryRun: false,
+									},
+									ctx,
+								);
+								await store.swept({ thing }, ctx);
+							} catch (error) {
+								reportError("git: cleaning up worktrees", error, ctx);
+							}
+					};
+
+					await keepThings(watched.value);
+					watched.start(async (call) => {
+						if (call.kind === "value") await keepThings(call.value);
+					});
+					const first = setTimeout(() => void sweepAll(), FIRST_SWEEP_MS).unref();
+					const hourly = setInterval(() => void sweepAll(), SWEEP_MS).unref();
+					try {
+						await untilAborted(ctx);
+					} finally {
+						clearTimeout(first);
+						clearInterval(hourly);
+					}
+				}, life)
+				.catch((error: unknown) => {
+					if (life.abortSignal?.aborted !== true) throw error;
+				});
+		});
+	});
+}
