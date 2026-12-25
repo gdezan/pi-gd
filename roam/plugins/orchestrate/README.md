@@ -1,6 +1,7 @@
 # Orchestrate
 
-An orchestration mode for a session: its agent briefs subagents and judges their work instead of doing it itself.
+An orchestration mode for a session: its agent splits parallel work or tasks needing a second opinion across role-based
+subagents, handles small or tightly sequential pieces itself, and merges and reviews the result.
 
 - The icon beside the model in the message box opens its menu, as does **Orchestrate** in the command menu. The switch in
   the menu turns the mode on and off. The icon is lit while it is on.
@@ -23,7 +24,6 @@ Off, nothing. On, for the session's main agent alone:
   result.
 - Subagents that edit code in parallel each get a git worktree and branch. The agent merges what it accepts, squashes the
   run into one local commit and removes the worktrees. Work that builds on uncommitted changes stays in the shared folder.
-- Its own `write` and `edit` calls are refused. For something you ask it to do personally, it has the shell.
 
 ## Agent tools
 
@@ -58,7 +58,6 @@ setup steps.
   that session's things. The tools read and change it all the same.
 - What you choose on the start screen waits in the Orchestrate thing until your next session's first message takes it. It
   has no tool: an agent switches the session it is in, with `configure`.
-- The refusals of `write` and `edit` don't cover the shell, so the rule is a strong reminder and not a lock.
 - A subagent already started keeps its model.
 
 ## Work on it

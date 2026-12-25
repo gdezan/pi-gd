@@ -78,7 +78,7 @@ it("delegates by role while it is on, and leaves the agent alone while it is off
 
 	h.respond([calls("write", { path: "notes.md", content: "Mine" }), says("Done.")]);
 	await h.ask("Write a note.", context);
-	assert.match(last(), /you don't write or edit files yourself/);
+	assert.doesNotMatch(last(), /Orchestration mode is on/);
 
 	const made = await script(
 		`${MINE}

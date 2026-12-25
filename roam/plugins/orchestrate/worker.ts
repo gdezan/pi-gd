@@ -54,7 +54,6 @@ import { orchestratePlugin } from "./plugin.ts";
 import { orchestrationTools } from "./tools.ts";
 
 const SPAWN = agentTool(SubagentToolsKind.name, "spawn");
-const OWN_HANDS: ReadonlySet<string> = new Set(["write", "edit"]);
 const SECTION = "orchestration";
 
 type Kept = { on: boolean; roles: { [role: string]: ModelChoice } };
@@ -184,7 +183,6 @@ export default defineFacet((host, facet) => {
 					hook(ToolTask, {
 						beforeTool: async (call, api) => {
 							if (!orchestrates(api.conversationId)) return undefined;
-							if (OWN_HANDS.has(call.name)) return { block: DELEGATE };
 							return call.name === SPAWN ? briefed(call.arguments, modelOf) : undefined;
 						},
 					}),
@@ -216,10 +214,6 @@ const instructed = (messages: readonly Message[]): boolean =>
 		const section = message.role === "system" ? message.sections?.[SECTION] : undefined;
 		return section === undefined ? told : section !== null;
 	}, false);
-
-const DELEGATE =
-	"Orchestration mode is on, so you don't write or edit files yourself: brief a subagent. If the person asked you to " +
-	"do this one thing personally, do it through the shell.";
 
 const roleIn = (name: unknown): Role | undefined =>
 	typeof name === "string" ? ROLES.find((role) => name === role || name.startsWith(`${role}-`)) : undefined;

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Allow the orchestrator to handle small or tightly sequential pieces directly (lifting the `write`/`edit` refusal),
+  restore the concise opening blueprint framing, and inline the simplifying and refactoring rules before review.
 - Hand settled implementation, merges, review fixes and test runs from `specialist` or `designer` to a `worker`, freeze
   shared contracts before fanning out parallel workers, scope whole-suite checks to affected packages, and space first
   checkpoints to 6 minutes (12 for heavy runs).
