@@ -46,7 +46,7 @@
 	border-radius: 5px;
 	background: var(--gd-panel-active);
 	color: var(--gd-text-quiet);
-	font: 400 11.5px / 18px var(--semantic-font-family-ui);
+	font: 400 calc(11.5 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 /* In the menu: a path loses its start and a branch its end, and neither takes the other's room. */
@@ -65,7 +65,7 @@
 	min-inline-size: 72px;
 	overflow: hidden;
 	color: var(--gd-text-quiet);
-	font: 400 12px / 18px var(--semantic-font-family-ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 	text-overflow: ellipsis;
 	white-space: pre;
 }
@@ -87,7 +87,7 @@
 	border-radius: 14px;
 	background: var(--gd-panel);
 	color: var(--gd-text);
-	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	transition:
 		opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
 		transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
@@ -149,8 +149,8 @@
 .quiet {
 	min-inline-size: 0;
 	color: var(--gd-text-quiet);
-	font-size: 12px;
-	line-height: 18px;
+	font-size: calc(12 * var(--gd-u));
+	line-height: calc(18 * var(--gd-u));
 	font-variant-numeric: tabular-nums;
 }
 
@@ -168,13 +168,13 @@
 	flex: none;
 	align-items: center;
 	gap: 6px;
-	block-size: 28px;
+	block-size: max(28px, calc(28 * var(--gd-u)));
 	padding: 0 10px;
 	border: 0;
 	border-radius: 7px;
 	background: none;
 	color: var(--gd-text-quiet);
-	font: 500 13px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	white-space: nowrap;
 	cursor: pointer;
 	transition:
@@ -218,7 +218,7 @@
 	border-radius: 8px;
 	background: var(--gd-panel-hover);
 	color: var(--semantic-color-text-secondary);
-	font: 400 12px / 18px var(--semantic-typography-code-secondary-font-family);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-typography-code-secondary-font-family);
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 	scrollbar-width: thin;
@@ -234,7 +234,7 @@
 .hint {
 	margin: 8px 2px 2px;
 	color: var(--gd-text-quiet);
-	font: 400 12px / 18px var(--semantic-font-family-ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 /* In the sidebar, under the project's name */
@@ -243,13 +243,13 @@
 	align-items: center;
 	gap: 6px;
 	inline-size: 100%;
-	block-size: 28px;
+	block-size: max(28px, calc(28 * var(--gd-u)));
 	padding-inline: 8px 10px;
 	border: 0;
 	border-radius: 8px;
 	background: none;
 	color: var(--gd-text-quiet);
-	font: 400 12.5px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(12.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	text-align: start;
 	cursor: pointer;
 }
@@ -267,7 +267,7 @@
 }
 
 .cloneRow > span + span {
-	font-size: 12px;
+	font-size: calc(12 * var(--gd-u));
 	font-variant-numeric: tabular-nums;
 }
 
@@ -285,7 +285,7 @@
 	outline: none;
 	inline-size: min(420px, calc(100vw - 24px));
 	padding: 10px 10px 10px 12px;
-	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 /* Add to another machine */
@@ -325,7 +325,7 @@
 	align-items: center;
 	gap: 6px;
 	min-inline-size: 0;
-	block-size: 28px;
+	block-size: max(28px, calc(28 * var(--gd-u)));
 	font-weight: 500;
 }
 
@@ -346,15 +346,15 @@
 	gap: 6px;
 	inline-size: fit-content;
 	max-inline-size: 100%;
-	block-size: 28px;
-	min-block-size: 28px;
+	block-size: max(28px, calc(28 * var(--gd-u)));
+	min-block-size: max(28px, calc(28 * var(--gd-u)));
 	margin-inline-start: -9px;
 	padding: 0 6px 0 8px;
 	border: 1px solid var(--gd-line-strong);
 	border-radius: 7px;
 	background: none;
 	color: var(--gd-text);
-	font: 500 13px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .pick svg {
@@ -369,14 +369,14 @@
 	justify-content: space-between;
 	gap: 20px;
 	inline-size: 100%;
-	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .path {
 	display: flex;
 	min-inline-size: 0;
 	color: var(--gd-text-quiet);
-	font: 400 11.5px / 18px var(--semantic-typography-code-secondary-font-family);
+	font: 400 calc(11.5 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-typography-code-secondary-font-family);
 	white-space: nowrap;
 }
 
@@ -402,7 +402,7 @@
 	display: grid;
 	justify-items: center;
 	color: var(--gd-text-quiet);
-	font: 400 12px / 18px var(--semantic-font-family-ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
@@ -422,7 +422,7 @@
 
 .label {
 	color: var(--gd-text);
-	font: 500 13px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .over2 {
@@ -437,7 +437,7 @@
 	min-inline-size: 0;
 	overflow: hidden;
 	color: var(--gd-text-quiet);
-	font: 400 11.5px / 18px var(--semantic-typography-code-secondary-font-family);
+	font: 400 calc(11.5 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-typography-code-secondary-font-family);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	-webkit-user-select: text;
@@ -447,14 +447,14 @@
 .input {
 	box-sizing: border-box;
 	inline-size: 100%;
-	block-size: 32px;
+	block-size: max(32px, calc(32 * var(--gd-u)));
 	padding: 0 10px;
 	border: 1px solid var(--gd-line-strong);
 	border-radius: 8px;
 	outline: none;
 	background: none;
 	color: var(--gd-text);
-	font: 400 12.5px / 20px var(--semantic-typography-code-secondary-font-family);
+	font: 400 calc(12.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-typography-code-secondary-font-family);
 	transition: border-color 120ms ease;
 }
 
@@ -482,19 +482,19 @@
 	align-items: center;
 	gap: 2px 8px;
 	min-block-size: 20px;
-	font: 400 12px / 18px var(--semantic-font-family-ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .says > .act {
-	block-size: 24px;
+	block-size: max(24px, calc(24 * var(--gd-u)));
 	margin-inline-start: -2px;
 	padding-inline: 8px;
 	color: var(--gd-text);
-	font: 500 12px / 18px var(--semantic-font-family-ui);
+	font: 500 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .says code {
-	font: 400 11.5px / 18px var(--semantic-typography-code-secondary-font-family);
+	font: 400 calc(11.5 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-typography-code-secondary-font-family);
 }
 
 .have {
@@ -525,12 +525,12 @@
 }
 
 .listHead > .act {
-	block-size: 24px;
+	block-size: max(24px, calc(24 * var(--gd-u)));
 	min-inline-size: 44px;
 	justify-content: center;
 	margin-inline-end: -6px;
 	padding-inline: 8px;
-	font: 500 12px / 18px var(--semantic-font-family-ui);
+	font: 500 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .search {
@@ -549,7 +549,7 @@
 
 .search > .input {
 	padding-inline-start: 32px;
-	font-size: 13px;
+	font-size: calc(13 * var(--gd-u));
 }
 
 .search > .input::-webkit-search-cancel-button {
@@ -605,13 +605,13 @@
 	flex: none;
 	margin-inline-start: 12px;
 	color: var(--gd-text-quiet);
-	font: 400 12px / 18px var(--semantic-font-family-ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 	font-variant-numeric: tabular-nums;
 }
 
 .notes {
 	color: var(--gd-text-quiet);
-	font: 400 12px / 18px var(--semantic-font-family-ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 	text-wrap: pretty;
 }
 
@@ -624,15 +624,15 @@
 	border: 1px solid var(--gd-line);
 	border-radius: 8px;
 	color: var(--gd-text-quiet);
-	font: 400 12px / 18px var(--semantic-font-family-ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .waiting > .act {
-	block-size: 24px;
+	block-size: max(24px, calc(24 * var(--gd-u)));
 	margin-inline: auto -6px;
 	padding-inline: 8px;
 	color: var(--gd-text);
-	font: 500 12px / 18px var(--semantic-font-family-ui);
+	font: 500 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .refused {
@@ -642,7 +642,7 @@
 
 .refused > strong {
 	color: var(--semantic-color-text-negative);
-	font: 500 13px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .refused > .problem {
@@ -650,11 +650,11 @@
 }
 
 .solid.solid {
-	block-size: 28px;
-	min-block-size: 28px;
+	block-size: max(28px, calc(28 * var(--gd-u)));
+	min-block-size: max(28px, calc(28 * var(--gd-u)));
 	padding: 0 11px;
 	border-radius: 7px;
-	font: 500 12.5px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(12.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	white-space: nowrap;
 }
 
@@ -674,7 +674,7 @@
 	margin: 0;
 	padding: 4px 6px 2px;
 	color: var(--gd-text-quiet);
-	font: 400 12px / 18px var(--semantic-font-family-ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .groupName > svg {
@@ -701,7 +701,7 @@
 
 .about > .path {
 	flex: 0 1 auto;
-	font-size: 12px;
+	font-size: calc(12 * var(--gd-u));
 }
 
 /* The path gives way first: its last folder, the branch and the changes stay. */
@@ -723,7 +723,7 @@
 	border-radius: 5px;
 	background: var(--gd-panel-active);
 	color: var(--gd-text);
-	font: 400 11px / 18px var(--semantic-typography-code-secondary-font-family);
+	font: 400 calc(11 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-typography-code-secondary-font-family);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -834,7 +834,7 @@
 .twoLines > small {
 	max-inline-size: 240px;
 	color: var(--gd-text-quiet);
-	font: 400 12px / 17px var(--semantic-font-family-ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(17 * var(--gd-u)) var(--semantic-font-family-ui);
 	white-space: normal;
 }
 
@@ -918,8 +918,8 @@ svg.warm.warm {
 
 	.input,
 	.search > .input {
-		block-size: 40px;
-		font-size: 16px;
+		block-size: max(40px, calc(40 * var(--gd-u)));
+		font-size: calc(16 * var(--gd-u));
 	}
 
 	.search > svg {
@@ -932,8 +932,8 @@ svg.warm.warm {
 
 	/* A drawer's row for a finger, as its sessions' rows are. */
 	.cloneRow {
-		block-size: 40px;
-		font-size: 13.5px;
+		block-size: max(40px, calc(40 * var(--gd-u)));
+		font-size: calc(13.5 * var(--gd-u));
 	}
 
 	/* A path has a line of its own, over its branch and changes. */
@@ -963,7 +963,7 @@ svg.warm.warm {
 
 	.act,
 	.solid.solid {
-		block-size: 36px;
+		block-size: max(36px, calc(36 * var(--gd-u)));
 	}
 
 	.more {

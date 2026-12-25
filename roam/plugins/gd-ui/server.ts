@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { bool, defineFacet, type EpochMs, invalid, map } from "@earendil-works/pi-roam/v1";
+import { bool, defineFacet, type EpochMs, int, invalid, map } from "@earendil-works/pi-roam/v1";
 import { serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { GdUiKind, PinnedSessions, RecentSessions, Snooze } from "./contract.ts";
 import { favoriteModelsServer } from "./favorite-models/server.ts";
@@ -7,6 +7,7 @@ import { foldersServer } from "./folders/server.ts";
 import { lookOf } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { providerUsageServer } from "./provider-usage/server.ts";
+import { resized, sizesOf } from "./sizes.ts";
 
 /** The switches turned by hand, by piece. A map, as the pieces come and go without another version. */
 const Stored = gdUiPlugin.thingValue(GdUiKind, "chosen", {
@@ -16,6 +17,8 @@ const Stored = gdUiPlugin.thingValue(GdUiKind, "chosen", {
 	// Version 1 named each piece in its schema.
 	migrate: (old) => old as Record<string, boolean>,
 });
+
+const Sizes = gdUiPlugin.thingValue(GdUiKind, "sizes", { version: 1, schema: map(map(int())), empty: {} });
 
 const Snoozes = gdUiPlugin.thingValue(GdUiKind, "snoozes", { version: 1, schema: map(Snooze), empty: {} });
 
@@ -28,15 +31,21 @@ export default defineFacet((host) => {
 	foldersServer(host);
 	providerUsageServer(host);
 	thingServer(host, GdUiKind, {
-		values: [Stored, Snoozes],
+		values: [Stored, Sizes, Snoozes],
 		implement: ({ thing, self }) => {
 			const stored = Stored.at(self, thing);
+			const sizes = Sizes.at(self, thing);
 			const snoozes = Snoozes.at(self, thing);
 			return {
 				look: () => self.derive([stored.value], ([chosen]) => lookOf(chosen)),
+				sizes: () => self.derive([sizes.value], ([chosen]) => sizesOf(chosen)),
 				snoozes: () => snoozes.value,
 				host: () => self.derive([], () => hostname().toLowerCase()),
-				change: (change, ctx) => stored.update((now) => ({ ...now, ...change }), ctx),
+				change: async ({ sizes: change, ...pieces }, ctx) => {
+					if (Object.keys(pieces).length > 0) await stored.update((now) => ({ ...now, ...pieces }), ctx);
+					if (change !== undefined) await sizes.update((now) => resized(now, change), ctx);
+					return null;
+				},
 				snooze: ({ session, until }, ctx) => {
 					const at = Date.now() as EpochMs;
 					if (until <= at) throw invalid("args", "gd-ui: a snooze ends in the future");

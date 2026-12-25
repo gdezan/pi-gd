@@ -78,6 +78,26 @@ makes a project too.
 
 `pieces.ts` lists the pieces and their defaults, `piece-words.ts` what each is called.
 
+## Text size
+
+Settings → gd-ui → **Text size** sets three sizes, each with a value for a computer and one for a phone (a screen under
+48rem). Both can be changed from either, by − and +; ↺ brings back the design's size and shows only while it differs.
+A preview shows the screen whose value you changed last. Open pages follow at once, and a reload starts at the chosen
+size.
+
+| Size | What it covers | Computer | Phone | Limits |
+| --- | --- | --- | --- | --- |
+| Interface | Sidebar or drawer, headers, menus and dialogs | 14 | 15 | 12–20 |
+| Conversation | Messages and the message box | 15 | 16 | 12–20 |
+| Code | Code blocks and inline code in the conversation | 14 | 14 | 10–18 |
+
+A value is the px of that part's main text; its other text, and the height of its rows, keep their proportion to it.
+Inline code is never larger than its sentence. The sizes multiply with Pi Roam's Bigger text and Smaller text. On iPhone
+and iPad the message box stays at 16 px or more, as iOS zooms in on a smaller field. After T3 Code's Typography
+settings, for sizes only.
+
+`sizes.ts` has the defaults and limits, `text.module.css` which part of the page takes which size.
+
 ## Motion
 
 Rows of the session list slide to wherever a change takes them (200 ms), and new ones fade in once there is room. A view
@@ -92,8 +112,8 @@ In a session's scripts, under `gdezan__gd_ui__look__`:
 
 | Tool | What a person does instead |
 | --- | --- |
-| `config` | Reads the switches in Settings → gd-ui |
-| `configure` | Turns switches on or off |
+| `config` | Reads the switches and text sizes in Settings → gd-ui |
+| `configure` | Turns switches on or off; sets or resets text sizes |
 | `snoozed` | Reads which sessions are snoozed, and until when |
 | `snooze` | Snoozes a session, for some minutes or until a time |
 | `wake` | Ends a snooze |
@@ -123,6 +143,12 @@ A project's folders and clones have their own, under `gdezan__gd_ui__folders__`:
 
 A session's own folder, which Run on also offers, is read with `pi__sessions__session__config`.
 
+`config` answers `sizes` beside the switches, and `configure` takes any part of it. A default resets a size:
+
+```js
+await tools.gdezan.gd_ui.look.configure({ sizes: { conversation: { phone: 18 }, code: { computer: 13 } } });
+```
+
 All of these stay whatever the switches say, as `snooze` does: a switch only changes what people see.
 
 Every session's agents may use them. What a session needs is in Pi Roam's own tools:
@@ -138,6 +164,10 @@ the session's folder.
 
 - Settings still lists **Favorite models** and **Provider usage** as rows of their own: Pi Roam can't remove them, so
   each says that its switch is in gd-ui.
+- Text sizes are the whole Pi's, not one person's or one device's.
+- Home, the Inbox, Settings, Files, Changes, terminals and other plugins' own cards keep their sizes.
+- With Quieter conversation or One message box off, that part is Pi Roam's own, on a computer about 1 px larger than
+  the Conversation value.
 - Provider usage shows in the sidebar's foot, so it needs the Sidebar piece.
 - Snoozes are the whole Pi's, not one person's: Pi Roam keeps personal marks out of agents' reach. Snooze for yourself
   only where you are the only one in a Pi.

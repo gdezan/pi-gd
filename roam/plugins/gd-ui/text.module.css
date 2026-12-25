@@ -1,0 +1,147 @@
+/* The three text sizes. look.tsx sets on the root how far each chosen one is from the design's, for a computer and for a
+ * phone. Every size of ours is so many `--gd-u`: a px of the design, in rem so that Pi Roam's own text size multiplies
+ * with it, times the factor of the part it is in. Code blocks and inline code take the code factor. */
+
+:root {
+	--gd-interface: var(--gd-interface-computer, 1);
+	--gd-conversation: var(--gd-conversation-computer, 1);
+	--gd-code: var(--gd-code-computer, 1);
+	--gd-u: calc(0.0625rem * var(--gd-interface));
+}
+
+@media (width < 48rem) {
+	:root {
+		--gd-interface: var(--gd-interface-phone, 1);
+		--gd-conversation: var(--gd-conversation-phone, 1);
+		--gd-code: var(--gd-code-phone, 1);
+	}
+}
+
+/* The sidebar or drawer, the headers, and what opens above the page. */
+:where(
+		[data-coding-sidebar],
+		[data-coding-drawer],
+		[data-coding-drawer-kept],
+		header[data-title-bar],
+		[data-pane-tabs],
+		[data-gd-phone-head],
+		[data-base-ui-portal]
+	) {
+	--gd-scale: var(--gd-interface);
+	--gd-code-scale: var(--gd-interface);
+}
+
+/* The messages and the message box, with what stands on it. */
+:where([data-transcript], [data-composer], [data-coding-start-composer], [data-transcript-steps]) {
+	--gd-scale: var(--gd-conversation);
+	--gd-code-scale: var(--gd-code);
+	--gd-u: calc(0.0625rem * var(--gd-conversation));
+}
+
+/* Pi Roam's own text there: its type scale again, times the factor. Each shorthand is declared again too, as it was
+ * resolved on the root with the root's sizes. */
+:where(
+		[data-coding-sidebar],
+		[data-coding-drawer],
+		[data-coding-drawer-kept],
+		header[data-title-bar],
+		[data-pane-tabs],
+		[data-gd-phone-head],
+		[data-base-ui-portal],
+		[data-transcript],
+		[data-composer],
+		[data-coding-start-composer],
+		[data-transcript-steps]
+	) {
+	--semantic-typography-ui-primary-font-size: calc(var(--primitive-dimension-font-size-400) * var(--gd-scale));
+	--semantic-typography-ui-secondary-font-size: calc(var(--primitive-dimension-font-size-300) * var(--gd-scale));
+	--semantic-typography-ui-tertiary-font-size: calc(var(--primitive-dimension-font-size-200) * var(--gd-scale));
+	--semantic-typography-ui-label-font-size: calc(var(--primitive-dimension-font-size-400) * var(--gd-scale));
+	--semantic-typography-prose-primary-font-size: calc(var(--primitive-dimension-font-size-400) * var(--gd-scale));
+	--semantic-typography-prose-secondary-font-size: calc(var(--primitive-dimension-font-size-300) * var(--gd-scale));
+	--semantic-typography-code-primary-font-size: calc(var(--primitive-dimension-font-size-400) * var(--gd-code-scale));
+	--semantic-typography-code-secondary-font-size: calc(
+		var(--primitive-dimension-font-size-300) *
+		var(--gd-code-scale)
+	);
+	--semantic-typography-heading-app-1-font-size: calc(var(--primitive-dimension-font-size-1000) * var(--gd-scale));
+	--semantic-typography-heading-app-2-font-size: calc(var(--primitive-dimension-font-size-900) * var(--gd-scale));
+	--semantic-typography-heading-app-3-font-size: calc(var(--primitive-dimension-font-size-800) * var(--gd-scale));
+	--semantic-typography-heading-app-4-font-size: calc(var(--primitive-dimension-font-size-700) * var(--gd-scale));
+	--semantic-typography-heading-app-5-font-size: calc(var(--primitive-dimension-font-size-600) * var(--gd-scale));
+	--semantic-typography-heading-app-6-font-size: calc(var(--primitive-dimension-font-size-500) * var(--gd-scale));
+	--semantic-typography-primary-font-size: var(--semantic-typography-ui-primary-font-size);
+	--semantic-typography-secondary-font-size: var(--semantic-typography-ui-secondary-font-size);
+	--semantic-typography-ui-primary:
+		var(--semantic-typography-ui-primary-font-weight) var(--semantic-typography-ui-primary-font-size) /
+		var(--semantic-typography-ui-primary-line-height) var(--semantic-typography-ui-primary-font-family);
+	--semantic-typography-ui-secondary:
+		var(--semantic-typography-ui-secondary-font-weight) var(--semantic-typography-ui-secondary-font-size) /
+		var(--semantic-typography-ui-secondary-line-height) var(--semantic-typography-ui-secondary-font-family);
+	--semantic-typography-ui-tertiary:
+		var(--semantic-typography-ui-tertiary-font-weight) var(--semantic-typography-ui-tertiary-font-size) /
+		var(--semantic-typography-ui-tertiary-line-height) var(--semantic-typography-ui-tertiary-font-family);
+	--semantic-typography-ui-label:
+		var(--semantic-typography-ui-label-font-weight) var(--semantic-typography-ui-label-font-size) /
+		var(--semantic-typography-ui-label-line-height) var(--semantic-typography-ui-label-font-family);
+	--semantic-typography-primary:
+		var(--semantic-typography-primary-font-weight) var(--semantic-typography-primary-font-size) /
+		var(--semantic-typography-primary-line-height) var(--semantic-typography-primary-font-family);
+	--semantic-typography-secondary:
+		var(--semantic-typography-secondary-font-weight) var(--semantic-typography-secondary-font-size) /
+		var(--semantic-typography-secondary-line-height) var(--semantic-typography-secondary-font-family);
+	--semantic-typography-prose-primary:
+		var(--semantic-typography-prose-primary-font-weight) var(--semantic-typography-prose-primary-font-size) /
+		var(--semantic-typography-prose-primary-line-height) var(--semantic-typography-prose-primary-font-family);
+	--semantic-typography-prose-secondary:
+		var(--semantic-typography-prose-secondary-font-weight) var(--semantic-typography-prose-secondary-font-size) /
+		var(--semantic-typography-prose-secondary-line-height) var(--semantic-typography-prose-secondary-font-family);
+	--semantic-typography-code-primary:
+		var(--semantic-typography-code-primary-font-weight) var(--semantic-typography-code-primary-font-size) /
+		var(--semantic-typography-code-primary-line-height) var(--semantic-typography-code-primary-font-family);
+	--semantic-typography-code-secondary:
+		var(--semantic-typography-code-secondary-font-weight) var(--semantic-typography-code-secondary-font-size) /
+		var(--semantic-typography-code-secondary-line-height) var(--semantic-typography-code-secondary-font-family);
+	--semantic-typography-heading-app-1:
+		var(--semantic-typography-heading-app-1-font-weight) var(--semantic-typography-heading-app-1-font-size) /
+		var(--semantic-typography-heading-app-1-line-height) var(--semantic-typography-heading-app-1-font-family);
+	--semantic-typography-heading-app-2:
+		var(--semantic-typography-heading-app-2-font-weight) var(--semantic-typography-heading-app-2-font-size) /
+		var(--semantic-typography-heading-app-2-line-height) var(--semantic-typography-heading-app-2-font-family);
+	--semantic-typography-heading-app-3:
+		var(--semantic-typography-heading-app-3-font-weight) var(--semantic-typography-heading-app-3-font-size) /
+		var(--semantic-typography-heading-app-3-line-height) var(--semantic-typography-heading-app-3-font-family);
+	--semantic-typography-heading-app-4:
+		var(--semantic-typography-heading-app-4-font-weight) var(--semantic-typography-heading-app-4-font-size) /
+		var(--semantic-typography-heading-app-4-line-height) var(--semantic-typography-heading-app-4-font-family);
+	--semantic-typography-heading-app-5:
+		var(--semantic-typography-heading-app-5-font-weight) var(--semantic-typography-heading-app-5-font-size) /
+		var(--semantic-typography-heading-app-5-line-height) var(--semantic-typography-heading-app-5-font-family);
+	--semantic-typography-heading-app-6:
+		var(--semantic-typography-heading-app-6-font-weight) var(--semantic-typography-heading-app-6-font-size) /
+		var(--semantic-typography-heading-app-6-line-height) var(--semantic-typography-heading-app-6-font-family);
+}
+
+/* Inline code takes the code size against the conversation's, but never stands taller than its sentence (T3 Code's
+ * rule). A block's takes the code factor from the type scale above. */
+:where([data-transcript-markdown], [data-transcript-user]) code:not([data-code-snippet] code) {
+	font-size: calc(1em * min(1, var(--gd-code) / var(--gd-conversation)));
+}
+
+/* iOS zooms into a field with text under 16px. */
+@supports (-webkit-touch-callout: none) {
+	:root [data-composer-field] [data-message] {
+		/* biome-ignore lint/complexity/noImportantStyles: over every piece's own rule for the message box. */
+		font-size: max(16px, var(--gd-message, calc(1rem * var(--gd-conversation)))) !important;
+		/* biome-ignore lint/complexity/noImportantStyles: it follows the size held here, not the one chosen. */
+		line-height: 1.5 !important;
+	}
+
+	@media (width < 48rem) {
+		:root:root
+			:is([data-coding-drawer], [data-coding-drawer-kept], [data-base-ui-portal], [data-composer])
+			:is(input, textarea) {
+			font-size: max(16px, 1em);
+		}
+	}
+}

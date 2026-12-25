@@ -30,6 +30,7 @@ import { favoriteModelsWeb } from "./favorite-models/web.tsx";
 import { FolderDialogs } from "./folders/dialogs.tsx";
 import { FoldersCommandHold, foldersAction, foldersCommand, shownProject } from "./folders/entries.tsx";
 import "./ground.module.css";
+import "./text.module.css";
 import { FollowLook, lookNow, watchLook } from "./look.tsx";
 import { messages } from "./messages.ts";
 import { PhoneHead } from "./phone-head.tsx";

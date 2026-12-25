@@ -2,6 +2,7 @@ import {
 	bool,
 	EpochMs,
 	editor,
+	int,
 	map,
 	marked,
 	method,
@@ -17,14 +18,28 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { messages } from "./messages.ts";
 import { PIECE_NAMES, type Piece } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
+import { AREAS, type Area, SIZES } from "./sizes.ts";
 
 const each = <T>(value: () => T) =>
 	Object.fromEntries(PIECE_NAMES.map((piece) => [piece, value()])) as Record<Piece, T>;
 
-export const LookValue = obj(each(() => bool()));
+const eachArea = <T>(value: (area: Area) => T) =>
+	Object.fromEntries(AREAS.map((area) => [area, value(area)])) as Record<Area, T>;
 
-/** Switches to turn; those left out stay. */
-export const LookChange = obj(each(() => opt(bool())));
+const pieces = each(() => bool());
+export const LookValue = obj(pieces);
+
+const SizesValue = obj(eachArea(() => obj({ computer: int(), phone: int() })));
+/** What an agent reads: every switch and size. */
+export const LookConfig = obj({ ...pieces, sizes: SizesValue });
+
+const size = (area: Area) => opt(int({ min: SIZES[area].min, max: SIZES[area].max }));
+
+/** Switches to turn and sizes to set, in px; those left out stay. */
+export const LookChange = obj({
+	...each(() => opt(bool())),
+	sizes: opt(obj(eachArea((area) => opt(obj({ computer: size(area), phone: size(area) }))))),
+});
 export type LookChange = Static<typeof LookChange>;
 
 /** When a session comes back to the list, and when it was put away. */
@@ -36,14 +51,14 @@ export const GdUiKind = gdUiPlugin.thing("look", {
 	/**
 	 * `host`: the name of the computer Pi runs on. `snoozes`: by session. One whose time has come stays, as a sign that it is back, until someone opens it.
 	 */
-	state: { look: LookValue, snoozes: map(Snooze), host: str() },
+	state: { look: LookValue, sizes: SizesValue, snoozes: map(Snooze), host: str() },
 	methods: {
 		change: method(LookChange),
 		snooze: method(obj({ session: SessionId, until: EpochMs })),
 		wake: method(obj({ session: SessionId })),
 	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["look", "snoozes", "host"], atLeast: viewer },
+		read: { label: messages.message("tickRead"), gives: ["look", "sizes", "snoozes", "host"], atLeast: viewer },
 		edit: {
 			label: messages.message("tickEdit"),
 			gives: ["read", "change", "snooze", "wake"],

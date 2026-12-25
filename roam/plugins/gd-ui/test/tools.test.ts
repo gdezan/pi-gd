@@ -12,6 +12,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { type Look, lookOf } from "../pieces.ts";
+import { type Sizes, sizesOf } from "../sizes.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
 let t: TestServer;
@@ -55,10 +56,39 @@ it("reads the look and turns pieces on and off", async () => {
 		const refusal = await look.configure({}).then(() => "none", String);
 		return { before, changed, after, refusal };
 	`);
-	assert.deepEqual(before, lookOf({}));
-	assert.deepEqual(changed, lookOf({ archive: true, box: false }));
+	const sizes = sizesOf({});
+	assert.deepEqual(before, { ...lookOf({}), sizes });
+	assert.deepEqual(changed, { ...lookOf({ archive: true, box: false }), sizes });
 	assert.deepEqual(after, changed);
 	assert.match(refusal, /at least one piece/);
+});
+
+it("sets a text size for one screen, within its limits, and resets it", async () => {
+	const { before, changed, after, reset, refusal } = await script<{
+		before: { sizes: Sizes };
+		changed: { sizes: Sizes; chat: boolean };
+		after: { sizes: Sizes };
+		reset: { sizes: Sizes };
+		refusal: string;
+	}>(`
+		const look = tools.gdezan.gd_ui.look;
+		const before = await look.config({});
+		await look.configure({ sizes: { conversation: { phone: 18 }, code: { computer: 11 } } });
+		const changed = await look.configure({ sizes: { interface: { computer: 16 } } });
+		const after = await look.config({});
+		const refusal = await look.configure({ sizes: { code: { phone: 19 } } }).then(() => "none", String);
+		const reset = await look.configure({
+			sizes: { conversation: { phone: 16 }, code: { computer: 14 }, interface: { computer: 14 } },
+		});
+		return { before, changed, after, reset, refusal };
+	`);
+	assert.deepEqual(before.sizes, sizesOf({}));
+	const set = sizesOf({ conversation: { phone: 18 }, code: { computer: 11 }, interface: { computer: 16 } });
+	assert.deepEqual(changed.sizes, set);
+	assert.equal(changed.chat, true, "the pieces stay");
+	assert.deepEqual(after.sizes, set);
+	assert.deepEqual(reset.sizes, sizesOf({}));
+	assert.notEqual(refusal, "none", "19 px is over code's limit");
 });
 
 it("snoozes a session, lists it and wakes it", async () => {

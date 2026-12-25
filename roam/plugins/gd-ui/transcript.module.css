@@ -5,12 +5,13 @@
 }
 
 :root[data-gd-ui~="chat"] [data-coding-app="desktop"] [data-transcript] {
-	--semantic-typography-primary: 400 15px / 24px var(--semantic-font-family-ui);
-	--semantic-typography-primary-font-size: 15px;
-	--semantic-typography-primary-line-height: 24px;
-	--semantic-typography-prose-primary: 400 15px / 24px var(--semantic-font-family-prose);
-	--semantic-typography-prose-primary-font-size: 15px;
-	--semantic-typography-prose-primary-line-height: 24px;
+	--semantic-typography-primary: 400 calc(15 * var(--gd-u)) / calc(24 * var(--gd-u)) var(--semantic-font-family-ui);
+	--semantic-typography-primary-font-size: calc(15 * var(--gd-u));
+	--semantic-typography-primary-line-height: calc(24 * var(--gd-u));
+	--semantic-typography-prose-primary:
+		400 calc(15 * var(--gd-u)) / calc(24 * var(--gd-u)) var(--semantic-font-family-prose);
+	--semantic-typography-prose-primary-font-size: calc(15 * var(--gd-u));
+	--semantic-typography-prose-primary-line-height: calc(24 * var(--gd-u));
 }
 
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-user] > div:first-child {
@@ -18,7 +19,7 @@
 	border-radius: 14px;
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 	color: var(--gd-text);
-	font: 400 15px / 22px var(--semantic-font-family-ui);
+	font: 400 calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-user] > div:first-child p {
@@ -55,7 +56,7 @@
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-activity] {
 	margin-block: -6px;
 	color: var(--semantic-color-text-secondary);
-	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-activity]::before {
@@ -154,8 +155,8 @@
 }
 
 .steps [data-transcript-steps] {
-	--semantic-typography-ui-primary-font-size: 13px;
-	--semantic-typography-ui-secondary-font-size: 13px;
+	--semantic-typography-ui-primary-font-size: calc(13 * var(--gd-u));
+	--semantic-typography-ui-secondary-font-size: calc(13 * var(--gd-u));
 	margin-block: 2px 6px;
 	padding: 0 0 0 10px;
 	border-inline-start: 1px solid var(--gd-line-strong);

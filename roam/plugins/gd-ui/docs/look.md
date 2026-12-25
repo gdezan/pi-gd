@@ -47,6 +47,10 @@ any other value.
   rows are neutral.
 - **Text:** 13 px on 20 px lines, titles at weight 500, facts at 12 px in the quiet color with tabular numbers. Paths and
   branch names are in the code font, a branch in a chip.
+- **Sizes:** in gd-ui, write every text size and line as `calc(13 * var(--gd-u))`, never in px: `--gd-u` is a px of the
+  design at the size chosen for that part of the page. A row's height that holds text is written the same way, a
+  control's as `max(28px, calc(28 * var(--gd-u)))`, so that it only grows. Another plugin takes it as
+  `var(--gd-u, 1px)`.
 - **Rows:** one line each, 32 to 36 px high. What a person needs only sometimes folds under its row.
 - **Controls:** 26 to 28 px high with 6 to 8 px corners; tags and chips 5 px.
 - **Motion:** 120 ms for a hover or a check, 200 ms to unfold, 220 to 240 ms to enter, on
@@ -62,7 +66,7 @@ Below 48rem, Pi Roam's phone width:
 - **Surfaces:** the bar and the drawer are ground, and one sheet with 14 px top corners fills the rest.
 - **Rows:** 40 px high, a session's two lines 57 px. Names are 15 px, facts 13 px.
 - **Controls:** 34 to 40 px, and never under 24 px. What a pointer reveals stays in sight, or goes in a row's ⋯.
-- **Fields:** text of 16 px or more, as a phone zooms in on less.
+- **Fields:** text of 16 px or more, as a phone zooms in on less. On iOS gd-ui holds that at every chosen size.
 - **A header's button:** gd-ui puts `data-gd-brief` around the buttons beside a session's tabs. A button there shows its icon
   alone and keeps its words for screen readers, unless it acts at once: Commits' Push stays named.
 

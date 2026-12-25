@@ -1,4 +1,5 @@
 import { needOf, PIECE_NAMES, type Piece } from "./pieces.ts";
+import { AREAS, type Area, SIZES } from "./sizes.ts";
 
 /** What each piece is, by its switch's name in Settings and what turning it on does. */
 export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> = {
@@ -65,3 +66,17 @@ export const PIECES_FOR_AGENTS = `Each is true or false. ${PIECE_NAMES.map((piec
 	const need = needOf(piece);
 	return `\`${piece}\`${need === undefined ? "" : ` (only with \`${need}\`)`}: ${PIECE_WORDS[piece][1]}`;
 }).join(" ")}`;
+
+/** What each text size covers, under its name in Settings. */
+export const SIZE_WORDS: Record<Area, readonly [name: string, covers: string]> = {
+	interface: ["Interface", "The sidebar or drawer, the headers and menus."],
+	conversation: ["Conversation", "Messages and the message box."],
+	code: ["Code", "Code blocks and inline code in the conversation. Inline code is never larger than its sentence."],
+};
+
+export const SIZES_FOR_AGENTS = `\`sizes\` holds the text sizes in px, each with a \`computer\` and a \`phone\` value (a screen under 48rem): ${AREAS.map(
+	(area) => {
+		const { computer, phone, min, max } = SIZES[area];
+		return `\`${area}\` (${SIZE_WORDS[area][1]} ${min} to ${max}, default ${computer} and ${phone})`;
+	},
+).join("; ")}. Set a default to reset it. On an iPhone or iPad the message box's text stays at 16 px or more.`;

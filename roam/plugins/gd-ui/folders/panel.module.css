@@ -22,7 +22,7 @@
 .quiet,
 .footText {
 	color: var(--quiet);
-	font: 400 12px / 18px var(--ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--ui);
 }
 
 .spinner {
@@ -62,7 +62,7 @@
 }
 
 .menu.menu {
-	font: 400 13px / 20px var(--ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--ui);
 }
 
 .menu [role="menuitem"] {
@@ -94,7 +94,7 @@
 	background: var(--panel) padding-box;
 	box-shadow: 0 24px 48px -16px light-dark(rgb(0 0 0 / 0.24), rgb(0 0 0 / 0.6));
 	color: var(--text);
-	font: 400 13px / 20px var(--ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--ui);
 }
 
 .start {
@@ -115,7 +115,7 @@
 
 .title.title {
 	margin-inline-end: auto;
-	font: 500 13px / 26px var(--ui);
+	font: 500 calc(13 * var(--gd-u)) / calc(26 * var(--gd-u)) var(--ui);
 }
 
 .mode.mode {
@@ -126,13 +126,13 @@
 }
 
 .mode.mode button {
-	block-size: 26px;
-	min-block-size: 26px;
+	block-size: max(26px, calc(26 * var(--gd-u)));
+	min-block-size: max(26px, calc(26 * var(--gd-u)));
 	padding: 0 9px;
 	border-radius: 6px;
 	background: none;
 	color: var(--quiet);
-	font: 500 12px / 16px var(--ui);
+	font: 500 calc(12 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--ui);
 	transition:
 		background-color 120ms ease,
 		color 120ms ease;
@@ -156,7 +156,7 @@
 	position: relative;
 	flex: none;
 	inline-size: 29px;
-	block-size: 28px;
+	block-size: max(28px, calc(28 * var(--gd-u)));
 	color: var(--text);
 }
 
@@ -197,7 +197,7 @@
 
 .check.check[data-commits-check="file"] {
 	inline-size: 14px;
-	block-size: 24px;
+	block-size: max(24px, calc(24 * var(--gd-u)));
 	margin-inline: 8px 6px;
 }
 
@@ -222,14 +222,14 @@
 	flex: none;
 	align-items: center;
 	gap: 1px;
-	block-size: 24px;
+	block-size: max(24px, calc(24 * var(--gd-u)));
 	margin-block: 2px;
 	padding: 0 3px 0 7px;
 	border: 0;
 	border-radius: 6px;
 	background: none;
 	color: var(--quiet);
-	font: 400 12px / 16px var(--ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--ui);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	cursor: pointer;
@@ -279,7 +279,7 @@
 	border-radius: 5px;
 	background: var(--active);
 	color: var(--text);
-	font: 400 11px / 18px var(--mono);
+	font: 400 calc(11 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--mono);
 }
 
 .branch svg {
@@ -307,7 +307,7 @@
 .footText {
 	min-inline-size: 0;
 	overflow-wrap: anywhere;
-	font: 400 12px / 18px var(--ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--ui);
 }
 
 .footText:has(> :is(.spinner, .branch)) {
@@ -331,7 +331,7 @@
 	background: var(--panel) padding-box;
 	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
 	color: var(--text);
-	font: 400 13px / 20px var(--ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--ui);
 	transition:
 		opacity 240ms var(--out),
 		transform 240ms var(--out);

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Text size: Settings sets the size of the interface, the conversation and code, each for a computer and for a phone,
+  with a preview. Agents read and set them with `config` and `configure`. The defaults are the look as it was.
 - gd-ui has a phone form: the session list, its ⋯ with Snooze and an Archive you can undo, a header with the views,
   Changes and other plugins' buttons, the session's name with its menu in the bar, how many other sessions need you,
   one message box and the command menu. Settings says where a piece differs there.

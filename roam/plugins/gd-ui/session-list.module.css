@@ -36,7 +36,7 @@
 	border-radius: 8px;
 	background: none;
 	color: var(--semantic-color-icon-information);
-	font: 500 13.5px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	cursor: pointer;
 	transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
 
@@ -79,13 +79,13 @@
 	align-items: center;
 	gap: 4px;
 	inline-size: 100%;
-	block-size: 28px;
+	block-size: calc(28 * var(--gd-u));
 	padding-inline: 10px;
 	border: 0;
 	border-radius: 8px;
 	background: none;
 	color: var(--gd-text-quiet);
-	font: 400 12.5px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(12.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	cursor: pointer;
 }
 
@@ -185,7 +185,7 @@
 .list .item.item.item > div:first-child {
 	grid-template-columns: 16px minmax(0, 1fr) auto;
 	column-gap: 6px;
-	min-block-size: 25px;
+	min-block-size: calc(25 * var(--gd-u));
 	padding-block-start: 5px;
 	padding-inline-start: 8px;
 	background: none;
@@ -208,7 +208,7 @@
 	min-inline-size: 0;
 	padding: 0 10px 5px 30px;
 	color: var(--gd-text-quiet);
-	font: 400 12.5px / 18px var(--semantic-font-family-ui);
+	font: 400 calc(12.5 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 	text-decoration: none;
 }
 
@@ -237,7 +237,7 @@
 	overflow: hidden;
 	border-radius: 5px;
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
-	font: 400 11.5px / 18px var(--semantic-typography-code-secondary-font-family);
+	font: 400 calc(11.5 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-typography-code-secondary-font-family);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -253,7 +253,7 @@
 .time {
 	flex: none;
 	margin-inline-start: 8px;
-	font-size: 12px;
+	font-size: calc(12 * var(--gd-u));
 	font-variant-numeric: tabular-nums;
 }
 
@@ -328,13 +328,13 @@
 	align-items: center;
 	gap: 4px;
 	inline-size: 100%;
-	block-size: 28px;
+	block-size: calc(28 * var(--gd-u));
 	padding-inline: 30px 10px;
 	border: 0;
 	border-radius: inherit;
 	background: none;
 	color: var(--gd-text-quiet);
-	font: 400 12.5px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(12.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	cursor: pointer;
 }
 
@@ -429,7 +429,7 @@
 
 	.head > .end {
 		inset-block-end: auto;
-		block-size: 28px;
+		block-size: calc(28 * var(--gd-u));
 	}
 }
 
@@ -445,29 +445,29 @@
 	}
 
 	.needYou {
-		block-size: 40px;
-		font-size: 15px;
+		block-size: calc(40 * var(--gd-u));
+		font-size: calc(15 * var(--gd-u));
 	}
 
 	.label,
 	.shelfFold {
-		block-size: 40px;
-		font-size: 13.5px;
+		block-size: calc(40 * var(--gd-u));
+		font-size: calc(13.5 * var(--gd-u));
 	}
 
 	.list .item.item.item.item > div:first-child {
-		min-block-size: 31px;
+		min-block-size: calc(31 * var(--gd-u));
 		padding-block-start: 8px;
 		padding-inline-end: 46px;
 	}
 
 	.facts {
 		padding: 0 46px 8px 30px;
-		font-size: 13px;
+		font-size: calc(13 * var(--gd-u));
 	}
 
 	.list .item.item.item [data-coding-more] {
-		inset-block-start: 9px;
+		inset-block-start: calc(9 * var(--gd-u));
 		inset-inline-end: -4px;
 	}
 
@@ -504,11 +504,11 @@
 	}
 
 	.head > .end {
-		block-size: 40px;
+		block-size: calc(40 * var(--gd-u));
 	}
 
 	.pick > input {
-		font-size: 16px;
+		font-size: calc(16 * var(--gd-u));
 	}
 
 	.undo[data-page] {
@@ -534,7 +534,7 @@
 	display: grid;
 	place-items: center;
 	min-inline-size: 28px;
-	block-size: 40px;
+	min-block-size: 40px;
 	padding: 0;
 	border: 0;
 	background: none;
@@ -548,7 +548,7 @@
 	border-radius: 11px;
 	background: color-mix(in oklab, var(--semantic-color-icon-information) 18%, transparent);
 	color: var(--semantic-color-icon-information);
-	font: 600 13px / 22px var(--semantic-font-family-ui);
+	font: 600 calc(13 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -585,7 +585,7 @@
 .copyState {
 	color: var(--gd-text-quiet);
 	font-weight: 400;
-	font-size: 12px;
+	font-size: calc(12 * var(--gd-u));
 }
 
 .pick {
@@ -596,24 +596,24 @@
 .pick > input {
 	flex: 1;
 	min-inline-size: 0;
-	block-size: 34px;
+	block-size: calc(34 * var(--gd-u));
 	padding-inline: 10px;
 	border: 1px solid var(--gd-line-strong);
 	border-radius: 8px;
 	background: none;
 	color: inherit;
-	font: 400 13.5px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .act {
 	flex: none;
-	min-block-size: 28px;
+	min-block-size: calc(28 * var(--gd-u));
 	padding-inline: 11px;
 	border: 0;
 	border-radius: 7px;
 	background: var(--gd-panel-active);
 	color: var(--gd-text);
-	font: 500 13px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	cursor: pointer;
 	transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -636,7 +636,7 @@
 	border-radius: 8px;
 	background: none;
 	color: var(--gd-text);
-	font: 500 13px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	text-align: start;
 	cursor: pointer;
 }
@@ -662,7 +662,7 @@
 	background: var(--gd-panel);
 	border-radius: 14px;
 	color: var(--semantic-color-text-secondary);
-	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	transition:
 		opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
 		transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
@@ -683,17 +683,17 @@
 	gap: 12px;
 	inline-size: 300px;
 	padding: 12px 14px 14px;
-	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .copiesTitle {
 	margin: 0;
-	font: 500 13px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .copy {
 	margin: 0 0 4px;
-	font: 500 13px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .copy > .copyState {
@@ -703,7 +703,7 @@
 .files {
 	margin: 0;
 	padding: 0;
-	max-block-size: 9.5rem;
+	max-block-size: calc(152 * var(--gd-u));
 	overflow-y: auto;
 	list-style: none;
 }
@@ -711,7 +711,7 @@
 .files > li {
 	overflow: hidden;
 	color: var(--gd-text-quiet);
-	font: 400 12px / 19px var(--semantic-typography-code-secondary-font-family);
+	font: 400 calc(12 * var(--gd-u)) / calc(19 * var(--gd-u)) var(--semantic-typography-code-secondary-font-family);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -735,7 +735,7 @@
 	background: var(--gd-panel);
 	box-shadow: var(--gd-panel-shadow);
 	color: var(--gd-text);
-	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	transition:
 		opacity 180ms cubic-bezier(0.23, 1, 0.32, 1),
 		transform 180ms cubic-bezier(0.23, 1, 0.32, 1);

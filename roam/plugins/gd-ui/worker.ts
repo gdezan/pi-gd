@@ -26,18 +26,25 @@ import {
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { citationsWorker } from "./citations/worker.ts";
-import { GdUiKind, LookChange, LookValue } from "./contract.ts";
+import { GdUiKind, LookChange, LookConfig } from "./contract.ts";
 import { favoriteModelsWorker } from "./favorite-models/worker.ts";
 import { foldersWorker } from "./folders/worker.ts";
-import { PIECES_FOR_AGENTS } from "./piece-words.ts";
+import { PIECES_FOR_AGENTS, SIZES_FOR_AGENTS } from "./piece-words.ts";
+import type { Look } from "./pieces.ts";
 import { providerUsageWorker } from "./provider-usage/worker.ts";
+import type { Sizes } from "./sizes.ts";
 
 type Here = SessionObjects["here"];
+
+const configOf = (thing: { readonly look: { readonly value: Look }; readonly sizes: { readonly value: Sizes } }) => ({
+	...thing.look.value,
+	sizes: thing.sizes.value,
+});
 
 export default defineFacet((_host, self) => {
 	thingTools(self, GdUiKind, {
 		description:
-			"gd-ui, the look of Pi Roam's Coding app: read and turn on or off each of its pieces, and snooze sessions in its sidebar.",
+			"gd-ui, the look of Pi Roam's Coding app: read and turn on or off each of its pieces, set its text sizes, and snooze sessions in its sidebar.",
 		tools: ({ here }) => [config(here), configure(here), snoozed(here), snooze(here), wake(here)],
 	});
 	favoriteModelsWorker(self);
@@ -49,12 +56,12 @@ export default defineFacet((_host, self) => {
 function config(here: Here) {
 	return defineTool({
 		name: "config",
-		description: `Reads which pieces of gd-ui are on, one set for the whole Pi. ${PIECES_FOR_AGENTS}`,
+		description: `Reads which pieces of gd-ui are on and its text sizes, one set for the whole Pi. ${PIECES_FOR_AGENTS} ${SIZES_FOR_AGENTS}`,
 		parameters: obj({}),
-		structuredOutputSchema: LookValue,
+		structuredOutputSchema: LookConfig,
 		replay: "safe",
 		execute: async (_args, _api, context) =>
-			answered(await chord(async (ctx) => (await look(here, "read", ctx)).look.value, context)),
+			answered(await chord(async (ctx) => configOf(await look(here, "read", ctx)), context)),
 	});
 }
 
@@ -62,17 +69,18 @@ function configure(here: Here) {
 	return defineTool({
 		name: "configure",
 		description:
-			"Turns pieces of gd-ui on or off for the whole Pi: those you give change, the others stay. Every open page " +
-			`follows at once. ${PIECES_FOR_AGENTS} Answers them all as they are now.`,
+			"Turns pieces of gd-ui on or off and sets its text sizes, for the whole Pi: what you give changes, the rest " +
+			`stays. Every open page follows at once. ${PIECES_FOR_AGENTS} ${SIZES_FOR_AGENTS} Answers them all as they are now.`,
 		parameters: LookChange,
-		structuredOutputSchema: LookValue,
+		structuredOutputSchema: LookConfig,
 		execute: async (change, _api, context) => {
-			if (Object.keys(change).length === 0) throw invalid("args", "gd-ui: give at least one piece to change");
+			if (Object.keys(change).length === 0)
+				throw invalid("args", "gd-ui: give at least one piece or size to change");
 			return answered(
 				await chord(async (ctx) => {
 					const edit = await look(here, "edit", ctx);
 					await edit.change(change, ctx);
-					return edit.look.value;
+					return configOf(edit);
 				}, context),
 			);
 		},

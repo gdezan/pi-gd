@@ -5,7 +5,7 @@
 	[data-coding-sidebar][data-coding-sidebar][data-coding-sidebar] {
 	--semantic-dimension-radius-small: 8px;
 	--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
-	--row-font: 13.5px / 20px var(--semantic-font-family-ui);
+	--row-font: calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	padding-block-end: 0;
 }
 
@@ -84,12 +84,12 @@
 	display: flex;
 	align-items: center;
 	gap: 9px;
-	block-size: 34px;
+	block-size: calc(34 * var(--gd-u));
 	padding-inline: 10px;
 	border-radius: 9px;
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 	color: var(--gd-text);
-	font: 500 13.5px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	text-decoration: none;
 	transition: background-color 120ms ease;
 }
@@ -110,8 +110,8 @@
 
 .line > .new {
 	flex: 1;
-	block-size: 40px;
-	font-size: 15px;
+	block-size: calc(40 * var(--gd-u));
+	font-size: calc(15 * var(--gd-u));
 }
 
 .line > .mark,
@@ -164,7 +164,7 @@
 	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-item]
 	> div:first-child {
-	min-block-size: 32px;
+	min-block-size: calc(32 * var(--gd-u));
 	padding-inline: calc(
 			10px +
 			min(1, var(--rail-depth, 0)) *
@@ -211,7 +211,7 @@
 	> div:first-child:has(> [data-coding-fold]) {
 	grid-template-columns: fit-content(calc(100% - 5rem)) minmax(0, 1fr) auto;
 	column-gap: 0;
-	min-block-size: 28px;
+	min-block-size: calc(28 * var(--gd-u));
 }
 
 :root[data-gd-ui~="sidebar"]
@@ -219,7 +219,7 @@
 	[data-coding-item-of="place"]
 	> div:first-child
 	> a {
-	font: 400 12.5px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(12.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 :root[data-gd-ui~="sidebar"]
@@ -400,7 +400,7 @@
 	min-block-size: var(--semantic-dimension-size-medium);
 	border-radius: 6px;
 	color: var(--semantic-color-text-secondary);
-	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	text-decoration: none;
 	transition: color 120ms ease;
 }
@@ -410,7 +410,7 @@
 	block-size: 22px;
 	background: rgb(234 182 93);
 	color: oklch(25% 0.04 80);
-	font-size: 11px;
+	font-size: calc(11 * var(--gd-u));
 	font-weight: 700;
 }
 

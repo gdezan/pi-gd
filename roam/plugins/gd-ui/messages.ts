@@ -1,12 +1,19 @@
-import { PIECE_WORDS } from "./piece-words.ts";
+import { PIECE_WORDS, SIZE_WORDS } from "./piece-words.ts";
 import type { Piece } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
+import type { Area } from "./sizes.ts";
 
 const name = Object.fromEntries(Object.entries(PIECE_WORDS).map(([piece, [words]]) => [`${piece}Name`, words])) as {
 	[P in Piece as `${P}Name`]: string;
 };
 const line = Object.fromEntries(Object.entries(PIECE_WORDS).map(([piece, [, words]]) => [`${piece}Line`, words])) as {
 	[P in Piece as `${P}Line`]: string;
+};
+const sizes = Object.fromEntries(Object.entries(SIZE_WORDS).map(([area, [words]]) => [`${area}Size`, words])) as {
+	[A in Area as `${A}Size`]: string;
+};
+const covers = Object.fromEntries(Object.entries(SIZE_WORDS).map(([area, [, words]]) => [`${area}Covers`, words])) as {
+	[A in Area as `${A}Covers`]: string;
 };
 
 export const messages = gdUiPlugin.messages({
@@ -17,6 +24,26 @@ export const messages = gdUiPlugin.messages({
 		tickRead: "Read",
 		tickEdit: "Edit",
 		note: "How Coding looks, piece by piece, on a computer and on a phone. A piece you turn off goes back to Pi Roam's own.",
+		...sizes,
+		...covers,
+		sizeGroup: "Text size",
+		sizeNote:
+			"Each has a value for a computer and one for a phone. A wide screen, such as most tablets, counts as a computer, and an open foldable may count as either. The one in use is marked “this screen”. Sizes are the whole Pi's. Bigger text and Smaller text still scale the whole page in one browser, on top.",
+		sizeIos: "On iPhone and iPad the message box stays at 16 px or more, as iOS zooms in on smaller text.",
+		sizeOwn:
+			"With Quieter conversation or One message box off, that part is Pi Roam's own on a computer, about 1 px larger than the number.",
+		computer: "Computer",
+		phone: "Phone",
+		sizeHere: "this screen",
+		sizeOnComputer: ({ size }: { size: string }) => `${size} text on a computer`,
+		sizeOnPhone: ({ size }: { size: string }) => `${size} text on a phone`,
+		sizeSmaller: ({ what }: { what: string }) => `Smaller: ${what}`,
+		sizeBigger: ({ what }: { what: string }) => `Bigger: ${what}`,
+		sizeReset: ({ what, px }: { what: string; px: number }) => `Reset to ${px} px: ${what}`,
+		previewComputer: "Preview on a computer",
+		previewPhone: "Preview on a phone",
+		previewSession: "Buffer readings during outages",
+		previewMessage: "Each station keeps the last day while the uplink is down, and sends it when the link is back.",
 		lookGroup: "Look",
 		sidebarGroup: "Sidebar",
 		headerGroup: "Session header",

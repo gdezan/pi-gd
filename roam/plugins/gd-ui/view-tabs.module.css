@@ -7,7 +7,7 @@
 	align-items: center;
 	gap: 6px;
 	box-sizing: border-box;
-	block-size: var(--gd-head);
+	min-block-size: var(--gd-head);
 	min-inline-size: 0;
 	padding-inline: 12px 10px;
 }
@@ -51,7 +51,7 @@
 	display: inline-flex;
 	flex: none;
 	align-items: center;
-	block-size: 30px;
+	block-size: max(30px, calc(30 * var(--gd-u)));
 	max-inline-size: 15rem;
 	border-radius: 8px;
 	color: var(--semantic-color-text-secondary);
@@ -94,7 +94,7 @@
 	outline: none;
 	color: inherit;
 	cursor: pointer;
-	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .tabButton.tabButton::after {
@@ -129,13 +129,13 @@
 	gap: 2px;
 	flex: 0 1 auto;
 	min-inline-size: 0;
-	block-size: 28px;
+	block-size: max(28px, calc(28 * var(--gd-u)));
 	padding: 0 8px;
 	border: 0;
 	border-radius: 7px;
 	background: none;
 	color: var(--gd-text);
-	font: 550 14px / 20px var(--semantic-font-family-ui);
+	font: 550 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	white-space: nowrap;
 	cursor: pointer;
 }
@@ -196,7 +196,7 @@
 	justify-items: start;
 	gap: 6px;
 	min-inline-size: 12rem;
-	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .facts [data-sessions-location] {
@@ -205,7 +205,7 @@
 
 .factsTitle {
 	color: var(--gd-text-quiet);
-	font: 400 12px / 16px var(--semantic-font-family-ui);
+	font: 400 calc(12 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .branch {
@@ -317,7 +317,7 @@
 	border-radius: 8px;
 	padding-inline: 8px;
 	color: var(--semantic-color-text-secondary);
-	font: 400 13px / 20px var(--semantic-font-family-ui);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	font-variant-numeric: tabular-nums;
 	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
 	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);

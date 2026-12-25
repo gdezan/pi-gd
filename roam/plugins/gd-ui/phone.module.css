@@ -12,7 +12,7 @@
 	align-items: center;
 	gap: 2px;
 	box-sizing: border-box;
-	block-size: 44px;
+	min-block-size: 44px;
 	min-inline-size: 0;
 	padding-inline: 8px 6px;
 }
@@ -25,7 +25,7 @@
 .named {
 	display: flex;
 	align-items: center;
-	block-size: 36px;
+	min-block-size: 36px;
 	margin-block-end: -4px;
 	padding-inline: 8px;
 }
@@ -37,7 +37,7 @@
 
 /* A finger scrolls the tabs; nothing drags them. Only the one shown can be closed, as in Pi Roam's own strip. */
 .head [data-pane-tab] {
-	block-size: 32px;
+	block-size: max(32px, calc(32 * var(--gd-u)));
 	max-inline-size: 11rem;
 	touch-action: pan-x;
 }
@@ -70,7 +70,7 @@
 }
 
 .head [data-pane-tab] :is(button, [role="tab"]) {
-	font-size: 14px;
+	font-size: calc(14 * var(--gd-u));
 	-webkit-touch-callout: none;
 	user-select: none;
 }
@@ -112,9 +112,10 @@
 }
 
 .name > button {
-	block-size: 40px;
+	block-size: auto;
+	min-block-size: 40px;
 	padding-inline: 4px;
-	font-size: 16px;
+	font-size: calc(16 * var(--gd-u));
 }
 
 [data-title-bar] h1:has(> .name) {
@@ -146,7 +147,7 @@
 	:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept] {
 		--semantic-dimension-radius-small: 9px;
 		--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
-		--row-font: 15px / 22px var(--semantic-font-family-ui);
+		--row-font: calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
 		padding-block-end: max(6px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
 	}
 
@@ -155,7 +156,7 @@
 	}
 
 	:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept] [data-coding-item-of="place"] > div:first-child > a {
-		font-size: 13.5px;
+		font-size: calc(13.5 * var(--gd-u));
 	}
 
 	:root[data-gd-ui~="sidebar"]
@@ -171,7 +172,7 @@
 		[data-coding-drawer-kept]
 		[data-coding-item-of="place"]
 		> div:first-child:has(> [data-coding-fold]) {
-		min-block-size: 40px;
+		min-block-size: calc(40 * var(--gd-u));
 	}
 
 	/* The menu's rows: a session keeps its project's name whole, and a phone presses no keys. */
@@ -191,6 +192,7 @@
 
 	/* Text under 16px would make a phone zoom in on the field. */
 	:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-message] {
-		font: 400 16px / 24px var(--semantic-font-family-ui);
+		--gd-message: calc(16 * var(--gd-u));
+		font: 400 var(--gd-message) / calc(24 * var(--gd-u)) var(--semantic-font-family-ui);
 	}
 }

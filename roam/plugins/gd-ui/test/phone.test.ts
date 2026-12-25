@@ -9,6 +9,7 @@ import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, withTicks } fro
 import {
 	BROWSER_SKIP,
 	callAnswer,
+	DESKTOP,
 	type OpenedPage,
 	openPage,
 	owner,
@@ -573,5 +574,61 @@ it("runs a session on another machine by touch, and opens its project's folders"
 	]);
 	await fits();
 	await shot("19-start");
+	assert.deepEqual(errors(), []);
+});
+
+it("changes a text size by touch, for a phone alone, and keeps it over a reload", { skip: BROWSER_SKIP }, async () => {
+	const { pi, shop, start } = await world();
+	const session = await start(shop, "Buffer readings", "here", ["Each station keeps the last day in `store`."]);
+	const conversation = `/w/${pi}/${shop}/${session}?app=pi.coding.app`;
+	const MESSAGE = "[data-transcript-answer] p";
+	const px = (selector: string) =>
+		page.browser.evaluate<number>(`parseFloat(getComputedStyle(document.querySelector('${selector}')).fontSize)`);
+	const read = async () => {
+		await open(conversation);
+		await there(MESSAGE);
+		return {
+			message: await px(MESSAGE),
+			box: await px(`${FIELD} [data-message]`),
+			code: await px(`${MESSAGE} code`),
+		};
+	};
+	assert.deepEqual(await read(), { message: 16, box: 16, code: 16 });
+
+	await page.open(`/w/${pi}/settings`);
+	const gdUi = `[...document.querySelectorAll("[data-things-row]")].find((each) => each.textContent.includes("gd-ui"))`;
+	await page.browser.wait(`${gdUi} !== undefined`);
+	await press(`[data-things-row="${await page.browser.evaluate<string>(`${gdUi}.dataset.thingsRow`)}"]`);
+	const row = (area: string) => `[data-gd-size="${area}"] [data-gd-device="phone"]`;
+	const value = (area: string, words: string) => says(`${row(area)} output`, words);
+	const step = async (area: string, to: "smaller" | "bigger", words: string) => {
+		await press(`${row(area)} [data-gd-${to}]`);
+		await value(area, words);
+	};
+	await value("conversation", "16 px");
+	await step("conversation", "bigger", "17 px");
+	await step("conversation", "bigger", "18 px");
+	await step("code", "smaller", "13 px");
+	await assertFingers('[data-gd-size="conversation"]');
+	await page.browser.wait(`document.documentElement.style.getPropertyValue("--gd-conversation-phone") === "1.125"`);
+	await shot("9-text-sizes");
+
+	const grown = await read();
+	assert.equal(grown.message, 18);
+	assert.equal(grown.box, 18);
+	assert.ok(Math.abs(grown.code - (16 * 13) / 14) < 0.1, `inline code has the code size: ${grown.code}`);
+
+	await page.browser.call("Emulation.setDeviceMetricsOverride", { ...DESKTOP, deviceScaleFactor: 1, mobile: false });
+	await page.browser.wait(`document.querySelector('[data-coding-app="desktop"] ${MESSAGE}') !== null`);
+	assert.equal(await px(MESSAGE), 15, "a computer keeps its size");
+	await page.browser.call("Emulation.setDeviceMetricsOverride", { ...PHONE, deviceScaleFactor: 1, mobile: true });
+
+	await page.open(`/w/${pi}/settings`);
+	await page.browser.wait(`${gdUi} !== undefined`);
+	await press(`[data-things-row="${await page.browser.evaluate<string>(`${gdUi}.dataset.thingsRow`)}"]`);
+	await press(`${row("conversation")} [data-gd-reset]`);
+	await value("conversation", "16 px");
+	await page.browser.wait(`document.documentElement.style.getPropertyValue("--gd-conversation-phone") === ""`);
+	assert.equal((await read()).message, 16);
 	assert.deepEqual(errors(), []);
 });

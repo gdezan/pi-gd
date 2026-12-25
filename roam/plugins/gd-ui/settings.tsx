@@ -12,17 +12,27 @@ import { Fragment } from "react";
 import type { GdUiKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { GROUPS, needOf, PIECE_NAMES, PIECES } from "./pieces.ts";
+import { TextSizes } from "./text-sizes.tsx";
 
-export const SETTINGS_READ = ["look"] as const;
+export const SETTINGS_READ = ["look", "sizes"] as const;
 
 export function GdUiSettings({ held, readOnly }: ThingSettingsProps<typeof GdUiKind, typeof SETTINGS_READ>) {
 	const { t } = useMessages(messages);
-	const { look } = held.data;
+	const { look, sizes } = held.data;
 	const edit = readOnly ? undefined : held.can.edit;
 	const action = useAction(held);
 	return (
 		<>
 			<RowNote>{t("note")}</RowNote>
+			<TextSizes
+				look={look}
+				resize={
+					edit &&
+					((area, device, value) =>
+						action.overlap((ctx) => edit.change({ sizes: { [area]: { [device]: value } } }, ctx)))
+				}
+				sizes={sizes}
+			/>
 			{GROUPS.map((group) => (
 				<Fragment key={group}>
 					<RowHeading>{t(`${group}Group`)}</RowHeading>
