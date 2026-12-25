@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.broken",
+	"version": "0.1.0",
+	"title": "Broken",
+	"description": "A thing whose settings fail to draw, for gd-ui's tests."
+}

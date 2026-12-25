@@ -50,6 +50,8 @@ type SectionProps = { readonly root: WorkspaceId; readonly model: RailModel };
 const useDrawn = (model: RailModel) => model.thingsShown !== "all";
 
 const FOLDED = "gdezan.gd-ui.folded";
+/** The screen of the sidebar's lists. By default each navigation would read them anew, and they would blink. */
+const PAGE = "pi.page";
 const folded = cell<ReadonlySet<string>>(rememberedFolds());
 
 function rememberedFolds(): ReadonlySet<string> {
@@ -94,7 +96,7 @@ function Waiting({ root }: { readonly root: WorkspaceId }) {
 	const standing = useStandingOf();
 	const gone = leaving.use();
 	const narrow = useNarrowViewport();
-	const sessions = useSelection(RecentSessions, { workspace: root });
+	const sessions = useSelection(RecentSessions, { workspace: root, screen: PAGE });
 	const rows = sessions.kind === "ready" ? sessions.rows : [];
 	const waiting = rows.filter((row) => !gone.has(row.row) && calls(standing(row.row, row)));
 	const others = waiting.filter(({ row }) => row !== shown);
@@ -141,9 +143,9 @@ function Projects({ root, model }: SectionProps) {
 	const answer = model.source.useLevel(root, model.rootPath);
 	const level = answer.kind === "ready" ? answer.value : undefined;
 	const { sessions, places } = level === undefined ? { sessions: NO_ROWS, places: NO_ROWS } : model.level(level);
-	const recent = useSelection(RecentSessions, { workspace: root });
+	const recent = useSelection(RecentSessions, { workspace: root, screen: PAGE });
 	const rows = recent.kind === "ready" ? recent.rows : NONE;
-	const pins = useSelection(PinnedSessions, { workspace: root });
+	const pins = useSelection(PinnedSessions, { workspace: root, screen: PAGE });
 	const pinned = pins.kind === "ready" ? pins.rows : NONE;
 	const drawn = useMemo(() => sessionModel(model), [model]);
 	useWakeOnUse(rows, pinned, acts);

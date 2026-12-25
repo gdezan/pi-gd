@@ -56,6 +56,10 @@ any other value.
 - **Motion:** 120 ms for a hover or a check, 200 ms to unfold, 220 to 240 ms to enter, on
   `cubic-bezier(0.23, 1, 0.32, 1)`. What a key opens many times a day appears at once. With reduced motion only fades stay.
 
+A screen of settings (`settings-screen/`) is the sheet in two columns, a `--gd-line` between them from edge to edge. Its
+navigation rows are 32 px, the chosen one `--gd-panel-active`. Rows that belong together stand in one card on
+`--gd-panel` with 12 px corners, each 44 px or more, a line between them.
+
 Examples to match: the command menu (`command-menu.module.css`), the Commit dialog (`../commits`) and the question card
 (`../questions`).
 

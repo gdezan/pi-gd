@@ -5,6 +5,7 @@ export const PIECES = {
 	sheets: { group: "look", on: true },
 	corners: { group: "look", on: true },
 	motion: { group: "look", on: true },
+	settings: { group: "look", on: true },
 
 	sidebar: { group: "sidebar", on: true },
 	home: { group: "sidebar", on: true, needs: "sidebar" },

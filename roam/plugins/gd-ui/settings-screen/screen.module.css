@@ -1,0 +1,695 @@
+/* The navigation has its own narrow column, and what it opens has the rest. */
+.screen {
+	display: grid;
+	grid-template-columns: 15.5rem minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
+	block-size: 100%;
+	min-block-size: 0;
+}
+
+.screen[data-gd-settings-alone] {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.screen[data-gd-settings-single] {
+	display: block;
+}
+
+:root [data-coding-hosted][data-coding-split]:has(.screen) {
+	grid-template-columns: 15.5rem minmax(0, 1fr);
+	gap: 0;
+}
+
+/*
+ * In Coding the screen takes the whole sheet: its column lines run from edge to edge, and each column scrolls itself.
+ * Coding keeps the window's top row free and insets the screen under it, so both go while this screen is there.
+ */
+[data-coding-hosted] > div:has(.screen) {
+	block-size: 100%;
+	min-inline-size: 0;
+	padding: 0;
+	margin: 0;
+}
+
+[data-coding-hosted][data-coding-split] > div:has(.screen) {
+	border: 0;
+}
+
+[data-coding-hosted]:has(.screen) {
+	flex: 1;
+	min-block-size: 0;
+	padding: 0;
+	margin: 0;
+}
+
+[data-coding-hosted][data-coding-split] > div + div:has(.screen) {
+	border-inline-start: 1px solid var(--gd-line);
+}
+
+[data-coding-app="desktop"] [data-coding-title-row]:has(+ * > [data-coding-hosted] .screen) {
+	block-size: 0;
+	border: 0;
+}
+
+[data-coding-app="desktop"] [data-coding-title-row] + div:has(> [data-coding-hosted] .screen) {
+	padding: 0;
+}
+
+.nav {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-block-size: 0;
+	overflow: auto;
+	padding: 0 10px 64px;
+	border-inline-end: 1px solid var(--gd-line);
+}
+
+.screen[data-gd-settings-single] > .nav {
+	border: 0;
+	overflow: visible;
+	padding-inline: 0;
+}
+
+[data-coding-hosted][data-coding-split] .screen[data-gd-settings="place"] > .nav {
+	border: 0;
+}
+
+.nav > * {
+	flex: none;
+}
+
+.top {
+	position: sticky;
+	inset-block-start: 0;
+	z-index: 2;
+	padding-block: 14px 10px;
+	background: var(--semantic-color-background-canvas);
+}
+
+.title {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-block-size: 28px;
+	padding-inline-start: 8px;
+
+	& h2 {
+		margin: 0;
+		font: inherit;
+		font-weight: 600;
+	}
+}
+
+.place {
+	overflow: hidden;
+	color: var(--gd-text-quiet);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.heading {
+	margin: 0;
+	padding: 14px 8px 4px;
+	overflow: hidden;
+	color: var(--gd-text-quiet);
+	font: inherit;
+	font-size: var(--semantic-typography-font-size-label, 0.8125em);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.item,
+.foldHead {
+	display: flex;
+	inline-size: 100%;
+	align-items: center;
+	gap: 10px;
+	min-block-size: 32px;
+	padding: 4px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+
+	& > svg {
+		flex: none;
+		inline-size: 1.15em;
+		block-size: 1.15em;
+		color: var(--gd-text-quiet);
+	}
+
+	&:hover {
+		background: var(--gd-panel-hover);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--semantic-color-border-focus, Highlight);
+		outline-offset: -2px;
+	}
+}
+
+.item[aria-current] {
+	background: var(--gd-panel-active);
+}
+
+.screen[data-gd-settings-single] .item,
+.screen[data-gd-settings-single] .foldHead {
+	min-block-size: 44px;
+}
+
+.name {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.state {
+	max-inline-size: 45%;
+	overflow: hidden;
+	color: var(--gd-text-quiet);
+	font-size: 0.8125em;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.chevron {
+	display: flex;
+	color: var(--gd-text-quiet);
+}
+
+.fold[data-open] > .foldHead > .chevron {
+	transform: rotate(180deg);
+}
+
+.panel {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: 0fr;
+	opacity: 0;
+	visibility: hidden;
+}
+
+.fold[data-open] > .panel {
+	grid-template-rows: 1fr;
+	opacity: 1;
+	visibility: visible;
+}
+
+.clip {
+	min-block-size: 0;
+	overflow-y: clip;
+
+	& .item,
+	& .foldHead {
+		padding-inline-start: 36px;
+	}
+
+	& .clip .item {
+		padding-inline-start: 52px;
+	}
+}
+
+.page {
+	min-block-size: 0;
+	min-inline-size: 0;
+	overflow: auto;
+	padding: 22px 28px 96px;
+
+	& > * {
+		max-inline-size: 42rem;
+		margin-inline: auto;
+	}
+
+	& > h2 {
+		margin-block: 0 14px;
+		font: inherit;
+		font-weight: 600;
+	}
+}
+
+.screen[data-gd-settings-single] > .page {
+	overflow: visible;
+	padding: 0;
+}
+
+/* Coding's list column keeps the navigation alone while an entry is open beside it. */
+[data-coding-hosted][data-coding-split] .screen[data-gd-settings="place"] {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+[data-coding-hosted][data-coding-split] .screen[data-gd-settings="place"] > .page {
+	display: none;
+}
+
+.entry {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.entry[data-drawing] {
+	opacity: 0;
+}
+
+.head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.headIcon {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 36px;
+	block-size: 36px;
+	border-radius: 10px;
+	background: var(--gd-panel-active);
+}
+
+.headWords {
+	flex: 1;
+	min-inline-size: 0;
+
+	& h2 {
+		margin: 0;
+		overflow: hidden;
+		font: inherit;
+		font-weight: 600;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+}
+
+.rename {
+	inline-size: 100%;
+	padding: 2px 6px;
+	margin: -3px -7px;
+	border: 1px solid var(--gd-line-strong);
+	border-radius: 6px;
+	background: var(--gd-panel);
+	color: inherit;
+	font: inherit;
+	font-weight: 600;
+}
+
+.line,
+.status {
+	color: var(--gd-text-quiet);
+	font-size: 0.8125em;
+}
+
+.part {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.part:empty,
+.status:empty {
+	display: none;
+}
+
+.back,
+.up {
+	justify-self: start;
+	margin-block: -6px 6px;
+}
+
+.up {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	min-block-size: 36px;
+	color: var(--gd-text-quiet);
+	text-decoration: none;
+
+	& svg {
+		inline-size: 1.2em;
+		block-size: 1.2em;
+	}
+}
+
+.head button[data-gd-settings-more],
+.screen[data-gd-settings] .back {
+	color: var(--gd-text-quiet);
+}
+
+.search {
+	position: relative;
+	margin-block-start: 8px;
+}
+
+/* The key that reaches the box, while it is empty and elsewhere. Pi Roam's field has no place for it. */
+.screen:not([data-gd-settings-single]) .search:has(input:placeholder-shown):not(:focus-within)::after {
+	content: "/";
+	position: absolute;
+	inset-block-start: 50%;
+	inset-inline-end: 9px;
+	translate: 0 -50%;
+	padding: 0 6px;
+	border-radius: 5px;
+	box-shadow: inset 0 0 0 1px var(--gd-line-strong);
+	color: var(--gd-text-quiet);
+	font-size: var(--semantic-typography-font-size-label, 0.8125em);
+	pointer-events: none;
+}
+
+.hits {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	margin-block-start: 8px;
+}
+
+.hit {
+	display: flex;
+	flex-direction: column;
+	inline-size: 100%;
+	min-block-size: 40px;
+	justify-content: center;
+	padding: 4px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	text-decoration: none;
+	cursor: pointer;
+
+	& small {
+		color: var(--gd-text-quiet);
+		font-size: 0.8125em;
+	}
+
+	&[aria-selected="true"] {
+		background: var(--gd-panel-active);
+	}
+}
+
+.none {
+	margin: 0;
+	padding: 8px;
+	color: var(--gd-text-quiet);
+}
+
+.placeButton {
+	display: flex;
+	min-inline-size: 0;
+	align-items: center;
+	gap: 2px;
+	padding: 2px 4px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--gd-text-quiet);
+	font: inherit;
+	cursor: pointer;
+
+	& span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	& svg {
+		flex: none;
+	}
+
+	&:hover {
+		background: var(--gd-panel-hover);
+		color: var(--gd-text);
+	}
+}
+
+.places {
+	max-inline-size: 20rem;
+	max-block-size: 60vh;
+	overflow: auto;
+
+	& [data-below] {
+		padding-inline-start: 24px;
+	}
+}
+
+.dot {
+	flex: none;
+	inline-size: 6px;
+	block-size: 6px;
+	border-radius: 50%;
+	background: var(--gd-warm);
+}
+
+/* One dot says it, however many providers ask. */
+.dot ~ .dot {
+	display: none;
+}
+
+.warn {
+	color: var(--gd-warm);
+	font-size: 0.8125em;
+	white-space: nowrap;
+}
+
+.page section .heading {
+	padding-inline: 0;
+}
+
+/* One row style, gd-ui's own page's: Pi Roam's rows, their lines the card's whole width, their words 14px in. */
+.card {
+	overflow: clip;
+	border: 1px solid var(--gd-line);
+	border-radius: 12px;
+	background: var(--gd-panel);
+
+	& ul {
+		border-block: 0;
+	}
+
+	& li {
+		border-color: var(--gd-line);
+	}
+
+	& li > :first-child,
+	& .foldHead {
+		min-block-size: 44px;
+		padding-inline: 14px;
+		border-radius: 0;
+	}
+
+	& .panel ul {
+		border-block-start: 1px solid var(--gd-line);
+	}
+}
+
+/* These rows, like Commits', offer their values in place: they point down, not on to another screen. */
+.card[data-gd-settings-preferences] li > button[data-iconless] svg,
+.card li > button:is([data-commits-common], [data-gd-settings-opens-with]) svg {
+	rotate: 90deg;
+}
+
+/* In one column a row of long values would leave its label no room: it keeps two lines. */
+.screen[data-gd-settings-single] .card li > button[data-iconless] {
+	grid-template-columns: minmax(8.5rem, 1fr) auto;
+
+	& > span:first-child {
+		white-space: normal;
+	}
+}
+
+[data-coding-hosted] .screen[data-gd-settings-single] > .page {
+	padding-block-start: 12px;
+}
+
+.page > :is(.card, section, .needs) {
+	margin-block-end: 14px;
+}
+
+.page > :is(.card, section, .needs) + :is(.card, section, .needs),
+.page > h2 + * {
+	margin-block-start: 0;
+}
+
+/* The screens elsewhere: Pi Roam's rows, drawn as small buttons in a line. */
+.chips {
+	& ul {
+		flex-direction: row;
+		flex-wrap: wrap;
+		gap: 6px;
+		border: 0;
+	}
+
+	& li {
+		border: 0;
+	}
+
+	& li > :first-child {
+		display: flex;
+		inline-size: auto;
+		min-block-size: 28px;
+		gap: 6px;
+		padding-inline: 10px;
+		border: 1px solid var(--gd-line);
+		border-radius: 8px;
+	}
+
+	& svg,
+	& span:has(> svg):not(:has(> :not(svg, :empty))) {
+		display: none;
+	}
+}
+
+.needs {
+	display: flex;
+	inline-size: 100%;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 14px;
+	border: 1px solid var(--gd-line-strong);
+	border-radius: 12px;
+	background: var(--gd-panel);
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+
+	& span {
+		flex: 1;
+	}
+
+	& svg {
+		color: var(--gd-warm);
+	}
+
+	& svg:last-child {
+		color: var(--gd-text-quiet);
+	}
+}
+
+.stepper {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-variant-numeric: tabular-nums;
+}
+
+.quietButton.quietButton {
+	color: var(--gd-text-quiet);
+}
+
+.renameRow {
+	padding: 8px;
+}
+
+.from {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+	padding: 6px 6px 6px 12px;
+	border-radius: 9px;
+	background: var(--gd-panel-hover);
+	color: var(--gd-text-quiet);
+}
+
+.fromActs {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-inline-start: auto;
+	color: var(--gd-text);
+}
+
+.link {
+	padding: 4px 8px;
+	border-radius: 6px;
+	color: var(--gd-text-quiet);
+	text-decoration: none;
+
+	&:hover {
+		background: var(--gd-panel-hover);
+		color: var(--gd-text);
+	}
+}
+
+.screen[data-gd-settings-single] > .page > .back,
+.screen[data-gd-settings-single] > .page .up {
+	margin-inline: 0;
+	margin-block-start: 0;
+}
+
+/* Beside its navigation an entry needs no way back, until Coding has room for one column only. */
+.up[data-gd-settings-beside] {
+	display: none;
+}
+
+@container coding-split (width < 38rem) {
+	.up[data-gd-settings-beside] {
+		display: inline-flex;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:root[data-gd-ui~="motion"] .panel {
+		transition:
+			grid-template-rows 200ms cubic-bezier(0.23, 1, 0.32, 1),
+			opacity 160ms ease-out,
+			visibility 0s 200ms;
+	}
+
+	:root[data-gd-ui~="motion"] .fold[data-open] > .panel {
+		transition:
+			grid-template-rows 200ms cubic-bezier(0.23, 1, 0.32, 1),
+			opacity 200ms ease-out,
+			visibility 0s;
+	}
+
+	:root[data-gd-ui~="motion"] .chevron {
+		transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+
+	:root[data-gd-ui~="motion"] .page > :not(.entry),
+	:root[data-gd-ui~="motion"] .entry:not([data-drawing]) {
+		animation: arrive 160ms ease-out;
+	}
+}
+
+@keyframes arrive {
+	from {
+		opacity: 0;
+	}
+}
+
+.failed {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 12px;
+	padding: 22px 28px;
+
+	& pre {
+		max-inline-size: 100%;
+		margin: 0;
+		color: var(--gd-text-quiet);
+		font-size: 0.875em;
+		white-space: pre-wrap;
+	}
+}
+
+.address {
+	display: flex;
+	gap: 8px;
+
+	& > :first-child {
+		flex: 1;
+		min-inline-size: 0;
+	}
+}

@@ -43,10 +43,11 @@ async function script<T>(code: string): Promise<T> {
 }
 
 it("reads the look and turns pieces on and off", async () => {
-	const { before, changed, after, refusal } = await script<{
+	const { before, changed, after, reset, refusal } = await script<{
 		before: Look;
 		changed: Look;
 		after: Look;
+		reset: Look;
 		refusal: string;
 	}>(`
 		const look = tools.gdezan.gd_ui.look;
@@ -54,12 +55,14 @@ it("reads the look and turns pieces on and off", async () => {
 		const changed = await look.configure({ archive: true, box: false });
 		const after = await look.config({});
 		const refusal = await look.configure({}).then(() => "none", String);
-		return { before, changed, after, refusal };
+		const reset = await look.configure({ archive: false, box: true });
+		return { before, changed, after, reset, refusal };
 	`);
 	const sizes = sizesOf({});
 	assert.deepEqual(before, { ...lookOf({}), sizes });
 	assert.deepEqual(changed, { ...lookOf({ archive: true, box: false }), sizes });
 	assert.deepEqual(after, changed);
+	assert.deepEqual(reset, before);
 	assert.match(refusal, /at least one piece/);
 });
 

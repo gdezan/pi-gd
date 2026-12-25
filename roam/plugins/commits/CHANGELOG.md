@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- With gd-ui's Settings screen, what the main button does is on its Common page.
 - Antigravity's models never draft. With no other model, the dialog and the tools say so.
 - The button is in gd-ui's bar on a phone too, and grows with the interface text size. Commit, Open PR and Push have an icon each.
 - On a phone, the plugin no longer takes one of the two places for buttons beside Send.

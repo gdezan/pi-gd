@@ -15,7 +15,8 @@ import {
 	testModelProvider,
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
-import { PIECE_NAMES, type Piece } from "../pieces.ts";
+import { PIECES, type Piece } from "../pieces.ts";
+import { openGdUi } from "./open-gd-ui.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
 const START = "[data-coding-start-composer] [role=textbox]";
@@ -47,16 +48,18 @@ async function started(message: string): Promise<void> {
 }
 
 async function openSettings(): Promise<void> {
-	const { browser } = page;
 	const pi = await page.server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
-	await page.open(`/w/${pi}/settings`);
-	const row = `[...document.querySelectorAll("[data-things-row]")].find((each) => each.textContent.includes("gd-ui"))`;
-	await browser.wait(`${row} !== undefined`);
-	await browser.click(`[data-things-row="${await browser.evaluate<string>(`${row}.dataset.thingsRow`)}"]`);
-	await browser.wait(`document.querySelectorAll("[data-gd-switch]").length === ${PIECE_NAMES.length}`);
+	await openGdUi(page, pi);
 }
 async function flip(...pieces: readonly Piece[]): Promise<void> {
 	for (const piece of pieces) {
+		// A group still unfolding moves the heads under it, and a press on one would miss.
+		await page.browser.wait(
+			`document.querySelector("[data-gd-settings-entry]").getAnimations({ subtree: true }).length === 0`,
+		);
+		const folded = `[data-gd-group="${PIECES[piece].group}"][aria-expanded="false"]`;
+		if (await page.browser.evaluate<boolean>(`document.querySelector('${folded}') !== null`))
+			await page.browser.click(folded);
 		const before = await page.browser.evaluate<string>("document.documentElement.dataset.gdUi");
 		await page.browser.click(`[data-gd-switch="${piece}"]`);
 		await page.browser.wait(`document.documentElement.dataset.gdUi !== ${JSON.stringify(before)}`);

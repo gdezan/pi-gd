@@ -1,77 +1,109 @@
-/* A size's row in Settings, on Pi Roam's rows: its words, then a value for each screen with buttons for a finger. */
+/* The text sizes' table in Settings: a row for each part of the page, a column for a computer and one for a phone. Where
+ * the card is narrow, a part's words stand over its two values. */
 
-.size {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px 24px;
-	padding: 12px var(--semantic-dimension-space-padding-small);
-	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+.card {
+	--column: 10.5rem;
+	--button: 28px;
+	--reset: 28px;
+	container-type: inline-size;
 }
 
-.size:last-child {
+.table,
+.table :is(thead, tbody) {
+	display: block;
+	border-collapse: collapse;
+}
+
+.sizes {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) var(--column) var(--column);
+	align-items: center;
+	padding: 8px 8px 8px 14px;
+	border-block-end: 1px solid var(--line);
+}
+
+thead .sizes {
+	padding-block: 8px 0;
 	border-block-end: 0;
+}
+
+.sizes > * {
+	min-inline-size: 0;
+	padding: 0;
 }
 
 .words {
 	display: grid;
-	flex: 1 1 14rem;
-	gap: 2px;
-	font: var(--semantic-typography-ui-primary);
+	padding-inline-end: 8px;
+	font-weight: inherit;
+	text-align: start;
 }
 
 .quiet {
-	color: var(--semantic-color-text-secondary);
+	color: var(--quiet);
 	font: var(--semantic-typography-ui-secondary);
 }
 
-.values {
-	display: grid;
-	flex: 1 1 16rem;
-	gap: 6px;
-	max-inline-size: 24rem;
+/* Centred over the stepper, which the reset button's room stands before. */
+th.device {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	column-gap: 6px;
+	padding-inline-start: var(--reset);
+	color: var(--quiet);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.here {
+	opacity: 0.75;
 }
 
 .value {
 	display: flex;
 	align-items: center;
-	gap: 4px;
-	font: var(--semantic-typography-ui-secondary);
-}
-
-.device {
-	display: grid;
-	flex: 1;
-	min-inline-size: 0;
+	justify-content: center;
 }
 
 .reset {
 	display: flex;
 	flex: none;
-	inline-size: 40px;
+	inline-size: var(--reset);
 }
 
 .button.button {
 	flex: none;
-	inline-size: 40px;
-	block-size: 40px;
+	inline-size: var(--button);
+	min-inline-size: 0;
+	block-size: var(--button);
+	min-block-size: 0;
+	padding: 0;
 	touch-action: manipulation;
 }
 
+.reset .button {
+	inline-size: var(--reset);
+}
+
+.reset svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
 .px {
-	min-inline-size: 3.5em;
+	min-inline-size: 3em;
+	font: var(--semantic-typography-ui-secondary);
 	font-variant-numeric: tabular-nums;
 	text-align: center;
+	white-space: nowrap;
 }
 
 .preview {
 	display: grid;
-	gap: 10px;
+	gap: 8px;
 	min-inline-size: 0;
-	margin: 12px 0 0;
-	padding: 12px;
-	border: 1px solid var(--semantic-color-border-secondary);
-	border-radius: 12px;
+	margin: 0;
+	padding: 12px 14px;
 	line-height: 1.5;
 }
 
@@ -80,11 +112,11 @@
 	margin: 0;
 }
 
-.preview > .row {
+.preview > .session {
 	overflow: hidden;
 	padding: 0.4em 10px;
 	border-radius: 8px;
-	background: var(--semantic-color-background-fill-ghost-neutral-active);
+	background: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -92,7 +124,37 @@
 .preview > pre {
 	overflow-x: auto;
 	padding: 8px 10px;
-	border: 1px solid var(--semantic-color-border-secondary);
-	border-radius: 10px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
 	font-family: var(--semantic-font-family-code);
+}
+
+.foot {
+	padding-block-start: 8px;
+	color: var(--quiet);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+@container (width < 32rem) {
+	.sizes {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		row-gap: 4px;
+		padding-inline: 4px;
+	}
+
+	thead td {
+		display: none;
+	}
+
+	th.words {
+		grid-column: 1 / -1;
+		padding-inline: 10px;
+	}
+}
+
+@media (width < 48rem), (pointer: coarse) {
+	.card {
+		--column: 11rem;
+		--button: 36px;
+	}
 }

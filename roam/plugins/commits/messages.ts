@@ -84,6 +84,8 @@ export const messages = commitsPlugin.messages({
 		instructions: "Commit instructions",
 		instructionsHint: "For example: write in Portuguese, and name the ticket in the body",
 		upTo: "What the main button does",
+		reset: "Reset",
+		resetNamed: (name: string) => `Reset ${name}`,
 		upToCommit: "Commit",
 		upToPush: "Commit and push",
 		upToPull: "Commit, push and open a PR",

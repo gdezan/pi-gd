@@ -1,4 +1,4 @@
-import { needOf, PIECE_NAMES, type Piece } from "./pieces.ts";
+import { needOf, PIECE_NAMES, PIECES, type Piece } from "./pieces.ts";
 import { AREAS, type Area, SIZES } from "./sizes.ts";
 
 /** What each piece is, by its switch's name in Settings and what turning it on does. */
@@ -11,6 +11,10 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 	motion: [
 		"Motion",
 		"Steps unfold and rows slide to their place, and beside others a view you open slides in. Reduced motion still applies.",
+	],
+	settings: [
+		"Settings in sections",
+		"Settings has sections down the side, a search and a Common page. Off, it is Pi Roam's one list.",
 	],
 	sidebar: ["Sidebar as a list", "Projects are labels with their sessions under them."],
 	home: ["Home", "The Pi mark at the top, to Home."],
@@ -62,10 +66,14 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 	recent: ["Recent sessions first", "The sessions you last worked in, at the top before you type."],
 };
 
-export const PIECES_FOR_AGENTS = `Each is true or false. ${PIECE_NAMES.map((piece) => {
-	const need = needOf(piece);
-	return `\`${piece}\`${need === undefined ? "" : ` (only with \`${need}\`)`}: ${PIECE_WORDS[piece][1]}`;
-}).join(" ")}`;
+const offByDefault = PIECE_NAMES.filter((piece) => !PIECES[piece].on).map((piece) => `\`${piece}\``);
+
+export const PIECES_FOR_AGENTS = `Each is true or false. By default all are on except ${offByDefault.join(", ")}; set a default to reset it. ${PIECE_NAMES.map(
+	(piece) => {
+		const need = needOf(piece);
+		return `\`${piece}\`${need === undefined ? "" : ` (only with \`${need}\`)`}: ${PIECE_WORDS[piece][1]}`;
+	},
+).join(" ")}`;
 
 /** What each text size covers, under its name in Settings. */
 export const SIZE_WORDS: Record<Area, readonly [name: string, covers: string]> = {

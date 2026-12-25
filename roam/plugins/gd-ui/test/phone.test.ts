@@ -20,6 +20,7 @@ import {
 import { assertButtonsReached, tap } from "../../../test/pointer.ts";
 import { CERTIFICATES, DESK, EXPORT, GAPS, OUTAGES, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
 import { GdUiKind, type LookChange } from "../contract.ts";
+import { openGdUi } from "./open-gd-ui.ts";
 
 const PLUGINS = join(import.meta.dirname, "..", "..");
 const GD_UI = join(PLUGINS, "gd-ui");
@@ -733,10 +734,7 @@ it("changes a text size by touch, for a phone alone, and keeps it over a reload"
 	};
 	assert.deepEqual(await read(), { message: 16, box: 16, code: 16 });
 
-	await page.open(`/w/${pi}/settings`);
-	const gdUi = `[...document.querySelectorAll("[data-things-row]")].find((each) => each.textContent.includes("gd-ui"))`;
-	await page.browser.wait(`${gdUi} !== undefined`);
-	await press(`[data-things-row="${await page.browser.evaluate<string>(`${gdUi}.dataset.thingsRow`)}"]`);
+	await openGdUi(page, pi, press);
 	const row = (area: string) => `[data-gd-size="${area}"] [data-gd-device="phone"]`;
 	const value = (area: string, words: string) => says(`${row(area)} output`, words);
 	const step = async (area: string, to: "smaller" | "bigger", words: string) => {
@@ -761,9 +759,7 @@ it("changes a text size by touch, for a phone alone, and keeps it over a reload"
 	assert.equal(await px(MESSAGE), 15, "a computer keeps its size");
 	await page.browser.call("Emulation.setDeviceMetricsOverride", { ...PHONE, deviceScaleFactor: 1, mobile: true });
 
-	await page.open(`/w/${pi}/settings`);
-	await page.browser.wait(`${gdUi} !== undefined`);
-	await press(`[data-things-row="${await page.browser.evaluate<string>(`${gdUi}.dataset.thingsRow`)}"]`);
+	await openGdUi(page, pi, press);
 	await press(`${row("conversation")} [data-gd-reset]`);
 	await value("conversation", "16 px");
 	await page.browser.wait(`document.documentElement.style.getPropertyValue("--gd-conversation-phone") === ""`);

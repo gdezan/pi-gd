@@ -89,16 +89,21 @@ if (typeof document !== "undefined") mark();
 const INFO = ["info"] as const;
 const LOOK = ["look", "sizes", "snoozes", "host"] as const;
 
-/** Follows the settings for the page's life. */
-export function FollowLook() {
-	const { t } = useMessages(messages);
+/** gd-ui's thing, which is Pi's, from wherever the page is. */
+export function usePiLook(): HeldThing | undefined {
 	const pi = useWorkspace(PI_WORKSPACE, INFO);
 	const at = pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
 	const listed = useThings(PI_WORKSPACE, { kind: GdUiKind, from: "here" });
 	const row = listed.kind === "ready" ? listed.rows[0] : undefined;
 	const thing = at === undefined || row === undefined ? undefined : idOf(GdUiKind, row);
 	const hold = useThing(GdUiKind, at ?? PI_WORKSPACE, thing, LOOK);
-	const held = hold.kind === "ready" ? hold.held : undefined;
+	return hold.kind === "ready" ? hold.held : undefined;
+}
+
+/** Follows the settings for the page's life. */
+export function FollowLook() {
+	const { t } = useMessages(messages);
+	const held = usePiLook();
 	const next = held?.data.look;
 	const nextSizes = held?.data.sizes;
 	const snoozes = held?.data.snoozes;

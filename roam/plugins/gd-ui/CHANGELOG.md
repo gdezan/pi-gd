@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Settings is a new screen, in sections: a navigation in groups beside the entry you opened, a Common page with the
+  everyday settings and what differs from the default, search by "/", and what a project inherits apart from what is set
+  there. The **Settings screen** switch gives Pi Roam's own back.
+- Settings → gd-ui is shorter to read. Text size is one table with a preview. The switches fold into one row per group,
+  which says how many are on and how many differ from the default. A changed switch or size can be reset, and **Reset
+  all** sets everything back. Someone who may only look sees values instead of switched-off controls.
 - Provider usage shows Antigravity's five-hour and weekly limits, read with `agy usage --json`.
 - On a phone a session has one bar, not a bar and a header, which gives the conversation 52 px more. The number at its end
   opens the list of views, where you show, close, keep and add them. The project is first in the name's menu. In the bar

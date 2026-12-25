@@ -1,0 +1,222 @@
+/* gd-ui's page in Settings: cards of rows, whatever screen of Pi Roam's holds it. text-sizes.tsx draws with the same
+ * card and heading. */
+
+.page {
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--line: var(--gd-line, var(--semantic-color-border-secondary));
+	--hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 20px;
+	padding-block: 4px 16px;
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	color: var(--gd-text, var(--semantic-color-text-primary));
+	font: var(--semantic-typography-ui-primary);
+}
+
+:where(.page) :is(h3, h4, p, ul, figure) {
+	margin: 0;
+	padding: 0;
+	font: inherit;
+}
+
+.page .lead {
+	color: var(--quiet);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+/* At the end, so that the introduction keeps its width. Its room is kept while nothing is changed. */
+.resetAll.resetAll {
+	justify-self: start;
+	margin-block-start: -12px;
+	color: var(--quiet);
+}
+
+.resetAll[data-idle] {
+	visibility: hidden;
+}
+
+.heading {
+	margin-block-end: 8px;
+	color: var(--quiet);
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.card {
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	background: var(--gd-panel, var(--semantic-color-background-canvas));
+}
+
+.group + .group {
+	border-block-start: 1px solid var(--line);
+}
+
+.head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	inline-size: 100%;
+	min-block-size: 44px;
+	padding-inline: 14px 10px;
+	border: 0;
+	border-radius: 11px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+	.head:hover {
+		background: var(--hover);
+	}
+}
+
+.head:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
+}
+
+.groupName {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.count,
+.changed {
+	font: var(--semantic-typography-ui-secondary);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.count {
+	color: var(--quiet);
+}
+
+.head > svg {
+	flex: none;
+	inline-size: 18px;
+	block-size: 18px;
+	color: var(--quiet);
+	transition: rotate 200ms var(--ease-out);
+}
+
+.head[data-panel-open] > svg {
+	rotate: 180deg;
+}
+
+.panel {
+	block-size: var(--collapsible-panel-height);
+	overflow: clip;
+	transition:
+		block-size 200ms var(--ease-out),
+		opacity 160ms ease-out;
+}
+
+.panel[data-starting-style],
+.panel[data-ending-style] {
+	block-size: 0;
+	opacity: 0;
+}
+
+.rows {
+	padding: 0 14px 8px;
+	list-style: none;
+}
+
+.row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	min-block-size: 44px;
+	padding-block: 6px;
+}
+
+.row[data-part] {
+	padding-inline-start: 16px;
+}
+
+.words {
+	display: grid;
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.row[data-idle] :is(.name > span, .line, .value) {
+	opacity: var(--semantic-number-opacity-disabled);
+}
+
+.name {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.line {
+	max-inline-size: 60ch;
+	color: var(--quiet);
+	font: var(--semantic-typography-ui-secondary);
+	text-wrap: pretty;
+}
+
+.value {
+	flex: none;
+	color: var(--quiet);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.press {
+	position: absolute;
+	inset: 0;
+	cursor: pointer;
+}
+
+.row[data-idle] .press {
+	cursor: default;
+}
+
+.switch.switch {
+	z-index: 1;
+}
+
+/* Over the row's label, and no taller than the name's line, so that it takes no room when it comes. */
+.reset.reset {
+	z-index: 1;
+	flex: none;
+	inline-size: 24px;
+	block-size: 24px;
+	min-inline-size: 0;
+	min-block-size: 0;
+	margin-block: -4px;
+	padding: 2px;
+	color: var(--quiet);
+}
+
+.reset svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.head > svg {
+		transition: none;
+	}
+
+	.panel {
+		transition: opacity 160ms ease-out;
+	}
+
+	.panel[data-ending-style] {
+		block-size: var(--collapsible-panel-height);
+	}
+}
+
+:root:not([data-gd-ui~="motion"]) :is(.head > svg, .panel) {
+	transition: none;
+}

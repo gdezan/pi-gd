@@ -1,5 +1,5 @@
 import { contribute, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { Components, componentOf, LayersIcon, pageHold, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { Components, componentOf, LayersIcon, pageHold, Settings, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarView } from "@earendil-works/pi-roam/v1/web/chrome";
 import {
 	CodingRailActions,
@@ -13,6 +13,7 @@ import { Commands } from "@earendil-works/pi-roam/v1/web/kit";
 import { PaneTab, PaneTabBar } from "@earendil-works/pi-roam/v1/web/layout";
 import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
 import { LocationCommand } from "@earendil-works/pi-roam/v1/web/sessions";
+import { ThingSettingsPane, WorkspaceSettingsPane } from "@earendil-works/pi-roam/v1/web/things";
 import {
 	ComposerFooterView,
 	type ComposerPart,
@@ -44,6 +45,7 @@ import { RailTop } from "./rail-top.tsx";
 import { KeepLocationCommand, ownLocationCommand, StartLocationCommand } from "./run-on.tsx";
 import { NeedYou, SessionList } from "./session-list.tsx";
 import { GdUiSettings, SETTINGS_READ } from "./settings.tsx";
+import { EntryPane, PlacePane, SettingsScreen } from "./settings-screen/screen.tsx";
 import { ScreenTitle, TitleBar } from "./title-bar.tsx";
 import "./transcript.module.css";
 import { ViewTab, ViewTabs } from "./view-tabs.tsx";
@@ -99,6 +101,13 @@ export default defineFacet((host, self) => {
 });
 
 const replacements = (look: Look) => [
+	...(look.settings
+		? [
+				componentOf(Settings, SettingsScreen, { replaces: true }),
+				componentOf(WorkspaceSettingsPane, PlacePane, { replaces: true }),
+				componentOf(ThingSettingsPane, EntryPane, { replaces: true }),
+			]
+		: []),
 	...(look.sidebar
 		? [
 				componentOf(TitleBarView, TitleBar, { replaces: true }),

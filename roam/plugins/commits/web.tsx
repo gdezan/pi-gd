@@ -2,6 +2,7 @@ import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { command, pageHold, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { composerPart, SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { CommitButton } from "./commit-button.tsx";
+import { commonFacet } from "./common.tsx";
 import { CommitsKind } from "./contract.ts";
 import { CommitDialog } from "./dialog.tsx";
 import { CommitsInSession, OpenCommit } from "./in-session.tsx";
@@ -10,7 +11,7 @@ import { CommitIcon } from "./parts.tsx";
 import { commitsPlugin } from "./plugin.ts";
 import { CommitsSettings, SETTINGS_READ } from "./settings.tsx";
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
 	thingPage(self, CommitsKind, {
 		title: messages.message("kindTitle"),
 		icon: CommitIcon,
@@ -22,5 +23,6 @@ export default defineFacet((_host, self) => {
 	composerPart(self, { slot: "below", part: commitsPlugin.id("in-session"), component: CommitsInSession });
 	command(self, OpenCommit);
 	pageHold(self, CommitDialog);
+	commonFacet(host, self);
 	self.contribute(Translations, messages.translations);
 });

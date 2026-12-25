@@ -16,6 +16,10 @@ export const messages = textGeneratorPlugin.messages({
 		suggestionsLine:
 			"Shows a likely next message in the empty message box. After each answer, asks the session's own model with the whole conversation. For an Antigravity session, asks the model above with the latest messages.",
 		nameInstructions: "Naming instructions",
+		suggestionsShort: "Shows a likely next message in the empty message box.",
+		model: "Text generator model",
+		reset: "Reset",
+		resetNamed: (name: string) => `Reset ${name}`,
 		nameInstructionsHint: "For example: start with the ticket number",
 		useSuggestion: "Use suggestion",
 		tab: "Tab",
