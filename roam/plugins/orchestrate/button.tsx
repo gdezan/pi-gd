@@ -5,13 +5,13 @@ import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import {
-	type Command,
 	ErrorLine,
 	Popover,
 	useAction,
 	useCommand,
 	useMessages,
 	usePopup,
+	useRegistry,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ModelPickerProps, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -19,18 +19,12 @@ import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@ear
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type Chosen, hasRoles, type RoleModelsChange } from "./contract.ts";
+import { OpenOrchestration, OrchestrateModeHost } from "./contract.web.ts";
 import { OrchestrateIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import styles from "./orchestrate.module.css";
 import { useDefaults, useNext, useOrchestration } from "./page-state.ts";
-import { orchestratePlugin } from "./plugin.ts";
 import { RoleRows } from "./role-rows.tsx";
-
-export const OpenOrchestration: Command = {
-	id: orchestratePlugin.id("open"),
-	title: messages.message("orchestrate"),
-	icon: OrchestrateIcon,
-};
 
 type Handle = ReturnType<typeof Popover.createHandle>;
 
@@ -44,6 +38,7 @@ function handleOf(where: MentionWhere): Handle {
 }
 
 export function OrchestrateButton({ where }: ComposerButtonProps) {
+	if (useRegistry(OrchestrateModeHost) === true) return null;
 	const handle = handleOf(where);
 	return (
 		<Beside>
@@ -57,6 +52,7 @@ export function OrchestrateButton({ where }: ComposerButtonProps) {
 }
 
 export function OrchestratePanel({ where }: ComposerButtonProps) {
+	if (useRegistry(OrchestrateModeHost) === true) return null;
 	const handle = handleOf(where);
 	return where.session === undefined ? (
 		<BeforeSession handle={handle} workspace={where.workspace} />

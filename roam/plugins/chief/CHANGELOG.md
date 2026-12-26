@@ -1,0 +1,36 @@
+# Changelog
+
+## [Unreleased]
+
+- Accepting, closing or cancelling a task archives its thread. Undoing an acceptance restores it.
+- Checkpoints: a Chief looks at each long-running thread on a schedule, with what the thread and its subagents do then. It
+  steers or stops one that hangs. A look where all is well leaves nothing in the transcript and no unread mark.
+- Agent tools `check_in`, `inspect_thread` and `all_well`, and `steer` for `send_to_child`, which reaches a turn that still
+  runs. A working thread's time says when its Chief checks next.
+- A queue for each project: tasks with a priority, a dependency and a hold wait until someone starts them, or until
+  auto-pull starts the next one when a task is accepted or resolved. Agent tools for all of it.
+- The project's Chief thing is a board: queued, working, needs you and ready, and resolved, side by side, or as tabs on a
+  phone. Drag tickets to order or start them, paste a list to queue many, and open any card in a drawer to act on it.
+- The worklist beside the chat has the queue, and a button to the board. Its own button in the session's header shows only
+  where Chief is used.
+- The counts of threads at work leave out queued tasks.
+- A project gets its Chief thing when Chief is first used there, not when the server starts. One that holds nothing is
+  removed when Chief goes off, and when the server starts.
+- Orchestrate and Chief no longer stay on together after a switch that failed, or one that started the session's worker.
+
+## [0.1.0]
+
+- One button in the message box and on the start screen for how a session works: Off, Orchestrate or Chief, never two at
+  once. Its menu has the child lead's model and the roles' models, for a session or as the default.
+- A Chief starts threads of their own from briefs, each with a worktree and branch in a git repository. A launch sent
+  twice with one `requestId` starts one thread.
+- Threads report that they are done, blocked, failed or need a decision, and that wakes their Chief. A hold collects
+  completions, and a question or a failure comes at once.
+- A thread that stops without a report is reminded once, then its Chief is told.
+- A card in the transcript for each launch, and one of what happened while you were out, where you answer, review and
+  undo.
+- The Chief Overview, beside the chat and on a page of its own: every thread of the project, and the memory, decisions and
+  documents its Chiefs share.
+- Threads propose what they learned, and you or a Chief promote or dismiss it. Every new request of a thread has the
+  curated memory, the decisions in force and the linked documents.
+- Agent tools for all of it, under `gdezan__chief__board__`.

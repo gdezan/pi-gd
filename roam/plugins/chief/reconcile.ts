@@ -1,0 +1,484 @@
+// What keeps a board true while no page is open: it follows each thread, tells Chiefs what their threads reported, wakes
+// them at their checkpoints, and asks after a thread that stopped without a report.
+import {
+	BACKGROUND_CONTEXT,
+	type Context,
+	type EpochMs,
+	epochNow,
+	type FacetHost,
+	isChordError,
+	map,
+	method,
+	obj,
+	type PiRoamPrincipal,
+	reportError,
+	SessionId,
+	sleep,
+	str,
+	until,
+	withCancel,
+} from "@earendil-works/pi-roam/v1";
+import { effectsOpen } from "@earendil-works/pi-roam/v1/server";
+import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
+import { CHECK_NAME, type ChiefBoardData, ChiefKind, ChiefSessionState, type ChiefTask } from "./contract.ts";
+import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
+import {
+	ASIDE_WITHIN,
+	agentOf,
+	type BoardSide,
+	boardSide,
+	type Call,
+	type ChiefThingId,
+	hold,
+	isArchived,
+	isAtWork,
+	isClosed,
+	isStarting,
+	isUnderWay,
+	labelled,
+	latestAttempt,
+	presenceOf,
+	pullNext,
+	recoverLaunch,
+	SEND_WITHIN,
+	sendTo,
+	within,
+} from "./launch.ts";
+import { chiefPlugin } from "./plugin.ts";
+import { pruneBoard } from "./project-board.ts";
+import { ARCHIVED, snapshotOf, type Thread, threadOf } from "./thread.ts";
+
+const MINUTE = 60_000;
+/** How long after something that failed it is tried again. */
+const RETRY_MS = 30_000;
+/** How long a thread may rest without a report. */
+const STALL_MS = 2 * MINUTE;
+/** A thread's tools change many times a minute, and each write sends the whole board to its readers. */
+const LINES_MS = 5_000;
+/** `stalledNudges` once the owning Chief knows: one reminder went to the thread before, where one could help. */
+const TOLD = 2;
+
+const NUDGE =
+	"Chief: you stopped without a report on this task. If work is left, go on with it. Otherwise report it to Chief now, as done, blocked, needs_decision or failed.";
+
+/** Server code of this plugin only: it checks no caller. */
+export const Reconciler = chiefPlugin.local("reconciler", {
+	version: 1,
+	params: { thing: str<ChiefThingId>() },
+	members: {
+		/** A session was removed for good. */
+		forget: method(obj({ session: SessionId })),
+		/** Task `after` was resolved: starts the next queued one, where the board does so by itself. */
+		pull: method(obj({ after: str() })),
+		/** Removes the board where it is a project's and holds nothing. */
+		prune: method(obj({})),
+		/** Takes over what the sessions of a removed board chose. */
+		keep: method(obj({ chiefs: map(ChiefSessionState) })),
+	},
+});
+
+export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(Reconciler, ({ thing }, self) => {
+		const side = boardSide(self, thing);
+		const { board } = side;
+		const open = effectsOpen(self, ChiefKind.name);
+		const schedule = new CheckSchedule();
+		let due = Number.POSITIVE_INFINITY;
+		const dueBy = (at: number) => {
+			if (at >= due) return;
+			due = at;
+			schedule.dueAt(at);
+		};
+
+		const threads = new Map<SessionId, Thread>();
+		const followed = new Map<SessionId, () => void>();
+		const saw = (session: SessionId, thread: Thread) => {
+			threads.set(session, thread);
+			dueBy(0);
+		};
+		const follow = (tasks: readonly ChiefTask[], context: Context) => {
+			const wanted = new Set(
+				tasks.flatMap((task) =>
+					task.childSession !== null && (!isClosed(task) || isAtWork(task)) ? [task.childSession] : [],
+				),
+			);
+			for (const [session, stop] of followed)
+				if (!wanted.has(session)) {
+					stop();
+					followed.delete(session);
+					threads.delete(session);
+				}
+			for (const session of wanted) {
+				if (followed.has(session)) continue;
+				const { context: own, cancel } = withCancel(context);
+				followed.set(session, cancel);
+				followThread(side, session, (thread) => own.abortSignal?.aborted || saw(session, thread), own).catch(
+					(error: unknown) => {
+						if (own.abortSignal?.aborted) return;
+						followed.delete(session);
+						reportError("chief: following a thread", error, own);
+					},
+				);
+			}
+		};
+
+		const running = new Set<string>();
+		const retryAt = new Map<string, number>();
+		/** Runs `work` beside the loop, once at a time per `key`. One that fails or answers `false` waits for its next try. */
+		const run = (key: string, work: (root: Call) => Promise<unknown>, context: Context) => {
+			if (running.has(key) || (retryAt.get(key) ?? 0) > Date.now()) return;
+			running.add(key);
+			side.host
+				.root(work, within(2 * SEND_WITHIN, context))
+				.catch((error: unknown) => {
+					if (!context.abortSignal?.aborted) reportError(`chief: ${key}`, error, context);
+					return false;
+				})
+				.then((done) => {
+					running.delete(key);
+					if (done === false) retryAt.set(key, Date.now() + RETRY_MS);
+					else retryAt.delete(key);
+					dueBy(0);
+				});
+		};
+
+		let linesAt = 0;
+		/** Writes what the threads do now, and answers the threads to remind. */
+		const settle = async (context: Context): Promise<ChiefTask[]> => {
+			const now = epochNow();
+			const lines = now - linesAt >= LINES_MS;
+			const stepOf = (task: ChiefTask) => {
+				const thread = task.childSession === null ? undefined : threads.get(task.childSession);
+				return thread === undefined ? undefined : nextStep(task, thread, now);
+			};
+			const { tasks, chiefs } = board.value.value;
+			let changes = Object.values(chiefs).some(({ holdUntil }) => holdUntil !== null && holdUntil <= now);
+			for (const task of Object.values(tasks)) {
+				const step = stepOf(task);
+				if (step?.kind === "wait") dueBy(step.until);
+				else if (step?.kind === "line" && !lines) dueBy(linesAt + LINES_MS);
+				else if (step !== undefined) changes = true;
+			}
+			if (!changes) return [];
+			linesAt = now;
+			return side.host.root(
+				(root) =>
+					board.change((draft) => {
+						for (const chief of Object.values(draft.chiefs))
+							if (chief.holdUntil !== null && chief.holdUntil <= now) {
+								chief.holdUntil = null;
+								delete chief.holdReason;
+							}
+						return Object.values(draft.tasks).filter((task) => {
+							const step = stepOf(task);
+							if (step === undefined || step.kind === "wait") return false;
+							if (step.kind === "moved" || step.kind === "line") {
+								const { execution, subagentCount, line } = step.thread;
+								if (step.kind === "moved") task.updatedAt = now;
+								// Told of the last stop: the next one is news again.
+								if (isAtWork(step.thread) && task.stalledNudges === TOLD) task.stalledNudges = TOLD - 1;
+								Object.assign(task, { execution, subagentCount });
+								if (line === undefined) delete task.activityLine;
+								else task.activityLine = line;
+								return false;
+							}
+							task.updatedAt = now;
+							task.stalledNudges = step.kind === "nudge" ? 1 : TOLD;
+							if (step.kind === "tell") hold(draft, task);
+							return step.kind === "nudge";
+						});
+					}, root),
+				context,
+			);
+		};
+
+		const pass = async (context: Context) => {
+			due = Number.POSITIVE_INFINITY;
+			dueBy(Date.now() + MINUTE);
+			if (!open.value) return;
+			const tasks = Object.values(board.value.value.tasks);
+			follow(tasks, context);
+			for (const { id, workState } of tasks)
+				if (workState === "launching" && !isStarting(id))
+					run(`launch ${id}`, (root) => recoverLaunch(side, id, root), context);
+			for (const { id, checkAt } of tasks) {
+				if (checkAt == null) continue;
+				if (checkAt > Date.now()) dueBy(checkAt);
+				else run(`check ${id}`, (root) => checkpoint(side, id, checkAt, root), context);
+			}
+			for (const task of await settle(context)) {
+				const requestId = `chief-nudge:${latestAttempt(task).id}:${task.updatedAt}`;
+				run(
+					`nudge ${task.id}`,
+					(root) => sendTo(side, task.childSession!, { text: NUDGE, requestId }, root),
+					context,
+				);
+			}
+			const now = board.value.value;
+			for (const [key, { holdUntil }] of Object.entries(now.chiefs)) {
+				const chief = key as SessionId;
+				if (holdUntil !== null) dueBy(holdUntil);
+				if (toTell(now, chief).length > 0) run(`wake ${chief}`, (root) => wake(side, chief, root), context);
+			}
+		};
+		self.onLive(async (context) => {
+			const watched = await board.value.watch(context);
+			watched.start(async () => dueBy(0));
+			dueBy(0);
+			await schedule.run(async (ctx) => {
+				try {
+					await pass(ctx);
+				} catch (error) {
+					if (ctx.abortSignal?.aborted) throw error;
+					reportError("chief: reconciling a board", error, ctx);
+				}
+			}, context);
+		});
+
+		return {
+			pull: async ({ after }, ctx) => {
+				if (open.value) await side.host.root((root) => pullNext(side, after, root), ctx);
+				return null;
+			},
+			prune: async (_args, ctx) => {
+				await until(open, (isOpen) => isOpen, ctx);
+				// Not waited for: this object ends with its board.
+				side.host
+					.root((root) => pruneBoard(side, root), within(ASIDE_WITHIN, BACKGROUND_CONTEXT))
+					.catch((error: unknown) => reportError("chief: removing an empty board", error, BACKGROUND_CONTEXT));
+				return null;
+			},
+			keep: ({ chiefs }, ctx) =>
+				board.change((draft) => {
+					Object.assign(draft.chiefs, chiefs);
+					return null;
+				}, ctx),
+			forget: async ({ session }, ctx) => {
+				const { chiefs, tasks } = board.value.value;
+				const isKnown = session in chiefs || Object.values(tasks).some((task) => task.childSession === session);
+				if (!isKnown) return null;
+				return board.change((draft) => {
+					delete draft.chiefs[session];
+					for (const task of Object.values(draft.tasks))
+						if (task.childSession === session) Object.assign(task, { execution: "archived", subagentCount: 0 });
+					return null;
+				}, ctx);
+			},
+		};
+	});
+}
+
+/** Reads a thread for as long as `context` lives, through its archiving and restoring. */
+async function followThread(
+	{ host }: BoardSide,
+	session: SessionId,
+	saw: (thread: Thread) => void,
+	context: Context,
+): Promise<void> {
+	for (;;) {
+		try {
+			await host.root(async (root) => {
+				const agent = await agentOf(session, root);
+				const lost = until(agent.state, ({ kind }) => kind === "failed" || kind === "ended", root);
+				const watching = (async () => {
+					const [main, conversations, subagents] = await Promise.all([
+						agent.main!.watch(root),
+						agent.conversations!.watch(root),
+						agent.subagents!.watch(root),
+					]);
+					const look = async () => {
+						const lead = conversations.value.rows.find(({ conversation }) => conversation === main.value);
+						if (lead !== undefined) saw(threadOf(lead, subagents.value.rows));
+					};
+					main.start(look);
+					conversations.start(look);
+					subagents.start(look);
+					await look();
+					await lost;
+				})();
+				await Promise.race([watching, lost]);
+			}, context);
+		} catch (error) {
+			context.abortSignal?.throwIfAborted();
+			// An archived session is given to nobody, the server neither.
+			if (!isChordError(error, "forbidden")) reportError("chief: reading a thread", error, context);
+		}
+		const archived = await host.root((root) => isArchived(session, root), context);
+		if (archived) saw(ARCHIVED);
+		await sleep(archived ? MINUTE : RETRY_MS, context);
+	}
+}
+
+type Step =
+	| { readonly kind: "moved" | "line"; readonly thread: Thread }
+	| { readonly kind: "wait"; readonly until: number }
+	| { readonly kind: "nudge" | "tell" };
+
+/** What the board has to do about a thread as it is now; `undefined`: nothing. */
+function nextStep(task: ChiefTask, thread: Thread, now: EpochMs): Step | undefined {
+	if (task.execution !== thread.execution || task.subagentCount !== thread.subagentCount)
+		return { kind: "moved", thread };
+	if (task.activityLine !== thread.line) return { kind: "line", thread };
+	if (task.workState !== "working" || isAtWork(thread) || task.stalledNudges >= TOLD) return undefined;
+	const until = Math.max(task.updatedAt, thread.lastActivityAt) + STALL_MS;
+	if (until > now) return { kind: "wait", until };
+	// A reminder can't help one that failed, and one a person stopped or archived is not to start again.
+	return { kind: thread.execution === "idle" && task.stalledNudges === 0 ? "nudge" : "tell" };
+}
+
+const stalled = ({ workState, stalledNudges }: ChiefTask) => workState === "working" && stalledNudges >= TOLD;
+const isUrgent = (task: ChiefTask) => task.workState === "needs_you" || task.workState === "failed" || stalled(task);
+/** When what its Chief is told of happened. */
+const newsAt = (task: ChiefTask) => (stalled(task) ? task.updatedAt : (task.latestReport?.at ?? task.updatedAt));
+
+/** The held tasks a Chief is told of now: what is urgent never waits for the end of a hold. */
+function toTell({ chiefs, tasks }: ChiefBoardData, chief: SessionId): string[] {
+	const state = chiefs[chief];
+	if (state === undefined) return [];
+	const { holdUntil, heldTaskIds } = state;
+	const onHold = holdUntil !== null && holdUntil > Date.now();
+	return heldTaskIds.filter((id) => !onHold || tasks[id] === undefined || isUrgent(tasks[id]));
+}
+
+/** Tells a Chief what happened, in one message. Answers `false` while its session is archived. */
+async function wake(side: BoardSide, chief: SessionId, root: Call): Promise<boolean> {
+	const { board } = side;
+	const now = board.value.value;
+	const told = new Set(toTell(now, chief));
+	const news = [...told].flatMap((id) => {
+		const task = now.tasks[id];
+		const isNews = task?.ownerChief === chief && (isUrgent(task) || task.workState === "ready");
+		return isNews ? [task] : [];
+	});
+	let batchId: string | undefined;
+	if (news.length > 0) {
+		const presence = await presenceOf(chief, root);
+		if (presence === "archived") return false;
+		if (presence === "removed") {
+			await board.change((draft) => {
+				delete draft.chiefs[chief];
+				return null;
+			}, root);
+			return true;
+		}
+		const newest = news.reduce((a, b) => (newsAt(b) > newsAt(a) ? b : a));
+		// The same news has the same id, so one sent just before a restart is not placed again.
+		batchId = `chief-wake:${newest.id}:${newsAt(newest)}${news.length === 1 ? "" : `:${news.length}`}`;
+		const summary = news.map(({ title }) => title).join(", ");
+		await sendTo(
+			side,
+			chief,
+			{
+				text: news.map(newsOf).join("\n\n"),
+				entry: { kind: ChiefDigest.kind, data: { batchId, summary } },
+				requestId: batchId,
+				whenBusy: news.some(isUrgent) ? "steer" : "followUp",
+			},
+			root,
+		);
+	}
+	const at = new Map(news.map((task) => [task.id, newsAt(task)]));
+	await board.change((draft) => {
+		const state = draft.chiefs[chief];
+		if (state === undefined) return null;
+		// A task that reported again while this was sent stays.
+		state.heldTaskIds = state.heldTaskIds.filter((id) => {
+			const task = draft.tasks[id];
+			return !told.has(id) || (task !== undefined && at.has(id) && newsAt(task) !== at.get(id));
+		});
+		if (batchId !== undefined) Object.assign(state, { lastWakeAt: epochNow(), lastDigestBatchId: batchId });
+		return null;
+	}, root);
+	return true;
+}
+
+/** Wakes a task's Chief at the checkpoint it set for `dueAt`, unless the task has ended or the Chief is off by then. */
+async function checkpoint(side: BoardSide, taskId: string, dueAt: EpochMs, root: Call): Promise<void> {
+	const { board } = side;
+	const awaited = ({ chiefs }: ChiefBoardData, task: ChiefTask) =>
+		isUnderWay(task) && chiefs[task.ownerChief]?.on === true;
+	const now = board.value.value;
+	const asked = now.tasks[taskId];
+	if (asked === undefined) return;
+	// Read before the checkpoint is taken, so that a report meanwhile still stands in its place.
+	const isHeard = awaited(now, asked) && (await presenceOf(asked.ownerChief, root)) === "here";
+	const snapshot = isHeard ? await snapshotOf(side, asked, root) : undefined;
+	const task = await board.change((draft) => {
+		const due = draft.tasks[taskId];
+		if (due?.checkAt !== dueAt) return null;
+		due.checkAt = null;
+		return awaited(draft, due) && due.ownerChief === asked.ownerChief ? due : null;
+	}, root);
+	if (task === null || snapshot === undefined) return;
+	const { id, title, ownerChief, checkSetAt = dueAt } = task;
+	const text =
+		`Checkpoint: "${title}" (${id}) is still at work, ${minutesOf(epochNow() - checkSetAt)} after your check-in was set. What it does now:\n` +
+		`${JSON.stringify({ ...snapshot, checkAt: null })}\n` +
+		"If all is well, set the next check_in and call all_well last in the same script, and write nothing: your turn ends " +
+		"there and the person sees nothing of it. If it is off course, steer it with send_to_child (steer: true reaches its " +
+		"turn at the next step). If it hangs on a command or subagent, no message gets through until that ends: cancel it and " +
+		"launch it again. Tell the person if they need to know.";
+	try {
+		await sendTo(
+			side,
+			ownerChief,
+			{
+				text,
+				author: { kind: "plugin", plugin: chiefPlugin.name, name: CHECK_NAME },
+				entry: { kind: ChiefCheckpoint.kind, data: { taskId: id, title } },
+				requestId: `chief-check:${id}:${dueAt}`,
+				whenBusy: "followUp",
+			},
+			root,
+		);
+	} catch (error) {
+		await board.change((draft) => {
+			const missed = draft.tasks[taskId];
+			if (missed !== undefined && isUnderWay(missed)) missed.checkAt ??= dueAt;
+			return null;
+		}, root);
+		throw error;
+	}
+}
+
+function minutesOf(ms: number): string {
+	const minutes = Math.round(ms / MINUTE);
+	return minutes < 1 ? "less than a minute" : minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
+function newsOf(task: ChiefTask): string {
+	const { id, title, latestReport: report, execution, activityLine } = task;
+	const named = `"${title}" (task ${id})`;
+	if (stalled(task))
+		return labelled(
+			[
+				["Stopped without a report", named],
+				["Its thread now", activityLine === undefined ? execution : `${execution}, ${activityLine}`],
+			],
+			"\n",
+		);
+	const heads = { done: "Ready for review", blocked: "Blocked", needs_decision: "Needs a decision", failed: "Failed" };
+	return labelled(
+		[
+			[heads[report?.status ?? "failed"], named],
+			["Outcome", report?.outcome],
+			["Evidence", report?.evidence],
+			["Not verified", report?.notVerified],
+			["Follow-ups", report?.followUps?.join("; ")],
+			["Question", report?.question],
+			["Detail", report?.questionDetail],
+			[
+				"Options",
+				report?.options
+					?.map(({ label, detail, recommended }) =>
+						[label, detail && `(${detail})`, recommended && "[recommended]"].filter(Boolean).join(" "),
+					)
+					.join("; "),
+			],
+			["Recommended", report?.recommendedOption],
+			["Reason", report?.reason],
+			["Holds up", report?.holdsUp],
+		],
+		"\n",
+	);
+}
