@@ -45,6 +45,23 @@ feature keeps the plugin name its data was saved under.
 - **One implementation:** The UI and the tool call the same method, so they cannot drift apart.
 - **Look:** Before you draw or restyle UI in any plugin, read `roam/plugins/gd-ui/docs/look.md`: the
   shared colors, the panel, the neutral main button, and affectUI as the reference for new shapes.
+- **Host controls & design:** Use Pi Roam and Elanor controls (`TitleRow`, `RowList`/`CheckRow`/
+  `PickRow`/`ValueRow`, `SearchField`, `SegmentedControl`, `Field`, `Button`/`IconButton`,
+  `ConfirmPopover`/`ConfirmSheet`, `ErrorLine`/`NotAvailable`/`EmptyState`, Pi's `Menu`/`Popover`
+  wrappers) and semantic host tokens (`--semantic-*` or `--gd-*`) before hand-rolling UI; omit a
+  repeated pane heading when the tab or phone strip already names it. Consult
+  <https://rcarmo.github.io/pi-roam-plugins/design/> when choosing controls or pane UX (its
+  catalogue-website palette and Mosaic icons do not apply to plugin panes, and our Storage rule
+  overrides preferences).
+- **State, drafts & focus:** Keep pane opening side-effect-free. Separate local drafts from saved
+  state, check `useAction` results before clearing drafts or advancing, and render distinct
+  loading, empty, refused, and stale-sample states (preserve `useSessionModels` `failed` and
+  `unavailable` instead of showing endless loading). Confirm destructive actions, return focus to
+  the trigger or next row/heading after removal, give every icon button a translated `aria-label`,
+  and mark read-only pane text `data-selectable`.
+- **Facets & metadata:** Keep web, worker, and server import graphs separate, set a distinct
+  non-`shapes` Material icon in `plugin.json`, and keep plugin `README.md` pure text Markdown (no
+  raw `<svg>`, `data:`, or external image URLs).
 - **Tools:** Declare them with `thingTools` in the plugin's `worker.ts`. Before you write one, read
   "I want an agent tool for my kind" and "I want to test an agent tool" in Pi Roam's recipes: doc
   `pi:recipes`, or `docs/recipes.md` in the installed `@earendil-works/pi-roam` package.
