@@ -6,6 +6,7 @@ import {
 	defineFacet,
 	type EpochMs,
 	forbidden,
+	int,
 	invalid,
 	nul,
 	num,
@@ -32,7 +33,15 @@ import {
 	type SessionObjects,
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { type Account, ArmedResume, armedKey, type Limit, ProviderUsageKind, type Usage } from "./contract.ts";
+import {
+	type Account,
+	ArmedResume,
+	armedKey,
+	type Limit,
+	ProviderCooldown,
+	ProviderUsageKind,
+	type Usage,
+} from "./contract.ts";
 import { stoppedConversations } from "./conversations.ts";
 import { evenUsedOf, HIGH, limitsForModel, remainingOf, staleSampleOf, usedOf } from "./limits.ts";
 import { canScheduleResume, classifyLimitFailure } from "./limits-detect.ts";
@@ -89,6 +98,7 @@ const Stopped = obj({
 	canSchedule: bool(),
 	detail: str(),
 	model: union([ModelChoice, nul()]),
+	isSubagent: bool(),
 	armed: union([ArmedResume, nul()]),
 });
 
@@ -106,6 +116,8 @@ export default defineFacet((_host, self) => {
 			armAutoResume(here, agent),
 			cancelAutoResume(here),
 			resumeNow(here),
+			resumeAll(here),
+			cancelAllAutoResume(here),
 		],
 	});
 });
@@ -185,14 +197,17 @@ function recoveryStatus(here: Here, agent: SessionObjects["agent"]) {
 		name: "recovery-status",
 		description:
 			"Reads auto-resume: `autoResumeDefault` (whether every conversation a usage or rate limit stops is set to " +
-			"resume by itself), `currentConversation` (yours, with `armed` if it is set to resume), `armed` (every " +
-			"conversation set to resume) and `stopped` (each conversation of your session that a limit has stopped now: " +
+			"resume by itself; on by default), `cooldowns` (active shared provider cooldowns), `currentConversation` " +
+			"(yours, with `armed` if it is set to resume), `armed` (every conversation set to resume, with whether it " +
+			"waits more than six hours, is a subagent, how many refused continuations it had and whether it is " +
+			"blocked for a person) and `stopped` (each conversation of your session that a limit has stopped now: " +
 			"the failure's `detail` and `model`, when it resets and whether that is from the failure's words or from " +
 			"the usage reading, `canSchedule` (`arm-auto-resume` takes that reset) and `armed`). Times are " +
 			"milliseconds since 1970.",
 		parameters: obj({}),
 		structuredOutputSchema: obj({
 			autoResumeDefault: bool(),
+			cooldowns: arr(ProviderCooldown),
 			currentConversation: obj({
 				session: SessionId,
 				conversation: ConversationKey,
@@ -208,6 +223,7 @@ function recoveryStatus(here: Here, agent: SessionObjects["agent"]) {
 					const given = await usageThing(here, "read", ctx);
 					const autoResumeDefault = await until(given.autoResumeDefault!, () => true, ctx);
 					const armed = await until(given.armed!, () => true, ctx);
+					const cooldowns = await until(given.cooldowns!, () => true, ctx);
 					const session = sessionOf(here.info.value.workspace);
 					const conversation = conversationKey(api.conversationId);
 					const { accounts } = await read(here, false, ctx);
@@ -221,6 +237,7 @@ function recoveryStatus(here: Here, agent: SessionObjects["agent"]) {
 							provider: model?.provider ?? null,
 							model: model?.model ?? null,
 							accounts,
+							cooldowns,
 						});
 						if (failure === null && matched === null) return [];
 						const kind = failure === null ? "usage_limit" : failure.kind;
@@ -239,6 +256,7 @@ function recoveryStatus(here: Here, agent: SessionObjects["agent"]) {
 					});
 					return {
 						autoResumeDefault,
+						cooldowns: Object.values(cooldowns).filter((each) => each.resetAt > now),
 						currentConversation: {
 							session,
 							conversation,
@@ -256,7 +274,7 @@ function setAutoResumeDefault(here: Here) {
 	return defineTool({
 		name: "set-auto-resume-default",
 		description:
-			"Turns auto-resume on or off for the whole Pi (off at first): when on, a conversation that a usage or rate " +
+			"Turns auto-resume on or off for the whole Pi (on by default): when on, a conversation that a usage or rate " +
 			'limit stops is sent "Continue where you left off." once the limit resets. Also arms the ones stopped ' +
 			"now. Turning it off cancels nothing already set.",
 		parameters: obj({ enabled: bool() }),
@@ -353,6 +371,49 @@ function resumeNow(here: Here) {
 						ctx,
 					);
 					return { resumed: true };
+				}, context),
+			),
+	});
+}
+
+function resumeAll(here: Here) {
+	return defineTool({
+		name: "resume-all",
+		description:
+			"Continues every armed conversation you can reach now (optionally only one `provider`'s), cancelling " +
+			"their auto-resume; with `model`, they go on with that model. Answers how many were resumed and how " +
+			"many were skipped because you may not resume or configure their session.",
+		parameters: obj({ provider: opt(ProviderId), model: opt(ModelChoice) }),
+		structuredOutputSchema: obj({ resumed: int(), skipped: int() }),
+		execute: async ({ provider, model }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const given = await usageThing(here, "edit", ctx);
+					return await given.resumeAll!(
+						{
+							...(provider === undefined ? {} : { provider }),
+							...(model === undefined ? {} : { model }),
+						},
+						ctx,
+					);
+				}, context),
+			),
+	});
+}
+
+function cancelAllAutoResume(here: Here) {
+	return defineTool({
+		name: "cancel-all-auto-resume",
+		description:
+			"Cancels auto-resume for every armed conversation you can reach (optionally only one `provider`'s). " +
+			"Answers how many were cancelled.",
+		parameters: obj({ provider: opt(ProviderId) }),
+		structuredOutputSchema: obj({ cancelled: int() }),
+		execute: async ({ provider }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const given = await usageThing(here, "edit", ctx);
+					return await given.disarmAll!(provider === undefined ? {} : { provider }, ctx);
 				}, context),
 			),
 	});

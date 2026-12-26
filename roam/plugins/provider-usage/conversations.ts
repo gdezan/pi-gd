@@ -9,17 +9,29 @@ export type StoppedConversation = {
 	readonly failedAt: EpochMs;
 	readonly detail: string | undefined;
 	readonly model: ModelChoice | null;
+	readonly isSubagent: boolean;
 };
 
 /** Pi Roam's `AgentKind.conversations` already excludes archived subagents. */
 export async function stoppedConversations(
-	agent: Pick<Reference<typeof AgentKind.contract>, "conversations">,
+	agent: Pick<Reference<typeof AgentKind.contract>, "conversations" | "main">,
 	ctx: Ctx<PiRoamPrincipal>,
 ): Promise<StoppedConversation[]> {
-	const all = await until(agent.conversations!, () => true, ctx);
+	const [all, main] = await Promise.all([
+		until(agent.conversations!, () => true, ctx),
+		agent.main === undefined ? Promise.resolve(null) : until(agent.main, () => true, ctx),
+	]);
 	return all.rows.flatMap(({ conversation, run, lastActivityAt, model }) =>
 		run.kind === "failed" && run.reason === "model_error"
-			? [{ conversation, failedAt: lastActivityAt, detail: run.detail, model: model ?? null }]
+			? [
+					{
+						conversation,
+						failedAt: lastActivityAt,
+						detail: run.detail,
+						model: model ?? null,
+						isSubagent: main !== null && conversation !== main,
+					},
+				]
 			: [],
 	);
 }

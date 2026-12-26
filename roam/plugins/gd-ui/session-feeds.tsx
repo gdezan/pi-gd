@@ -4,10 +4,11 @@ import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environme
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import type { LocationChoiceOrNull } from "@earendil-works/pi-roam/v1/sessions";
 import { Vcs } from "@earendil-works/pi-roam/v1/vcs";
-import { useAction, useHeld, useThings } from "@earendil-works/pi-roam/v1/web";
+import { plugin, useAction, useHeld, usePageSlot, useThings } from "@earendil-works/pi-roam/v1/web";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useEffect, useEffectEvent, useMemo, useSyncExternalStore } from "react";
+import type { PausedSession, UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import { cell, put } from "./cell.ts";
 import { hostName } from "./look.tsx";
 import type { Ask } from "./standing.ts";
@@ -72,6 +73,17 @@ export function useNow(): number {
 
 const REVISION = ["revision"] as const;
 const PAGE = 50;
+
+// Named here, not imported from provider-usage's web code: gd-ui works with provider-usage uninstalled, and the slot
+// then keeps its empty first value.
+const UsageRecoverySlot = plugin("gdezan.provider-usage").pageSlot<UsageRecoverySnapshot>("recovery-state", {
+	initial: { autoResumeDefault: true, armed: {}, cooldowns: {}, bySession: {} },
+});
+
+/** Each session's armed usage-limit wait, as provider-usage publishes it; empty while it isn't installed. */
+export function useLimitWaits(): Readonly<Record<string, PausedSession>> {
+	return usePageSlot(UsageRecoverySlot)[0].bySession;
+}
 
 /** Follows the questions open for this person, for as long as it is drawn. */
 export function AsksFeed() {

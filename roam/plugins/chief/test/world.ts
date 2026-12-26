@@ -47,8 +47,9 @@ export const PLUGINS = [
 type Call = Ctx<PiRoamPrincipal>;
 export type World = Awaited<ReturnType<typeof world>>;
 
-export async function world() {
-	const server = await testServer({ plugins: PLUGINS }, context);
+export async function world(options: { readonly usage?: boolean } = {}) {
+	const extra = options.usage === true ? [beside("provider-usage")] : [];
+	const server = await testServer({ plugins: [...PLUGINS, ...extra] }, context);
 	const owner = await theOwner(server, context);
 	const by = { kind: "person", person: owner.person } as const;
 	const folder = await repository();
@@ -63,7 +64,7 @@ export async function world() {
 	const inPlace = ["subagents", "providers", "tools", "environments"].map(builtInPlugin);
 	const h = await testHarness(
 		server,
-		{ plugins: [PLUGIN, beside("orchestrate"), ...inPlace], settings: "agent thing" },
+		{ plugins: [PLUGIN, beside("orchestrate"), ...inPlace, ...extra], settings: "agent thing" },
 		context,
 	);
 	await asOwner(async (ctx) => {

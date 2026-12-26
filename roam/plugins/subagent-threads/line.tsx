@@ -8,9 +8,11 @@ import {
 	CloseIcon,
 	ExpandMoreIcon,
 	NotAvailable,
+	plugin,
 	useHeld,
 	useMessages,
 	useMessageText,
+	usePageSlot,
 	useRegistry,
 } from "@earendil-works/pi-roam/v1/web";
 import { FileLinks } from "@earendil-works/pi-roam/v1/web/files";
@@ -22,6 +24,7 @@ import {
 	useOpenConversation,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactElement, useEffect, useId, useState } from "react";
+import type { UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import { type Line, SessionLines } from "./contract.ts";
 import { Findings, Verdict } from "./findings.tsx";
 import { useGroup } from "./group.ts";
@@ -29,6 +32,7 @@ import { messages } from "./messages.ts";
 import { typedName, wordsOf } from "./names.ts";
 import { reviewIn } from "./review.ts";
 import styles from "./threads.module.css";
+import { type ArmedWait, armedKeyOf, resetTimeOf } from "./usage.ts";
 
 /** The subagent a call names. A long call keeps only its start as text, where the name comes first. */
 export function nameIn(args: CardArgs): string | undefined {
@@ -37,6 +41,33 @@ export function nameIn(args: CardArgs): string | undefined {
 		return typeof name === "string" ? name : undefined;
 	}
 	return /"(?:name|to)":"([^"\\]*)"/.exec(args.text)?.[1];
+}
+
+// Named here, not imported from provider-usage's web code: this plugin works with provider-usage uninstalled, and the
+// slot then keeps its empty first value.
+const UsageRecoverySlot = plugin("gdezan.provider-usage").pageSlot<UsageRecoverySnapshot>("recovery-state", {
+	initial: { autoResumeDefault: true, armed: {}, cooldowns: {}, bySession: {} },
+});
+
+/** The recovery snapshot as provider-usage publishes it; empty while it isn't installed. */
+export function useUsageRecovery(): UsageRecoverySnapshot {
+	return usePageSlot(UsageRecoverySlot)[0];
+}
+
+export function ClockMark() {
+	return (
+		<svg aria-hidden="true" viewBox="0 0 18 18">
+			<circle cx="9" cy="9" fill="none" r="6.5" stroke="currentColor" strokeWidth="1.5" />
+			<path
+				d="M9 5.4V9l2.2 1.5"
+				fill="none"
+				stroke="currentColor"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				strokeWidth="1.5"
+			/>
+		</svg>
+	);
 }
 
 const READ = ["lines"] as const;
@@ -145,12 +176,15 @@ type View = {
 /** Where a subagent started: what it does until its report is in the transcript, which is where it ended. */
 export function LineView({ session, name, conversation, line, all = [], toolCall, entry }: View) {
 	const { t } = useMessages(messages);
+	const recovery = useUsageRecovery();
 	const open = useOpenConversation();
 	const [shown, show] = useState(false);
 	const body = useId();
+	const armed = conversation === undefined ? undefined : recovery.armed[armedKeyOf(session, conversation)];
+	const waiting = line?.state === "failed" && armed !== undefined && armed.blocked !== true ? armed : undefined;
 	const working = line === undefined || line.state === "working" || line.state === "asks";
 	const begun = entry === undefined && !working && line.reported;
-	const state = begun ? "begun" : (line?.state ?? "working");
+	const state = waiting !== undefined ? "waiting" : begun ? "begun" : (line?.state ?? "working");
 	const { hidden, more } = useGroup(toolCall, begun ? "done" : (line?.state ?? "working"));
 	const notes = line?.notes ?? [];
 	// What happened on the way matters until something newer ended.
@@ -187,7 +221,7 @@ export function LineView({ session, name, conversation, line, all = [], toolCall
 						)}
 					</Model>{" "}
 					<span className={styles.said} data-state={state}>
-						{begun ? t(line.at === 0 ? "begun" : "begunAgain") : <Now line={line} />}
+						{begun ? t(line.at === 0 ? "begun" : "begunAgain") : <Now line={line} waiting={waiting} />}
 					</span>
 					{folds ? (
 						<button
@@ -236,10 +270,14 @@ export function LineView({ session, name, conversation, line, all = [], toolCall
 	);
 }
 
-export function Mark({ state }: { readonly state: Line["state"] | "begun" }) {
+export type MarkState = Line["state"] | "begun" | "waiting";
+
+export function Mark({ state }: { readonly state: MarkState }) {
 	return (
 		<span className={styles.mark} data-state={state}>
-			{state === "done" ? (
+			{state === "waiting" ? (
+				<ClockMark />
+			) : state === "done" ? (
 				<CheckIcon />
 			) : state === "failed" || state === "stopped" ? (
 				<CloseIcon />
@@ -268,10 +306,15 @@ export function Model({ of: line, children }: { readonly of: Line | undefined; r
 	);
 }
 
-export function Now({ line }: { readonly line: Line | undefined }) {
-	const { t } = useMessages(messages);
+export function Now({ line, waiting }: { readonly line: Line | undefined; readonly waiting?: ArmedWait }) {
+	const { t, locale } = useMessages(messages);
 	const text = useMessageText();
 	const cards = useRegistry(ToolCards);
+	if (waiting !== undefined)
+		return t(
+			waiting.longWait === true ? "waitingLong" : "waitingReset",
+			resetTimeOf(waiting.resetAt, locale, waiting.longWait === true),
+		);
 	if (line === undefined) return t("beginning");
 	switch (line.state) {
 		case "asks":

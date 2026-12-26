@@ -10,15 +10,21 @@ import {
 	map,
 	method,
 	obj,
+	PI_WORKSPACE,
 	type PiRoamPrincipal,
+	type Reference,
 	reportError,
 	SessionId,
 	sleep,
 	str,
+	type ThingListRow,
+	ThingsList,
 	until,
+	untilAborted,
 	withCancel,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { effectsOpen } from "@earendil-works/pi-roam/v1/server";
+import { effectsOpen, ThingKinds } from "@earendil-works/pi-roam/v1/server";
 import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
 import { CHECK_NAME, type ChiefBoardData, ChiefKind, ChiefSessionState, type ChiefTask } from "./contract.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
@@ -46,9 +52,13 @@ import {
 } from "./launch.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { pruneBoard } from "./project-board.ts";
+import { pullableIn } from "./queue.ts";
 import { ARCHIVED, snapshotOf, type Thread, threadOf } from "./thread.ts";
+import type { ArmedResume, ProviderCooldown, ProviderUsageKind } from "./usage-contract.ts";
 
 const MINUTE = 60_000;
+/** How long after a usage limit's reset a paused Chief, checkpoint or pull is tried again. */
+const DEFER_MS = 5_000;
 /** How long after something that failed it is tried again. */
 const RETRY_MS = 30_000;
 /** How long a thread may rest without a report. */
@@ -60,6 +70,55 @@ const TOLD = 2;
 
 const NUDGE =
 	"Chief: you stopped without a report on this task. If work is left, go on with it. Otherwise report it to Chief now, as done, blocked, needs_decision or failed.";
+
+type UsageSnapshot = {
+	readonly armed: Readonly<Record<string, ArmedResume>>;
+	readonly cooldowns: Readonly<Record<string, ProviderCooldown>>;
+};
+const EMPTY_USAGE: UsageSnapshot = { armed: {}, cooldowns: {} };
+const USAGE_KIND = "gdezan.provider-usage.usage" as typeof ProviderUsageKind.name;
+type UsageContract = typeof ProviderUsageKind.contract;
+const sameUsage = (a: UsageSnapshot, b: UsageSnapshot) =>
+	JSON.stringify(a.armed) === JSON.stringify(b.armed) && JSON.stringify(a.cooldowns) === JSON.stringify(b.cooldowns);
+
+function readUsage(ref: Reference<UsageContract>): UsageSnapshot | undefined {
+	try {
+		const read = withTicks(ref, "read");
+		if (read === undefined) return undefined;
+		const armed = read.armed?.value;
+		const cooldowns = read.cooldowns?.value;
+		if (armed === undefined && cooldowns === undefined) return undefined;
+		return {
+			armed: (armed ?? {}) as Readonly<Record<string, ArmedResume>>,
+			cooldowns: (cooldowns ?? {}) as Readonly<Record<string, ProviderCooldown>>,
+		};
+	} catch {
+		return undefined;
+	}
+}
+
+/** The provider whose cooldown holds back the next queued task's launch, and when that cooldown resets. */
+export function pullCooling(
+	board: ChiefBoardData,
+	after: string,
+	cooldowns: Readonly<Record<string, ProviderCooldown>>,
+	now: number,
+): { readonly provider: string; readonly resetAt: number } | undefined {
+	const anchor = board.tasks[after];
+	const queue = pullableIn(board);
+	const candidate = queue.find((task) => board.chiefs[task.ownerChief]?.on === true) ?? queue[0] ?? anchor;
+	if (candidate === undefined) return undefined;
+	const chief =
+		board.chiefs[candidate.ownerChief]?.on === true
+			? candidate.ownerChief
+			: (anchor?.ownerChief ?? candidate.ownerChief);
+	const model = candidate.model ?? board.chiefs[chief]?.childLeadModel ?? board.childLeadModel;
+	const provider = model?.provider;
+	if (provider === undefined) return undefined;
+	const cooldown = cooldowns[provider];
+	if (cooldown === undefined || cooldown.resetAt <= now) return undefined;
+	return { provider, resetAt: cooldown.resetAt };
+}
 
 /** Server code of this plugin only: it checks no caller. */
 export const Reconciler = chiefPlugin.local("reconciler", {
@@ -82,12 +141,113 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		const side = boardSide(self, thing);
 		const { board } = side;
 		const open = effectsOpen(self, ChiefKind.name);
+		const kinds = self.registry(ThingKinds);
 		const schedule = new CheckSchedule();
 		let due = Number.POSITIVE_INFINITY;
 		const dueBy = (at: number) => {
 			if (at >= due) return;
 			due = at;
 			schedule.dueAt(at);
+		};
+		let usage: UsageSnapshot = EMPTY_USAGE;
+		let deferredPull: { readonly after: string; readonly provider: string; readonly until: number } | undefined;
+		const publishUsage = (next: UsageSnapshot) => {
+			if (sameUsage(usage, next)) return;
+			usage = next;
+			dueBy(0);
+		};
+		const pausedOf = (session: SessionId): ArmedResume | undefined => {
+			let found: ArmedResume | undefined;
+			for (const entry of Object.values(usage.armed)) {
+				if (entry.session !== session || entry.blocked === true) continue;
+				if (found === undefined || entry.resetAt > found.resetAt) found = entry;
+			}
+			return found;
+		};
+		const watchUsage = async (context: Context) => {
+			await side.host.root(async (root) => {
+				const listed = await root.get(ThingsList, { workspace: PI_WORKSPACE, kind: USAGE_KIND, from: "" });
+				const watchedKinds = await kinds.watch(root);
+				const watchedRows = await listed.list.watch(root);
+				let rows: readonly ThingListRow[] = watchedRows.value.rows;
+				let bound:
+					| { readonly id: string; readonly contract: UsageContract; readonly ref: Reference<UsageContract> }
+					| undefined;
+				let stops: (() => void)[] = [];
+				let generation = 0;
+				const unbind = () => {
+					for (const stop of stops) stop();
+					stops = [];
+					bound?.ref.release();
+					bound = undefined;
+				};
+				const bind = async () => {
+					const contract = watchedKinds.value.get(USAGE_KIND)?.value.contract as UsageContract | undefined;
+					const row = rows.find(({ available, hidden }) => available && !hidden) ?? rows[0];
+					const id = row?.thing;
+					if (bound !== undefined && (bound.id !== id || bound.contract !== contract)) {
+						generation += 1;
+						unbind();
+						publishUsage(EMPTY_USAGE);
+					}
+					if (id === undefined || contract === undefined || bound !== undefined) return;
+					const token = ++generation;
+					try {
+						const ref = await root.get(contract, { workspace: PI_WORKSPACE, thing: id });
+						if (token !== generation) {
+							ref.release();
+							return;
+						}
+						bound = { id, contract, ref };
+						const update = () => {
+							if (bound?.ref !== ref) return;
+							const next = readUsage(ref);
+							if (next !== undefined) publishUsage(next);
+						};
+						update();
+						const read = withTicks(ref, "read");
+						if (read === undefined) return;
+						for (const member of [read.armed, read.cooldowns]) {
+							if (member === undefined) continue;
+							try {
+								const watch = await member.watch(root);
+								if (bound?.ref !== ref) {
+									void watch.stop();
+									return;
+								}
+								watch.start(async (call) => {
+									if (call.kind === "value") update();
+								});
+								stops.push(() => void watch.stop());
+								update();
+							} catch {
+								// Unreadable or not yet live: keep the empty fallback.
+							}
+						}
+					} catch {
+						// Provider usage is absent or not this caller's to read: keep the empty fallback.
+					}
+				};
+				watchedKinds.start(async (call) => {
+					if (call.kind === "value") await bind();
+				});
+				watchedRows.start(async (call) => {
+					if (call.kind === "value") {
+						rows = call.value.rows;
+						await bind();
+					}
+				});
+				try {
+					await bind();
+					await untilAborted(context);
+				} finally {
+					generation += 1;
+					unbind();
+					void watchedKinds.stop();
+					void watchedRows.stop();
+					listed.release();
+				}
+			}, context);
 		};
 
 		const threads = new Map<SessionId, Thread>();
@@ -137,6 +297,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				.then((done) => {
 					running.delete(key);
 					if (done === false) retryAt.set(key, Date.now() + RETRY_MS);
+					else if (typeof done === "number") retryAt.set(key, done);
 					else retryAt.delete(key);
 					dueBy(0);
 				});
@@ -149,7 +310,9 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			const lines = now - linesAt >= LINES_MS;
 			const stepOf = (task: ChiefTask) => {
 				const thread = task.childSession === null ? undefined : threads.get(task.childSession);
-				return thread === undefined ? undefined : nextStep(task, thread, now);
+				if (thread === undefined) return undefined;
+				const waiting = task.childSession !== null && pausedOf(task.childSession) !== undefined;
+				return nextStep(task, thread, now, waiting);
 			};
 			const { tasks, chiefs } = board.value.value;
 			let changes = Object.values(chiefs).some(({ holdUntil }) => holdUntil !== null && holdUntil <= now);
@@ -204,7 +367,20 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			for (const { id, checkAt } of tasks) {
 				if (checkAt == null) continue;
 				if (checkAt > Date.now()) dueBy(checkAt);
-				else run(`check ${id}`, (root) => checkpoint(side, id, checkAt, root), context);
+				else run(`check ${id}`, (root) => checkpoint(side, id, checkAt, root, pausedOf), context);
+			}
+			if (deferredPull !== undefined) {
+				const now = Date.now();
+				const cooldown = usage.cooldowns[deferredPull.provider];
+				if (cooldown !== undefined && cooldown.resetAt > now) {
+					const until = cooldown.resetAt + DEFER_MS;
+					if (until !== deferredPull.until) deferredPull = { ...deferredPull, until };
+				}
+				if (now >= deferredPull.until) {
+					const { after } = deferredPull;
+					deferredPull = undefined;
+					run("pull", (root) => pullReady(side, after, root), context);
+				} else dueBy(deferredPull.until);
 			}
 			for (const task of await settle(context)) {
 				const requestId = `chief-nudge:${latestAttempt(task).id}:${task.updatedAt}`;
@@ -218,12 +394,21 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			for (const [key, { holdUntil }] of Object.entries(now.chiefs)) {
 				const chief = key as SessionId;
 				if (holdUntil !== null) dueBy(holdUntil);
-				if (toTell(now, chief).length > 0) run(`wake ${chief}`, (root) => wake(side, chief, root), context);
+				if (toTell(now, chief).length === 0) continue;
+				const paused = pausedOf(chief);
+				if (paused !== undefined) {
+					dueBy(Math.max(paused.resetAt + DEFER_MS, Date.now() + DEFER_MS));
+					continue;
+				}
+				run(`wake ${chief}`, (root) => wake(side, chief, root, pausedOf), context);
 			}
 		};
 		self.onLive(async (context) => {
 			const watched = await board.value.watch(context);
 			watched.start(async () => dueBy(0));
+			watchUsage(context).catch((error: unknown) => {
+				if (!context.abortSignal?.aborted) reportError("chief: following provider usage", error, context);
+			});
 			dueBy(0);
 			await schedule.run(async (ctx) => {
 				try {
@@ -237,7 +422,16 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 
 		return {
 			pull: async ({ after }, ctx) => {
-				if (open.value) await side.host.root((root) => pullReady(side, after, root), ctx);
+				if (!open.value) return null;
+				const cooling = pullCooling(board.value.value, after, usage.cooldowns, Date.now());
+				if (cooling !== undefined) {
+					const until = cooling.resetAt + DEFER_MS;
+					deferredPull = { after, provider: cooling.provider, until };
+					dueBy(until);
+					return null;
+				}
+				deferredPull = undefined;
+				await side.host.root((root) => pullReady(side, after, root), ctx);
 				return null;
 			},
 			prune: async (_args, ctx) => {
@@ -315,11 +509,13 @@ type Step =
 	| { readonly kind: "nudge" | "tell" };
 
 /** What the board has to do about a thread as it is now; `undefined`: nothing. */
-function nextStep(task: ChiefTask, thread: Thread, now: EpochMs): Step | undefined {
+export function nextStep(task: ChiefTask, thread: Thread, now: EpochMs, isWaitingForReset = false): Step | undefined {
 	if (task.execution !== thread.execution || task.subagentCount !== thread.subagentCount)
 		return { kind: "moved", thread };
 	if (task.activityLine !== thread.line) return { kind: "line", thread };
 	if (task.workState !== "working" || isAtWork(thread) || task.stalledNudges >= TOLD) return undefined;
+	// A limit stopped it and it resumes by itself: waiting is not a stall.
+	if (thread.execution === "failed" && isWaitingForReset) return undefined;
 	const until = Math.max(task.updatedAt, thread.lastActivityAt) + STALL_MS;
 	if (until > now) return { kind: "wait", until };
 	// A reminder can't help one that failed, and one a person stopped or archived is not to start again.
@@ -341,10 +537,17 @@ function toTell({ chiefs, tasks }: ChiefBoardData, chief: SessionId): string[] {
 }
 
 /** Tells a Chief what happened, in one message. Answers `false` while its session is archived. */
-async function wake(side: BoardSide, chief: SessionId, root: Call): Promise<boolean> {
+async function wake(
+	side: BoardSide,
+	chief: SessionId,
+	root: Call,
+	pausedOf: (session: SessionId) => ArmedResume | undefined,
+): Promise<boolean | number> {
 	const { board } = side;
 	const now = board.value.value;
 	const told = new Set(toTell(now, chief));
+	const paused = pausedOf(chief);
+	if (paused !== undefined) return Math.max(paused.resetAt + DEFER_MS, Date.now() + DEFER_MS);
 	const news = [...told].flatMap((id) => {
 		const task = now.tasks[id];
 		const isNews = task?.ownerChief === chief && (isUrgent(task) || task.workState === "ready");
@@ -393,23 +596,50 @@ async function wake(side: BoardSide, chief: SessionId, root: Call): Promise<bool
 }
 
 /** Wakes a task's Chief at the checkpoint it set for `dueAt`, unless the task has ended or the Chief is off by then. */
-async function checkpoint(side: BoardSide, taskId: string, dueAt: EpochMs, root: Call): Promise<void> {
+async function checkpoint(
+	side: BoardSide,
+	taskId: string,
+	dueAt: EpochMs,
+	root: Call,
+	pausedOf: (session: SessionId) => ArmedResume | undefined,
+): Promise<void> {
 	const { board } = side;
 	const awaited = ({ chiefs }: ChiefBoardData, task: ChiefTask) =>
 		isUnderWay(task) && chiefs[task.ownerChief]?.on === true;
+	const defer = (draft: ChiefBoardData, resetAt: number) => {
+		const due = draft.tasks[taskId];
+		if (due === undefined || due.checkAt !== dueAt) return;
+		const until = Math.max(dueAt, resetAt + DEFER_MS);
+		due.checkAt = (until > Date.now() ? until : Date.now() + DEFER_MS) as EpochMs;
+	};
 	const now = board.value.value;
 	const asked = now.tasks[taskId];
 	if (asked === undefined) return;
+	const paused = pausedOf(asked.ownerChief);
+	if (paused !== undefined) {
+		await board.change((draft) => {
+			defer(draft, paused.resetAt);
+			return null;
+		}, root);
+		return;
+	}
 	// Read before the checkpoint is taken, so that a report meanwhile still stands in its place.
 	const isHeard = awaited(now, asked) && (await presenceOf(asked.ownerChief, root)) === "here";
 	const snapshot = isHeard ? await snapshotOf(side, asked, root) : undefined;
+	let deferred = false;
 	const task = await board.change((draft) => {
 		const due = draft.tasks[taskId];
 		if (due?.checkAt !== dueAt) return null;
+		const pause = pausedOf(due.ownerChief);
+		if (pause !== undefined) {
+			deferred = true;
+			defer(draft, pause.resetAt);
+			return null;
+		}
 		due.checkAt = null;
 		return awaited(draft, due) && due.ownerChief === asked.ownerChief ? due : null;
 	}, root);
-	if (task === null || snapshot === undefined) return;
+	if (task === null || snapshot === undefined || deferred) return;
 	const { id, title, ownerChief, checkSetAt = dueAt } = task;
 	const text =
 		`Checkpoint: "${title}" (${id}) is still at work, ${minutesOf(epochNow() - checkSetAt)} after your check-in was set. What it does now:\n` +

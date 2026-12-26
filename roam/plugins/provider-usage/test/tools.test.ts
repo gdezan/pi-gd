@@ -183,12 +183,14 @@ it("sets the default, and refuses what names no stopped conversation of its own"
 	type Status = { autoResumeDefault: boolean; armed: unknown[]; stopped: unknown[] };
 	const ran = await script<{
 		before: Status;
+		off: unknown;
 		on: unknown;
 		turnedOn: Status;
 		cancelled: unknown;
 		refusals: string[];
 	}>(`${USAGE}
 		const before = await usage.recovery_status({});
+		const off = await usage.set_auto_resume_default({ enabled: false });
 		const on = await usage.set_auto_resume_default({ enabled: true });
 		const turnedOn = await usage.recovery_status({});
 		const cancelled = await usage.cancel_auto_resume({});
@@ -202,9 +204,10 @@ it("sets the default, and refuses what names no stopped conversation of its own"
 			),
 			await refusal(usage.resume_now({})),
 		];
-		return { before, on, turnedOn, cancelled, refusals };
+		return { before, off, on, turnedOn, cancelled, refusals };
 	`);
-	assert.deepEqual([ran.before.autoResumeDefault, ran.before.armed, ran.before.stopped], [false, [], []]);
+	assert.deepEqual([ran.before.autoResumeDefault, ran.before.armed, ran.before.stopped], [true, [], []]);
+	assert.deepEqual(ran.off, { autoResumeDefault: false });
 	assert.deepEqual(ran.on, { autoResumeDefault: true });
 	assert.equal(ran.turnedOn.autoResumeDefault, true);
 	assert.deepEqual(ran.cancelled, { cancelled: false });
@@ -237,7 +240,7 @@ it("lets an agent that is only a Viewer read auto-resume, not change it", async 
 			await refusal(usage.resume_now({})),
 		];
 	`);
-	assert.equal(status.autoResumeDefault, false);
+	assert.equal(status.autoResumeDefault, true);
 	assert.equal(refusals.length, 4);
 	for (const refusal of refusals) assert.match(refusal, /may not change auto-resume/);
 });

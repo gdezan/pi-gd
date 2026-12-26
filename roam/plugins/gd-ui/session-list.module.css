@@ -253,6 +253,10 @@
 	white-space: nowrap;
 }
 
+.fact[data-gd-wait] {
+	color: var(--gd-text-quiet);
+}
+
 :is(.fact, .branch) + :is(.fact, .branch)::before {
 	margin-inline: 5px;
 	opacity: 0.45;
@@ -387,6 +391,14 @@
 }
 
 .sign[data-gd-sign="woke"] {
+	color: var(--gd-warm);
+}
+
+.sign[data-gd-sign="waiting"] {
+	color: var(--gd-text-quiet);
+}
+
+.sign[data-gd-sign="long-wait"] {
 	color: var(--gd-warm);
 }
 

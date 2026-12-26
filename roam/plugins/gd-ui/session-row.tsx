@@ -19,14 +19,14 @@ import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-ro
 import { reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComponentProps, createContext, memo, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import type { TreeChild, TreeParent } from "./contract.web.ts";
-import { AlarmIcon, AlarmOffIcon, HelpIcon, SnoozeIcon } from "./icons.tsx";
+import { AlarmIcon, AlarmOffIcon, ClockIcon, HelpIcon, SnoozeIcon } from "./icons.tsx";
 import { snoozing } from "./look.tsx";
 import { Where } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { Tip } from "./rail-controls.tsx";
 import { howOf, type Listed, type Move, type SessionActs } from "./session-acts.ts";
-import { asks, LocationFeed, locations, machines, useNow } from "./session-feeds.tsx";
+import { asks, LocationFeed, locations, machines, useLimitWaits, useNow } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
 import { DAY, type Facts, presets, type Standing, subagentsAtWork, whenOf } from "./standing.ts";
 
@@ -53,6 +53,7 @@ const Corner = createContext<{
 export function StandingSign({ row, standing }: { readonly row: SessionRowOf; readonly standing: Standing }) {
 	const { t } = useMessages(messages);
 	const machine = machines.use().get(locations.use().get(row.workspace)?.machine ?? "");
+	const limitWait = useLimitWaits()[row.workspace];
 	const sign = (label: string, name: string, children: ReactNode) => (
 		<span aria-label={label} className={styles.sign} data-gd-sign={name} role="img" title={label}>
 			{children}
@@ -67,6 +68,10 @@ export function StandingSign({ row, standing }: { readonly row: SessionRowOf; re
 		}
 		case "woke":
 			return sign(t("woke"), standing, <AlarmIcon />);
+		case "waiting": {
+			const long = limitWait?.longWait === true;
+			return sign(long ? t("longWait") : t("waitingReset"), long ? "long-wait" : "waiting", <ClockIcon />);
+		}
 		case "working":
 			return machine?.off === true
 				? sign(t("paused", machine.name), "off", <CloudOffIcon />)
@@ -140,6 +145,7 @@ export const SessionItem = memo(function SessionItem({
 	const { id, row, standing } = session;
 	const ask = asks.use().get(id);
 	const { edit, snoozes } = snoozing.use();
+	const limitWait = useLimitWaits()[id];
 	const now = useNow();
 	const until = standing === "snoozed" ? snoozes[id]?.until : undefined;
 	const when = until === undefined ? undefined : whenOf(until, now, locale);
@@ -155,7 +161,12 @@ export const SessionItem = memo(function SessionItem({
 	const blocked = parent?.blockArchive;
 	const reason = row.presence.kind === "present" ? reasonOf(row.presence) : undefined;
 	const helpers = subagentsAtWork(session.facts);
-	const call = standing === "asks" ? ask?.text : standing === "failed" ? reason : undefined;
+	const resumes =
+		standing === "waiting" && limitWait !== undefined
+			? t(limitWait.longWait ? "longWaitResumesAt" : "resumesAt", whenOf(limitWait.resetAt, now, locale))
+			: undefined;
+	const call = standing === "asks" ? ask?.text : standing === "failed" ? reason : resumes;
+	const waitingWarm = standing === "waiting" && limitWait?.longWait === true;
 	const narrow = useNarrowViewport();
 	const [picksSnooze, setPicksSnooze] = useState(false);
 	const snooze = () => {
@@ -223,7 +234,13 @@ export const SessionItem = memo(function SessionItem({
 						</span>
 					)}
 					{call === undefined || child?.detail !== undefined ? null : (
-						<span className={`${styles.fact} ${styles.cut}`} data-gd-call="" title={call}>
+						<span
+							className={`${styles.fact} ${styles.cut}`}
+							data-gd-call=""
+							data-gd-wait={standing === "waiting" && !waitingWarm ? "" : undefined}
+							data-warm={waitingWarm ? "" : undefined}
+							title={call}
+						>
 							{call}
 						</span>
 					)}

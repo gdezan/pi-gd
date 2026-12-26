@@ -19,6 +19,7 @@
 		"./orchestrate/contract.web": "./plugins/orchestrate/contract.web.ts",
 		"./persistent/contract": "./plugins/persistent/contract.ts",
 		"./provider-usage/contract": "./plugins/provider-usage/contract.ts",
+		"./provider-usage/contract.web": "./plugins/provider-usage/contract.web.ts",
 		"./questions/contract": "./plugins/questions/contract.ts",
 		"./questions/contract.web": "./plugins/questions/contract.web.ts",
 		"./subagent-threads/contract": "./plugins/subagent-threads/contract.ts",

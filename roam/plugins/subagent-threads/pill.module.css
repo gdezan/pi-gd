@@ -64,6 +64,11 @@
 	flex: none;
 }
 
+.says > svg {
+	inline-size: 14px;
+	block-size: 14px;
+}
+
 .open > :first-child {
 	inline-size: 14px;
 }
@@ -95,6 +100,15 @@
 .call[data-state="failed"],
 .now[data-state="failed"] {
 	color: var(--semantic-color-text-negative);
+}
+
+.call[data-state="waiting"],
+.now[data-state="waiting"] {
+	color: var(--quiet);
+}
+
+.dots > [data-state="waiting"] {
+	background: var(--quiet);
 }
 
 .dots {

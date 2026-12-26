@@ -1,20 +1,33 @@
 // A shelf on the message box while a limit has stopped its conversation: when it resets, resume or auto-resume, and,
 // unfolded, the provider's limits and other models to go on with. Pi Roam has no slot there, so a composer part, which
 // knows its conversation, draws it into the dock that holds the composer (`data-main-foot`). It also calms the
-// transcript's notices of that limit, which Pi Roam has no slot for either.
-import { Switch } from "@earendil-works/elanor-react";
+// transcript's notices of that limit, which Pi Roam has no slot for either: a page hold watches every transcript.
+import { Checkbox, Switch } from "@earendil-works/elanor-react";
 import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { ProviderId, ProviderRows } from "@earendil-works/pi-roam/v1/providers";
 import { ConversationChoice, type ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
-import { createPortal, ErrorLine, ExpandMoreIcon, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	CheckIcon,
+	createPortal,
+	ErrorLine,
+	ExpandMoreIcon,
+	useHeld,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { type Account, armedKey, type Usage } from "./contract.ts";
+import { type Account, type ArmedResume, armedKey, type ProviderCooldown, type Usage } from "./contract.ts";
 import { limitsForModel, remainingOf } from "./limits.ts";
-import { canScheduleResume, classifyLimitFailure, type LimitFailure, mayBeLimit } from "./limits-detect.ts";
+import {
+	canScheduleResume,
+	classifyLimitFailure,
+	type LimitFailure,
+	mayBeLimit,
+	normalizeLimitDetail,
+} from "./limits-detect.ts";
 import { messages } from "./messages.ts";
 import styles from "./recovery-dock.module.css";
 import { LimitRow, StaleSample } from "./usage-card.tsx";
@@ -33,50 +46,42 @@ export function RecoveryDock({ where: { session, conversation } }: ComposerButto
 type Where = { readonly session: SessionId; readonly conversation: ConversationKey };
 
 function Recovery({ session, conversation }: Where) {
-	// A failure's words alone don't always say it was a limit; the provider's figures did.
-	const [known, setKnown] = useState<string>();
-	const probe = useCalmLimitNotices(conversation, known);
-	return (
-		<>
-			<span hidden ref={probe} />
-			<InConversation conversation={conversation} onLimit={setKnown} session={session} />
-		</>
-	);
+	return <InConversation conversation={conversation} session={session} />;
 }
 
-type OnLimit = { readonly onLimit: (detail: string) => void };
-
-function InConversation({ session, conversation, onLimit }: Where & OnLimit) {
+function InConversation({ session, conversation }: Where) {
 	const agent = useSessionAgent(session, CONVERSATIONS);
 	if (agent.kind !== "ready") return null;
 	const row = agent.held.data.conversations.rows.find((each) => each.conversation === conversation);
 	if (row?.run.kind !== "failed" || row.run.reason !== "model_error") return null;
-	return <Stopped conversation={conversation} detail={row.run.detail} onLimit={onLimit} row={row} session={session} />;
+	return <Stopped conversation={conversation} detail={row.run.detail} row={row} session={session} />;
 }
 
-type StoppedProps = Where &
-	OnLimit & {
-		readonly row: ConversationInfo;
-		readonly detail: string | undefined;
-	};
+type StoppedProps = Where & {
+	readonly row: ConversationInfo;
+	readonly detail: string | undefined;
+};
 
 /** A conversation whose last run failed at its model: mounted until it runs again. */
-function Stopped({ row, detail, session, conversation, onLimit }: StoppedProps) {
+function Stopped({ row, detail, session, conversation }: StoppedProps) {
 	const recovery = useUsageRecovery();
 	const chosen = useHeld(ConversationChoice, { session, conversation }, MODEL);
 	const model = (chosen.kind === "ready" ? chosen.held.data.model : row.model) ?? null;
-	const failed = {
-		detail,
-		failedAt: row.lastActivityAt,
-		provider: model?.provider ?? null,
-		model: model?.model ?? null,
-	};
-	const entry = recovery.armed?.[armedKey(session, conversation)];
+	const provider = model?.provider ?? null;
+	const modelId = model?.model ?? null;
+	const entry = recovery.armed[armedKey(session, conversation)];
 	// What was set for an earlier failure says nothing about this one.
 	const armed = entry?.failedAt === row.lastActivityAt ? entry : undefined;
 	const [switching, setSwitching] = useState<Switching>();
 	// The model chosen here may not be one the failure's words still name as limited.
-	const classified = classifyLimitFailure({ ...failed, accounts: recovery.usage?.accounts ?? [] });
+	const classified = classifyLimitFailure({
+		detail,
+		failedAt: row.lastActivityAt,
+		provider,
+		model: modelId,
+		accounts: recovery.usage?.accounts ?? [],
+		cooldowns: recovery.cooldowns,
+	});
 	const armedFallback: LimitFailure | null =
 		armed === undefined
 			? null
@@ -88,12 +93,18 @@ function Stopped({ row, detail, session, conversation, onLimit }: StoppedProps) 
 					detail: detail?.trim() ?? "",
 				};
 	const failure = switching?.failure ?? classified ?? armedFallback;
-	const limit = failure?.detail;
-	useEffect(() => {
-		if (limit !== undefined) onLimit(limit);
-	}, [limit, onLimit]);
+	const limitDetail = failure?.detail;
+	useLayoutEffect(() => {
+		if (limitDetail === undefined) return;
+		noteLimit(conversation, { detail: limitDetail, provider, model: modelId });
+	}, [conversation, limitDetail, provider, modelId]);
 	const shown = failure !== null && !recovery.loading;
 	const { probe, place } = useShelfPlace(shown);
+	const shelfVisible = place !== undefined && failure !== null;
+	useLayoutEffect(() => {
+		if (!shelfVisible) return;
+		return keepShelfShown(conversation);
+	}, [conversation, shelfVisible]);
 	// The reading may be from before the limit was hit, and then doesn't show that this failure is one.
 	const stale = recovery.usage !== undefined && mayBeLimit(detail);
 	const { refresh } = recovery;
@@ -103,6 +114,12 @@ function Stopped({ row, detail, session, conversation, onLimit }: StoppedProps) 
 		refreshedFor.current = row.lastActivityAt;
 		refresh();
 	}, [stale, row.lastActivityAt, refresh]);
+	const activeProvider = provider ?? armed?.provider ?? null;
+	const pausedOnProvider =
+		activeProvider === null ? [] : Object.values(recovery.armed).filter((each) => each.provider === activeProvider);
+	const currentPaused = pausedOnProvider.some(
+		(each) => each.session === session && each.conversation === conversation,
+	);
 
 	return (
 		<>
@@ -114,11 +131,13 @@ function Stopped({ row, detail, session, conversation, onLimit }: StoppedProps) 
 							armed={armed !== undefined}
 							armedResetAt={armed?.resetAt}
 							autoResume={recovery.autoResumeDefault === true}
+							blocked={armed?.blocked === true}
 							canEdit={recovery.canEdit}
 							detail={detail}
 							error={recovery.error}
 							failedAt={row.lastActivityAt}
 							failure={failure}
+							longWait={armed?.longWait === true}
 							model={model}
 							onArm={(resetAt) =>
 								recovery.arm({
@@ -136,11 +155,17 @@ function Stopped({ row, detail, session, conversation, onLimit }: StoppedProps) 
 								setSwitching(undefined);
 								recovery.resumeNow({ session, conversation });
 							}}
-							onSwitch={(to) => {
+							onSwitch={(to, all) => {
 								if (failure !== null) setSwitching({ to, failure });
-								recovery.resumeNow({ session, conversation, model: to });
+								if (all && activeProvider !== null) {
+									recovery.resumeAll({ provider: activeProvider, model: to });
+									if (!currentPaused) recovery.resumeNow({ session, conversation, model: to });
+								} else {
+									recovery.resumeNow({ session, conversation, model: to });
+								}
 							}}
 							onAutoResume={recovery.setAutoResumeDefault}
+							pausedOnProvider={pausedOnProvider.length}
 							resuming={recovery.resuming}
 							saving={recovery.pending}
 							session={session}
@@ -158,51 +183,229 @@ type Switching = { readonly to: ModelChoice; readonly failure: LimitFailure };
 const NEGATIVE = '[data-notice="negative"]';
 const CALM = "data-provider-usage-limit-notice";
 const REPEATED = "data-provider-usage-limit-dup";
+const HIDDEN = "data-provider-usage-limit-hidden";
+const LABEL = "data-provider-usage-limit-label";
+const OPEN = "data-provider-usage-limit-open";
+const FAILED_ROW = /^(?:fail|rf):/;
+const RUN_END = /^(?:edge|gap:|e:|a:|m:|stop:|cmp:|q:)/;
 
-/** Whether the notice of a failed answer or run is of a limit: its last part is the failure's words. */
-function ofLimit(notice: Element, known: string | undefined): boolean {
-	const detail = notice.lastElementChild?.textContent?.trim();
-	if (detail === undefined) return false;
-	if (detail === known) return true;
-	return classifyLimitFailure({ detail, failedAt: 0 as EpochMs, provider: null, accounts: [] }) !== null;
+type LimitNote = {
+	readonly detail: string;
+	readonly provider: ProviderId | null;
+	readonly model: string | null;
+};
+
+const limitNotes = new Map<string, LimitNote>();
+const shelvesShown = new Map<string, number>();
+let markAgain: (() => void) | undefined;
+
+function remeasure(): void {
+	markAgain?.();
 }
 
-/**
- * Marks the limit notices of the conversation's transcript: of those in a row, one per try, the last is drawn calm and
- * the others not at all. Returns the ref of an element in the same pane.
- */
-function useCalmLimitNotices(conversation: ConversationKey, known: string | undefined) {
-	const probe = useRef<HTMLSpanElement>(null);
-	useLayoutEffect(() => {
-		const pane = probe.current?.closest("[data-pane-body]") ?? document.body;
-		const rows = `[data-transcript="${CSS.escape(conversation)}"] [data-row-key]`;
-		const mark = () => {
-			let last: Element | undefined;
-			for (const row of pane.querySelectorAll(rows)) {
-				const notice = row.querySelector(NEGATIVE);
-				if (notice === null || !ofLimit(notice, known)) {
-					last = undefined;
-					continue;
-				}
-				last?.toggleAttribute(CALM, false);
-				last?.toggleAttribute(REPEATED, true);
-				notice.toggleAttribute(CALM, true);
-				notice.toggleAttribute(REPEATED, false);
-				last = notice;
+function noteLimit(conversation: string, next: LimitNote): void {
+	const before = limitNotes.get(conversation);
+	if (
+		before !== undefined &&
+		before.detail === next.detail &&
+		before.provider === next.provider &&
+		before.model === next.model
+	)
+		return;
+	limitNotes.set(conversation, next);
+	remeasure();
+}
+
+function keepShelfShown(conversation: string): () => void {
+	const count = shelvesShown.get(conversation) ?? 0;
+	shelvesShown.set(conversation, count + 1);
+	if (count === 0) remeasure();
+	let kept = true;
+	return () => {
+		if (!kept) return;
+		kept = false;
+		const left = (shelvesShown.get(conversation) ?? 1) - 1;
+		if (left <= 0) {
+			shelvesShown.delete(conversation);
+			remeasure();
+		} else shelvesShown.set(conversation, left);
+	};
+}
+
+/** Whether the notice of a failed answer or run is of a limit: its last child holds the failure's words. */
+function detailOf(notice: Element): string | undefined {
+	const last = notice.lastElementChild;
+	if (last === null || last.tagName === "SPAN") return undefined;
+	const inner = last.firstElementChild;
+	if (inner === null || inner.tagName === "BUTTON") return undefined;
+	return inner.textContent?.trim() || undefined;
+}
+
+type LimitLookup = {
+	readonly known: string | undefined;
+	readonly accounts: readonly Account[];
+	readonly cooldowns: Readonly<Record<string, ProviderCooldown>>;
+	readonly provider: ProviderId | null;
+	readonly model: string | null;
+};
+
+/** Whether a failure notice is of a limit: its words say so, or they match what the shelf already knew. */
+function ofLimit(notice: Element, lookup: LimitLookup): boolean {
+	const detail = detailOf(notice);
+	if (detail === undefined || !mayBeLimit(detail)) return false;
+	if (lookup.known !== undefined && normalizeLimitDetail(detail) === lookup.known) return true;
+	return (
+		classifyLimitFailure({
+			detail,
+			failedAt: 0 as EpochMs,
+			provider: lookup.provider,
+			model: lookup.model,
+			accounts: lookup.accounts,
+			cooldowns: lookup.cooldowns,
+		}) !== null
+	);
+}
+
+type CalmContext = {
+	readonly accounts: readonly Account[];
+	readonly armed: Readonly<Record<string, ArmedResume>>;
+	readonly cooldowns: Readonly<Record<string, ProviderCooldown>>;
+	readonly label: string;
+};
+
+type ClusterNote = { readonly notice: Element; readonly confirmed: boolean };
+
+/** Marks every transcript's limit clusters: one calm notice after a resume, or none while its shelf is open. */
+function markTranscript(section: Element, context: CalmContext): void {
+	const conversation = section.getAttribute("data-transcript") ?? "";
+	const known = limitNotes.get(conversation);
+	const armedEntry = Object.values(context.armed)
+		.filter((entry) => entry.conversation === conversation)
+		.sort((a, b) => Number(a.isSubagent === true) - Number(b.isSubagent === true) || a.resetAt - b.resetAt)[0];
+	const lookup: LimitLookup = {
+		known: known !== undefined && known.detail !== "" ? normalizeLimitDetail(known.detail) : undefined,
+		accounts: context.accounts,
+		cooldowns: context.cooldowns,
+		provider: known?.provider ?? armedEntry?.provider ?? null,
+		model: known?.model ?? armedEntry?.model ?? null,
+	};
+	const rows = [...section.querySelectorAll("[data-row-key]")];
+	const clusters: ClusterNote[][] = [];
+	let run: ClusterNote[] = [];
+	const flush = () => {
+		if (run.length === 0) return;
+		clusters.push(run);
+		run = [];
+	};
+	for (const row of rows) {
+		const key = row.getAttribute("data-row-key") ?? "";
+		if (FAILED_ROW.test(key)) {
+			const notice = row.querySelector(NEGATIVE);
+			const detail = notice === null ? undefined : detailOf(notice);
+			if (notice !== null && detail !== undefined && mayBeLimit(detail)) {
+				run.push({ notice, confirmed: ofLimit(notice, lookup) });
+			} else {
+				flush();
 			}
+			continue;
+		}
+		if (RUN_END.test(key) || row.querySelector('[data-transcript-answer="final"]') !== null) flush();
+	}
+	flush();
+	const limitClusters = clusters.filter((cluster) => cluster.some((entry) => entry.confirmed));
+	const active = shelvesShown.has(conversation) ? limitClusters.at(-1) : undefined;
+	const marks = new Map<Element, { readonly calm: boolean; readonly duplicate: boolean; readonly hidden: boolean }>();
+	for (const cluster of clusters) {
+		const limit = cluster.some((entry) => entry.confirmed);
+		cluster.forEach((entry, index) => {
+			const last = index === cluster.length - 1;
+			marks.set(entry.notice, {
+				calm: limit && last,
+				duplicate: limit && !last,
+				hidden: active === cluster,
+			});
+		});
+	}
+	for (const notice of section.querySelectorAll(`[${CALM}], [${REPEATED}], [${HIDDEN}]`)) {
+		if (marks.has(notice)) continue;
+		notice.removeAttribute(CALM);
+		notice.removeAttribute(REPEATED);
+		notice.removeAttribute(HIDDEN);
+		notice.removeAttribute(LABEL);
+		notice.removeAttribute(OPEN);
+	}
+	for (const [notice, mark] of marks) {
+		notice.toggleAttribute(CALM, mark.calm);
+		notice.toggleAttribute(REPEATED, mark.duplicate);
+		notice.toggleAttribute(HIDDEN, mark.hidden);
+		if (mark.calm) notice.setAttribute(LABEL, context.label);
+		else notice.removeAttribute(LABEL);
+		if (!mark.calm) notice.removeAttribute(OPEN);
+	}
+}
+
+function elementOf(node: Node | null): Element | null {
+	if (node === null) return null;
+	return node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+}
+
+function touchesTranscript(record: MutationRecord): boolean {
+	if (record.type === "characterData") return elementOf(record.target)?.closest("[data-transcript]") !== null;
+	const target = elementOf(record.target);
+	if (target?.closest("[data-transcript]") !== null) return true;
+	if (record.type === "attributes") return target?.matches("[data-transcript]") === true;
+	for (const node of [...record.addedNodes, ...record.removedNodes]) {
+		const element = elementOf(node);
+		if (element === null) continue;
+		if (element.matches("[data-transcript]") || element.querySelector("[data-transcript]") !== null) return true;
+	}
+	return false;
+}
+
+/** A page hold that calms limit notices in every transcript, also for read-only viewers and reopened conversations. */
+export function TranscriptCalmer() {
+	const recovery = useUsageRecovery();
+	const { t } = useMessages(messages);
+	const label = t("pausedAtLimit");
+	const accounts = recovery.usage?.accounts;
+	const { armed, cooldowns } = recovery;
+	useLayoutEffect(() => {
+		const context: CalmContext = { accounts: accounts ?? [], armed, cooldowns, label };
+		const mark = () => {
+			for (const section of document.querySelectorAll("[data-transcript]")) markTranscript(section, context);
 		};
+		const root = document.body ?? document.documentElement;
+		const click = (event: MouseEvent) => {
+			const notice = event.target instanceof Element ? event.target.closest(`[${CALM}]`) : null;
+			if (notice !== null) notice.toggleAttribute(OPEN);
+		};
+		markAgain = mark;
 		mark();
-		const watch = new MutationObserver(mark);
-		watch.observe(pane, { childList: true, subtree: true });
+		const watch = new MutationObserver((records) => {
+			if (records.some(touchesTranscript)) mark();
+		});
+		watch.observe(root, {
+			childList: true,
+			subtree: true,
+			characterData: true,
+			attributes: true,
+			attributeFilter: ["data-notice", "data-semantic", "data-open"],
+		});
+		root.addEventListener("click", click);
 		return () => {
 			watch.disconnect();
-			for (const notice of pane.querySelectorAll(`[${CALM}], [${REPEATED}]`)) {
+			root.removeEventListener("click", click);
+			if (markAgain === mark) markAgain = undefined;
+			for (const notice of root.querySelectorAll(`[${CALM}], [${REPEATED}], [${HIDDEN}]`)) {
 				notice.removeAttribute(CALM);
 				notice.removeAttribute(REPEATED);
+				notice.removeAttribute(HIDDEN);
+				notice.removeAttribute(LABEL);
+				notice.removeAttribute(OPEN);
 			}
 		};
-	}, [conversation, known]);
-	return probe;
+	}, [accounts, armed, cooldowns, label]);
+	return null;
 }
 
 /** A place directly on the message box, under what else stands over it. */
@@ -243,6 +446,9 @@ type ShelfProps = {
 	readonly armed: boolean;
 	readonly armedResetAt: LimitFailure["resetAt"] | undefined;
 	readonly autoResume: boolean;
+	readonly blocked: boolean;
+	readonly longWait: boolean;
+	readonly pausedOnProvider: number;
 	readonly canEdit: boolean;
 	readonly saving: boolean;
 	readonly resuming: boolean;
@@ -253,11 +459,11 @@ type ShelfProps = {
 	readonly onResume: () => void;
 	readonly onOpen: () => void;
 	readonly onAutoResume: (enabled: boolean) => void;
-	readonly onSwitch: (to: ModelChoice) => void;
+	readonly onSwitch: (to: ModelChoice, all: boolean) => void;
 };
 
 function Shelf(props: ShelfProps) {
-	const { failure, armed, saving, canEdit, usage, model } = props;
+	const { failure, armed, saving, canEdit, usage, model, blocked } = props;
 	const { t } = useMessages(messages);
 	const [open, setOpen] = useState(false);
 	const [raw, setRaw] = useState(false);
@@ -265,10 +471,17 @@ function Shelf(props: ShelfProps) {
 	const [instant, setInstant] = useState(false);
 	const { inner, height } = useHeight();
 	const autoId = useId();
+	const longWait = armed && !blocked && props.longWait;
 	const resetAt = props.armedResetAt ?? failure.resetAt;
 	const now = useSecondsUntil(resetAt);
 	const phrase = useResetPhrase(resetAt, now, armed);
-	const title = armed ? t("resuming") : failure.kind === "rate_limit" ? t("rateLimited") : t("usageLimit");
+	const title = armed
+		? blocked
+			? t("autoResumeBlocked")
+			: t("resuming")
+		: failure.kind === "rate_limit"
+			? t("rateLimited")
+			: t("usageLimit");
 	const schedulable =
 		canEdit &&
 		canScheduleResume(failure.resetAt, props.failedAt) &&
@@ -276,7 +489,9 @@ function Shelf(props: ShelfProps) {
 		failure.resetAt > now;
 	const primary =
 		armed && canEdit
-			? { label: t("cancel"), press: props.onDisarm }
+			? blocked
+				? { label: t("retryNow"), press: props.onResume }
+				: { label: t("cancel"), press: props.onDisarm }
 			: schedulable
 				? { label: t("resumeAtReset"), press: () => props.onArm(failure.resetAt!) }
 				: { label: failure.resetAt === null ? t("retryNow") : t("resumeNow"), press: props.onResume };
@@ -287,7 +502,9 @@ function Shelf(props: ShelfProps) {
 			aria-label={t("recovery")}
 			className={styles.shelf}
 			data-armed={armed}
+			data-blocked={blocked ? "" : undefined}
 			data-instant={instant ? "" : undefined}
+			data-long-wait={longWait ? "" : undefined}
 			data-provider-usage-recovery=""
 		>
 			<div className={styles.row} data-provider-usage-recovery-row="">
@@ -309,6 +526,16 @@ function Shelf(props: ShelfProps) {
 							·
 						</span>
 						<span className={styles.time}>{phrase}</span>
+						{longWait ? (
+							<>
+								<span aria-hidden="true" className={styles.sep}>
+									·
+								</span>
+								<span className={styles.hint} data-provider-usage-recovery-hint="">
+									{t("longWaitHint")}
+								</span>
+							</>
+						) : null}
 					</span>
 					<span className={styles.chevron}>
 						<ExpandMoreIcon />
@@ -343,6 +570,7 @@ function Shelf(props: ShelfProps) {
 							busy={busy}
 							current={model}
 							onSwitch={canEdit ? props.onSwitch : undefined}
+							pausedOnProvider={props.pausedOnProvider}
 							session={props.session}
 							switching={props.switching}
 							usage={usage}
@@ -373,15 +601,27 @@ function Shelf(props: ShelfProps) {
 								>
 									{t("rawError")}
 								</button>
-								<button
-									className={styles.quiet}
-									data-provider-usage-recovery-now=""
-									disabled={busy || !canEdit}
-									onClick={props.onResume}
-									type="button"
-								>
-									{t("resumeNow")}
-								</button>
+								{armed && blocked ? (
+									<button
+										className={styles.quiet}
+										data-provider-usage-recovery-cancel=""
+										disabled={busy || !canEdit}
+										onClick={props.onDisarm}
+										type="button"
+									>
+										{t("cancel")}
+									</button>
+								) : (
+									<button
+										className={styles.quiet}
+										data-provider-usage-recovery-now=""
+										disabled={busy || !canEdit}
+										onClick={props.onResume}
+										type="button"
+									>
+										{t("resumeNow")}
+									</button>
+								)}
 							</span>
 						</div>
 						{raw ? <pre className={styles.raw}>{props.detail}</pre> : null}
@@ -505,17 +745,22 @@ function Models({
 	busy,
 	switching,
 	onSwitch,
+	pausedOnProvider,
 }: {
 	readonly session: SessionId;
 	readonly current: ModelChoice | null;
 	readonly usage: Usage | undefined;
 	readonly busy: boolean;
 	readonly switching: ModelChoice | undefined;
-	readonly onSwitch: ((to: ModelChoice) => void) | undefined;
+	readonly onSwitch: ((to: ModelChoice, all: boolean) => void) | undefined;
+	readonly pausedOnProvider: number;
 }) {
 	const { t } = useMessages(messages);
+	const [switchAll, setSwitchAll] = useState(false);
+	const switchAllId = useId();
 	const offered = useSessionModels(session, "own");
 	const options = offered.kind === "ready" ? otherModels(offered.rows, current, usage?.accounts ?? []) : undefined;
+	const multiple = pausedOnProvider > 1;
 	const note =
 		offered.kind === "loading"
 			? t("loadingModels")
@@ -529,6 +774,24 @@ function Models({
 			<div className={styles.head}>
 				<span>{t("continueOn")}</span>
 			</div>
+			{multiple ? (
+				<label className={styles.switchAll} htmlFor={switchAllId}>
+					<Checkbox.Root
+						aria-label={t("switchAllPaused", pausedOnProvider)}
+						checked={switchAll}
+						className={styles.check}
+						data-provider-usage-recovery-switch-all=""
+						disabled={busy || onSwitch === undefined}
+						id={switchAllId}
+						onCheckedChange={setSwitchAll}
+					>
+						<Checkbox.Indicator keepMounted>
+							<CheckIcon />
+						</Checkbox.Indicator>
+					</Checkbox.Root>
+					<span>{t("switchAllPaused", pausedOnProvider)}</span>
+				</label>
+			) : null}
 			{note === undefined ? null : <p className={styles.note}>{note}</p>}
 			<ErrorLine text={offered.kind === "failed" ? offered.error : undefined} />
 			<div className={styles.models} data-provider-usage-recovery-models="">
@@ -538,7 +801,9 @@ function Models({
 						data-provider-usage-recovery-model={model}
 						disabled={busy || onSwitch === undefined}
 						key={`${provider}\n${model}`}
-						onClick={() => onSwitch?.({ provider, model, thinking: current?.thinking ?? "medium" })}
+						onClick={() =>
+							onSwitch?.({ provider, model, thinking: current?.thinking ?? "medium" }, multiple && switchAll)
+						}
 						type="button"
 					>
 						<span className={styles.modelName}>{name}</span>

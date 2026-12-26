@@ -3,12 +3,33 @@
 // the words of Pi's providers, which hand on a failure as text alone.
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
-import type { Account } from "./contract.ts";
+import type { Account, ProviderCooldown } from "./contract.ts";
 import { limitsForModel } from "./limits.ts";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
 
-export const AUTO_RESUME_PROMPT = "Continue where you left off.";
+/** Waits longer than this (e.g. multi-day weekly limits) are still armed, and gently flagged. */
+export const LONG_WAIT_MS = 6 * 60 * 60 * 1000;
+
+/** T3 Code's refused-continuation backoff steps (2m, 5m, 15m) before escalating to the person. */
+export const REFUSED_BACKOFF_MS = [2 * 60_000, 5 * 60_000, 15 * 60_000] as const;
+
+export const AUTO_RESUME_PROMPT =
+	"Your previous turn paused because the model provider hit a usage limit. The limit has now reset. Continue where you left off.";
+
+/** Strips per-request IDs and timestamps so retries of the same limit error compare equal. */
+export function normalizeLimitDetail(detail: string): string {
+	return detail
+		.trim()
+		.replace(/"request_id"\s*:\s*"[^"]*"/gi, '"request_id":""')
+		.replace(/\breq_[a-z0-9_-]+/gi, "req_")
+		.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "<uuid>")
+		.replace(/\s+/g, " ");
+}
+
+export function isLongWait(resetAt: EpochMs, failedAt: EpochMs): boolean {
+	return resetAt - failedAt > LONG_WAIT_MS;
+}
 
 export type LimitFailure = {
 	readonly kind: "usage_limit" | "rate_limit";
@@ -46,22 +67,35 @@ export function classifyLimitFailure(input: {
 	/** The model that failed: only the limits that apply to it count. */
 	readonly model?: string | null;
 	readonly accounts: readonly Account[];
+	/** Shared active provider cooldowns from earlier confirmed limits. */
+	readonly cooldowns?: Readonly<Record<string, ProviderCooldown>>;
 }): LimitFailure | null {
-	const { failedAt, provider, model, accounts } = input;
+	const { failedAt, provider, model, accounts, cooldowns } = input;
 	const detail = input.detail?.trim();
 	if (!detail || !mayBeLimit(detail)) return null;
 	const usage = USAGE.test(detail);
 	// JSON quoted inside a JSON message keeps its backslashes.
 	const stated = statedReset(detail.replaceAll('\\"', '"'), failedAt);
-	const spent = accounts
-		.filter((account) => account.provider === provider)
-		.flatMap((account) => limitsForModel(account, model))
-		.filter((limit) => limit.usedPercent >= SPENT);
-	if (!usage && stated === null && spent.length === 0) return null;
-	const kind = usage || spent.length > 0 ? "usage_limit" : "rate_limit";
+	const providerAccounts = accounts.filter((account) => account.provider === provider);
+	const modelLimits = providerAccounts.flatMap((account) => limitsForModel(account, model));
+	const spent = modelLimits.filter((limit) => limit.usedPercent >= SPENT);
+	const cooldown = provider !== null ? cooldowns?.[provider] : undefined;
+	const supersededByUsage =
+		cooldown?.source === "usage" &&
+		modelLimits.length > 0 &&
+		spent.length === 0 &&
+		providerAccounts.some((account) => (account.sampledAt ?? 0) >= cooldown.detectedAt);
+	const activeCooldown =
+		cooldown !== undefined && cooldown.resetAt > failedAt && !supersededByUsage ? cooldown : undefined;
+	if (!usage && stated === null && spent.length === 0 && activeCooldown === undefined) return null;
+	const kind = usage || spent.length > 0 || activeCooldown !== undefined ? "usage_limit" : "rate_limit";
 	if (stated !== null) return { kind, resetAt: stated, resetSource: "error", provider, detail };
 	// Every spent limit has to reset before the conversation can go on.
-	const last = Math.max(0, ...spent.map((limit) => limit.resetsAt ?? 0).filter((at) => at > failedAt));
+	const last = Math.max(
+		0,
+		...spent.map((limit) => limit.resetsAt ?? 0).filter((at) => at > failedAt),
+		activeCooldown?.resetAt ?? 0,
+	);
 	const resetAt = last === 0 ? null : (last as EpochMs);
 	return { kind, resetAt, resetSource: resetAt === null ? "none" : "usage", provider, detail };
 }

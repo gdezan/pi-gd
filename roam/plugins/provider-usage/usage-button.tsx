@@ -3,6 +3,7 @@ import { Popover, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { Account, Limit, Usage } from "./contract.ts";
 import { HIGH, mostUsedOf, usedOf } from "./limits.ts";
 import { messages } from "./messages.ts";
+import cardStyles from "./usage-card.module.css";
 import { UsageCard } from "./usage-card.tsx";
 import { useUsage } from "./use-usage.ts";
 
@@ -11,13 +12,20 @@ type MostUsed = { readonly account: Account; readonly limit: Limit };
 /** One bar per provider with limits, for its most used one, and every limit in the card it opens on hover, press or focus. */
 export function UsageButtonView({ side }: { readonly side: "top" | "inline-end" }) {
 	const { t } = useMessages(messages);
-	const { usage, ...check } = useUsage();
+	const usageState = useUsage();
+	const { usage, armed } = usageState;
 	if (usage === undefined) return null;
+	const paused = Object.values(armed);
+	const pausedCount = paused.length;
+	const pausedWarm = paused.some((entry) => entry.blocked === true || entry.longWait === true);
 	const mostUsed = mostUsedLimits(usage);
 	const worst = mostUsed.reduce<MostUsed | undefined>(
 		(most, each) => (most === undefined || usedOf(each.limit) > usedOf(most.limit) ? each : most),
 		undefined,
 	);
+	const baseLabel =
+		worst === undefined ? t("usage") : t("usageMost", worst.account.name, worst.limit.label, usedOf(worst.limit));
+	const label = pausedCount === 0 ? baseLabel : `${baseLabel}, ${t("pausedCount", pausedCount)}`;
 	return (
 		<Popover.Root>
 			<Popover.Trigger
@@ -26,23 +34,41 @@ export function UsageButtonView({ side }: { readonly side: "top" | "inline-end" 
 				openOnHover
 				render={
 					<IconButton
-						aria-label={
-							worst === undefined
-								? t("usage")
-								: t("usageMost", worst.account.name, worst.limit.label, usedOf(worst.limit))
-						}
+						aria-label={label}
+						className={cardStyles.usageTrigger}
 						data-provider-usage=""
+						data-provider-usage-paused-count={pausedCount > 0 ? pausedCount : undefined}
 						density="compact"
 						hierarchy="tertiary"
 					>
 						<Bars limits={mostUsed} />
+						{pausedCount > 0 ? (
+							<span
+								aria-hidden="true"
+								className={cardStyles.pausedDot}
+								data-provider-usage-paused-dot=""
+								data-warm={pausedWarm ? "" : undefined}
+							/>
+						) : null}
 					</IconButton>
 				}
 			/>
 			<Popover.Portal>
 				<Popover.Positioner align="center" collisionPadding={8} side={side} sideOffset={8}>
 					<Popover.Popup aria-label={t("kindTitle")} data-provider-usage-card="">
-						<UsageCard usage={usage} {...check} />
+						<UsageCard
+							armed={armed}
+							canEdit={usageState.canEdit}
+							cancelling={usageState.cancelling}
+							checking={usageState.checking}
+							disarmAll={usageState.disarmAll}
+							error={usageState.error}
+							pending={usageState.pending}
+							refresh={usageState.refresh}
+							resumeAll={usageState.resumeAll}
+							resuming={usageState.resuming}
+							usage={usage}
+						/>
 					</Popover.Popup>
 				</Popover.Positioner>
 			</Popover.Portal>

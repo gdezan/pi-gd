@@ -10,13 +10,16 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useEffect } from "react";
 import type { RailFootShown as GdUiRailFootShown } from "../gd-ui/contract.web.ts";
-import { ProviderUsageKind } from "./contract.ts";
+import { type ArmedResume, ProviderUsageKind } from "./contract.ts";
+import { EMPTY_RECOVERY_SNAPSHOT, type PausedSession, UsageRecoverySlot } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import { providerUsagePlugin } from "./plugin.ts";
-import { RecoveryDock } from "./recovery-dock.tsx";
+import { RecoveryDock, TranscriptCalmer } from "./recovery-dock.tsx";
 import { ProviderUsageSettings, SETTINGS_READ } from "./settings.tsx";
 import { UsageButtonView } from "./usage-button.tsx";
+import { useUsageRecovery } from "./use-usage.ts";
 
 /** The usage button, which gd-ui's sidebar foot draws by this name. */
 const UsageButton = plugin("gdezan.provider-usage").component<{ readonly side: "top" | "inline-end" }>("usage-button");
@@ -28,6 +31,8 @@ const RailFootShown: typeof GdUiRailFootShown = plugin("gdezan.gd-ui").pageSlot<
 export default defineFacet((host, self) => {
 	self.contribute(Components, [componentOf(UsageButton, UsageButtonView)]);
 	pageHold(self, TitleBarButton);
+	pageHold(self, RecoveryStateBridge);
+	pageHold(self, TranscriptCalmer);
 	composerPart(self, { slot: "below", part: providerUsagePlugin.id("recovery"), component: RecoveryDock });
 	thingPage(self, ProviderUsageKind, {
 		title: messages.message("kindTitle"),
@@ -47,4 +52,45 @@ function TitleBarButton() {
 			<UsageButtonView side="top" />
 		</TitleBarItem>
 	);
+}
+
+/** Publishes what is set to resume and the shared cooldowns for other plugins (sidebar, Chief, subagent pills). */
+function RecoveryStateBridge() {
+	const { autoResumeDefault, armed, cooldowns } = useUsageRecovery();
+	const [, publish] = usePageSlot(UsageRecoverySlot);
+	useEffect(() => {
+		publish({
+			autoResumeDefault: autoResumeDefault ?? EMPTY_RECOVERY_SNAPSHOT.autoResumeDefault,
+			armed,
+			cooldowns,
+			bySession: bySessionOf(armed),
+		});
+	}, [autoResumeDefault, armed, cooldowns, publish]);
+	useEffect(() => () => publish(EMPTY_RECOVERY_SNAPSHOT), [publish]);
+	return null;
+}
+
+/** One summary per session: its main (or earliest non-subagent, else earliest) armed wait. */
+function bySessionOf(armed: Readonly<Record<string, ArmedResume>>): Readonly<Record<string, PausedSession>> {
+	const grouped = new Map<ArmedResume["session"], ArmedResume[]>();
+	for (const entry of Object.values(armed)) {
+		const list = grouped.get(entry.session);
+		if (list === undefined) grouped.set(entry.session, [entry]);
+		else list.push(entry);
+	}
+	const summary: Record<string, PausedSession> = {};
+	for (const [session, entries] of grouped) {
+		const sorted = [...entries].sort((a, b) => a.resetAt - b.resetAt);
+		const chosen = sorted.find((entry) => entry.isSubagent !== true) ?? sorted[0]!;
+		summary[session] = {
+			session: chosen.session,
+			conversation: chosen.conversation,
+			provider: chosen.provider,
+			failedAt: chosen.failedAt,
+			resetAt: chosen.resetAt,
+			longWait: Boolean(chosen.longWait),
+			blocked: Boolean(chosen.blocked),
+		};
+	}
+	return summary;
 }

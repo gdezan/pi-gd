@@ -49,6 +49,11 @@ const FOOT = "[data-provider-usage-recovery-foot]";
 const AUTO = "[data-provider-usage-recovery-auto]";
 const RAW = "[data-provider-usage-recovery-raw]";
 const NOW = "[data-provider-usage-recovery-now]";
+const CARD = "[data-provider-usage-card]";
+const USAGE_BUTTON = "[data-coding-rail-foot] [data-provider-usage]";
+const PAUSED = "[data-provider-usage-paused]";
+const PAUSED_RESUME = "[data-provider-usage-paused-resume]";
+const PAUSED_CANCEL = "[data-provider-usage-paused-cancel]";
 /** Whether the page shows one usage button, and that one in `place`. */
 const onlyButtonIn = (place: string) => `(() => {
 	const seen = [...document.querySelectorAll("[data-provider-usage]")].filter((each) => each.checkVisibility());
@@ -124,18 +129,31 @@ const open = `document.querySelector(${q(DRAWER)})?.getBoundingClientRect().heig
 const rest = () => new Promise((resolve) => setTimeout(resolve, 400));
 /** The transcript's error notices a person sees. */
 const NOTICES = `[...document.querySelectorAll('[data-transcript] [data-notice="negative"]')].filter((each) => each.checkVisibility())`;
+const ALL_NOTICES = `document.querySelectorAll('[data-transcript] [data-notice="negative"]').length`;
 const oneCalmNotice = `${NOTICES}.length === 1 && ${NOTICES}[0].matches("[data-provider-usage-limit-notice]")`;
 
 it("arms a resume at the reset, unfolds limits and models, and cancels", { skip: BROWSER_SKIP }, async () => {
 	const { browser, has, shot } = await stopped(DESKTOP);
-	await has(TOGGLE, "Usage limit");
-	await has(TOGGLE, "Resets ");
+	// Auto-resume is on by default: the shelf arrives armed, and hides every try of the limit in the transcript.
+	await browser.wait(armed(true));
+	await has(TOGGLE, "Resuming");
 	await has(TOGGLE, "1h 4");
-	await has(PRIMARY, "Resume at reset");
+	await has(PRIMARY, "Cancel");
+	await browser.wait(`${NOTICES}.length === 0`);
+	await browser.wait(`document.querySelectorAll("[data-provider-usage-limit-hidden]").length > 0`);
+	const tries = await browser.evaluate<number>(ALL_NOTICES);
+	assert.ok(tries > 1, `${tries} notices`);
 	await rest();
 	await shot("dark");
 	await assertButtonsReached(browser, ROW, [TOGGLE, PRIMARY]);
 
+	// Cancel disarms it; the shelf stays because the usage reading still shows the limit.
+	await browser.click(PRIMARY);
+	await browser.wait(armed(false));
+	await has(PRIMARY, "Resume at reset");
+	await browser.wait(`${NOTICES}.length === 0`);
+
+	// Arm it again.
 	await browser.click(PRIMARY);
 	await browser.wait(armed(true));
 	await has(TOGGLE, "Resuming");
@@ -149,12 +167,6 @@ it("arms a resume at the reset, unfolds limits and models, and cancels", { skip:
 	await has(QUOTA, "0% left");
 	await has(QUOTA, "Fable");
 	await has(MODELS, "53% left");
-	// Pi tried several times, and each try left a failure in the transcript.
-	await browser.wait(oneCalmNotice);
-	const tries = await browser.evaluate<number>(
-		`document.querySelectorAll('[data-transcript] [data-notice="negative"]').length`,
-	);
-	assert.ok(tries > 1, `${tries} notices`);
 	await browser.settled(DRAWER);
 	await rest();
 	await shot("open-dark");
@@ -162,10 +174,11 @@ it("arms a resume at the reset, unfolds limits and models, and cancels", { skip:
 	await assertButtonsReached(browser, MODELS, [`${MODEL}:first-child`, `${MODEL}:last-child`]);
 	await assertButtonsReached(browser, FOOT, [AUTO, RAW, NOW]);
 
-	await browser.click(AUTO);
 	await browser.wait(`document.querySelector(${q(AUTO)})?.getAttribute("aria-checked") === "true"`);
 	await browser.click(AUTO);
 	await browser.wait(`document.querySelector(${q(AUTO)})?.getAttribute("aria-checked") === "false"`);
+	await browser.click(AUTO);
+	await browser.wait(`document.querySelector(${q(AUTO)})?.getAttribute("aria-checked") === "true"`);
 	await browser.click(RAW);
 	await has(`${SHELF} pre`, "You've hit your usage limit");
 
@@ -197,6 +210,7 @@ it("arms a resume at the reset, unfolds limits and models, and cancels", { skip:
 
 it("continues on another model", { skip: BROWSER_SKIP }, async () => {
 	const { browser } = await stopped(DESKTOP);
+	await browser.wait(armed(true));
 	await browser.click(TOGGLE);
 	await browser.wait(open);
 	const faux = '[data-provider-usage-recovery-model="faux-1"]';
@@ -205,8 +219,19 @@ it("continues on another model", { skip: BROWSER_SKIP }, async () => {
 	await browser.click(faux);
 	await browser.wait(`document.querySelector(${q(SHELF)}) === null`);
 	await browser.wait(`document.querySelector("main").textContent.includes("Continue where you left off.")`);
-	// The limit stays one calm notice in the history of a conversation that went on.
+	// The limit stays one calm, collapsed notice in the history of a conversation that went on.
 	await browser.wait(oneCalmNotice);
+	await browser.wait(`document.querySelectorAll("[data-provider-usage-limit-hidden]").length === 0`);
+	const tries = await browser.evaluate<number>(ALL_NOTICES);
+	assert.ok(tries > 1, `${tries} notices`);
+	assert.equal(
+		await browser.evaluate<number>(`document.querySelectorAll("[data-provider-usage-limit-dup]").length`),
+		tries - 1,
+	);
+	assert.equal(
+		await browser.evaluate<string>(`${NOTICES}[0].getAttribute("data-provider-usage-limit-label")`),
+		"Paused at usage limit",
+	);
 	assert.deepEqual(browser.errors, []);
 });
 
@@ -278,7 +303,8 @@ it("says no other model is offered once the models are read and there is none", 
 
 it("unfolds on a phone", { skip: BROWSER_SKIP }, async () => {
 	const { browser, has, shot } = await stopped(PHONE);
-	await has(TOGGLE, "Usage limit");
+	await browser.wait(armed(true));
+	await has(TOGGLE, "Resuming");
 	await rest();
 	await shot("phone");
 	await assertButtonsReached(browser, ROW, [TOGGLE, PRIMARY]);
@@ -291,6 +317,79 @@ it("unfolds on a phone", { skip: BROWSER_SKIP }, async () => {
 	await rest();
 	await shot("open-phone");
 	await assertButtonsReached(browser, FOOT, [AUTO, RAW, NOW]);
+	assert.deepEqual(browser.errors, []);
+});
+
+it("flags a long wait warmly on the shelf", { skip: BROWSER_SKIP }, async () => {
+	const { browser, has, shot } = await stopped(
+		DESKTOP,
+		`Go. ${scripted({ fail: "429 rate_limit_error: You've hit your usage limit. Try again in 3 days." })}`,
+	);
+	await browser.wait(armed(true));
+	await browser.wait(`document.querySelector(${q(SHELF)})?.hasAttribute("data-long-wait") === true`);
+	await has(TOGGLE, "Resuming");
+	await has(TOGGLE, "3d 0h");
+	await has(TOGGLE, "Long wait");
+	await browser.wait(`${NOTICES}.length === 0`);
+	await rest();
+	await shot("long-wait-dark");
+	await assertButtonsReached(browser, ROW, [TOGGLE, PRIMARY]);
+	assert.deepEqual(browser.errors, []);
+});
+
+it("summarizes paused conversations in the usage card and cancels all", { skip: BROWSER_SKIP }, async () => {
+	const { browser, has } = await stopped(DESKTOP);
+	await browser.wait(armed(true));
+	await browser.wait(`document.querySelector(${q(USAGE_BUTTON)})?.ariaLabel?.includes("1 paused") === true`);
+	await browser.click(USAGE_BUTTON);
+	await browser.wait(`document.querySelector(${q(CARD)})?.checkVisibility() === true`);
+	await browser.wait(`document.querySelector(${q(PAUSED)})?.checkVisibility() === true`);
+	await has(PAUSED, "Paused for reset");
+	await has(PAUSED, "Claude");
+	await has(PAUSED, "1 paused");
+	await has(PAUSED, "resumes ");
+	await browser.settled(PAUSED);
+	await rest();
+	await browser.screenshot(join(SHOTS, "provider-usage-recovery-paused-dark.png"));
+	await assertButtonsReached(browser, PAUSED, [PAUSED_RESUME, PAUSED_CANCEL]);
+
+	await browser.click(PAUSED_CANCEL);
+	await browser.wait(`document.querySelector(${q(PAUSED)}) === null`);
+	await browser.wait(`document.querySelector(${q(USAGE_BUTTON)})?.ariaLabel?.includes("paused") !== true`);
+	if (await browser.evaluate<boolean>(`document.querySelector(${q(CARD)})?.checkVisibility() === true`))
+		await browser.escape();
+	await browser.wait(`document.querySelector(${q(CARD)}) === null`);
+	await browser.wait(`document.querySelector(${q(SHELF)}) !== null && ${armed(false)}`);
+	await has(PRIMARY, "Resume at reset");
+	await browser.settled(SHELF);
+	await assertButtonsReached(browser, ROW, [TOGGLE, PRIMARY]);
+	assert.deepEqual(browser.errors, []);
+});
+
+it("resumes every paused conversation from the usage card", { skip: BROWSER_SKIP }, async () => {
+	const { browser, has } = await stopped(DESKTOP);
+	await browser.wait(armed(true));
+	// Turn the default off so the limited stand-in's next failure is not armed again.
+	await browser.click(TOGGLE);
+	await browser.wait(open);
+	await browser.wait(`document.querySelector(${q(AUTO)})?.getAttribute("aria-checked") === "true"`);
+	await browser.click(AUTO);
+	await browser.wait(`document.querySelector(${q(AUTO)})?.getAttribute("aria-checked") === "false"`);
+	await browser.click(TOGGLE);
+	await browser.wait(`document.querySelector(${q(DRAWER)})?.getBoundingClientRect().height === 0`);
+	await browser.click(USAGE_BUTTON);
+	await browser.wait(`document.querySelector(${q(PAUSED)})?.checkVisibility() === true`);
+	await browser.settled(PAUSED);
+	await assertButtonsReached(browser, PAUSED, [PAUSED_RESUME, PAUSED_CANCEL]);
+
+	await browser.click(PAUSED_RESUME);
+	await browser.wait(`document.querySelector(${q(PAUSED)}) === null`);
+	await browser.wait(`document.querySelector(${q(USAGE_BUTTON)})?.ariaLabel?.includes("paused") !== true`);
+	await browser.wait(`document.querySelector("main").textContent.includes("Continue where you left off.")`);
+	if (await browser.evaluate<boolean>(`document.querySelector(${q(CARD)})?.checkVisibility() === true`))
+		await browser.escape();
+	await browser.wait(`document.querySelector(${q(SHELF)}) !== null && ${armed(false)}`);
+	await has(PRIMARY, "Resume at reset");
 	assert.deepEqual(browser.errors, []);
 });
 
@@ -311,7 +410,6 @@ it("keeps a usage button in the title bar without gd-ui", { skip: BROWSER_SKIP }
 
 it("keeps Cancel visible when a newer reading clears the spent pool", { skip: BROWSER_SKIP }, async (test) => {
 	const { browser, has } = await stopped(DESKTOP, `Go. ${scripted({ fail: "429 Too Many Requests" })}`);
-	await browser.click(PRIMARY);
 	await browser.wait(armed(true));
 	await has(PRIMARY, "Cancel");
 

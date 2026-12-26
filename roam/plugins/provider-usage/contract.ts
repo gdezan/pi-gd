@@ -67,23 +67,43 @@ export const ArmedResume = obj({
 	conversation: ConversationKey,
 	agentThing: ThingId,
 	provider: union([ProviderId, nul()]),
+	model: opt(union([str(), nul()])),
 	failedAt: EpochMs,
 	resetAt: EpochMs,
 	armedAt: EpochMs,
 	armedBy: oneOf("person", "agent", "auto"),
+	isSubagent: opt(bool()),
+	/** True when the wait exceeds the silent threshold (e.g. a multi-day weekly limit). */
+	longWait: opt(bool()),
+	/** How many post-reset continuation attempts already hit a limit again. */
+	attempts: opt(int()),
+	/** True once post-reset backoff retries were exhausted and recovery needs a person. */
+	blocked: opt(bool()),
 });
 export type ArmedResume = Static<typeof ArmedResume>;
+
+/** An active usage-limit cooldown shared across conversations using the same provider. */
+export const ProviderCooldown = obj({
+	provider: ProviderId,
+	resetAt: EpochMs,
+	detectedAt: EpochMs,
+	source: oneOf("error", "usage"),
+	attempts: int(),
+});
+export type ProviderCooldown = Static<typeof ProviderCooldown>;
 
 export const armedKey = (session: SessionId, conversation: ConversationKey) => `${session}:${conversation}`;
 
 export const ProviderUsageKind = providerUsagePlugin.thing("usage", {
-	version: 2,
+	version: 3,
 	state: {
 		usage: Usage,
 		/** Whether a conversation that a limit stops is armed without being asked. */
 		autoResumeDefault: bool(),
 		/** By `armedKey`. */
 		armed: map(ArmedResume),
+		/** Active provider-level cooldowns, by `ProviderId`. */
+		cooldowns: map(ProviderCooldown),
 	},
 	methods: {
 		refresh: method(obj({})),
@@ -106,16 +126,31 @@ export const ProviderUsageKind = providerUsagePlugin.thing("usage", {
 				model: opt(ModelChoice),
 			}),
 		),
+		/** Continues all currently armed conversations (optionally filtered to one provider), optionally switching model first. */
+		resumeAll: method(
+			obj({
+				provider: opt(ProviderId),
+				model: opt(ModelChoice),
+			}),
+			obj({ resumed: int(), skipped: int() }),
+		),
+		/** Cancels auto-resume for all currently armed conversations (optionally filtered to one provider). */
+		disarmAll: method(
+			obj({
+				provider: opt(ProviderId),
+			}),
+			obj({ cancelled: int() }),
+		),
 	},
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["usage", "autoResumeDefault", "armed", "refresh"],
+			gives: ["usage", "autoResumeDefault", "armed", "cooldowns", "refresh"],
 			atLeast: viewer,
 		},
 		edit: {
 			label: messages.message("tickEdit"),
-			gives: ["setAutoResumeDefault", "arm", "disarm", "resumeNow"],
+			gives: ["setAutoResumeDefault", "arm", "disarm", "resumeNow", "resumeAll", "disarmAll"],
 			atLeast: { people: editor, agents: participant },
 		},
 	},

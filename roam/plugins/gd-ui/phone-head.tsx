@@ -65,7 +65,7 @@ function Mark({ session }: { readonly session: SessionId }) {
 	if (facts === undefined || markOf(facts) === "idle") return null;
 	return (
 		<span className={styles.mark}>
-			<Status row={facts} />
+			<Status row={facts} session={session} />
 		</span>
 	);
 }

@@ -25,9 +25,9 @@ import { AgentConversation, AgentKind, SessionControl, SessionWorkspace } from "
 import { ids, owner, type PagePerson, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { LimitedProvider, scripted } from "../../../test/limited/contract.ts";
-import { type Account, ProviderUsageKind } from "../contract.ts";
+import { type Account, type ProviderCooldown, ProviderUsageKind } from "../contract.ts";
 import { limitsForModel } from "../limits.ts";
-import { AUTO_RESUME_PROMPT, canScheduleResume, classifyLimitFailure } from "../limits-detect.ts";
+import { AUTO_RESUME_PROMPT, canScheduleResume, classifyLimitFailure, normalizeLimitDetail } from "../limits-detect.ts";
 import { providerUsagePlugin } from "../plugin.ts";
 import { answerUsage } from "./stand-ins.ts";
 
@@ -157,6 +157,39 @@ describe("limit failures", () => {
 		assert.equal(canScheduleResume(null, FAILED), false);
 		assert.equal(canScheduleResume(after(HOUR), FAILED, after(25 * HOUR)), true);
 		assert.equal(canScheduleResume(after(HOUR), FAILED, after(25 * HOUR + 1)), false);
+	});
+
+	it("normalizes request ids and uses a shared cooldown for a bare 429", () => {
+		const first = '429 {"type":"error","error":{"type":"rate_limit_error","request_id":"req_abc123"}}';
+		const second = '429 {"type":"error","error":{"type":"rate_limit_error","request_id":"req_def456"}}';
+		assert.equal(normalizeLimitDetail(first), normalizeLimitDetail(second));
+		const cooldowns: Record<string, ProviderCooldown> = {
+			[provider]: { provider, resetAt: after(2 * HOUR), detectedAt: FAILED, source: "error", attempts: 0 },
+		};
+		const found = classifyLimitFailure({
+			detail: second,
+			failedAt: FAILED,
+			provider,
+			accounts: [],
+			cooldowns,
+		});
+		assert.deepEqual(found && [found.kind, found.resetAt, found.resetSource], [
+			"usage_limit",
+			after(2 * HOUR),
+			"usage",
+		]);
+		assert.equal(classifyLimitFailure({ detail: second, failedAt: FAILED, provider, accounts: [] }), null);
+		assert.equal(
+			classifyLimitFailure({
+				detail: second,
+				failedAt: after(2 * HOUR),
+				provider,
+				accounts: [],
+				cooldowns,
+			}),
+			null,
+			"a cooldown that already passed does not classify it",
+		);
 	});
 });
 
@@ -291,7 +324,19 @@ describe("auto-resume", () => {
 
 	type ArmedList = Record<
 		string,
-		{ session: string; conversation: string; armedBy: string; failedAt: number; resetAt: number }
+		{
+			session: string;
+			conversation: string;
+			armedBy: string;
+			failedAt: number;
+			resetAt: number;
+			provider?: string | null;
+			model?: string | null;
+			isSubagent?: boolean;
+			longWait?: boolean;
+			attempts?: number;
+			blocked?: boolean;
+		}
 	>;
 	const armed = (what: string, test: (entries: ArmedList) => boolean) =>
 		usage(async (held, ctx) => Object.values(await until(held.armed, test, within(what, ctx))));
@@ -303,9 +348,10 @@ describe("auto-resume", () => {
 	const past = (at: number) => sleep(at - Date.now() + 1500);
 
 	it("sends the continuation once, at the reset, to a conversation set to resume; a replay adds none", async () => {
+		await setDefault(false);
 		await say(`Go. ${scripted({ resetsIn: 4000 })}`);
 		const failure = await stopped();
-		assert.deepEqual(await none(), [], "off by default, nothing is set");
+		assert.deepEqual(await none(), [], "with automatic arming off, nothing is set");
 		await assert.rejects(arm({ ...failure, failedAt: (failure.failedAt - 1) as EpochMs }), /no usage or rate limit/);
 		await arm(failure);
 		const [entry] = await some();
@@ -332,6 +378,7 @@ describe("auto-resume", () => {
 	});
 
 	it("never sends for a later failure what was set for an earlier one, and continues at once when asked", async () => {
+		await setDefault(false);
 		await say(`Go. ${scripted({ resetsIn: 5000 })}`);
 		const first = await stopped();
 		await arm(first);
@@ -381,17 +428,17 @@ describe("auto-resume", () => {
 		scripted({
 			code: `await tools.pi__subagents__tools__spawn(${JSON.stringify({ name: "scout", task, wait })}); return {}`,
 		});
-	const subagentStopped = () =>
+	const subagentStopped = (at: SessionId = session) =>
 		as(async (ctx) => {
-			const agent = await agentOf(session, ctx);
-			const main = await mainOf(session, ctx);
+			const agent = await agentOf(at, ctx);
+			const main = await mainOf(at, ctx);
 			const listed = await until(
 				agent.conversations!,
 				(list) => list.rows.some((row) => row.conversation !== main && row.run.kind === "failed"),
 				within("the stopped subagent", ctx),
 			);
 			const sub = listed.rows.find((row) => row.conversation !== main)!;
-			return { main, conversation: sub.conversation };
+			return { main, conversation: sub.conversation, failedAt: sub.lastActivityAt as EpochMs };
 		});
 
 	it("sets and resumes a subagent that hit a limit while the main conversation went on", async () => {
@@ -408,6 +455,7 @@ describe("auto-resume", () => {
 	});
 
 	it("gives an agent what the drawer shows of a stopped subagent, and lets it act on it", async () => {
+		await setDefault(false);
 		await say(`Delegate. ${spawn(`Look. ${scripted({ resetsIn: 3_600_000 })}`, true)}`);
 		const { conversation } = await subagentStopped();
 		await transcript("the delegating answer", (lines) => lines.includes("assistant: Done."));
@@ -475,6 +523,7 @@ describe("auto-resume", () => {
 	});
 
 	it("reports a newer limit failure as unarmed in recovery_status when an earlier failure was armed", async () => {
+		await setDefault(false);
 		await say(`Delegate. ${spawn(`First. ${scripted({ resetsIn: 3_600_000 })}`, true)}`);
 		const first = await subagentStopped();
 		await transcript("the first delegating answer", (lines) => lines.includes("assistant: Done."));
@@ -548,5 +597,172 @@ describe("auto-resume", () => {
 		const [entry] = await some();
 		assert.deepEqual([entry!.armedBy, entry!.failedAt], ["auto", failure.failedAt]);
 		assert.ok(entry!.resetAt > Date.now() + 2 * HOUR, "the session limit's reset");
+	});
+
+	it("arms stopped conversations by default and marks waits over six hours", async () => {
+		await say(`Go. ${scripted({ resetsIn: 12 * HOUR })}`);
+		const failure = await stopped();
+		const [entry] = await some();
+		assert.deepEqual(
+			[entry!.armedBy, entry!.model, entry!.isSubagent, entry!.longWait, entry!.attempts, entry!.blocked],
+			["auto", SONNET, false, true, 0, false],
+		);
+		assert.equal(entry!.resetAt, failure.resetAt);
+	});
+
+	it("shares a provider cooldown so another conversation's bare 429 arms at once", async () => {
+		const other = await newSession("Harbour dues");
+		const providerId = model.provider as ProviderId;
+		await say(`Go. ${scripted({ resetsIn: 2 * HOUR })}`);
+		const first = await stopped();
+		const [firstEntry] = await some();
+		assert.equal(firstEntry!.resetAt, first.resetAt);
+		const cooldown = await usage(async (held, ctx) => {
+			const all = await until(
+				held.cooldowns,
+				(map) => map[providerId] !== undefined,
+				within("the shared cooldown", ctx),
+			);
+			return all[providerId]!;
+		});
+		assert.equal(cooldown.resetAt, first.resetAt);
+		assert.equal(cooldown.source, "error");
+
+		await say(
+			`Again. ${scripted({
+				fail: '429 {"type":"error","error":{"type":"rate_limit_error","request_id":"req_other"}}',
+			})}`,
+			other,
+		);
+		const entries = await some(2);
+		const second = entries.find((entry) => entry.session === other)!;
+		assert.equal(second!.armedBy, "auto");
+		assert.equal(second!.resetAt, cooldown.resetAt);
+	});
+
+	it("disarms and resumes all armed conversations by provider", async () => {
+		const other = await newSession("Harbour dues");
+		const providerId = model.provider as ProviderId;
+		await say(`Go. ${scripted({ resetsIn: 3_600_000 })}`);
+		await say(`Go. ${scripted({ resetsIn: 3_600_000 })}`, other);
+		const first = await stopped();
+		const second = await stopped(0, other);
+		await some(2);
+
+		const cancelled = await usage((held, ctx) => held.disarmAll({ provider: providerId }, ctx));
+		assert.deepEqual(cancelled, { cancelled: 2 });
+		await none();
+
+		await usage(async (held, ctx) => {
+			await held.arm({ session, ...first }, ctx);
+			await held.arm({ session: other, ...second }, ctx);
+		});
+		await some(2);
+		const resumed = await usage((held, ctx) => held.resumeAll({ provider: providerId }, ctx));
+		assert.deepEqual(resumed, { resumed: 2, skipped: 0 });
+		await none();
+		assert.equal(continued(await transcript("the first resumed answer", answered)), 1);
+		assert.equal(continued(await transcript("the second resumed answer", answered, { at: other })), 1);
+	});
+
+	it("lets an agent read cooldowns and resume or cancel all conversations it can reach", async () => {
+		const other = await newSession("Harbour dues");
+		const providerId = model.provider as ProviderId;
+		await say(`Go. ${scripted({ resetsIn: 3_600_000 })}`, other);
+		await stopped(0, other);
+		await say(`Delegate. ${spawn(`Look. ${scripted({ resetsIn: 3_600_000 })}`, true)}`);
+		const { conversation } = await subagentStopped();
+		await transcript("the delegating answer", (lines) => lines.includes("assistant: Done."));
+		const code = `
+			const usage = tools.gdezan.provider_usage.usage;
+			const status = await usage.recovery_status({});
+			const cancelled = await usage.cancel_all_auto_resume({});
+			const sub = status.stopped.find((each) => each.conversation === "${conversation}");
+			const rearmed = await usage.arm_auto_resume({
+				conversation: sub.conversation,
+				resetAt: new Date(sub.resetAt).toISOString(),
+			});
+			const resumed = await usage.resume_all({});
+			return { status, cancelled, rearmed, resumed };
+		`;
+		await say(`Manage. ${scripted({ code })}`);
+		const lines = await transcript(
+			"the management answer",
+			(all) => all.filter((line) => line === "assistant: Done.").length === 2,
+		);
+		const result = lines.findLast((line) => line.startsWith("toolResult:"))!;
+		const ran = JSON.parse(result.slice(result.indexOf("{"))) as {
+			status: {
+				autoResumeDefault: boolean;
+				cooldowns: { provider: string; resetAt: number; attempts: number }[];
+				armed: {
+					conversation: string;
+					armedBy: string;
+					model?: string | null;
+					isSubagent?: boolean;
+					longWait?: boolean;
+					attempts?: number;
+					blocked?: boolean;
+				}[];
+			};
+			cancelled: { cancelled: number };
+			rearmed: { armed: { conversation: string; armedBy: string } };
+			resumed: { resumed: number; skipped: number };
+		};
+		assert.equal(ran.status.autoResumeDefault, true);
+		assert.ok(
+			ran.status.cooldowns.some((each) => each.provider === providerId && each.resetAt > Date.now()),
+			"recovery_status lists the active cooldown",
+		);
+		const own = ran.status.armed.find((entry) => entry.conversation === conversation)!;
+		assert.deepEqual(
+			[own.isSubagent, own.longWait, own.attempts, own.blocked, own.model],
+			[true, false, 0, false, SONNET],
+		);
+		assert.deepEqual(ran.cancelled, { cancelled: 1 });
+		assert.deepEqual([ran.rearmed.armed.conversation, ran.rearmed.armed.armedBy], [conversation, "agent"]);
+		assert.deepEqual(ran.resumed, { resumed: 1, skipped: 1 });
+		const remaining = await some(1);
+		assert.equal(remaining[0]!.session, other);
+		assert.equal(continued(await transcript("the resumed subagent", answered, { conversation })), 1);
+		assert.equal(continued(await transcript("the other transcript", anything, { at: other })), 0);
+	});
+
+	it("resumes a subagent before a main conversation and staggers them after a healthy probe", async () => {
+		await say(`Main. ${scripted({ resetsIn: 3_600_000 })}`);
+		const mainFailure = await stopped();
+		const other = await newSession("Harbour dues");
+		await say(`Delegate. ${spawn(`Look. ${scripted({ resetsIn: 3_600_000 })}`, false)}`, other);
+		const { conversation: subConversation, failedAt: subFailedAt } = await subagentStopped(other);
+		const resetAt = (Date.now() + 3_000) as EpochMs;
+		await usage(async (held, ctx) => {
+			await held.arm(
+				{ session, conversation: mainFailure.conversation, failedAt: mainFailure.failedAt, resetAt },
+				ctx,
+			);
+			await held.arm({ session: other, conversation: subConversation, failedAt: subFailedAt, resetAt }, ctx);
+		});
+		const entries = await some(2);
+		assert.ok(entries.every((entry) => entry.resetAt === resetAt));
+
+		const subAt = await transcript("the subagent continuation", (lines) => continued(lines) === 1, {
+			at: other,
+			conversation: subConversation,
+		}).then(() => Date.now());
+		assert.ok(subAt >= resetAt, "not before the reset");
+		assert.equal(
+			continued(await transcript("the main transcript", anything)),
+			0,
+			"the main conversation waits for the probe to settle",
+		);
+		const mainAt = await transcript("the main continuation", (lines) => continued(lines) === 1).then(() =>
+			Date.now(),
+		);
+		assert.ok(mainAt - subAt >= 2_000, `the main conversation is staggered (${mainAt - subAt}ms)`);
+		assert.equal(
+			continued(await transcript("the subagent answer", answered, { at: other, conversation: subConversation })),
+			1,
+		);
+		assert.equal(continued(await transcript("the main answer", answered)), 1);
 	});
 });

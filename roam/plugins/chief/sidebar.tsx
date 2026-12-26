@@ -11,12 +11,23 @@ import type {
 	TreeChild,
 	TreeParent,
 } from "../gd-ui/contract.web.ts";
+import type { PausedSession } from "../provider-usage/contract.web.ts";
 import styles from "./chief.module.css";
 import type { ChiefBoardData, ChiefTask } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { groupOf, groupsOf, isOn, useReadyBoard } from "./page-state.ts";
-import { HeaderButton, Sign, type SignName, STATE_WORDS, signOf, useOpenThread, useTaskLine } from "./parts.tsx";
+import {
+	HeaderButton,
+	pausedOf,
+	Sign,
+	type SignName,
+	STATE_WORDS,
+	signOf,
+	useOpenThread,
+	usePausedSessions,
+	useTaskLine,
+} from "./parts.tsx";
 import { chiefPlugin } from "./plugin.ts";
 
 /** gd-ui's, by its name: Chief works without gd-ui, whose code it must not load. */
@@ -34,7 +45,12 @@ type Told = {
 	])[];
 };
 
-function toldOf(board: ChiefBoardData, t: Words, line: (task: ChiefTask) => string): Told {
+function toldOf(
+	board: ChiefBoardData,
+	t: Words,
+	line: (task: ChiefTask) => string,
+	bySession: Readonly<Record<string, PausedSession>>,
+): Told {
 	const parents = (Object.keys(board.chiefs) as SessionId[]).flatMap((chief): Told["parents"] => {
 		const { needs, ready, working, queued } = groupsOf(board, chief);
 		const threads = needs.length + ready.length + working.length;
@@ -60,6 +76,7 @@ function toldOf(board: ChiefBoardData, t: Words, line: (task: ChiefTask) => stri
 	const children = Object.values(board.tasks).flatMap((task): Told["children"] => {
 		const state = groupOf(task);
 		if (task.childSession === null || state === "queued" || !drawn.has(task.ownerChief)) return [];
+		const paused = pausedOf(task, bySession);
 		return [
 			[
 				task.childSession,
@@ -67,10 +84,10 @@ function toldOf(board: ChiefBoardData, t: Words, line: (task: ChiefTask) => stri
 					parent: task.ownerChief,
 					state,
 					detail: line(task),
-					warm: state === "needs",
+					warm: paused?.longWait === true || state === "needs",
 					noSnooze: true,
-					sign: signOf(task),
-					label: t(STATE_WORDS[task.workState]),
+					sign: signOf(task, paused),
+					label: t(paused === undefined ? STATE_WORDS[task.workState] : "executionWaiting"),
 				},
 			],
 		];
@@ -110,12 +127,13 @@ const drawnOf = ({ parents, children }: Told): PlaceSessionTree => ({
 function usePlaceTree(place: WorkspaceId): PlaceSessionTree | undefined {
 	const { t } = useMessages(messages);
 	const line = useTaskLine();
+	const bySession = usePausedSessions();
 	const found = useReadyBoard(place);
 	const board = found?.project === place ? found.board : undefined;
 	// The board also changes for what the sidebar doesn't show, which must not draw its rows again.
 	const told = useMemo(
-		() => (board === undefined ? undefined : JSON.stringify(toldOf(board, t, line))),
-		[board, t, line],
+		() => (board === undefined ? undefined : JSON.stringify(toldOf(board, t, line, bySession))),
+		[board, t, line, bySession],
 	);
 	return useMemo(() => (told === undefined ? undefined : drawnOf(JSON.parse(told))), [told]);
 }

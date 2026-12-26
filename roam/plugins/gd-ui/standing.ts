@@ -3,6 +3,7 @@
 import type { EpochMs, SelectionRow } from "@earendil-works/pi-roam/v1";
 import type { SessionSummary } from "@earendil-works/pi-roam/v1/sessions";
 import { markOf } from "@earendil-works/pi-roam/v1/web/sessions";
+import type { PausedSession } from "../provider-usage/contract.web.ts";
 import type { Snooze } from "./contract.ts";
 
 const MINUTE = 60_000;
@@ -15,8 +16,14 @@ export type Facts = Pick<SelectionRow, "touchedAt" | "attention" | "summary" | "
 /** A question open in a session: its words, and when it was asked. */
 export type Ask = { readonly text: string; readonly raisedAt: number };
 
-/** `asks`, `failed`, `woke`: it waits for you. */
-export type Standing = "asks" | "failed" | "woke" | "unread" | "recent" | "working" | "quiet" | "snoozed";
+/**
+ * What of an armed usage-limit wait decides whether a stopped session needs you or resumes by itself. A blocked wait
+ * needs you; any other resumes at its reset, soon or days away.
+ */
+export type LimitWait = Pick<PausedSession, "resetAt" | "longWait" | "blocked">;
+
+/** `asks`, `failed`, `woke`: it waits for you. `waiting`: a limit stopped it and it resumes alone. */
+export type Standing = "asks" | "failed" | "woke" | "unread" | "recent" | "working" | "waiting" | "quiet" | "snoozed";
 
 export const RANK: Record<Standing, number> = {
 	asks: 0,
@@ -25,6 +32,7 @@ export const RANK: Record<Standing, number> = {
 	unread: 1,
 	recent: 2,
 	working: 3,
+	waiting: 3,
 	quiet: 4,
 	snoozed: 5,
 };
@@ -35,18 +43,27 @@ export const calls = (standing: Standing) => RANK[standing] === 0;
 export const hasSign = (standing: Standing) => standing !== "recent" && standing !== "quiet" && standing !== "snoozed";
 
 /**
- * Only a question or a failure ends a snooze early: a run that finishes is what the person put off. A failure nobody
- * did anything about for a day is quiet, or it would ask for them forever.
+ * Only a question or a failure that needs you ends a snooze early: a run that finishes is what the person put off, and
+ * so is a limit-stopped session that resumes by itself. A failure nobody did anything about for a day is quiet, or it
+ * would ask for them forever; an armed wait stays visible until it resumes, however far off its reset is.
  */
-export function standingOf(facts: Facts, ask: Ask | undefined, snooze: Snooze | undefined, now: number): Standing {
+export function standingOf(
+	facts: Facts,
+	ask: Ask | undefined,
+	snooze: Snooze | undefined,
+	now: number,
+	limitWait?: LimitWait,
+): Standing {
 	const status = markOf(facts);
 	const fresh = now - facts.touchedAt < DAY;
+	const waiting = status === "failed" && limitWait !== undefined && !limitWait.blocked;
 	if (snooze !== undefined && snooze.until > now) {
 		const asked = ask !== undefined && ask.raisedAt > snooze.at;
-		const failed = status === "failed" && facts.touchedAt > snooze.at;
+		const failed = status === "failed" && !waiting && facts.touchedAt > snooze.at;
 		if (!asked && !failed) return "snoozed";
 	}
 	if (ask !== undefined) return "asks";
+	if (status === "failed" && limitWait !== undefined) return limitWait.blocked ? "failed" : "waiting";
 	if (status === "failed" && fresh) return "failed";
 	if (status === "working") return "working";
 	if (snooze !== undefined && snooze.until <= now) return "woke";

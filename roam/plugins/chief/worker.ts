@@ -10,6 +10,7 @@ import {
 	reportError,
 	type SessionId,
 	until,
+	type Workspace,
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -27,6 +28,7 @@ import {
 import {
 	againWhen,
 	HarnessPlugins,
+	inEffectAt,
 	type KnownSettings,
 	SessionHarness,
 	SessionSettings,
@@ -42,10 +44,12 @@ import {
 	buildChildContext,
 	buildChildInstructions,
 	CHIEF_INSTRUCTIONS,
+	type ProviderLimit,
 	taskOf,
 } from "./instructions.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { chiefTools } from "./tools.ts";
+import { type ArmedResume, type ProviderCooldown, ProviderUsageKind } from "./usage-contract.ts";
 
 const CHIEF = "chief";
 const CHILD = "chief-child";
@@ -73,6 +77,44 @@ const DispatchedDoc = defineDoc<{ taskIds: string[] }>({
 	checkpointWhen: () => true,
 });
 
+type ProviderLimitState = {
+	readonly armed: Readonly<Record<string, ArmedResume>>;
+	readonly cooldowns: Readonly<Record<string, ProviderCooldown>>;
+};
+
+function limitStateOf(ref: Reference<typeof ProviderUsageKind.contract> | undefined): ProviderLimitState | undefined {
+	if (ref === undefined) return undefined;
+	try {
+		if (ref.state.value.kind !== "live") return undefined;
+		const read = withTicks(ref, "read");
+		if (read === undefined) return undefined;
+		const armed = read.armed?.value;
+		const cooldowns = read.cooldowns?.value;
+		if (armed === undefined && cooldowns === undefined) return undefined;
+		return {
+			armed: (armed ?? {}) as Readonly<Record<string, ArmedResume>>,
+			cooldowns: (cooldowns ?? {}) as Readonly<Record<string, ProviderCooldown>>,
+		};
+	} catch {
+		return undefined;
+	}
+}
+
+/** Active provider limits, from shared cooldowns and from armed waits that name their provider. */
+export function activeLimits(state: ProviderLimitState | undefined, now: number): readonly ProviderLimit[] {
+	if (state === undefined) return [];
+	const limits = new Map<string, number>();
+	for (const [provider, cooldown] of Object.entries(state.cooldowns)) {
+		if (cooldown === undefined || cooldown.resetAt <= now) continue;
+		limits.set(provider, Math.max(limits.get(provider) ?? 0, cooldown.resetAt));
+	}
+	for (const entry of Object.values(state.armed)) {
+		if (entry === undefined || entry.blocked === true || entry.provider === null || entry.resetAt <= now) continue;
+		limits.set(entry.provider, Math.max(limits.get(entry.provider) ?? 0, entry.resetAt));
+	}
+	return [...limits].map(([provider, resetAt]) => ({ provider, resetAt })).sort((a, b) => a.resetAt - b.resetAt);
+}
+
 export default defineFacet((host) => {
 	contribute(host, chiefPlugin.id("engine"), (self) => {
 		const harness = self.registry(SessionHarness);
@@ -80,6 +122,37 @@ export default defineFacet((host) => {
 		const { host: worker, session } = self.registry(WorkerRuntime).value;
 		/** Those the session holds, the one in effect first. */
 		let things: readonly Reference<typeof ChiefKind.contract>[] = [];
+		let usageRef: Reference<typeof ProviderUsageKind.contract> | undefined;
+		let hereRef: Reference<typeof Workspace> | undefined;
+		let cachedLimits: readonly ProviderLimit[] = [];
+		let refreshingLimits = false;
+		const currentLimits = (): readonly ProviderLimit[] => {
+			const state = limitStateOf(usageRef);
+			if (state !== undefined) cachedLimits = activeLimits(state, Date.now());
+			return cachedLimits;
+		};
+		const refreshLimits = async (context: Context) => {
+			const here = hereRef;
+			if (here === undefined || refreshingLimits) return;
+			refreshingLimits = true;
+			try {
+				const thing = await chord(
+					(ctx) => inEffectAt(here, undefined, ProviderUsageKind, ctx),
+					bounded(2_000, context),
+				);
+				if (thing === undefined) {
+					cachedLimits = [];
+					return;
+				}
+				const state = limitStateOf(thing);
+				if (state !== undefined) cachedLimits = activeLimits(state, Date.now());
+			} catch (error) {
+				if (context.abortSignal?.aborted) throw error;
+				// Provider usage is absent or not readable here: keep the last known limits.
+			} finally {
+				refreshingLimits = false;
+			}
+		};
 
 		/** Whether Chief is on here; `undefined` where it was never switched. */
 		const mode = self.writable<boolean | undefined>(undefined);
@@ -103,7 +176,7 @@ export default defineFacet((host) => {
 				return task && buildChildInstructions(task);
 			},
 			[CONTEXT]: () => {
-				if (isChief()) return buildChiefContext(board()!, session);
+				if (isChief()) return buildChiefContext(board()!, session, currentLimits());
 				return ownTask() && buildChildContext(board()!);
 			},
 		};
@@ -141,13 +214,19 @@ export default defineFacet((host) => {
 			ChiefKind,
 			chiefTools((taskIds, context) => write({ kind: ChiefDispatch.kind, data: { taskIds } }, context)),
 		);
-		thingHarness(self, ChiefKind, (held) => {
+		thingHarness(self, ChiefKind, (held, { here }) => {
+			hereRef = here;
 			things = held.map(({ ref }) => ref).reverse();
 			const shown = withTicks(things[0], "read")?.board;
 			const look = (now: ChiefBoardData) => `${now.chiefs[session]?.on} ${dequeuedOf(now, session)}`;
 			mode.set(shown?.value.chiefs[session]?.on);
 			dequeued.set(shown === undefined ? "" : dequeuedOf(shown.value, session));
 			return shown === undefined ? {} : { again: againWhen([shown], look) };
+		});
+		thingHarness(self, ProviderUsageKind, (held, { here }) => {
+			hereRef = here;
+			usageRef = held.at(-1)?.ref;
+			return {};
 		});
 		// Whoever switched it, on the page or with a tool, and also while this worker was stopped.
 		self.on(mode, async (call, ctx) => {
@@ -188,6 +267,7 @@ export default defineFacet((host) => {
 						// The sections are rendered before this, so a mode that came on since is told here.
 						beforeRequest: async ({ messages }, api, context) => {
 							if (!isMain(api.conversationId)) return undefined;
+							await refreshLimits(context);
 							const now = board();
 							const untouched = now !== undefined && now.chiefs[session] === undefined;
 							if (untouched && !messages.some(({ role }) => role === "assistant"))

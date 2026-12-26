@@ -16,23 +16,24 @@ import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type OpenConversation, useOpenConversation } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Line } from "./contract.ts";
-import { Mark, Model, Now, Took, useLines } from "./line.tsx";
+import { ClockMark, Mark, Model, Now, Took, useLines, useUsageRecovery } from "./line.tsx";
 import { messages } from "./messages.ts";
 import { typedName, wordsOf } from "./names.ts";
 import styles from "./pill.module.css";
+import { type ArmedWait, armedKeyOf, ORDER, resetTimeOf, type State, stateOf } from "./usage.ts";
 
 /** How long the pill says what a subagent came to. */
 const SAID_MS = 3_600;
 const DOTS_MAX = 8;
 const OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
 
-type State = "asks" | "failed" | "working" | "done";
-const ORDER: readonly State[] = ["asks", "failed", "working", "done"];
 type Subagent = {
 	readonly row: SubagentRow;
 	readonly state: State;
 	/** Its newest line; `undefined` until the session's worker told it. */
 	readonly line: Line | undefined;
+	/** Its active armed usage-limit wait, if any. */
+	readonly armed: ArmedWait | undefined;
 };
 
 const ROWS = ["subagents"] as const;
@@ -68,13 +69,15 @@ type Call = Parameters<ReturnType<typeof useAction>["run"]>[0];
 type Archive = (conversation: ConversationKey, ctx: Parameters<Call>[0]) => Promise<void>;
 
 function Subagents({ session, rows, open, archive }: SubagentsProps) {
-	const { t } = useMessages(messages);
+	const { t, locale } = useMessages(messages);
 	const popup = usePopup();
+	const recovery = useUsageRecovery();
 	const lines = useLines(session)?.data.lines ?? [];
 	const all = rows
 		.map((row): Subagent => {
 			const line = lines.findLast(({ conversation }) => conversation === row.conversation);
-			return { row, line, state: stateOf(row, line) };
+			const armed = recovery.armed[armedKeyOf(session, row.conversation)];
+			return { row, line, armed, state: stateOf(row, line, armed) };
 		})
 		.sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || startOf(a) - startOf(b));
 	const ended = useEnded(all);
@@ -84,6 +87,7 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 	if (!popup.open && ended === undefined && all.every(({ state }) => state === "done")) return null;
 
 	const working = all.filter(({ state }) => state === "working");
+	const waiting = all.filter(({ state }) => state === "waiting");
 	const calls = all.find(({ state }) => state === "asks" || state === "failed");
 	// Its question is all there is to see: the list would only stand in the way.
 	const straight = ended ?? (all.length === 1 && calls?.state === "asks" ? calls : undefined);
@@ -92,7 +96,13 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 		popup.onOpenChange(false);
 		open(conversation);
 	};
-	const says = ended !== undefined ? `ended ${ended.row.conversation}` : (calls?.row.conversation ?? "working");
+	const says =
+		ended !== undefined
+			? `ended ${ended.row.conversation}`
+			: (calls?.row.conversation ?? (working.length === 0 && waiting.length > 0 ? "waiting" : "working"));
+	const nextReset = Math.min(...waiting.map(({ armed }) => armed?.resetAt ?? Number.POSITIVE_INFINITY));
+	const waitingLong = waiting.some(({ armed }) => armed?.longWait === true);
+	const waitingTime = Number.isFinite(nextReset) ? resetTimeOf(nextReset, locale, waitingLong) : "";
 	return (
 		<div className={styles.bar} data-subagents-bar="" ref={bar}>
 			<Popover.Root popup={popup}>
@@ -117,6 +127,21 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 							{working.length > 0 ? (
 								<span className={styles.quiet}>· {t("workingCount", working.length)}</span>
 							) : null}
+						</>
+					) : working.length > 0 ? (
+						<>
+							<Dots all={all} />
+							<b>{t("workingCount", working.length)}</b>
+							{waiting.length > 0 ? (
+								<span className={styles.quiet}>· {t("waitingCount", waiting.length)}</span>
+							) : null}
+							<Since all={working} />
+						</>
+					) : waiting.length > 0 ? (
+						<>
+							<ClockMark />
+							<b>{t("waitingCount", waiting.length)}</b>
+							<span className={styles.quiet}>· {waitingTime}</span>
 						</>
 					) : (
 						<>
@@ -159,20 +184,6 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 			</Popover.Root>
 		</div>
 	);
-}
-
-function stateOf(row: SubagentRow, line: Line | undefined): State {
-	switch (row.run.kind) {
-		case "failed":
-			return "failed";
-		case "stopped":
-			return "done";
-		case "busy":
-			return line?.state === "asks" ? "asks" : "working";
-		case "idle":
-			// Its worker has not told of its start yet.
-			return row.lastActivityAt === NO_TIME ? "working" : "done";
-	}
 }
 
 function startOf({ row, line }: Subagent): EpochMs {
@@ -321,7 +332,7 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 			<Popover.Close className={styles.head} data-subagents-close="" ref={head}>
 				<Dots all={all} />
 				<Popover.Title className={styles.title}>
-					{(["asks", "failed", "working"] as const)
+					{(["asks", "failed", "working", "waiting"] as const)
 						.filter((state) => count(state) > 0)
 						.map((state) => t(`${state}Count`, count(state)))
 						.join(", ") || t("allDone")}
@@ -330,7 +341,7 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 			</Popover.Close>
 			<ul className={styles.rows}>
 				{all.map((each) => {
-					const { row, state, line } = each;
+					const { row, state, line, armed } = each;
 					const whole = wordsOf(row.name);
 					const { type, words } = typedName(row.name);
 					const ends = state === "asks" || state === "working";
@@ -357,7 +368,9 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 									<b>{words}</b>
 								</Model>
 								<span className={styles.now} data-state={state}>
-									{row.run.kind === "failed" && line?.state !== "failed" ? (
+									{state === "waiting" ? (
+										<Now line={line} waiting={armed} />
+									) : row.run.kind === "failed" && line?.state !== "failed" ? (
 										row.run.reason
 									) : (
 										<Now line={line} />

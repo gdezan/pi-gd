@@ -5,6 +5,7 @@ import {
 	type MessageData,
 	PI_WORKSPACE,
 	type SelectionRow,
+	type SessionId,
 	sessionOf,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
@@ -44,11 +45,13 @@ import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "./command-menu.module.css";
 import { RecentSessions } from "./contract.ts";
+import { ClockIcon } from "./icons.tsx";
 import { useShows } from "./look.tsx";
 import { grouped } from "./menu-groups.ts";
 import { type FoundItem, useFound } from "./menu-search.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
+import { useLimitWaits } from "./session-feeds.tsx";
 import { useSessionName } from "./session-name.tsx";
 
 const RECENT = 6;
@@ -214,10 +217,14 @@ function SessionRow({ row }: { readonly row: SelectionRow }) {
 	const links = useLinks();
 	// The selection lists workspaces alone.
 	const workspace = row.row as WorkspaceId;
-	const { place } = useSessionName(sessionOf(workspace));
+	const session = sessionOf(workspace);
+	const { place } = useSessionName(session);
 	const status = markOf(row);
 	return (
-		<Line end={<TimeAgo at={row.touchedAt} />} lead={status === "idle" ? undefined : <Status row={row} />}>
+		<Line
+			end={<TimeAgo at={row.touchedAt} />}
+			lead={status === "idle" ? undefined : <Status row={row} session={session} />}
+		>
 			<CommandItem
 				hint={place}
 				icon={status === "idle" ? ForumIcon : undefined}
@@ -228,8 +235,36 @@ function SessionRow({ row }: { readonly row: SelectionRow }) {
 	);
 }
 
-export function Status({ row }: { readonly row: Parameters<typeof markOf>[0] }) {
+export function Status({
+	row,
+	session,
+}: {
+	readonly row: Parameters<typeof markOf>[0];
+	readonly session?: SessionId | undefined;
+}) {
+	const { t } = useMessages(messages);
+	const waits = useLimitWaits();
 	const status = markOf(row);
+	const wait = session === undefined ? undefined : waits[session];
+	if (status === "failed" && wait !== undefined && !wait.blocked) {
+		const label = t(wait.longWait ? "longWait" : "waitingReset");
+		return (
+			<span
+				aria-label={label}
+				data-gd-sign={wait.longWait ? "long-wait" : "waiting"}
+				role="img"
+				style={{
+					display: "inline-flex",
+					color: wait.longWait
+						? "var(--gd-warm, var(--semantic-color-icon-warning))"
+						: "var(--gd-text-quiet, var(--semantic-color-text-secondary))",
+				}}
+				title={label}
+			>
+				<ClockIcon />
+			</span>
+		);
+	}
 	return status === "working" ? <WorkingMark working /> : <SessionMark reason={reasonOf(row)} status={status} />;
 }
 

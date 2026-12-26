@@ -195,7 +195,30 @@ Rebases, pull requests and pushes are the threads' work. Stop at a verified bran
 
 Save a fact with ${tool("memory")} only when a fresh thread would otherwise have to ask the person again: a lasting preference, constraint, convention or discovery about the project. Promote a proposed learning that passes this test and dismiss the others. Keep status, progress and one task's details out: the board has them.`;
 
-export function buildChiefContext(board: ChiefBoardData, chiefSession: SessionId): string {
+export type ProviderLimit = { readonly provider: string; readonly resetAt: number };
+
+function limitsIndex(limits: readonly ProviderLimit[]): string {
+	if (limits.length === 0) return "";
+	const rows = [...limits]
+		.sort((a, b) => a.resetAt - b.resetAt)
+		.map(({ provider, resetAt }) => {
+			const date = new Date(resetAt);
+			return `- \`${provider}\`: resets at ${date.toISOString()} (${date.toUTCString()})`;
+		});
+	return `
+
+## Provider limits in effect
+
+${rows.join("\n")}
+
+Paused threads resume automatically at reset. Do not launch new threads on a provider in cooldown until it resets; choose another model instead.`;
+}
+
+export function buildChiefContext(
+	board: ChiefBoardData,
+	chiefSession: SessionId,
+	activeCooldowns: readonly ProviderLimit[] = [],
+): string {
 	const proposed = board.memories.filter(({ status }) => status === "proposed").length;
 	return `# The project now
 
@@ -207,7 +230,7 @@ ${boardIndex(board, chiefSession)}
 Auto-pull is ${autoPulls(board) ? `on, up to ${AT_ONCE} threads at work` : "off: queued tasks wait until someone starts them"}.${idleIndex(board, chiefSession)}
 
 ${knowledgeIndex(board)}
-Learnings that wait for your review: ${proposed}.`;
+Learnings that wait for your review: ${proposed}.${limitsIndex(activeCooldowns)}`;
 }
 
 export function buildChildInstructions(task: ChiefTask): string {

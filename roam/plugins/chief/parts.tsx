@@ -7,16 +7,47 @@ import {
 	KeyboardArrowDownIcon,
 	Menu,
 	NotAvailable,
+	plugin,
 	RowNote,
 	useLinks,
 	useMessages,
+	usePageSlot,
 } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import type { PausedSession, UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import styles from "./chief.module.css";
 import type { ChiefTask, TaskPriority } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { attemptOf, groupOf, useOutsideProject, useSeconds } from "./page-state.ts";
+
+// Named here, not imported from provider-usage's web code: Chief works with provider-usage uninstalled, and the slot
+// then keeps its empty first value.
+const UsageRecoverySlot = plugin("gdezan.provider-usage").pageSlot<UsageRecoverySnapshot>("recovery-state", {
+	initial: { autoResumeDefault: true, armed: {}, cooldowns: {}, bySession: {} },
+});
+
+/** Each session's armed usage-limit wait, as provider-usage publishes it; empty while it isn't installed. */
+export function usePausedSessions(): Readonly<Record<string, PausedSession>> {
+	return usePageSlot(UsageRecoverySlot)[0].bySession;
+}
+
+/** The active non-blocked wait of a working task whose last turn failed, if any. */
+export function pausedOf(
+	task: ChiefTask,
+	bySession: Readonly<Record<string, PausedSession>>,
+): PausedSession | undefined {
+	if (task.workState !== "working" || task.execution !== "failed" || task.childSession === null) return undefined;
+	const paused = bySession[task.childSession];
+	return paused !== undefined && !paused.blocked ? paused : undefined;
+}
+
+function resetClock(at: number, locale: string | undefined, longWait: boolean): string {
+	const date = new Date(at);
+	const time = date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+	if (!longWait && date.toDateString() === new Date().toDateString()) return time;
+	return `${date.toLocaleDateString(locale, { weekday: "short" })} ${time}`;
+}
 
 const SIGNS = {
 	needs: (
@@ -64,6 +95,12 @@ const SIGNS = {
 		<>
 			<circle cx="9" cy="9" r="7" strokeDasharray="1.5 2.6" />
 			<path d="M7.4 6.9v4.2M10.6 6.9v4.2" />
+		</>
+	),
+	waiting: (
+		<>
+			<circle cx="9" cy="9" r="7" />
+			<path d="M9 5.4V9l2.2 1.5" />
 		</>
 	),
 	resolved: <path d="m4.5 9.4 3 3 6-6.6" />,
@@ -139,7 +176,8 @@ const EXECUTION_SIGN = {
 } as const satisfies Readonly<Record<ChiefTask["execution"], SignName>>;
 
 /** Where a thread stands, as a sign: its own work, its subagents', or what it waits for. */
-export function signOf(task: ChiefTask): SignName {
+export function signOf(task: ChiefTask, paused?: PausedSession): SignName {
+	if (paused !== undefined) return "waiting";
 	switch (task.workState) {
 		case "needs_you":
 			return "needs";
@@ -152,9 +190,10 @@ export function signOf(task: ChiefTask): SignName {
 	}
 }
 
-export const StateSign = ({ task }: { readonly task: ChiefTask }) => (
-	<Sign name={signOf(task)} warm={groupOf(task) === "needs"} />
-);
+export const StateSign = ({ task }: { readonly task: ChiefTask }) => {
+	const paused = pausedOf(task, usePausedSessions());
+	return <Sign name={signOf(task, paused)} warm={paused?.longWait === true || groupOf(task) === "needs"} />;
+};
 
 /** What a task's state is called. */
 export const STATE_WORDS = {
@@ -195,9 +234,16 @@ export function TaskTime({ task }: { readonly task: ChiefTask }) {
 
 /** What a thread does or waits for, in one line. */
 export function useTaskLine(): (task: ChiefTask) => string {
-	const { t } = useMessages(messages);
+	const { t, locale } = useMessages(messages);
+	const bySession = usePausedSessions();
 	return useCallback(
 		(task) => {
+			const paused = pausedOf(task, bySession);
+			if (paused !== undefined)
+				return t(
+					paused.longWait ? "waitingLong" : "waitingReset",
+					resetClock(paused.resetAt, locale, paused.longWait),
+				);
 			const report = task.latestReport;
 			switch (task.workState) {
 				case "needs_you":
@@ -236,7 +282,7 @@ export function useTaskLine(): (task: ChiefTask) => string {
 					return task.resolvedReason ?? report?.outcome ?? t("accepted");
 			}
 		},
-		[t],
+		[t, locale, bySession],
 	);
 }
 

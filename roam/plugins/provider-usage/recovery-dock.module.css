@@ -63,6 +63,26 @@
 	background-color: var(--surface);
 }
 
+.shelf[data-long-wait],
+.shelf[data-blocked] {
+	border-color: color-mix(in oklab, var(--warm) 32%, transparent);
+	background-color: color-mix(in oklab, var(--warm) 7%, var(--surface));
+}
+
+.shelf[data-blocked] {
+	border-color: color-mix(in oklab, var(--warm) 55%, var(--line-strong));
+	background-color: color-mix(in oklab, var(--warm) 12%, var(--surface));
+}
+
+.shelf[data-long-wait] .icon,
+.shelf[data-blocked] .icon {
+	color: var(--warm);
+}
+
+.shelf[data-blocked] .title {
+	color: var(--warm);
+}
+
 .shelf :where(button) {
 	font: inherit;
 	color: inherit;
@@ -136,6 +156,15 @@
 	overflow: hidden;
 	color: var(--quiet);
 	font-variant-numeric: tabular-nums;
+	text-overflow: ellipsis;
+}
+
+.hint {
+	flex: 0 1 auto;
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--warm);
+	font-size: calc(11.5 * var(--gd-u, 1px));
 	text-overflow: ellipsis;
 }
 
@@ -291,6 +320,45 @@
 	font-size: calc(12 * var(--gd-u, 1px));
 }
 
+.switchAll {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	align-self: flex-start;
+	color: var(--quiet);
+	font-size: calc(12 * var(--gd-u, 1px));
+	line-height: calc(16 * var(--gd-u, 1px));
+	cursor: pointer;
+}
+
+.switchAll:has(:disabled) {
+	cursor: default;
+	opacity: 0.55;
+}
+
+.check.check {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	inline-size: 16px;
+	block-size: 16px;
+	padding: 0;
+	border: 1px solid var(--line-strong);
+	border-radius: 5px;
+	background: var(--panel);
+	color: var(--panel);
+}
+
+.check.check[data-checked] {
+	border-color: transparent;
+	background: var(--text);
+}
+
+.check svg {
+	inline-size: 12px;
+	block-size: 12px;
+}
+
 .models {
 	display: flex;
 	flex-direction: column;
@@ -381,22 +449,84 @@
 	transition: none;
 }
 
-/* The transcript's notice of the limit: a warning that waiting mends, said once. */
+/* The transcript's notice of the limit: one calm, muted line; earlier tries of the cluster are hidden. */
 [data-notice="negative"][data-semantic="negative"][data-provider-usage-limit-notice] {
-	--warm: var(--gd-warm, var(--semantic-color-icon-warning));
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--line: var(--gd-line, var(--semantic-color-border-secondary));
+	--panel: var(--gd-panel, var(--semantic-color-background-canvas));
 
-	border: 1px solid color-mix(in oklab, var(--warm) 28%, transparent);
-	background-color: color-mix(in oklab, var(--warm) 7%, transparent);
-	color: var(--gd-text, var(--semantic-color-text-primary));
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: 6px;
+	row-gap: 4px;
+	max-inline-size: 100%;
+	min-block-size: max(26px, calc(26 * var(--gd-u, 1px)));
+	padding: 3px 10px 3px 8px;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	background: var(--panel);
+	color: var(--quiet);
+	font-size: calc(12 * var(--gd-u, 1px));
+	line-height: calc(17 * var(--gd-u, 1px));
+	transition:
+		border-color 120ms ease,
+		border-radius 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 [data-provider-usage-limit-notice] > :first-child {
-	color: var(--warm);
+	order: 0;
+	flex: none;
+	inline-size: 14px;
+	block-size: 14px;
+	margin: 0;
+	color: var(--quiet);
 }
 
-/* The row too, or each try still takes its space. */
-[data-row-key]:has(> [data-provider-usage-limit-dup]),
-[data-provider-usage-limit-dup] {
+[data-provider-usage-limit-notice] > :not(:first-child) {
+	display: none;
+}
+
+[data-provider-usage-limit-notice]::before {
+	order: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--quiet);
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	content: attr(data-provider-usage-limit-label);
+}
+
+/* The raw error waits behind a hover or a press. */
+[data-provider-usage-limit-notice]:is(:hover, :focus-within, [data-provider-usage-limit-open]) {
+	border-radius: 10px;
+}
+
+[data-provider-usage-limit-notice]:is(:hover, :focus-within, [data-provider-usage-limit-open]) > :last-child {
+	display: block;
+	order: 2;
+	flex: 0 0 100%;
+	block-size: auto;
+	max-block-size: 8rem;
+	overflow: auto;
+	color: var(--quiet);
+	font: 400 calc(11.5 * var(--gd-u, 1px)) / calc(16 * var(--gd-u, 1px)) var(--semantic-font-family-code);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+[data-provider-usage-limit-notice] > :last-child > * {
+	padding: 3px 0 2px;
+	color: inherit;
+	font: inherit;
+}
+
+/* A try of the cluster takes no space, and neither does its row. */
+[data-provider-usage-limit-dup],
+[data-provider-usage-limit-hidden],
+[data-row-key]:has([data-provider-usage-limit-dup]),
+[data-row-key]:has([data-provider-usage-limit-hidden]) {
 	display: none;
 }
 
@@ -472,6 +602,15 @@
 
 	.model {
 		min-block-size: max(40px, calc(40 * var(--gd-u, 1px)));
+	}
+
+	.switchAll {
+		min-block-size: max(34px, calc(34 * var(--gd-u, 1px)));
+	}
+
+	.check.check {
+		inline-size: 20px;
+		block-size: 20px;
 	}
 }
 

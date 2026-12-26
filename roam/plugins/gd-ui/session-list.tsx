@@ -29,7 +29,16 @@ import { SharedFiles } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { howOf, leaving, leftFrom, type SessionActs, settle, useSessionActs, useShown } from "./session-acts.ts";
-import { AsksFeed, asks, checkoutsAt, FoldersFeed, listed, MachinesFeed, useNow } from "./session-feeds.tsx";
+import {
+	AsksFeed,
+	asks,
+	checkoutsAt,
+	FoldersFeed,
+	listed,
+	MachinesFeed,
+	useLimitWaits,
+	useNow,
+} from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
 import { RowButton, type Session, SessionItem, type SessionRowOf, StandingSign, sessionModel } from "./session-row.tsx";
 import { useSlides } from "./slides.ts";
@@ -70,8 +79,12 @@ function fold(place: string, open: boolean): void {
 function useStandingOf(): (id: string, facts: Facts) => Standing {
 	const open = asks.use();
 	const { snoozes } = snoozing.use();
+	const waits = useLimitWaits();
 	const now = useNow();
-	return useMemo(() => (id, facts) => standingOf(facts, open.get(id), snoozes[id], now), [open, snoozes, now]);
+	return useMemo(
+		() => (id, facts) => standingOf(facts, open.get(id), snoozes[id], now, waits[id]),
+		[open, snoozes, waits, now],
+	);
 }
 
 /** How many sessions wait for you, wherever they are; a press opens them one after another. */
@@ -358,7 +371,7 @@ function useSorted(rows: readonly SessionRowOf[], from: string) {
 	const placeOf = ({ id, facts, standing: stands }: Session): Place => {
 		// One that is back from a snooze came back at its end.
 		const own = { rank: RANK[stands], at: stands === "woke" ? (snoozes[id]?.until ?? 0) : facts.touchedAt };
-		if (id !== shown || stands === "snoozed" || stands === "working") {
+		if (id !== shown || stands === "snoozed" || stands === "working" || stands === "waiting") {
 			if (id === shown && kept.current?.id === id) kept.current = undefined;
 			return own;
 		}

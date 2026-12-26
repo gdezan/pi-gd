@@ -18,7 +18,11 @@ export const ChecksDoc = defineDoc<{ at: { [conversation: string]: number } }>({
 });
 
 type Input = { readonly to: ConversationId; readonly name: string; readonly minutes: number; readonly at: number };
-type State = { phase: "wait" } | { phase: "due" };
+type State = { phase: "wait" } | { phase: "due"; readonly waits?: number };
+
+/** How long a checkpoint waits for a main agent stopped by a limit, and how often it checks back. */
+const WAIT_MS = 60_000;
+const MAX_WAITS = 30;
 
 type Sources = {
 	readonly settings: RegistryValue<SessionSettings | undefined | null>;
@@ -39,17 +43,31 @@ export function checkInTask({ settings, line, passed }: Sources) {
 			due: async (task, runtime, context) => {
 				const { to, name, minutes, at } = task.input;
 				const known = (await until(settings, (now) => now?.known === true, context)) as KnownSettings;
-				const main = (await runtime.conversation(conversationId(known.main), context))!;
+				const mainId = conversationId(known.main);
+				const main = (await runtime.conversation(mainId, context))!;
 				const now = await line(to, context);
+				const key = conversationKey(to);
+				const waits = task.state.checkpoint.phase === "due" ? (task.state.checkpoint.waits ?? 0) : 0;
+				let defer = false;
 				await runtime.commit(async (tx) => {
 					const checks = await tx.doc(ChecksDoc);
-					if (checks.at[conversationKey(to)] !== at) return OVER;
-					delete checks.at[conversationKey(to)];
-					if ((await tx.doc(LiveDoc, to)).run === undefined) return OVER;
+					if (checks.at[key] !== at) return OVER;
+					const subagent = await tx.doc(LiveDoc, to);
+					if (subagent.run === undefined || waits >= MAX_WAITS) {
+						delete checks.at[key];
+						return OVER;
+					}
+					const parent = await tx.doc(LiveDoc, mainId);
+					if (parent.run === undefined && parent.runFailure?.reason === "model_error") {
+						defer = true;
+						return undefined;
+					}
+					delete checks.at[key];
 					const author = { kind: "plugin", plugin: threadsPlugin.name, name: CHECK_NAME } as const;
 					await main.admit(tx, { ...inputDraft(author, news(name, minutes, now), []), whenBusy: "steer" });
 					return OVER;
 				}, context);
+				if (defer) await runtime.sleepUntil(Date.now() + WAIT_MS, { phase: "due", waits: waits + 1 }, context);
 				passed();
 			},
 		},
