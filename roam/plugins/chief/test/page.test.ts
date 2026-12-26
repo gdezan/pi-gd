@@ -732,6 +732,12 @@ it(
 		await waits(`document.querySelector('${BOARD} [data-chief-next]').innerText === ""`);
 		await click(`${archive} [data-chief-start]`);
 		await inColumn("working", LIST[2]!);
+		// Room for one more, as auto-pull lets three threads work.
+		await asOwner(async (ctx) => {
+			const own = await board(ctx);
+			for (const title of [THEIRS, ...WORKS.slice(1)])
+				await own.cancel({ taskId: taskNamed(await readBoard(), title).id }, ctx);
+		});
 		await click(`${BOARD} [data-chief-auto-pull]`);
 		await says(battery, "Up next");
 

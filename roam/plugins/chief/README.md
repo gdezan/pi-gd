@@ -36,8 +36,8 @@ side in a pane 768 px wide or more. In a narrower one, and on a phone, they are 
   the Chief of the project that was switched on last.
 - A queued card says where it stands: **Up next**, its place in line, **Blocked** with what it waits on, or **On hold**.
   Drag it, or use its arrows, to change the order. **Start now** starts it, and so does dragging it to **Working**.
-- **Auto-pull** in the header starts the next ticket when a task is accepted or resolved. Beside it stands the ticket that
-  would be next.
+- **Auto-pull** in the header starts the next tickets when a thread reports or closes, up to three threads at work. Beside
+  it stands the ticket that would be next.
 - A card opens in the drawer. There you change or delete a ticket, message or stop a thread, answer a question (`1`, `2`
   and `3` pick a choice), accept work or return it, and give a task to another Chief that is on. A ready card dragged to
   **Resolved** is accepted.
@@ -58,9 +58,11 @@ side in a pane 768 px wide or more. In a narrower one, and on a phone, they are 
 | Resolved | You or its Chief accepted it, or closed it with a reason | Take the acceptance back |
 | Cancelled | Someone stopped it | |
 
-The queue starts nothing while nothing finishes. When a task is accepted or resolved and auto-pull is on, the first
-queued task that is not on hold, and whose dependency is resolved, starts. A Chief that is switched off starts no
-threads: its queued task then goes to the Chief of the finished one, or waits when that one is off too. High priority goes
+While auto-pull is on, queued tasks that are not on hold, and whose dependency is resolved, start until three threads are
+at work. That happens when a Chief queues tasks, and when a thread reports or its task closes. Tickets a person adds may
+be rough, so they start nothing by themselves until then. A Chief or a person can start more than three by hand. A task
+that waited on another starts from that one's branch, merged or not. A Chief that is switched off starts no threads: its
+queued task then goes to the Chief of the task that made room, or waits when that one is off too. High priority goes
 before normal, and normal before low, until someone moves a task by hand. A pulled task that can't start fails, and its
 Chief is told.
 

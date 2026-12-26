@@ -271,12 +271,15 @@ type Queued = Pick<ChiefTask, "id" | "title" | "workState" | "queueOrder">;
 
 it("queues tasks by priority, reorders, changes and deletes them, and starts one once it is free", async () => {
 	const model = await w.model("Quiet", ["Hello."]);
+	await w.script("return board.configure({ on: true });");
+	// They leave auto-pull no room.
+	const atWork = ["A", "B", "C"].map((title) => ({ title, goal: "Do it.", useWorktree: false, model }));
+	await w.person((board, ctx) => board.launch({ ownerChief: w.h.session, tasks: atWork }, ctx));
 	const queued = await w.script<Record<string, { tasks: Queued[] } & { taskIds: string[] }>>(`
-		await board.configure({ on: true });
 		const add = async (...tasks) => (await board.queue({ tasks: tasks.map((task) => ({ goal: "Do it.", useWorktree: false, model: ${js(model)}, ...task })) })).tasks;
 		const [low] = await add({ title: "Low", priority: "low" });
 		const [one, high, two] = await add({ title: "One" }, { title: "High", priority: "high" }, { title: "Two", dependsOn: low.id });
-		const byPriority = await board.overview({});
+		const byPriority = await board.overview({ workStates: ["queued"] });
 		const unknown = await failed(add({ title: "Lost", dependsOn: "none" }));
 		const cycle = [
 			await failed(board.set_queue_options({ taskId: low.id, dependsOn: low.id })),
@@ -290,7 +293,7 @@ it("queues tasks by priority, reorders, changes and deletes them, and starts one
 		return { byPriority, unknown, cycle, model, reordered, changed, moved, blocked, ids: { low, one, high, two } };`);
 	const ids = queued.ids as unknown as Record<"low" | "one" | "high" | "two", Queued>;
 	const order = (tasks: readonly Queued[]) => tasks.map(({ title, queueOrder }) => [title, queueOrder]);
-	assert.partialDeepStrictEqual(queued.byPriority, { counts: { queued: 4, working: 0 }, autoPull: true });
+	assert.partialDeepStrictEqual(queued.byPriority, { counts: { queued: 4, working: 3 }, autoPull: true });
 	assert.deepEqual(order(queued.byPriority!.tasks), [
 		["High", 0],
 		["One", 1],
@@ -310,7 +313,7 @@ it("queues tasks by priority, reorders, changes and deletes them, and starts one
 	]);
 	assert.match(String(queued.blocked), /waits on one that is not resolved/);
 	const rendered = w.h.sections().get("chief-context")!;
-	assert.match(rendered, /Auto-pull is on\./);
+	assert.match(rendered, /Auto-pull is on, up to 3 threads at work\./);
 	const lines = rendered.slice(rendered.indexOf("queued, in order:")).split("\n").slice(1, 5);
 	for (const [at, words] of [
 		new RegExp(`Two \\| yours \\| Blocked on \`${ids.low.id}\` \\(queued\\)$`),
@@ -393,62 +396,79 @@ it("lets a waiting task go once what it waits on is deleted, and keeps a queued 
 	assert.equal(cancelled!.workState, "cancelled");
 });
 
-it("pulls the next free task when one is accepted, passes over those on hold, and tells of one that fails", async () => {
+it("keeps three threads at work from the queue, passes over those on hold, and tells of one that fails", async () => {
 	const doer = await w.model("Doer", [reports(DONE), "Reported."]);
 	const quiet = await w.model("Quiet", ["Hello."]);
 	const other = await w.session("Release", quiet);
-	const { first, tasks } = await w.script<{ first: Started; tasks: Queued[] }>(`
+	const [first] = (
+		await w.script<Started>(`
 		await board.configure({ on: true });
 		await board.hold_updates({ minutes: 30 });
-		const first = ${launching("Export notes", { model: doer })};
-		const task = (title, more) => ({ title, goal: "Do it.", useWorktree: false, model: ${js(quiet)}, ...more });
-		const { tasks } = await board.queue({ tasks: [
-			task("Held", { holdQueue: true, priority: "high" }),
-			task("Waits", { dependsOn: first.tasks[0].id, model: ${js(doer)} }),
-			task("Breaks", { useWorktree: true, branch: "not a branch" }),
-		] });
-		await board.queue({ tasks: [task("Far", { dependsOn: tasks[2].id, priority: "high" })] });
-		return { first, tasks };`);
-	const [held, waits, breaks] = tasks.map(({ id }) => id) as [string, string, string];
-	const { id } = first.tasks[0]!;
+		return ${launching("Export notes", { model: doer })};`)
+	).tasks;
+	const { id } = first!;
 	await w.task(id, ({ workState }) => workState === "ready");
-	const accepted = await w.script<ChiefTask>(`return board.accept({ taskId: ${js(id)} });`);
-	assert.deepEqual([accepted.id, accepted.workState], [id, "resolved"]);
-	const pulled = await w.task(waits, ({ workState }) => workState === "ready");
-	assert.deepEqual([pulled.pulledFromQueue, pulled.attempts.length, pulled.model], [true, 1, doer]);
-	assert.ok(pulled.childSession);
-	const { tasks: tasksNow } = await w.board();
+	const { tasks } = await w.script<{ tasks: Queued[] }>(`
+		const task = (title, more) => ({ title, goal: "Do it.", useWorktree: false, model: ${js(quiet)}, ...more });
+		return board.queue({ tasks: [
+			task("Held", { holdQueue: true, priority: "high" }),
+			task("Waits", { dependsOn: ${js(id)}, model: ${js(doer)} }),
+			task("Breaks", { useWorktree: true, branch: "not a branch" }),
+			task("One"),
+			task("Two"),
+			task("Three"),
+			task("Four"),
+		] });`);
 	assert.deepEqual(
-		[held, breaks].map((each) => tasksNow[each]!.workState),
-		["queued", "queued"],
-		"one is pulled for each",
+		tasks.map(({ title, workState }) => [title, workState]),
+		[
+			["Held", "queued"],
+			["Waits", "queued"],
+			["Breaks", "launching"],
+			["One", "launching"],
+			["Two", "launching"],
+			["Three", "queued"],
+			["Four", "queued"],
+		],
 	);
-
-	// Another Chief's task is the accepting task's Chief's where its own is off.
-	await w.person(async (board, ctx) => {
-		await board.queue({ ownerChief: other, tasks: [{ title: "Theirs", goal: "Do it.", priority: "high" }] }, ctx);
-		await board.setAutoPull({ on: false }, ctx);
-		await board.accept({ taskId: waits }, ctx);
-	});
-	const still = await w.board();
-	assert.equal(Object.values(still.tasks).filter(({ workState }) => workState === "queued").length, 4);
-	const theirs = Object.values(still.tasks).find(({ title }) => title === "Theirs")!;
-	await w.person(async (board, ctx) => {
-		await board.setQueueOptions({ taskId: theirs.id, useWorktree: false, model: quiet }, ctx);
-		await board.setAutoPull({ on: true }, ctx);
-		await board.undoAccept({ taskId: waits }, ctx);
-		await board.accept({ taskId: waits }, ctx);
-	});
-	const taken = await w.task(theirs.id, ({ workState }) => workState === "working");
-	assert.deepEqual([taken.ownerChief, taken.pulledFromQueue], [w.h.session, true]);
-
+	const [held, waits, breaks, one, two, three, four] = tasks.map((task) => task.id) as [
+		string,
+		string,
+		string,
+		string,
+		string,
+		string,
+		string,
+	];
 	// A task that can't start fails by itself, and its Chief is told.
-	const resolved = await w.script<ChiefTask>(`return board.resolve({ taskId: ${js(theirs.id)}, reason: "Enough." });`);
-	assert.equal(resolved.workState, "resolved");
 	const failed = await w.task(breaks, ({ workState }) => workState === "failed");
 	assert.match(failed.latestReport!.outcome, /the branch can't be named not a branch/);
 	assert.match((await told(1))[0]!, /Failed: "Breaks"/);
-	assert.equal((await w.board()).tasks[held]!.workState, "queued");
+	for (const each of [one, two]) await w.task(each, ({ workState }) => workState === "working");
+
+	// What waited starts once its task is accepted, and its report makes room for the next.
+	await w.script(`return board.accept({ taskId: ${js(id)} });`);
+	const pulled = await w.task(waits, ({ workState }) => workState === "ready");
+	assert.deepEqual([pulled.pulledFromQueue, pulled.attempts.length, pulled.model], [true, 1, doer]);
+	assert.ok(pulled.childSession);
+	await w.task(three, ({ workState }) => workState === "working");
+	const stateOf = async (taskId: string) => (await w.board()).tasks[taskId]!.workState;
+	assert.deepEqual([await stateOf(held), await stateOf(four)], ["queued", "queued"], "three are at work");
+
+	// A person's ticket starts nothing by itself. Another Chief's is this one's where its own is off.
+	const [theirs] = await w.person(async (board, ctx) => {
+		await board.setAutoPull({ on: false }, ctx);
+		await board.resolve({ taskId: one, reason: "Enough." }, ctx);
+		await board.setAutoPull({ on: true }, ctx);
+		const task = { title: "Theirs", goal: "Do it.", priority: "high", useWorktree: false, model: quiet } as const;
+		return board.queue({ ownerChief: other, tasks: [task] }, ctx);
+	});
+	assert.deepEqual([await stateOf(theirs!.id), await stateOf(four)], ["queued", "queued"]);
+	await w.person((board, ctx) => board.cancel({ taskId: two }, ctx));
+	const taken = await w.task(theirs!.id, ({ workState }) => workState === "working");
+	assert.deepEqual([taken.ownerChief, taken.pulledFromQueue], [w.h.session, true]);
+	await w.task(four, ({ workState }) => workState === "working");
+	assert.equal(await stateOf(held), "queued");
 });
 
 it("is on from the first request where its person chose so on the start screen, for that session alone", async () => {
@@ -889,6 +909,33 @@ it("gives a thread a worktree and a branch of its own, or the project's folder w
 	assert.deepEqual([broken!.workState, broken!.childSession, broken!.worktreePath], ["failed", null, null]);
 	assert.match((await w.board()).tasks[broken!.id]!.latestReport!.outcome, /the branch can't be named not a branch/);
 
+	// What waited on it starts from its branch, and from the default one where that is gone.
+	const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Ana", "-c", "user.email=ana@x", ...args]);
+	// Origin has it without its last commit.
+	const origin = join(w.folder, ".git", "origin.git");
+	git("init", "-q", "--bare", origin);
+	git("-C", w.folder, "remote", "add", "origin", origin);
+	git("-C", w.folder, "push", "-q", "origin", "csv-export");
+	await writeFile(join(made!.worktreePath!, "notes.csv"), "one");
+	git("-C", made!.worktreePath!, "add", "notes.csv");
+	git("-C", made!.worktreePath!, "commit", "-qm", "Export notes");
+	const waiting = (title: string) => `board.queue({ tasks: [{ title: "${title}", goal: "Do it.",
+		dependsOn: ${js(made!.id)}, model: ${js(model)} }] })`;
+	const next = await w.script<{ tasks: ChiefTask[] }>(`
+		const queued = await ${waiting("Import notes")};
+		await board.resolve({ taskId: ${js(made!.id)}, reason: "Good." });
+		return queued;`);
+	assert.equal(next.tasks[0]!.workState, "queued");
+	const onIt = await w.task(next.tasks[0]!.id, ({ workState }) => workState === "working");
+	assert.ok(existsSync(join(onIt.worktreePath!, "notes.csv")));
+	git("-C", w.folder, "worktree", "remove", "--force", made!.worktreePath!);
+	git("-C", w.folder, "branch", "-D", "csv-export");
+	git("-C", w.folder, "push", "-q", "origin", ":csv-export");
+	const last = await w.script<{ tasks: ChiefTask[] }>(`return ${waiting("List notes")};`);
+	const onDefault = await w.task(last.tasks[0]!.id, ({ workState }) => workState !== "launching");
+	assert.equal(onDefault.workState, "working");
+	assert.ok(!existsSync(join(onDefault.worktreePath!, "notes.csv")));
+
 	await rename(join(w.folder, ".git"), join(w.folder, "was-git"));
 	const { tasks: plain } = await w.script<{ tasks: ChiefTask[] }>(
 		`return board.launch({ tasks: [{ title: "Sort files", goal: "Do it.", model: ${js(model)} }] });`,
@@ -975,7 +1022,7 @@ it("shows what a thread and its subagents do now, also one that is queued or arc
 		await board.configure({ on: true });
 		return {
 			launched: ${launching("Draw the map", { model: lead })},
-			queued: await board.queue({ tasks: [{ title: "Later", goal: "Do it." }] }),
+			queued: await board.queue({ tasks: [{ title: "Later", holdQueue: true, goal: "Do it." }] }),
 		};`);
 	const { id, childSession } = launched.tasks[0]!;
 	const inspect = (taskId: string) =>

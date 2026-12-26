@@ -38,7 +38,7 @@ import {
 	labelled,
 	latestAttempt,
 	presenceOf,
-	pullNext,
+	pullReady,
 	recoverLaunch,
 	SEND_WITHIN,
 	sendTo,
@@ -68,7 +68,7 @@ export const Reconciler = chiefPlugin.local("reconciler", {
 	members: {
 		/** A session was removed for good. */
 		forget: method(obj({ session: SessionId })),
-		/** Task `after` was resolved: starts the next queued one, where the board does so by itself. */
+		/** Task `after` was queued, reported or closed: starts the queued ones there is room for, where the board does so. */
 		pull: method(obj({ after: str() })),
 		/** Removes the board where it is a project's and holds nothing. */
 		prune: method(obj({})),
@@ -237,7 +237,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 
 		return {
 			pull: async ({ after }, ctx) => {
-				if (open.value) await side.host.root((root) => pullNext(side, after, root), ctx);
+				if (open.value) await side.host.root((root) => pullReady(side, after, root), ctx);
 				return null;
 			},
 			prune: async (_args, ctx) => {

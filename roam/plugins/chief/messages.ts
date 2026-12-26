@@ -1,4 +1,5 @@
 import { chiefPlugin } from "./plugin.ts";
+import { AT_ONCE } from "./queue.ts";
 
 const counted = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -180,7 +181,7 @@ export const messages = chiefPlugin.messages({
 		moveDown: "Move down",
 		deleteTicket: "Delete ticket",
 		placeInLine: (place: number) => `${ordinal(place)} in line`,
-		autoPullDoes: "When a thread is accepted, the next ticket starts",
+		autoPullDoes: `When a thread finishes, the next tickets start, up to ${AT_ONCE} at once`,
 		nothingAtWork: "Nothing at work",
 		nothingResolved: "Nothing resolved yet",
 		queueEmpty: "Nothing waits. Add a ticket, and Chief takes it in its turn.",

@@ -125,7 +125,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 				async (root) => (await root.get(Reconciler, { thing })).pull({ after: task.id }, root),
 				within(ASIDE_WITHIN, BACKGROUND_CONTEXT),
 			)
-			.catch((error: unknown) => reportError("chief: pulling the next queued task", error, BACKGROUND_CONTEXT));
+			.catch((error: unknown) => reportError("chief: pulling queued tasks", error, BACKGROUND_CONTEXT));
 
 	/** The task is closed by then, so a thread that can't be archived does not fail its call. */
 	const archiveAfter = (task: ChiefTask) =>
@@ -191,7 +191,11 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 			ownSession(asked.ownerChief);
 			const home = await boardFor(side, asked.ownerChief, true, ctx);
 			if (home !== undefined) return home.queue(asked, ctx);
-			return host.root((root) => queueTasks(side, asked, root), ctx);
+			const queued = await host.root((root) => queueTasks(side, asked, root), ctx);
+			// A person's tickets may be rough, and wait until a thread makes room or someone starts them.
+			if (caller.kind !== "agent") return queued;
+			await pullAfter(queued[0]!);
+			return queued.map(({ id }) => taskIn(board.value.value, id));
 		},
 		startQueued: ({ taskId }, ctx) =>
 			host.root(
@@ -272,7 +276,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 					: await host
 							.root((root) => branchNow(side, worktreeId, root), within(ASIDE_WITHIN, ctx))
 							.catch((error: unknown) => reportError("chief: reading a thread's branch", error, ctx));
-			return board.change((draft) => {
+			const reported = await board.change((draft) => {
 				const task = taskIn(draft, taskId);
 				if (caller.kind === "agent" && caller.session !== task.childSession)
 					throw forbidden("chief: a thread reports on its own task only");
@@ -307,6 +311,8 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 				hold(draft, task);
 				return task;
 			}, ctx);
+			await pullAfter(reported);
+			return reported;
 		},
 		answerDecision: async ({ taskId, choice, customText }, ctx) => {
 			const words = customText?.trim() ? customText : undefined;
@@ -406,9 +412,11 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 		},
 		cancel: async ({ taskId, reason }, ctx) => {
 			let started = false;
+			let madeRoom = false;
 			const task = await direct(taskId, ctx, (now) => {
 				if (isClosed(now)) throw refused("the task is closed", "errorClosed");
 				started = isAtWork(now) || now.workState === "launching";
+				madeRoom = isUnderWay(now);
 				now.workState = "cancelled";
 				if (reason !== undefined) now.resolvedReason = reason;
 				delete now.previousWorkState;
@@ -420,7 +428,8 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 				await host
 					.root((root) => stopThread(session, root), within(ASIDE_WITHIN, ctx))
 					.catch((error: unknown) => reportError("chief: stopping a cancelled task's thread", error, ctx));
-			return archiveAfter(task);
+			const [archived] = await Promise.all([archiveAfter(task), madeRoom ? pullAfter(task) : undefined]);
+			return archived;
 		},
 		claim: async ({ taskId, session }, ctx) => {
 			ownSession(session);

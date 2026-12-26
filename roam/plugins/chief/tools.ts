@@ -59,7 +59,7 @@ import {
 	WorkState,
 } from "./contract.ts";
 import { attemptOf, isClosed, taskOf } from "./instructions.ts";
-import { autoPulls, queuedIn } from "./queue.ts";
+import { AT_ONCE, autoPulls, queuedIn } from "./queue.ts";
 
 type Here = SessionObjects["here"];
 type Scope = Ctx<PiRoamPrincipal>;
@@ -368,7 +368,7 @@ const Overview = obj({
 		arr(ChiefTask),
 		"Those that need someone first, then by last change; the queued ones by `queueOrder`, in which they start",
 	),
-	autoPull: described(bool(), "Accepting or resolving a task starts the next queued one"),
+	autoPull: described(bool(), `Queued tasks start by themselves while fewer than ${AT_ONCE} threads are at work`),
 	chiefs: arr(
 		obj({
 			session: SessionId,
@@ -499,10 +499,12 @@ function queue(here: Here) {
 		name: "queue",
 		scope: "main",
 		description:
-			"Keeps `tasks` for later on the project's board, with your session as their Chief, and starts none. Accepting or " +
-			"resolving a task then starts the next one that can, while auto-pull is on and your Chief mode too. A brief is as " +
+			"Puts `tasks` in the queue of the project's board, with your session as their Chief. While auto-pull and your Chief " +
+			`mode are on, those that can start do so at once, until ${AT_ONCE} threads are at work in the project (\`launching\` in the answer), ` +
+			"and the next ones as threads report or close. A brief is as " +
 			`for ${named("launch")}. \`priority\` (normal when left out) places it behind those of the same one; \`dependsOn\` ` +
-			"is the `id` of a task that must be resolved first, so queue that one before it; `holdQueue`: only " +
+			"is the `id` of a task that must be resolved first, so queue that one before it: it then starts on that one's " +
+			"branch, merged or not, unless `baseBranch` says another. `holdQueue`: only " +
 			`${named("start-queued")} starts it.`,
 		parameters: obj({ tasks: arr(QueueTask, { min: 1 }) }),
 		structuredOutputSchema: obj({ tasks: arr(TaskNow) }),
@@ -561,8 +563,9 @@ function setAutoPull(here: Here) {
 		name: "set-auto-pull",
 		scope: "main",
 		description:
-			"Switches the project's auto-pull: while it is on, accepting or resolving a task starts the next queued one that " +
-			"is not blocked or on hold. Only when the person asks.",
+			"Switches the project's auto-pull: while it is on, queued tasks that are not blocked or on hold start by " +
+			`themselves, up to ${AT_ONCE} threads at work, when a Chief queues them and when a thread reports or closes. Only ` +
+			"when the person asks.",
 		parameters: obj({ on: bool() }),
 		structuredOutputSchema: obj({ autoPull: bool() }),
 		execute: async ({ on }, _api, context) => {

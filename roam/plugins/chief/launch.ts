@@ -45,7 +45,7 @@ import {
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { chiefPlugin } from "./plugin.ts";
-import { blockerOf, placeInQueue, pullableIn } from "./queue.ts";
+import { AT_ONCE, blockerOf, placeInQueue, pullableIn } from "./queue.ts";
 
 /** A new worktree fetches its base and a new session starts a worker. */
 const START_WITHIN = 5 * 60_000;
@@ -386,8 +386,9 @@ async function takeQueued(side: BoardSide, pick: (board: ChiefBoardData) => Taki
 			const task = taskIn(board, picked.id);
 			taken = task.id;
 			starting.add(task.id);
-			const { useWorktree, baseBranch, branch } = task;
-			const asked = plain({ useWorktree, baseBranch, branch: branch ?? undefined });
+			const { useWorktree, baseBranch, branch, dependsOn = "" } = task;
+			const waitedOn = board.tasks[dependsOn]?.branch ?? undefined;
+			const asked = plain({ useWorktree, baseBranch, branch: branch ?? undefined, waitedOn });
 			const now = epochNow();
 			if (picked.owner !== undefined) {
 				delete task.ownerChiefName;
@@ -439,27 +440,35 @@ export async function startQueued(
 }
 
 /**
- * Starts the next queued task once `after` is resolved, and answers as soon as it is taken. A Chief that is off starts
- * no threads: its task then goes to the Chief of `after`.
+ * Starts queued tasks until `AT_ONCE` threads are at work, and answers as soon as they are taken. A Chief that is off
+ * starts no threads: its task then goes to the Chief of `after`.
  */
-export async function pullNext(side: BoardSide, after: string, root: Call): Promise<void> {
-	const taken = await takeQueued(
-		side,
-		(board) => {
-			const isOn = (chief: SessionId) => board.chiefs[chief]?.on === true;
-			const { ownerChief, ownerChiefName } = taskIn(board, after);
-			for (const { id, ownerChief: own } of pullableIn(board)) {
-				if (isOn(own)) return { id, pulled: true };
-				if (isOn(ownerChief)) return { id, pulled: true, owner: { ownerChief, ownerChiefName } };
-			}
-			return undefined;
-		},
-		root,
-	);
-	taken
-		?.run()
-		.then((task) => (task.workState === "failed" ? tellOf(side, task.id) : undefined))
-		.catch((error: unknown) => reportError("chief: starting the next queued task", error, BACKGROUND_CONTEXT));
+export async function pullReady(side: BoardSide, after: string, root: Call): Promise<void> {
+	const pick = (board: ChiefBoardData): Taking | undefined => {
+		if (Object.values(board.tasks).filter(isUnderWay).length >= AT_ONCE) return undefined;
+		const isOn = (chief: SessionId) => board.chiefs[chief]?.on === true;
+		const { ownerChief, ownerChiefName } = taskIn(board, after);
+		for (const { id, ownerChief: own } of pullableIn(board)) {
+			if (isOn(own)) return { id, pulled: true };
+			if (isOn(ownerChief)) return { id, pulled: true, owner: { ownerChief, ownerChiefName } };
+		}
+		return undefined;
+	};
+	const pulled: NonNullable<Awaited<ReturnType<typeof takeQueued>>>[] = [];
+	const failed = (error: unknown) => reportError("chief: starting a queued task", error, BACKGROUND_CONTEXT);
+	const runAll = async () => {
+		// One after the other, as in `launchTasks`.
+		for (const { run } of pulled) {
+			const task = await run();
+			if (task.workState === "failed") await tellOf(side, task.id).catch(failed);
+		}
+	};
+	try {
+		for (let taken = await takeQueued(side, pick, root); taken; taken = await takeQueued(side, pick, root))
+			pulled.push(taken);
+	} finally {
+		runAll().catch(failed);
+	}
 }
 
 /** Has a task's Chief told of it. */
@@ -540,7 +549,10 @@ function placeTask(
 	return { task: board.tasks[id]!, isNew: true };
 }
 
-type Placing = Pick<LaunchTask, "useWorktree" | "baseBranch" | "branch">;
+type Placing = Pick<LaunchTask, "useWorktree" | "baseBranch" | "branch"> & {
+	/** The branch of the task it waited on, which may be accepted and not merged yet. */
+	readonly waitedOn?: string | undefined;
+};
 
 /** Runs to its end whoever asked: a stopped tool call must not leave half a thread. */
 async function start(side: BoardSide, project: WorkspaceId, task: ChiefTask, asked: Placing): Promise<ChiefTask> {
@@ -572,9 +584,18 @@ async function openThread(
 	let location = chiefLocation ?? (preset?.kind === "folder" ? preset.location : undefined);
 	const worktrees = asked.useWorktree === false ? undefined : await worktreesOf(project, root);
 	let worktree: WorktreeRecord | undefined;
-	if (location !== undefined && worktrees !== undefined && (await worktrees.branches({ location }, root)).isGitRepo) {
-		const { baseBranch, branch } = asked;
-		const at = { location, startFromOrigin: true, ...(baseBranch === undefined ? {} : { baseBranch }) };
+	const repo =
+		location === undefined || worktrees === undefined ? undefined : await worktrees.branches({ location }, root);
+	if (location !== undefined && worktrees !== undefined && repo?.isGitRepo) {
+		const { branch } = asked;
+		// Once merged it may be gone, and the default branch has its work.
+		const waitedOn = asked.baseBranch ? undefined : repo.branches.find(({ name }) => name === asked.waitedOn);
+		const baseBranch = asked.baseBranch ?? waitedOn?.name;
+		const at = {
+			location,
+			startFromOrigin: waitedOn?.hasLocal !== true,
+			...(baseBranch === undefined ? {} : { baseBranch }),
+		};
 		worktree = (await worktrees.create(at, root)).worktree;
 		const { id: worktreeId, path, machine } = worktree;
 		await board.change((now) => {

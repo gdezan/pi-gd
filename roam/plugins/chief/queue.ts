@@ -17,9 +17,12 @@ export const queuedIn = ({ tasks }: ChiefBoardData): ChiefTask[] =>
 export const blockerOf = ({ tasks }: ChiefBoardData, { dependsOn }: ChiefTask): string | undefined =>
 	dependsOn !== undefined && tasks[dependsOn]?.workState !== "resolved" ? dependsOn : undefined;
 
+/** How many threads auto-pull lets work at once. A Chief or a person may start more by hand. */
+export const AT_ONCE = 3;
+
 export const autoPulls = ({ autoPull }: ChiefBoardData) => autoPull !== false;
 
-/** Those auto-pull may start, the next one first; none while it is off. */
+/** Those auto-pull may start once there is room, the next one first; none while it is off. */
 export const pullableIn = (board: ChiefBoardData): ChiefTask[] =>
 	autoPulls(board)
 		? queuedIn(board).filter((task) => task.holdQueue !== true && blockerOf(board, task) === undefined)

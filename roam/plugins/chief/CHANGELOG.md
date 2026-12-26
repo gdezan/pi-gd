@@ -8,7 +8,10 @@
 - Agent tools `check_in`, `inspect_thread` and `all_well`, and `steer` for `send_to_child`, which reaches a turn that still
   runs. A working thread's time says when its Chief checks next.
 - A queue for each project: tasks with a priority, a dependency and a hold wait until someone starts them, or until
-  auto-pull starts the next one when a task is accepted or resolved. Agent tools for all of it.
+  auto-pull does. Agent tools for all of it.
+- Auto-pull keeps up to three threads at work: it starts tasks as soon as a Chief queues them, and more as threads report
+  or close. A task that waited on another starts from that one's branch.
+- A Chief works side by side by default, and writes to you in a few plain sentences.
 - In gd-ui's sidebar, each Chief's threads stand under it, with their state, and the Chief's row says what its folded
   threads need. A thread's header leads back to its Chief.
 - The project's Chief thing has no row in the sidebar any more.
