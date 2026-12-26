@@ -109,6 +109,24 @@ const turn = (change: LookChange) =>
 		const look = await ctx.get(GdUiKind.contract, { workspace: opens.pi, thing: idOf(GdUiKind, row!)! });
 		await withTicks(look, "edit")!.change(change, ctx);
 	}, context);
+/** Check the actual 36px target before tap or assertButtonsReached can scroll a button into view. */
+async function assertTargets(buttons: string[], radius = 17.5): Promise<void> {
+	const wrong = await page.browser.evaluate<string[]>(`(() => {
+		const misses = [];
+		for (const selector of ${JSON.stringify(buttons)}) {
+			const button = document.querySelector(selector);
+			const { x, y, width, height } = button.getBoundingClientRect();
+			const cx = x + width / 2, cy = y + height / 2;
+			const hit = (x, y) => button.contains(document.elementFromPoint(x, y));
+			const radius = ${radius};
+			const small = radius >= 17 && (width < 36 || height < 36);
+			if (small || !hit(cx, cy) || !hit(cx - radius, cy) || !hit(cx + radius, cy) || !hit(cx, cy - radius) || !hit(cx, cy + radius))
+				misses.push(selector + " at " + [x, y, width, height].join(", "));
+		}
+		return misses;
+	})()`);
+	assert.deepEqual(wrong, []);
+}
 /** Fails for a control in `scope` too small for a finger, or with something over it. */
 async function assertFingers(scope: string): Promise<void> {
 	const wrong = await page.browser.evaluate<readonly string[]>(`(() => {
@@ -126,6 +144,28 @@ async function assertFingers(scope: string): Promise<void> {
 		});
 	})()`);
 	assert.deepEqual(wrong, []);
+}
+/** Fails unless `selector` pressed shows our own fill, with no flash of the browser's and no double-tap wait. */
+async function assertPresses(selector: string, name: string): Promise<void> {
+	const { browser } = page;
+	const style = `getComputedStyle(document.querySelector(${JSON.stringify(selector)}))`;
+	const [touch, flash, rest] = await browser.evaluate<readonly string[]>(
+		`[${style}.touchAction, ${style}.webkitTapHighlightColor, ${style}.backgroundColor]`,
+	);
+	assert.deepEqual([touch, flash], ["manipulation", "rgba(0, 0, 0, 0)"], selector);
+	await browser.call("DOM.enable");
+	await browser.call("CSS.enable");
+	const { root } = (await browser.call("DOM.getDocument")) as { root: { nodeId: number } };
+	const { nodeId } = (await browser.call("DOM.querySelector", { nodeId: root.nodeId, selector })) as {
+		nodeId: number;
+	};
+	// A touch sent through DevTools never makes an element :active, so the state is forced.
+	await browser.call("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["active"] });
+	await browser.wait(`${style}.backgroundColor !== "${rest}"`);
+	await browser.settled(selector);
+	await shot(`pressed-${name}`);
+	await browser.call("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+	await browser.wait(`${style}.backgroundColor === "${rest}"`);
 }
 /** Fails unless the bar is one line whose parts stand apart inside it, with `room` px or more for the name. */
 async function assertOneLine(room: number): Promise<void> {
@@ -159,6 +199,7 @@ it("lists the sessions by what they need, and does everything to one from its â‹
 	const { shop, notes } = await world();
 	await open(HOME);
 	await says("[data-gd-waiting]", "1");
+	await assertPresses("[data-gd-waiting]", "waiting");
 	await openDrawer();
 	await there(`${DRAWER} [data-gd-shared]`);
 	await there(`${row(STORAGE)} [data-gd-call]`);
@@ -168,6 +209,8 @@ it("lists the sessions by what they need, and does everything to one from its â‹
 	assert.deepEqual(order, [CERTIFICATES, EXPORT, STORAGE, OUTAGES, GAPS]);
 	await assertFingers(DRAWER);
 	await shot("1-drawer");
+	await assertButtonsReached(page.browser, `${DRAWER} [data-gd-rail-top]`, ["[data-gd-new]"]);
+	await assertPresses(`${DRAWER} [data-gd-new]`, "new");
 
 	const place = `${DRAWER} [data-gd-project="${shop}"]`;
 	await press(`${place} [data-coding-fold]`);
@@ -344,6 +387,8 @@ it("holds the name, the machine, Commit and the views in one bar", { skip: BROWS
 	await titled(LONG);
 	await assertOneLine(110);
 	await shot("5-bar");
+	await assertPresses(NAME, "title");
+	await assertPresses(CARD, "machine");
 	assert.equal(
 		await browser.evaluate(
 			`document.querySelector("[data-coding-session]").getBoundingClientRect().top - document.querySelector("${BAR}").getBoundingClientRect().bottom`,
@@ -452,6 +497,9 @@ it("keeps its bar in one line on a narrow phone, at the largest text size too", 
 	for (const part of ["[data-gd-card]", "[data-commits-button]"]) await there(`${HEAD} ${part}`);
 	await there(`${BAR} [data-gd-waiting]`);
 	await assertOneLine(110);
+	await assertButtonsReached(browser, BAR, ["[data-gd-waiting]", "[data-gd-card]", "[data-gd-views]"]);
+	// The count ends where the name begins, and Chrome rounds a point 17.5px off its middle into the name.
+	await assertTargets([`${BAR} [data-gd-waiting]`], 17);
 	await view("Files");
 	const height = () => browser.evaluate<number>(`document.querySelector("${BAR}").getBoundingClientRect().height`);
 	assert.equal(await height(), 44);
@@ -495,6 +543,77 @@ it("closes the list of views with the last view, where none can be added", { ski
 	await shown("transcript");
 	await gone(SHEET);
 	await gone(VIEWS);
+	assert.deepEqual(errors(), []);
+});
+
+it("keeps the composer controls in reach over a phone keyboard", { skip: BROWSER_SKIP }, async () => {
+	const { pi, shop, start } = await world([GD_UI, join(PLUGINS, "orchestrate")]);
+	const { browser } = page;
+	const composer = "[data-coding-start-composer]";
+	const send = "[data-composer-send]";
+	const stop = "[data-composer-stop]";
+	const controls = ["[data-composer-attach]", "[data-providers-model-trigger]", "[data-orchestrate]"];
+	const places = ["[data-coding-where]", "[data-gd-run-on]", "[data-coding-start-reset]"];
+	const screens = [
+		[390, 844, 365],
+		[320, 568, 280],
+	] as const;
+	/** Picks a model that thinks, at 320px, where its picker gives up its chevron before its name is cut. */
+	async function picksThinking(scope: string, beside: readonly string[]): Promise<void> {
+		await press(`${scope} [data-providers-model-trigger]`);
+		await press('[data-providers-models] [data-providers-model="faux-thinking"]');
+		await gone("[data-providers-models]");
+		await says(`${scope} [data-providers-name]`, "faux-thinking");
+		await assertTargets([...controls, "[data-providers-thinking]", ...beside]);
+		assert.deepEqual(
+			await browser.evaluate(`(() => {
+				const name = document.querySelector("${scope} [data-providers-name]");
+				const level = document.querySelector("${scope} [data-providers-thinking] > span");
+				return [name.scrollWidth <= name.clientWidth, getComputedStyle(level, "::after").content];
+			})()`),
+			[true, "none"],
+			"the model's name fits beside the thinking level",
+		);
+	}
+	await open(`/w/${pi}/${shop}?app=pi.coding.app`);
+	await there(`${composer} [data-orchestrate]`);
+	await there(`${composer} [data-gd-run-on]`);
+	await there(`${composer} [data-providers-model-trigger]`);
+	for (const [width, height] of screens) {
+		await browser.size({ width, height, phone: true });
+		await browser.settled(FIELD);
+		await assertTargets([...controls, send]);
+	}
+	await picksThinking(composer, [send]);
+	await shot("thinking-new");
+	await browser.type(`${FIELD} [data-message]`, "List the gaps between readings from each station.\n".repeat(12));
+	for (const [width, height, short] of screens) {
+		await browser.size({ width, height, phone: true });
+		await browser.size({ width, height: short, phone: true });
+		await browser.settled(FIELD);
+		assert.ok(await browser.evaluate(`document.activeElement.matches("[data-message]")`));
+		await assertTargets([send, "[data-composer-attach]"]);
+		await assertTargets(places, 8);
+		await shot(`draft-${width}`);
+		await assertButtonsReached(browser, composer, [send, ...places]);
+	}
+
+	const session = await start(shop, "Watch the uplink", "here", [callAnswer("bash", { command: "sleep 30" })]);
+	await open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
+	await there(stop);
+	await there(`${FIELD} [data-orchestrate]`);
+	const row = [...controls, '[data-figure="context"]', stop];
+	for (const [width, height] of screens) {
+		await browser.size({ width, height, phone: true });
+		await browser.settled(FIELD);
+		await assertTargets(row);
+		await assertButtonsReached(browser, FIELD, row);
+	}
+	await press(stop);
+	await there(send);
+	await assertTargets([send]);
+	await picksThinking(FIELD, ['[data-figure="context"]', send]);
+	await shot("thinking");
 	assert.deepEqual(errors(), []);
 });
 
@@ -550,6 +669,7 @@ it("keeps the drawer's head and foot, and one message box over the keyboard", { 
 	await press(`${DRAWER} [data-gd-new]`);
 	await there("[data-coding-start-composer]");
 	await openDrawer();
+	await assertPresses(`${DRAWER} [data-gd-new][aria-current]`, "new-current");
 	await press(`${DRAWER} [data-coding-pi-mark]`);
 	await gone("[data-coding-app]");
 	assert.deepEqual(errors(), []);

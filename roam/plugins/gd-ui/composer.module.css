@@ -3,6 +3,18 @@
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer] {
 	--gd-box: light-dark(oklch(100% 0 0), oklch(26% 0 0));
 	--composer-prompt-padding: 8px;
+	--gd-composer-button: 28px;
+}
+
+@media (pointer: coarse) {
+	:root[data-gd-ui~="box"] [data-coding-app] [data-composer] {
+		--gd-composer-button: 36px;
+	}
+
+	.besideModel > button {
+		min-inline-size: var(--gd-composer-button);
+		min-block-size: var(--gd-composer-button);
+	}
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer] [data-composer-field][data-composer-field] {
@@ -26,7 +38,7 @@
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] > :has(> [data-composer-attach]) {
-	--semantic-dimension-size-medium: 28px;
+	--semantic-dimension-size-medium: var(--gd-composer-button);
 	--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
 	gap: 4px;
 	padding: 0 3px 3px;
@@ -116,7 +128,7 @@
 	[data-coding-app]
 	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
 	[data-providers-picker] {
-	block-size: max(28px, calc(28 * var(--gd-u)));
+	block-size: max(var(--gd-composer-button), calc(28 * var(--gd-u)));
 	padding-inline: 6px;
 	border-radius: 7px;
 	color: var(--semantic-color-text-secondary);
@@ -205,7 +217,9 @@
 
 .details [data-figure] {
 	align-items: center;
-	block-size: max(28px, calc(28 * var(--gd-u)));
+	justify-content: center;
+	min-inline-size: var(--gd-composer-button);
+	block-size: max(var(--gd-composer-button), calc(28 * var(--gd-u)));
 	padding-inline: 6px;
 	border-radius: 7px;
 }
@@ -222,6 +236,29 @@
 	@container (inline-size < 22rem) {
 		.details [data-figure="cost"] {
 			display: none;
+		}
+	}
+}
+
+/* Give up the cost, then the thinking chevron, before cutting the model's name. */
+@media (pointer: coarse) {
+	@container (inline-size < 25rem) {
+		.tray:has([data-providers-thinking]) [data-figure="cost"] {
+			display: none;
+		}
+	}
+
+	@container (inline-size < 22rem) {
+		:root[data-gd-ui~="box"]
+			[data-coding-app]
+			:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
+			[data-providers-picker] {
+			min-inline-size: var(--gd-composer-button);
+			padding-inline: 3px;
+
+			&[data-providers-thinking] > span::after {
+				content: none;
+			}
 		}
 	}
 }
@@ -277,14 +314,20 @@
 	display: flex;
 	align-items: center;
 	gap: 0;
-	block-size: 28px;
-	margin-block: -45px 17px;
+	block-size: var(--gd-composer-button);
+	margin-block: calc(-17px - var(--gd-composer-button)) 17px;
 	margin-inline: 34px 48px;
 	pointer-events: none;
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] [data-composer-footer] > * {
 	pointer-events: auto;
+}
+
+@media (pointer: coarse) {
+	:root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] [data-composer-footer] {
+		margin-inline: calc(var(--gd-composer-button) + 13px);
+	}
 }
 
 /* The start screen: the mark, the question, the box, then where it works. */
@@ -322,4 +365,26 @@
 	order: 1;
 	margin-block-start: -4px;
 	font-size: calc(13 * var(--gd-u));
+}
+
+/* Leave the location and controls in place as a draft grows. Only the prompt scrolls. */
+@media (pointer: coarse) {
+	@container (block-size < 28rem) {
+		:root[data-gd-ui~="box"]
+			[data-coding-app]
+			[data-coding-start-composer]:has([data-composer-field]:focus-within, [data-message]:not([data-empty])) {
+			max-block-size: 100cqb;
+			padding-block: 0;
+
+			& > :has(> [data-coding-start-places]) > :is(svg, h1, h2, h3) {
+				display: none;
+			}
+
+			& [data-composer],
+			& [data-composer-field],
+			& [data-composer-field] > :has([data-message]) {
+				min-block-size: 0;
+			}
+		}
+	}
 }

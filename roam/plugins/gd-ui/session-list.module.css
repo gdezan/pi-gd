@@ -716,8 +716,21 @@
 	min-block-size: 40px;
 	padding: 0;
 	border: 0;
+	border-radius: 9px;
 	background: none;
 	cursor: pointer;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.waiting:active {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+@media (pointer: coarse) {
+	.waiting {
+		min-inline-size: 36px;
+	}
 }
 
 .waiting > span {

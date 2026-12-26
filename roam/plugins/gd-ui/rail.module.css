@@ -91,6 +91,8 @@
 	color: var(--gd-text);
 	font: 500 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	text-decoration: none;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 120ms ease;
 }
 
@@ -124,8 +126,12 @@
 	padding-inline-end: 40px;
 }
 
-.new[aria-current] {
+.new:is([aria-current], :active) {
 	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.new[aria-current]:active {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 }
 
 @media (hover: hover) {

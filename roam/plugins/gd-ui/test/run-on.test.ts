@@ -183,7 +183,7 @@ it("starts on the open session's machine from a project's +, without a menu", { 
 	assert.deepEqual(await paintedWithout(DESK), []);
 	await send("Keep the readings");
 	await reads(BUTTON, DESK);
-	assert.ok((await where()).endsWith(deskFolder), await where());
+	assert.equal((await where()).split(". ")[0], `${DESK}: ${deskFolder}`);
 	await browser.wait(`document.querySelectorAll('[data-gd-project="${shop}"] [data-gd-session]').length === 4`);
 	await shot("11-session-after-new-in");
 	// A project without a folder there keeps its default.

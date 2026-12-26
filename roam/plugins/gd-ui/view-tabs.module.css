@@ -142,6 +142,11 @@
 	cursor: pointer;
 }
 
+.crumb:not(.place) {
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+}
+
 .crumb.place {
 	flex: none;
 	max-inline-size: 40%;
@@ -181,6 +186,10 @@
 	.crumb:hover > svg {
 		opacity: 1;
 	}
+}
+
+.crumb:not(.place):active {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
 }
 
 @media (hover: none) {

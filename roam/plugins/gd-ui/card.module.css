@@ -43,10 +43,12 @@
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	cursor: pointer;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
 	transition: background-color 120ms ease;
 }
 
-.work[data-popup-open] {
+.work:is([data-popup-open], :active) {
 	background: var(--active);
 }
 
@@ -56,7 +58,7 @@
 }
 
 @media (hover: hover) {
-	.work:hover:not([data-popup-open]) {
+	.work:hover:not([data-popup-open], :active) {
 		background: var(--hover);
 	}
 }
