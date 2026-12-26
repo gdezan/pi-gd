@@ -1,15 +1,23 @@
 // A phone's sidebar: the drawer Pi Roam draws it in.
-import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { homePath, navigate, redirect, useLocate } from "@earendil-works/pi-roam/v1/web";
+import { redirect, useLocate, useSheet } from "@earendil-works/pi-roam/v1/web";
 import { commandsAt, useModalRouteView, useRoute } from "@earendil-works/pi-roam/v1/web/kit";
-import { type RefObject, useLayoutEffect, useState } from "react";
+import { createElement, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { cell } from "./cell.ts";
 
 /** Closes the drawer, while a phone shows one. Pi Roam tells only the sidebar's foot (rail-foot.tsx). */
 export const drawer = cell<(() => void) | undefined>(undefined);
 
-/** Back from a chat shows Coding's list over the page the person came from. */
+/** What Back closes before it leaves a chat: the drawer and any other sheet or dialog. */
+const LAYER = "[role=dialog][data-open], [role=alertdialog][data-open]";
+
+function show(): void {
+	commandsAt(null)
+		.find(({ command }) => command === "pi.coding.show-sidebar")
+		?.handler.run(undefined);
+}
+
+/** Back from a chat opens the sessions list over that chat, and leaves the history where it is. */
 export function PhoneBack() {
 	const route = useRoute();
 	const modal = useModalRouteView();
@@ -20,44 +28,59 @@ export function PhoneBack() {
 		target?.kind === "workspace" &&
 		located.kind === "ready" &&
 		located.path.at(-1)?.kind === SessionWorkspace.name;
+	// A sheet of its own under all others: its history entry has the chat's address, for Back to spend.
+	const sheet = useSheet();
+	const here = useRef<HTMLSpanElement>(null);
+	const drawerOpen = useDrawerOpen(here);
+	const wentBack = useRef(false);
 	useLayoutEffect(() => {
-		if (!chat) return;
-		const home = homePath([], CodingApp);
-		const show = () =>
-			commandsAt(null)
-				.find(({ command }) => command === "pi.coding.show-sidebar")
-				?.handler.run(undefined);
-		let watcher: CloseWatcher | undefined;
-		// A session opened directly has no Coding entry to go back to.
-		const below = navigation.entries()[navigation.currentEntry!.index - 1];
-		if (!below?.sameDocument) {
-			const address = location.pathname + location.search;
-			redirect(home);
-			navigate(address);
-			// Chrome can skip a scripted entry on hardware Back before the first touch. On Android only,
-			// take that close request directly until another layer or page opens. That spends the request, so go to
-			// Coding's home under the list: a later Back must not have to leave this chat a second time.
-			if (/Android/.test(navigator.userAgent) && "CloseWatcher" in window) {
-				watcher = new CloseWatcher();
-				watcher.onclose = () => {
-					redirect(home);
-					show();
-				};
-			}
+		const navigated = ({ navigationType, info, destination }: NavigateEvent) => {
+			// Pi Roam's own traversals, which close its sheets, carry an `info`.
+			wentBack.current =
+				navigationType === "traverse" &&
+				info === undefined &&
+				destination.index < navigation.currentEntry!.index &&
+				destination.url === location.href &&
+				!document.querySelector(LAYER);
+		};
+		navigation.addEventListener("navigate", navigated);
+		return () => navigation.removeEventListener("navigate", navigated);
+	}, []);
+	useLayoutEffect(() => {
+		if (!chat) {
+			sheet.close();
+			return;
 		}
-		const changed = ({ navigationType, from }: NavigationCurrentEntryChangeEvent) => {
-			watcher?.destroy();
-			if (navigationType !== "traverse" || navigation.currentEntry!.index >= from.index) return;
-			// Pi Roam's sheets (including the drawer) share their page's address. Back closes them first.
-			if (from.url !== location.href) show();
+		// Read first: opening pushes an entry, which is a navigation too.
+		const back = wentBack.current;
+		sheet.open("chat");
+		if (back) show();
+	}, [chat, sheet]);
+	useLayoutEffect(() => {
+		// A replace over the sheet (Archive, Delete, Undo) leaves the old address under it, where Back would go.
+		const replaced = ({ navigationType, from }: NavigationCurrentEntryChangeEvent) => {
+			if (navigationType !== "replace" || from.url === location.href || !sheet.isOpen("chat")) return;
+			const address = location.pathname + location.search;
+			sheet.close();
+			// Waits until the page is on the entry under the sheet.
+			redirect(address);
 		};
-		navigation.addEventListener("currententrychange", changed);
-		return () => {
-			watcher?.destroy();
-			navigation.removeEventListener("currententrychange", changed);
+		navigation.addEventListener("currententrychange", replaced);
+		return () => navigation.removeEventListener("currententrychange", replaced);
+	}, [sheet]);
+	useLayoutEffect(() => {
+		// Android's Chrome can skip a scripted entry on Back, so take its close request too. The drawer takes its own.
+		if (!sheet.isOpen("chat") || drawerOpen || !/Android/.test(navigator.userAgent) || !("CloseWatcher" in window))
+			return;
+		const watcher = new CloseWatcher();
+		watcher.onclose = () => {
+			// A dialog that takes no close request of its own closes with the sheets, as by Back through the history.
+			if (document.querySelector(LAYER)) sheet.close();
+			else show();
 		};
-	}, [chat]);
-	return null;
+		return () => watcher.destroy();
+	}, [sheet, drawerOpen]);
+	return createElement("span", { hidden: true, ref: here });
 }
 
 /** Whether the drawer that `within` is in is open: closed, it stays on the page, hidden. */

@@ -300,43 +300,72 @@ it("returns to the sessions list on Back in the phone PWA", { skip: BROWSER_SKIP
 		source: `const match = window.matchMedia.bind(window);
 			window.matchMedia = query => match(query === "(display-mode: standalone)" ? "all" : query);`,
 	});
+	async function back(name: string, answer: string, closeRequest = false) {
+		await titled(name);
+		await says("[data-transcript-answer]", answer);
+		// A trip to another chat and straight back could look right in the end but mark it read.
+		await browser.evaluate(`{
+			window.visited = [];
+			window.track = () => visited.push(location.pathname + location.search);
+			navigation.addEventListener("currententrychange", track);
+		}`);
+		// Escape in headless Chromium sends the same close request as Android's Back key.
+		if (closeRequest) await browser.escape();
+		else await browser.back();
+		await there(row(name));
+		await browser.settled(DRAWER);
+		const visited = await browser.evaluate<string[]>(`{
+			navigation.removeEventListener("currententrychange", track);
+			track();
+			[...new Set(visited)];
+		}`);
+		assert.deepEqual(visited, [at(name)]);
+		await titled(name);
+		await says("[data-transcript-answer]", answer);
+	}
 	await open(at(OUTAGES));
-	await titled(OUTAGES);
-	await says("[data-transcript-answer]", "Fixed.");
-	// Escape in headless Chromium sends the same close request as Android's Back key.
+	await back(OUTAGES, "Fixed.", true);
+	// No touch since the page opened: each close request still finds someone to take it.
 	await browser.escape();
-	await there(row(GAPS));
+	await gone(DRAWER);
+	await back(OUTAGES, "Fixed.", true);
 	await browser.back();
 	await gone(DRAWER);
-	await there("[data-coding-start-composer]");
+	await titled(OUTAGES);
 
 	await open(`${at(OUTAGES)}&modal=pi.chrome.me`);
 	await press("[data-me-close]");
 	await gone("[data-me-close]");
+	await back(OUTAGES, "Fixed.");
+	await assertButtonsReached(browser, row(GAPS), ["[data-coding-more]"]);
+	for (const [name, answer] of [
+		[GAPS, "Done."],
+		[CERTIFICATES, "Rotated."],
+		[OUTAGES, "Fixed."],
+	] as const) {
+		await press(`${row(name)} [data-coding-row]`);
+		await gone(DRAWER);
+		await back(name, answer);
+	}
+	await shot("back");
+	await browser.back();
+	await gone(DRAWER);
+	await back(OUTAGES, "Fixed.");
+	await browser.back();
+	await gone(DRAWER);
 	await titled(OUTAGES);
 	await says("[data-transcript-answer]", "Fixed.");
+	await gone("[data-coding-drawer-kept]");
+	await shot("back-closed");
+	// Back over a sheet closes the sheet, and only that.
+	await press(CARD);
+	await browser.settled(BODY);
 	await browser.back();
-	await there(row(GAPS));
-	await browser.settled(DRAWER);
-	await assertButtonsReached(browser, row(GAPS), ["[data-coding-more]"]);
-	await shot("back");
-	await press(`${row(GAPS)} [data-coding-row]`);
+	await gone(BODY);
 	await gone(DRAWER);
-	await titled(GAPS);
-	await openDrawer();
-	await press(`${row(OUTAGES)} [data-coding-row]`);
-	await gone(DRAWER);
-	await titled(OUTAGES);
-	await browser.back();
-	await there(row(OUTAGES));
+	await back(OUTAGES, "Fixed.");
 	await browser.back();
 	await gone(DRAWER);
-	await titled(GAPS);
-	await browser.back();
-	await there(row(GAPS));
-	await browser.back();
-	await gone(DRAWER);
-	await there("[data-coding-start-composer]");
 
 	await browser.size(DESKTOP);
 	await there('[data-coding-app="desktop"]');
@@ -369,7 +398,8 @@ it("opens the next session as the one shown is archived, and Undo comes back", {
 	await press("[data-gd-waiting]");
 	await titled(STORAGE);
 	await page.browser.back();
-	await titled(OUTAGES);
+	await there(row(STORAGE));
+	await titled(STORAGE);
 	assert.deepEqual(errors(), []);
 });
 
