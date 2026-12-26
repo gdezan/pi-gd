@@ -1,4 +1,4 @@
-// Chief: the tasks a project's Chiefs gave to threads of their own, and the decisions, memory and documents they share.
+// Chief: the tasks a project's Chiefs gave to threads of their own, and the decisions and documents they share.
 // The thing seeded in Pi holds the defaults; the one in a project overrides it and holds that project's board, made when
 // Chief is first used there. Data only: every facet imports it.
 import {
@@ -61,7 +61,6 @@ const REPORT = {
 	evidence: opt(str()),
 	notVerified: opt(str()),
 	followUps: opt(arr(str())),
-	proposedLearnings: opt(arr(obj({ topic: str(), text: str() }))),
 	question: opt(str()),
 	questionDetail: opt(str()),
 	options: opt(arr(DecisionOption)),
@@ -226,20 +225,6 @@ export const ProjectDecision = obj({
 });
 export type ProjectDecision = Static<typeof ProjectDecision>;
 
-export const MemoryStatus = oneOf("curated", "proposed");
-export type MemoryStatus = Static<typeof MemoryStatus>;
-
-export const ProjectMemory = obj({
-	id: str(),
-	topic: str(),
-	text: str(),
-	sourceTaskId: opt(str()),
-	sourceTitle: opt(str()),
-	status: MemoryStatus,
-	at: EpochMs,
-});
-export type ProjectMemory = Static<typeof ProjectMemory>;
-
 export const ProjectDocLink = obj({ thingId: str(), title: str(), note: opt(str()), addedAt: EpochMs });
 export type ProjectDocLink = Static<typeof ProjectDocLink>;
 
@@ -273,7 +258,6 @@ export const ChiefBoardData = obj({
 	/** By the task's id. */
 	tasks: map(ChiefTask),
 	decisions: arr(ProjectDecision),
-	memories: arr(ProjectMemory),
 	docs: arr(ProjectDocLink),
 	/** Accepting or resolving a task starts the next queued one; left out: on. */
 	autoPull: opt(bool()),
@@ -286,7 +270,6 @@ export const EMPTY_BOARD: ChiefBoardData = {
 	chiefs: {},
 	tasks: {},
 	decisions: [],
-	memories: [],
 	docs: [],
 	autoPull: true,
 	revision: 0,
@@ -354,11 +337,10 @@ export const ReportTask = obj({ taskId: str(), ...REPORT });
 export type ReportTask = Static<typeof ReportTask>;
 
 const Task = obj({ taskId: str() });
-const Memory = obj({ memoryId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. Task methods answer the task as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 2,
+	version: 3,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -421,23 +403,6 @@ export const ChiefKind = chiefPlugin.thing("board", {
 			ChiefTask,
 		),
 
-		/** With `memoryId`, changes that one. `status` left out: `curated`. */
-		saveMemory: method(
-			obj({
-				memoryId: opt(str()),
-				topic: str({ min: 1 }),
-				text: str({ min: 1 }),
-				sourceTaskId: opt(str()),
-				status: opt(MemoryStatus),
-			}),
-			ProjectMemory,
-		),
-		/** Makes a proposed one curated. */
-		promoteMemory: method(Memory, ProjectMemory),
-		/** Drops a proposed one. */
-		dismissMemory: method(Memory),
-		deleteMemory: method(Memory),
-
 		recordDecision: method(
 			obj({
 				question: str({ min: 1 }),
@@ -498,7 +463,6 @@ export const ChiefKind = chiefPlugin.thing("board", {
 				"claim",
 				"holdUpdates",
 				"updateTaskMeta",
-				"saveMemory",
 				"recordDecision",
 				"attachDoc",
 			],
@@ -506,15 +470,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		},
 		edit: {
 			label: messages.message("tickEdit"),
-			gives: [
-				"use",
-				"setDefaultChildLead",
-				"promoteMemory",
-				"dismissMemory",
-				"deleteMemory",
-				"supersedeDecision",
-				"detachDoc",
-			],
+			gives: ["use", "setDefaultChildLead", "supersedeDecision", "detachDoc"],
 			// A session's agents are Participants of their project.
 			atLeast: { people: editor, agents: participant },
 		},

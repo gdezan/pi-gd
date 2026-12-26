@@ -1,7 +1,7 @@
 # Chief
 
 A Chief mode for a session: its agent gives whole tasks to threads of their own, watches them, and brings you what only
-you can decide. The tasks, decisions, memory and documents belong to the project, so all its Chiefs share them. A project
+you can decide. The tasks, decisions and documents belong to the project, so all its Chiefs share them. A project
 gets its Chief thing when Chief is first switched on, or a task first queued, in one of its sessions. One that holds nothing goes
 away when its last Chief is switched off, or when the server starts.
 
@@ -14,7 +14,7 @@ away when its last Chief is switched off, or when the server starts.
 - In the transcript, a card lists the threads one launch started, and **While you were out** has what needs you. That
   card stays true: answer, review or undo there, and the overview changes with it.
 - **Overview** in the session's header opens the worklist beside the chat: every thread of the project, whichever Chief
-  started it, by what waits for you, then the queue, and the project's memory, decisions and documents. The button is
+  started it, by what waits for you, then the queue, and the project's decisions and documents. The button is
   there once the project has a Chief thing, or while Chief is on in the session.
 - **Board** in the session's header, **Board** in the worklist and **Open Chief Board** in the command menu open the board
   beside the chat. The header's button says how many tickets are queued.
@@ -49,8 +49,7 @@ side in a pane 768 px wide or more. In a narrower one, and on a phone, they are 
   and `3` pick a choice), accept work or return it, and give a task to another Chief that is on. A ready card dragged to
   **Resolved** is accepted.
 - **Undo** stands on a card for ten minutes after it was accepted.
-- **Memory**, **Decisions** and **Docs** in the header open the same drawer. **Memory** says how many notes wait for you to
-  promote or dismiss them.
+- **Decisions** and **Docs** in the header open the same drawer.
 
 ## A task, from launch to end
 
@@ -103,7 +102,7 @@ thread does at the moment.
 - The Chief coordinates and does not implement. It launches threads with briefs that stand alone, answers routine
   questions, takes product and risky choices to you, and accepts work only with evidence.
 - A thread's main agent gets instructions of its own: its task's and attempt's ids, how to report, and the project's
-  curated memory, decisions in force and linked documents. It asks its Chief, not you.
+  decisions in force and linked documents. It asks its Chief, not you.
 - Reports wake the Chief, several at once in one message. A hold collects completions until it ends. A question or a
   failure never waits for that.
 - In a git repository, each thread gets its own worktree and branch by default. Orchestrate starts off unless you or
@@ -118,7 +117,7 @@ In a session's scripts, under `gdezan__chief__board__`:
 | --- | --- |
 | `gdezan__chief__board__status` | The button and the menu: Chief on or off, the child lead and its defaults, the hold and its reason. Also the task the session is the thread of |
 | `gdezan__chief__board__configure` | **Off** and **Chief** in the menu, the child lead's model, its **Save as default** (`for: "default"`) and **Reset**, and the settings of the thing in a project (`"default"`) or in Pi (`"global"`) |
-| `gdezan__chief__board__overview` | The board, the worklist, both cards in the transcript and the counts: the queue in order, what blocks a ticket and auto-pull, each thread's state, brief, report, model, branch, attempts, times, subagents and Chief, each Chief's hold and last news, and the memory, decisions and documents |
+| `gdezan__chief__board__overview` | The board, the worklist, both cards in the transcript and the counts: the queue in order, what blocks a ticket and auto-pull, each thread's state, brief, report, model, branch, attempts, times, subagents and Chief, each Chief's hold and last news, and the decisions and documents |
 | `gdezan__chief__board__launch` | Asks the Chief for work: only a Chief's agent starts threads |
 | `gdezan__chief__board__queue` | **Add to queue** on the board and in the worklist, one ticket or a pasted list |
 | `gdezan__chief__board__start_queued` | **Start now**, or a ticket dragged to **Working**. Pass `updatedAt` from `overview` as `expectedRevision` to start only that version |
@@ -141,9 +140,8 @@ In a session's scripts, under `gdezan__chief__board__`:
 | `gdezan__chief__board__claim` | **Claim** in another Chief's row, and **Claim for another Chief** on the board |
 | `gdezan__chief__board__update_task` | Nothing: changes a task's title or brief on the board |
 | `gdezan__chief__board__hold_updates` | **Get updates now** ends a hold (`minutes: null`). Only a Chief's agent starts one |
-| `gdezan__chief__board__memory` | Memory, on the board and in the worklist: the list, **Add to memory** (`save`), **Promote**, **Dismiss**, **Delete** |
-| `gdezan__chief__board__decisions` | Decisions, as above: the list with the replaced ones, **Record a decision** (`record`), **Replace** (`supersede`) |
-| `gdezan__chief__board__docs` | Documents, as above: the list, **Attach a document** (`attach`), **Detach** (`detach`) |
+| `gdezan__chief__board__decisions` | Decisions on the board and in the worklist: the list with the replaced ones, **Record a decision** (`record`), **Replace** (`supersede`) |
+| `gdezan__chief__board__docs` | Documents on the board and in the worklist: the list, **Attach a document** (`attach`), **Detach** (`detach`) |
 
 The rest of what the menu and the rows show has its tools elsewhere:
 
@@ -153,7 +151,7 @@ The rest of what the menu and the rows show has its tools elsewhere:
 | The models to choose from | `pi__providers__model_provider__models` |
 | The session's subagents at work | `pi__subagents__tools__list` |
 | The threads under each Chief in the sidebar, with their signs and lines, and whose thread a session is | `gdezan__chief__board__overview`, `gdezan__chief__board__status` |
-| **Open thread**, **Back to** a Chief, a thread by the name of what was learned in it, a linked document | `pi__things__workspace__open` |
+| **Open thread**, **Back to** a Chief, a linked document | `pi__things__workspace__open` |
 | The documents to attach | `pi__things__workspace__things` |
 
 **Overview** and **Board** only choose the pane beside the chat, which is the person's own view, so they have no tool.
@@ -178,7 +176,7 @@ The rest of what the menu and the rows show has its tools elsewhere:
   show, and nothing else changes.
 - The live card's look relies on two attributes of Pi Roam's transcript, `data-transcript-user` and
   `data-transcript-drawn`. If Pi Roam renames them, the card still works but stands in a message bubble.
-- In a project where Chief was never used, an agent can't save memory, decisions, documents or a default model for the
+- In a project where Chief was never used, an agent can't save decisions, documents or a default model for the
   project. It must switch Chief on first.
 - Chief works in a project. A session outside one has no board to start threads from.
 - A launch sent again with the same `requestId` starts nothing twice, but its card is written again.

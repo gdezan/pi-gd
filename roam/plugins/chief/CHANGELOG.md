@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Removed project Memory and thread proposals. Existing boards keep the old notes and proposals in private storage.
+  Decisions, linked documents and task reports remain available.
 - Chief chooses Orchestrate per task. It starts off for new tickets, even with a worktree.
 - **Chief** and **Orchestrate** in the command menu open the mode's menu at once in a phone's chat, not at the next Back.
 - A phone's message box has no empty ⋯ beside the mode's button any more.
@@ -21,9 +23,8 @@
 - Someone who loses the right to change a ticket still sees their unsaved words, and can discard them or leave.
 - The board, the overview, the menu and the settings say that they load, failed or are not available, instead of an empty
   pane or models that never come.
-- **Delete** in Memory asks first. The focus moves to the next row, or to the list's heading, once a ticket or a memory is
-  gone.
-- The fields for memory and decisions have labels above them. The board and the overview don't repeat the name of their tab.
+- After you delete a ticket, focus moves to the next row or to the list's heading.
+- The fields for decisions have labels above them. The board and the overview don't repeat the name of their tab.
 - In gd-ui's sidebar, each Chief's threads stand under it, with their state, and the Chief's row says what its folded
   threads need. A thread's header leads back to its Chief.
 - With gd-ui on a phone, **Back to** its Chief, **Overview** and **Board** are in the sheet of views instead of the bar,

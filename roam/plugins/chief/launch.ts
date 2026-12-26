@@ -32,13 +32,13 @@ import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { AgentKind, type ServerInput, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { type WorktreeRecord, WorktreesKind } from "../gd-git/contract.ts";
 import { hasRoles, type RoleModelsChange, SessionOrchestration } from "../orchestrate/contract.ts";
+import { BoardValue } from "./board-store.ts";
 import {
 	type AttemptRecord,
-	ChiefBoardData,
+	type ChiefBoardData,
 	ChiefKind,
 	type ChiefSessionState,
 	type ChiefTask,
-	EMPTY_BOARD,
 	type Launch,
 	type LaunchTask,
 	type QueueTask,
@@ -58,16 +58,9 @@ const NAME_MAX = 200;
 export type Call = Ctx<PiRoamPrincipal>;
 export type ChiefThingId = IdOf<typeof ChiefKind>;
 
-export const BoardValue = chiefPlugin.thingValue(ChiefKind, "board-data", {
-	version: 3,
-	schema: ChiefBoardData,
-	empty: EMPTY_BOARD,
-	// Version 1 pre-dates the optional queue fields on tasks and `autoPull` on the board, version 2 a task's checkpoint.
-	migrate: (old) => old as ChiefBoardData,
-});
-
 export type Board = {
 	readonly value: Watchable<ChiefBoardData>;
+	readonly hasLegacyData: boolean;
 	/** Edits the board in one transaction. Answers a copy of what `edit` returns, as it is after the edit. */
 	change<T>(edit: (board: ChiefBoardData) => T, ctx: Call): Promise<T>;
 };
@@ -91,16 +84,20 @@ export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId): Boa
 	return {
 		thing,
 		board: {
-			value: stored.value,
+			value: self.derive([stored.value], ([{ board }]) => board),
+			get hasLegacyData() {
+				return stored.value.value.legacy !== undefined;
+			},
 			change: async <T>(edit: (board: ChiefBoardData) => T, ctx: Call) => {
 				let answer: T | undefined;
-				await stored.update((board) => {
+				await stored.update((draft) => {
+					const { board } = draft;
 					const edited = edit(board);
 					for (const task of Object.values(board.tasks))
 						if (task.checkAt != null && !isUnderWay(task)) task.checkAt = null;
 					board.revision += 1;
 					answer = plain(edited);
-					return board;
+					return draft;
 				}, ctx);
 				return answer!;
 			},

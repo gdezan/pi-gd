@@ -24,6 +24,7 @@ import {
 import type { InputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { ServerRuntime, serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
+import { BoardValue } from "./board-store.ts";
 import {
 	type ChiefBoardData,
 	ChiefKind,
@@ -31,13 +32,11 @@ import {
 	NextChiefChoices,
 	ProjectChiefThings,
 	type ProjectDecision,
-	type ProjectMemory,
 	type WorkState,
 } from "./contract.ts";
 import {
 	ASIDE_WITHIN,
 	archiveThread,
-	BoardValue,
 	boardSide,
 	branchNow,
 	CHIEF,
@@ -306,17 +305,6 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 				delete task.previousWorkState;
 				if (branch) task.branch = branch;
 				Object.assign(attempt, { status: status === "failed" ? "failed" : "reported", endedAt: at });
-				for (const { topic, text } of report.proposedLearnings ?? [])
-					if (!draft.memories.some((known) => known.topic === topic && known.text === text))
-						draft.memories.push({
-							id: uuidv7(),
-							topic,
-							text,
-							sourceTaskId: task.id,
-							sourceTitle: task.title,
-							status: "proposed",
-							at,
-						});
 				hold(draft, task);
 				return task;
 			}, ctx);
@@ -475,41 +463,6 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 				Object.assign(task, plain(fields));
 			}),
 
-		saveMemory: ({ memoryId, topic, text, sourceTaskId, status = "curated" }, ctx) =>
-			board.change((draft) => {
-				const known = memoryId === undefined ? undefined : memoryIn(draft, memoryId);
-				const memory: ProjectMemory = plain({
-					id: known?.id ?? uuidv7(),
-					topic,
-					text,
-					...sourceOf(draft, sourceTaskId ?? known?.sourceTaskId),
-					status,
-					at: epochNow(),
-				});
-				if (known === undefined) draft.memories.push(memory);
-				else draft.memories = draft.memories.map((each) => (each.id === memory.id ? memory : each));
-				return memory;
-			}, ctx),
-		promoteMemory: ({ memoryId }, ctx) =>
-			board.change((draft) => {
-				const memory = memoryIn(draft, memoryId);
-				memory.status = "curated";
-				return memory;
-			}, ctx),
-		dismissMemory: ({ memoryId }, ctx) =>
-			board.change((draft) => {
-				if (memoryIn(draft, memoryId).status !== "proposed")
-					throw invalid("args", "chief: only a proposed memory is dismissed");
-				draft.memories = draft.memories.filter(({ id }) => id !== memoryId);
-				return null;
-			}, ctx),
-		deleteMemory: ({ memoryId }, ctx) =>
-			board.change((draft) => {
-				memoryIn(draft, memoryId);
-				draft.memories = draft.memories.filter(({ id }) => id !== memoryId);
-				return null;
-			}, ctx),
-
 		recordDecision: ({ sourceTaskId, ...decided }, ctx) =>
 			board.change((draft) => {
 				const source = sourceOf(draft, sourceTaskId);
@@ -594,12 +547,6 @@ function takeBackAnswer(task: ChiefTask, board: ChiefBoardData) {
 	Object.assign(task, { workState: "needs_you", decisionAnswer: null });
 	delete task.previousWorkState;
 	endAttempt(task, "reported");
-}
-
-function memoryIn({ memories }: ChiefBoardData, memoryId: string): ProjectMemory {
-	const memory = memories.find(({ id }) => id === memoryId);
-	if (memory === undefined) throw refused("there is no such memory", "errorNoMemory");
-	return memory;
 }
 
 const sourceOf = (board: ChiefBoardData, sourceTaskId: string | undefined) =>
