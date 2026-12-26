@@ -17,6 +17,7 @@ import {
 	useComponent,
 	useLocate,
 	useMessages,
+	useRegistry,
 	useSelection,
 	useThings,
 	useWorkspace,
@@ -25,14 +26,21 @@ import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useConversationLocation, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { Composer, type ComposerProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentType, createContext, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cell, put } from "./cell.ts";
 import { RecentSessions } from "./contract.ts";
-import type { BeforeSend, StartWorkspaceHook, StartWorkspacePhase } from "./contract.web.ts";
+import {
+	type BeforeSend,
+	type StartWorkspaceHook,
+	type StartWorkspacePhase,
+	ThinkingMode,
+	type ThinkingModeProps,
+} from "./contract.web.ts";
 import { chosenByPage, starts } from "./folders/clone-notice.tsx";
 import { useFolderReads } from "./folders/use-folders.tsx";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
+import { ownLocationCommand } from "./run-on.tsx";
 import { START } from "./session-acts.ts";
 import { choiceKey, keyOf, useMachineList } from "./session-feeds.tsx";
 import { useSessionPlace } from "./session-name.tsx";
@@ -69,21 +77,31 @@ function KeptRead({ session }: { readonly session: SessionId }) {
 /** Pi Roam's own `Composer`, once the page has it. */
 export const ownComposer = cell<ComponentType<ComposerProps> | undefined>(undefined);
 
+export const thinkingMode = cell<ComponentType<ThinkingModeProps> | undefined>(undefined);
+export const ComposerWhere = createContext<ComposerProps["where"] | undefined>(undefined);
+
 /** Keeps Pi Roam's `Composer` for the one that stands in its place, which draws it. */
 export function KeepComposer() {
 	const now = useComponent(Composer);
+	const mode = useRegistry(ThinkingMode);
 	useLayoutEffect(() => {
 		if (now !== undefined && now !== HeldComposer) ownComposer.set(now);
-	}, [now]);
+		thinkingMode.set(mode);
+	}, [now, mode]);
 	return null;
 }
 
 /** Stands in for Pi Roam's `Composer`: the start screen's holds a message sent until the machine in use is decided. */
 export function HeldComposer(props: ComposerProps) {
 	const Own = ownComposer.use();
+	const machine = useShows("machine");
+	const command = ownLocationCommand.use();
 	if (Own === undefined) return null;
 	// Pi Roam's start screen keeps its draft under `start/<place>`.
-	return props.draft.startsWith("start/") ? <StartBox {...props} Own={Own} /> : <Own {...props} />;
+	const hold = machine && command !== undefined && props.draft.startsWith("start/");
+	return (
+		<ComposerWhere value={props.where}>{hold ? <StartBox {...props} Own={Own} /> : <Own {...props} />}</ComposerWhere>
+	);
 }
 
 function StartBox({ Own, ...props }: ComposerProps & { readonly Own: ComponentType<ComposerProps> }) {

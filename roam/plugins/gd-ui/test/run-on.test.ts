@@ -19,6 +19,7 @@ const shot = (name: string) => opens.page.browser.screenshot(join(SHOTS, `gd-ui-
 
 /** The card's button at the end of a session's header. */
 const BUTTON = "[data-gd-card]";
+const LOCAL = hostname().toLowerCase();
 const START_ON = "[data-coding-start-composer] [data-gd-run-on]";
 const START = "[data-coding-start-composer] [role=textbox]";
 /** Nothing is on its way. A finished animation can stay in the list, filling. */
@@ -83,7 +84,7 @@ it("moves a session to another machine from its card", { skip: BROWSER_SKIP }, a
 	const onDesk = `desk${sep}shop`;
 	await reads("[data-gd-run-on-machine]:last-of-type", `${onDesk} · sqlite-storage`);
 	// Where it works is the section's own line; the rows are where it can go on.
-	assert.match(await words("[data-gd-section=machine] [data-gd-section-toggle]"), new RegExp(`${host}.*here.shop`));
+	assert.match(await words("[data-gd-section=machine] > :first-child"), new RegExp(`${host}.*here.shop`));
 	const [second] = await machines();
 	assert.ok(second!.startsWith(`Continue on ${DESK} | `) && second!.includes(`${onDesk} · sqlite-storage`), second);
 	const tip = await browser.evaluate<string>(`document.querySelector("[data-gd-run-on-machine]:last-of-type").title`);
@@ -187,7 +188,7 @@ it("starts on the open session's machine from a project's +, without a menu", { 
 	await shot("11-session-after-new-in");
 	// A project without a folder there keeps its default.
 	await pressNewIn(notes);
-	await startsOn(hostname());
+	await startsOn(LOCAL);
 	assert.deepEqual(browser.errors, []);
 });
 
@@ -202,9 +203,9 @@ it("starts on the open session's machine from New session and the command menu",
 	await shot("12-new-session");
 
 	await browser.click(`a[href*="${sessions[GAPS]}"]`);
-	await reads(BUTTON, hostname());
+	await reads(BUTTON, LOCAL);
 	await browser.click("[data-gd-new]");
-	await startsOn(hostname());
+	await startsOn(LOCAL);
 
 	// The list is still moving as the start screen opens, and a press would land on the row beside this one.
 	await browser.wait(STILL);
@@ -232,11 +233,11 @@ it("takes the machine of the project's last session while no session is open", {
 	await startsOn(DESK);
 	assert.deepEqual(await paintedWithout(DESK), []);
 	await pressNewIn(notes);
-	await startsOn(hostname());
+	await startsOn(LOCAL);
 	await start(shop, "Newer, here", "here", ["Done."]);
 	await browser.wait(`document.querySelectorAll('[data-gd-project="${shop}"] [data-gd-session]').length === 4`);
 	await pressNewIn(shop);
-	await startsOn(hostname());
+	await startsOn(LOCAL);
 	assert.deepEqual(browser.errors, []);
 });
 
@@ -248,15 +249,15 @@ it("leaves a machine picked on the start screen as it is", { skip: BROWSER_SKIP 
 	await pressNewIn(shop);
 	await startsOn(DESK);
 	await menu(START_ON);
-	await pick(hostname());
-	await reads(START_ON, hostname());
+	await pick(LOCAL);
+	await reads(START_ON, LOCAL);
 	// The desk is now where the project was last worked on.
 	await start(shop, "Meanwhile", "desk", ["Done."]);
 	await browser.wait(`document.querySelectorAll('[data-gd-project="${shop}"] [data-gd-session]').length === 4`);
 	await pressNewIn(shop);
-	await startsOn(hostname());
+	await startsOn(LOCAL);
 	await send("Stay here");
-	await reads(BUTTON, hostname());
+	await reads(BUTTON, LOCAL);
 	assert.deepEqual(browser.errors, []);
 });
 
@@ -266,7 +267,7 @@ it("takes the project's default while the machine in use is offline", { skip: BR
 	await deskOff();
 	await openSession(shop, sessions[STORAGE]!, DESK);
 	await pressNewIn(shop);
-	await startsOn(hostname());
+	await startsOn(LOCAL);
 	assert.ok(!(await words(PLACES)).includes(DESK));
 	assert.deepEqual(browser.errors, []);
 });
@@ -368,11 +369,11 @@ it("applies the same rule to a project picked on the start screen", { skip: BROW
 	await openSession(shop, sessions[STORAGE]!, DESK);
 	// The notes have no folder on the desk.
 	await pressNewIn(notes);
-	await startsOn(hostname());
+	await startsOn(LOCAL);
 	await work("shop");
 	await startsOn(DESK);
 	await work("Field notes");
-	await startsOn(hostname());
+	await startsOn(LOCAL);
 	await work("shop");
 	await startsOn(DESK);
 	await send("Picked here");

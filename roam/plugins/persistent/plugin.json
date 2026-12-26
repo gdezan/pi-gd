@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.persistent",
+	"version": "0.1.0",
+	"title": "Persistent reasoning",
+	"description": "GPT-6.3 Astra's Persistent mode for ChatGPT sign-in, with one deadline across tool calls.",
+	"icon": "bolt",
+	"requires": ["pi.providers", "pi.sessions", "pi.harness"]
+}

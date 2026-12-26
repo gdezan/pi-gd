@@ -1,5 +1,6 @@
 import type { Context, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import type { Location } from "@earendil-works/pi-roam/v1/harness";
+import type { Location, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { LocationChoice, LocationChoiceOrNull } from "@earendil-works/pi-roam/v1/sessions";
 import { plugin } from "@earendil-works/pi-roam/v1/web";
 import type { ComponentType, ReactNode } from "react";
@@ -43,6 +44,21 @@ export type GitStatus = {
 	readonly finished: string | undefined;
 };
 export const HeaderGit = plugin("gdezan.gd-ui").pageSlot<GitStatus | undefined>("header-git", { initial: undefined });
+
+export type ThinkingModeProps = {
+	readonly where: MentionWhere;
+	readonly value: ModelChoice;
+	readonly children: (mode?: {
+		readonly on: boolean;
+		readonly change: (on: boolean) => Promise<boolean>;
+	}) => ReactNode;
+};
+
+/** The composer's Persistent option. A contributor calls children() for a model that doesn't offer it. */
+export const ThinkingMode = gdUiPlugin.registry<
+	ComponentType<ThinkingModeProps>,
+	ComponentType<ThinkingModeProps> | undefined
+>("thinking-mode", { version: 1 });
 
 /** Whether gd-ui's sidebar foot is active on the screen (so provider-usage does not duplicate its button in the title bar). */
 export const RailFootShown = plugin("gdezan.gd-ui").pageSlot<boolean>("rail-foot-shown", { initial: false });

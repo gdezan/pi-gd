@@ -32,12 +32,16 @@ import {
 	type ReactNode,
 	type Ref,
 	useCallback,
+	useContext,
 	useImperativeHandle,
 	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
+import type { ThinkingModeProps } from "../contract.web.ts";
+import { useShows } from "../look.tsx";
+import { ComposerWhere, thinkingMode } from "../machine-in-use.tsx";
 import { type Favorites, useFavorites } from "./favorites.ts";
 import { messages } from "./messages.ts";
 import { favoriteGroups, groupedModels, type ListedModel, type ModelGroup, rankedModels } from "./model-list.ts";
@@ -47,6 +51,10 @@ import { StarIcon } from "./star-icon.tsx";
 
 /** A thinking level (the harness's). */
 type ThinkingLevel = ModelChoice["thinking"];
+type PickerLevel = ThinkingLevel | "persistent";
+type Mode = Parameters<ThinkingModeProps["children"]>[0];
+const WITH_PERSISTENT = [...THINKING_LEVELS, "persistent"] as const;
+const NO_FAVORITES: Favorites = { keys: new Set(), toggle: undefined, error: undefined };
 
 /** The level a model picked starts with when the choice had none. */
 const DEFAULT_LEVEL: ThinkingLevel = "medium";
@@ -62,7 +70,21 @@ function offeredModel(models: readonly ProviderRows[], choice: ModelChoice): Off
 
 const anyOffered = (models: readonly ProviderRows[]): boolean => models.some((row) => row.models.length > 0);
 
-export function ModelPickerView({
+export function ModelPickerView(props: ModelPickerProps) {
+	const where = useContext(ComposerWhere);
+	const Provider = thinkingMode.use();
+	const picker: ThinkingModeProps["children"] = (mode) => <Picker {...props} mode={mode} />;
+	if (Provider === undefined || where === undefined || props.variant !== "ghost" || props.value === null)
+		return picker();
+	return (
+		<Provider where={where} value={props.value}>
+			{picker}
+		</Provider>
+	);
+}
+
+function Picker({
+	mode,
 	models,
 	value,
 	onChange,
@@ -71,10 +93,11 @@ export function ModelPickerView({
 	variant = "field",
 	addProvidersAt,
 	ref,
-}: ModelPickerProps) {
+}: ModelPickerProps & { readonly mode: Mode }) {
 	const { t } = useMessages(messages);
 	// Held from the picker's mount, so the favorites are there when its list opens.
-	const favorites = useFavorites();
+	const saved = useFavorites();
+	const favorites = useShows("favorites") ? saved : NO_FAVORITES;
 	if (models === undefined) {
 		return (
 			<Group state="loading" variant={variant}>
@@ -108,7 +131,7 @@ export function ModelPickerView({
 				</span>
 				{value !== null && levelsShown(chosen) ? (
 					<span className={`${partClass("thinking", variant)} ${styles.text}`} data-providers-picker="read">
-						<LevelText level={value.thinking} />
+						<LevelText level={mode?.on ? "persistent" : value.thinking} />
 					</span>
 				) : null}
 			</Group>
@@ -121,6 +144,7 @@ export function ModelPickerView({
 				chosen={chosen}
 				favorites={favorites}
 				handle={ref}
+				mode={mode}
 				models={models}
 				onChange={onChange}
 				onNone={onNone}
@@ -129,7 +153,7 @@ export function ModelPickerView({
 				variant={variant}
 			/>
 			{value !== null && levelsShown(chosen) ? (
-				<PickLevel onChange={onChange} returnFocus={returnFocus} value={value} variant={variant} />
+				<PickLevel mode={mode} onChange={onChange} returnFocus={returnFocus} value={value} variant={variant} />
 			) : null}
 		</Group>
 	);
@@ -188,6 +212,7 @@ function Rows({
 
 /** A model choice that can change, in a sheet or a popover. */
 type ModelSelection = {
+	readonly mode?: Mode;
 	readonly favorites: Favorites;
 	readonly models: readonly ProviderRows[];
 	readonly value: ModelChoice | null;
@@ -388,15 +413,16 @@ function LevelTrigger({
 }
 
 /** The levels a narrow toolbar shortens (`LevelText`); the others are short already. */
-const SHORT_LEVELS: Partial<Record<ThinkingLevel, string>> = { minimal: "min", medium: "med" };
+const SHORT_LEVELS: Partial<Record<PickerLevel, string>> = { minimal: "min", medium: "med" };
+const levelName = (level: PickerLevel) => (level === "persistent" ? "Persistent" : level);
 
 /**
  * A chosen thinking level's text: its name, and in a narrow toolbar (a phone's composer, `model-picker.module.css`) its
  * short form where it has one. The lists and the trigger's name keep the full names.
  */
-function LevelText({ level }: { readonly level: ThinkingLevel }) {
+function LevelText({ level }: { readonly level: PickerLevel }) {
 	const short = SHORT_LEVELS[level];
-	if (short === undefined) return level;
+	if (short === undefined) return levelName(level);
 	return (
 		<>
 			<span className={styles.levelFull}>{level}</span>
@@ -586,7 +612,7 @@ type Shown = {
  * The model list's state: `choices` binds its owner's pick handler to the list. `opened`, called as the list opens,
  * starts it with an empty search.
  */
-function useModelList({ favorites, models, value, onChange, onNone }: ModelSelection) {
+function useModelList({ favorites, models, value, mode, onChange, onNone }: ModelSelection) {
 	const [query, setQuery] = useState("");
 	const current = value?.provider;
 	const groups = useMemo(() => groupedModels(models, current), [models, current]);
@@ -602,13 +628,6 @@ function useModelList({ favorites, models, value, onChange, onNone }: ModelSelec
 				: (all.find((each) => each.provider === value.provider && each.info.model === value.model) ?? null),
 		[all, value],
 	);
-	// Picking the current model again closes the list without writing.
-	const pick = (next: ListedModel) => {
-		const same = value !== null && value.provider === next.provider && value.model === next.info.model;
-		if (!same)
-			onChange({ provider: next.provider, model: next.info.model, thinking: value?.thinking ?? DEFAULT_LEVEL });
-		return !same;
-	};
 	const offered = anyOffered(models);
 	// The sheet supplies its close only inside RowSheet. Keep the query and provider order above its frame.
 	const choices = (picked: (model: ListedModel | null, changed: boolean) => void) => {
@@ -617,7 +636,8 @@ function useModelList({ favorites, models, value, onChange, onNone }: ModelSelec
 				? undefined
 				: {
 						chosen: value === null,
-						pick: () => {
+						pick: async () => {
+							if (mode?.on && !(await mode.change(false))) return;
 							if (value !== null) onNone();
 							picked(null, value !== null);
 						},
@@ -632,10 +652,18 @@ function useModelList({ favorites, models, value, onChange, onNone }: ModelSelec
 			autoHighlight: true,
 			onInputValueChange: setQuery,
 			value: selected,
-			onValueChange: (next: ListedModel | null) => {
+			onValueChange: async (next: ListedModel | null) => {
 				if (next === null) return;
-				const changed = pick(next);
-				picked(next, changed);
+				const same = value !== null && value.provider === next.provider && value.model === next.info.model;
+				if (!same) {
+					if (mode?.on && !(await mode.change(false))) return;
+					onChange({
+						provider: next.provider,
+						model: next.info.model,
+						thinking: value?.thinking ?? DEFAULT_LEVEL,
+					});
+				}
+				picked(next, !same);
 			},
 		};
 		const limited = !searching && shownGroups !== groups;
@@ -777,11 +805,13 @@ function Star({ model, favorite, onStar }: StarProps) {
  * The thinking level's trigger and list, a popover at both widths; the level there is, picked again, changes nothing.
  */
 function PickLevel({
+	mode,
 	value,
 	onChange,
 	returnFocus,
 	variant,
 }: {
+	readonly mode?: Mode;
 	readonly value: ModelChoice;
 	readonly onChange: (choice: ModelChoice) => void;
 	readonly returnFocus: (() => void) | undefined;
@@ -790,18 +820,25 @@ function PickLevel({
 	const { t } = useMessages(messages);
 	const popup = usePopup();
 	const focus = useReturnFocus(returnFocus);
+	const selected = mode?.on ? "persistent" : value.thinking;
+	const levels = mode === undefined ? THINKING_LEVELS : WITH_PERSISTENT;
 	return (
-		<Dropdown.Root
-			value={value.thinking}
+		<Dropdown.Root<PickerLevel>
+			value={selected}
 			open={popup.open}
 			onOpenChange={(open, details) => {
 				popup.onOpenChange(open);
 				if (!open) focus.closed(details.reason);
 			}}
-			onValueChange={(next) => {
-				if (next === null || next === value.thinking) return;
-				onChange({ ...value, thinking: next });
-				focus.picked(t("pickedLevel", next));
+			onValueChange={async (next) => {
+				if (next === null || next === selected) return;
+				if (next === "persistent") {
+					if (!(await mode?.change(true))) return;
+				} else {
+					if (mode?.on && !(await mode.change(false))) return;
+					if (next !== value.thinking) onChange({ ...value, thinking: next });
+				}
+				focus.picked(t("pickedLevel", levelName(next)));
 			}}
 		>
 			<LevelTrigger
@@ -811,15 +848,15 @@ function PickLevel({
 				ref={focus.trigger}
 				variant={variant}
 			>
-				<Dropdown.Value>{(level: ThinkingLevel) => <LevelText level={level} />}</Dropdown.Value>
+				<Dropdown.Value>{(level: PickerLevel) => <LevelText level={level} />}</Dropdown.Value>
 			</LevelTrigger>
 			<Dropdown.Portal>
 				<Dropdown.Positioner>
 					<Dropdown.Popup data-providers-levels="" finalFocus={focus.finalFocus} ref={focus.popup}>
 						<Dropdown.List>
-							{THINKING_LEVELS.map((level) => (
+							{levels.map((level) => (
 								<Dropdown.Item data-providers-level={level} key={level} value={level}>
-									<Dropdown.ItemText>{level}</Dropdown.ItemText>
+									<Dropdown.ItemText>{levelName(level)}</Dropdown.ItemText>
 									<Dropdown.ItemIndicator data-providers-check="" />
 								</Dropdown.Item>
 							))}

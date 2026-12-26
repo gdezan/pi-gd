@@ -1,7 +1,8 @@
 # Favorite models
 
 Pi Roam's model picker with favorites, a piece of [gd-ui](../README.md). Its switch is **Favorite models** in Settings →
-gd-ui; off, you get Pi Roam's own picker.
+gd-ui. Turn it off to list all models without stars. This switch does not affect the [Persistent reasoning](../../persistent/README.md)
+option in the composer's Thinking menu.
 
 - An open picker lists only the favorites. Typing in its search finds every model, as before.
 - Each search result has a star. Click it to add or remove a favorite. The list before a search shows no stars.

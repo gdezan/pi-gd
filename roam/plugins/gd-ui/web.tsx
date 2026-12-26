@@ -26,7 +26,7 @@ import { CommandMenuHold } from "./command-menu.tsx";
 import "./composer.module.css";
 import { ComposerFooter, ComposerHold, ComposerTray } from "./composer-row.tsx";
 import { GdUiKind } from "./contract.ts";
-import { CardSections, StartWorkspaceHooks } from "./contract.web.ts";
+import { CardSections, StartWorkspaceHooks, ThinkingMode } from "./contract.web.ts";
 import { PressWatch } from "./entrance.ts";
 import { ModelPickerView } from "./favorite-models/model-picker.tsx";
 import { favoriteModelsWeb } from "./favorite-models/web.tsx";
@@ -35,7 +35,7 @@ import { FoldersCommandHold, foldersAction, foldersCommand, shownProject } from 
 import "./ground.module.css";
 import "./text.module.css";
 import { FollowLook, lookNow, watchLook } from "./look.tsx";
-import { HeldComposer, KeepComposer, OpenSessionHold, ownComposer } from "./machine-in-use.tsx";
+import { HeldComposer, KeepComposer, OpenSessionHold, ownComposer, thinkingMode } from "./machine-in-use.tsx";
 import { messages } from "./messages.ts";
 import { PhoneHead } from "./phone-head.tsx";
 import { type Look, shows } from "./pieces.ts";
@@ -73,6 +73,7 @@ export default defineFacet((host, self) => {
 	self.contribute(Translations, messages.translations);
 	host.serve(CardSections, { compose: (table) => table.flatMap(({ value }) => value) });
 	host.serve(StartWorkspaceHooks, { compose: (table) => table.flatMap(({ value }) => value) });
+	host.serve(ThinkingMode, { compose: (table) => table[0]?.value });
 	favoriteModelsWeb(host, self);
 	citationsWeb(host, self);
 
@@ -94,6 +95,7 @@ export default defineFacet((host, self) => {
 					watchLook(follow),
 					ownLocationCommand.watch(follow),
 					ownComposer.watch(follow),
+					thinkingMode.watch(follow),
 					shownProject.watch(follow),
 				];
 				return () => {
@@ -133,15 +135,20 @@ const replacements = (look: Look) => [
 			]
 		: []),
 	...(look.box ? [componentOf(ComposerFooterView, ComposerFooter, { replaces: true })] : []),
-	...(shows(look, "machine") && ownLocationCommand.now() !== undefined
-		? [
-				componentOf(LocationCommand, StartLocationCommand, { replaces: true }),
-				// Its machine is put on the screen through the one above.
-				...(ownComposer.now() === undefined ? [] : [componentOf(Composer, HeldComposer, { replaces: true })]),
-			]
-		: []),
-	...(look.favorites ? [componentOf(ModelPicker, ModelPickerView, { replaces: true })] : []),
+	...composerReplacements(look),
 ];
+
+function composerReplacements(look: Look) {
+	const machine = shows(look, "machine") && ownLocationCommand.now() !== undefined;
+	const mode = thinkingMode.now() !== undefined;
+	return [
+		...(machine ? [componentOf(LocationCommand, StartLocationCommand, { replaces: true })] : []),
+		...(ownComposer.now() !== undefined && (machine || mode)
+			? [componentOf(Composer, HeldComposer, { replaces: true })]
+			: []),
+		...(look.favorites || mode ? [componentOf(ModelPicker, ModelPickerView, { replaces: true })] : []),
+	];
+}
 
 const trayParts = (look: Look): readonly ComposerPart[] =>
 	look.box ? [{ slot: "controls", part: gdUiPlugin.id("tray"), component: ComposerTray }] : [];

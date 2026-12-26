@@ -17,6 +17,7 @@
 		"./gd-git/contract": "./plugins/gd-git/contract.ts",
 		"./orchestrate/contract": "./plugins/orchestrate/contract.ts",
 		"./orchestrate/contract.web": "./plugins/orchestrate/contract.web.ts",
+		"./persistent/contract": "./plugins/persistent/contract.ts",
 		"./provider-usage/contract": "./plugins/provider-usage/contract.ts",
 		"./questions/contract": "./plugins/questions/contract.ts",
 		"./questions/contract.web": "./plugins/questions/contract.web.ts",
