@@ -120,24 +120,42 @@ function Head({
 			<Tool label={t("close")} onClick={onClose}>
 				<CloseIcon />
 			</Tool>
+			<Modal.Description className={styles.disclosure}>{t("modelUse")}</Modal.Description>
 		</header>
 	);
 }
 
-function Waiting({ onClose, error }: { readonly onClose: () => void; readonly error?: string | undefined }) {
+function Waiting({
+	onClose,
+	error,
+	onRetry,
+}: {
+	readonly onClose: () => void;
+	readonly error?: string | undefined;
+	readonly onRetry?: () => void;
+}) {
+	const { t } = useMessages(messages);
 	return (
 		<>
 			<Head onClose={onClose} title="dialogTitle" />
 			<div className={styles.body}>
 				{error === undefined ? <Drafting lines="one" /> : <ErrorLine text={error} />}
 			</div>
-			<footer className={styles.foot}>{error === undefined ? <Spinner /> : null}</footer>
+			<footer className={styles.foot}>
+				{error === undefined ? (
+					<Spinner />
+				) : (
+					<Button data-gd-solid="" density="compact" onClick={onRetry}>
+						{t("retry")}
+					</Button>
+				)}
+			</footer>
 		</>
 	);
 }
 
-const unwritten = (changes: Changes): Review => ({
-	changes,
+const unwritten = (snapshot: string): Review => ({
+	snapshot,
 	draft: undefined,
 	division: undefined,
 	mode: "one",
@@ -170,20 +188,23 @@ function Dialog({
 	const [, watch] = usePageSlot(WatchedRun, session);
 	const settings = useUpTo();
 	const [chosen, setChosen] = useState<UpTo>();
-	const [read, setRead] = useState(false);
+	const [changes, setChanges] = useState<Changes | null>();
+	const active = useRef(true);
 	const reading = useAction(held);
 	const drafting = useAction(held);
 	const dividing = useAction(held);
 	const starting = useAction(held);
 
 	// A later reading of the changes has answers of its own.
-	const answered = ({ snapshot }: Changes, change: Partial<Review>) =>
-		setReview((now) => (now?.changes.snapshot === snapshot ? { ...now, ...change } : now));
-	const write = async (changes: Changes, instead: readonly string[]) => {
+	const answered = ({ snapshot }: Changes, change: Partial<Review>) => {
+		if (active.current) setReview((now) => (now?.snapshot === snapshot ? { ...now, ...change } : now));
+	};
+	const write = async (changes: Changes, instead?: string[]) => {
 		const { snapshot, files, repository } = changes;
 		if (files.length === 0 && refusalOf(repository, "pull", 0) !== undefined) return;
-		const answer = await drafting.overlap((ctx) => send.draft({ snapshot, instead: [...instead] }, ctx));
-		if (answer.kind === "done") answered(changes, { draft: answer.value, one: {}, pull: {} });
+		const answer = await drafting.overlap((ctx) => send.draft({ snapshot, instead: instead ?? [] }, ctx));
+		if (answer.kind === "done")
+			answered(changes, { draft: answer.value, ...(instead !== undefined && { one: {}, pull: {} }) });
 	};
 	const divide = async (changes: Changes, instead: readonly string[]) => {
 		const { snapshot } = changes;
@@ -192,21 +213,31 @@ function Dialog({
 		const split = commitsIn(answer.value, changes);
 		answered(changes, { division: answer.value, split, mode: split.length > 1 ? "split" : "one" });
 	};
-	const load = useEffectEvent(async () => {
+	const load = async () => {
+		setChanges(undefined);
 		const answer = await reading.run((ctx) => send.changes({}, ctx));
-		if (answer.kind !== "done" || answer.value.kind === "none") return setRead(true);
+		if (!active.current || answer.kind !== "done") return;
+		if (answer.value.kind === "none") return setChanges(null);
 		const { changes } = answer.value;
-		const same = review?.draft !== undefined && review.changes.snapshot === changes.snapshot;
-		setReview(same ? { ...review, changes } : unwritten(changes));
-		setRead(true);
-		if (!same) await write(changes, []);
-	});
-	useEffect(() => void load(), []);
+		const same = review?.snapshot === changes.snapshot;
+		if (!same) setReview(unwritten(changes.snapshot));
+		setChanges(changes);
+		if (!same || review.draft === undefined) await write(changes);
+	};
+	const first = useEffectEvent(load);
+	useEffect(() => {
+		active.current = true;
+		void first();
+		return () => {
+			active.current = false;
+		};
+	}, []);
 
-	if (!read || review === undefined)
-		return <Waiting error={read ? (reading.error ?? t("noRepository")) : undefined} onClose={onClose} />;
+	if (!changes || review?.snapshot !== changes.snapshot)
+		return <Waiting error={changes === null ? t("noRepository") : reading.error} onClose={onClose} onRetry={load} />;
 	return (
 		<ReviewForm
+			changes={changes}
 			dividing={dividing.pending}
 			drafting={drafting.pending}
 			error={drafting.error ?? dividing.error ?? starting.error}
@@ -217,16 +248,14 @@ function Dialog({
 			}}
 			onClose={onClose}
 			onRun={async (input) => {
-				const started = await starting.run((ctx) =>
-					send.start({ snapshot: review.changes.snapshot, ...input }, ctx),
-				);
+				const started = await starting.run((ctx) => send.start({ snapshot: changes.snapshot, ...input }, ctx));
 				if (started.kind !== "done") return;
 				watch(started.value.run);
 				onClose();
 			}}
-			onSplit={() => void divide(review.changes, [])}
+			onSplit={() => void divide(changes, [])}
 			onWriteAgain={() => {
-				const { changes, draft, division, mode } = review;
+				const { draft, division, mode } = review;
 				if (mode === "split") void divide(changes, division?.split.map(({ title }) => title) ?? []);
 				else void write(changes, draft === undefined ? [] : [draft.one.title, draft.pull.title]);
 			}}
@@ -240,6 +269,7 @@ function Dialog({
 type RunInput = Omit<Parameters<NonNullable<Held<typeof SessionCommits>["can"]["send"]>["start"]>[0], "snapshot">;
 
 function ReviewForm({
+	changes,
 	review,
 	wanted,
 	drafting,
@@ -253,6 +283,7 @@ function ReviewForm({
 	onRun,
 	onClose,
 }: {
+	readonly changes: Changes;
 	readonly review: Review;
 	/** How far the person usually goes. */
 	readonly wanted: UpTo;
@@ -270,7 +301,7 @@ function ReviewForm({
 	readonly onClose: () => void;
 }) {
 	const { t } = useMessages(messages);
-	const { changes, mode, split, off, division } = review;
+	const { mode, split, off, division } = review;
 	const { files, repository } = changes;
 	const words = useMemo(() => wordsOf(review), [review]);
 	const all = useMemo(() => files.flatMap(changesOf), [files]);

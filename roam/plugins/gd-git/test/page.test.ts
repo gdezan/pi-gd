@@ -1,5 +1,6 @@
 // The Commit dialog in a real page over a real repository, in gd-ui's header.
 import assert from "node:assert/strict";
+import { readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
@@ -113,6 +114,7 @@ it("splits the changes, moves a file, and opens a pull request", { skip: BROWSER
 	await browser.wait(
 		`document.querySelector('[data-commits-field="title"]')?.value === "feat(plants): water and feed the plants"`,
 	);
+	assert.match(await text("[data-commits-dialog] header"), /send your diff to the text generator’s model/);
 	await shot("2-one");
 	await browser.click("[data-commits-ask-split]");
 	await seen('[data-commits-commit="2"]');
@@ -211,6 +213,41 @@ it("says why when one commit fits, leaves a file out, and commits only", { skip:
 	assert.equal(folder.git("status", "--porcelain"), "?? src/notes.md\n");
 	await browser.wait(`document.querySelector('[data-gd-card] [data-gd-ahead]')?.textContent === "1"`);
 	await browser.wait(`document.querySelector('[data-gd-card] [data-gd-lines]')?.textContent === "+1"`);
+	assert.deepEqual(browser.errors, []);
+});
+
+it("blocks a stale review until Retry reads the changes and restores the draft", { skip: BROWSER_SKIP }, async () => {
+	await opened([WHOLE], "light");
+	const { browser } = page;
+	await seen('[data-commits-button=""]');
+	await browser.click('[data-commits-button=""]');
+	await seen('[data-commits-field="title"]');
+	await browser.type('[data-commits-field="title"]', "Mine: ");
+	const [mine] = await values();
+	assert.match(mine!, /Mine/);
+	await browser.escape();
+	await browser.wait(CLOSED);
+
+	const git = join(folder.path, ".git");
+	const index = readFileSync(join(git, "index"));
+	folder.write(".git/index", "broken");
+	await browser.click('[data-commits-button=""]');
+	await seen("[data-commits-dialog] footer button");
+	assert.equal(await browser.evaluate("document.querySelector('[data-commits-run]') === null"), true);
+	assert.match(await text("[data-commits-dialog]"), /index.*Retry/s);
+	await shot("retry");
+	await assertButtonsReached(browser, "[data-commits-dialog] footer", ["button"]);
+
+	folder.write(".git/index", index);
+	renameSync(git, `${git}-away`);
+	await browser.click("[data-commits-dialog] footer button");
+	await browser.wait(`document.querySelector('[data-commits-dialog]')?.textContent.includes("no git repository")`);
+	assert.equal(await browser.evaluate("document.querySelector('[data-commits-run]') === null"), true);
+	renameSync(`${git}-away`, git);
+	await browser.click("[data-commits-dialog] footer button");
+	await seen('[data-commits-field="title"]');
+	assert.equal((await values())[0], mine);
+	await seen("[data-commits-run]:not([data-disabled])");
 	assert.deepEqual(browser.errors, []);
 });
 

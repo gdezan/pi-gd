@@ -8,7 +8,8 @@
 .settings,
 .notice,
 .confirm,
-.cardBody {
+.cardBody,
+.going {
 	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	--text: var(--gd-text, var(--semantic-color-text-primary));
 	--line: var(--gd-line, var(--semantic-color-border-secondary));
@@ -165,7 +166,7 @@
 
 /* Elanor's other hierarchies are teal. The sheet's Cancel is Pi Roam's. */
 .button.button:is([data-hierarchy="secondary"], [data-hierarchy="tertiary"]),
-[data-git-delete-session] button[data-hierarchy="secondary"] {
+:is([data-git-delete-session], [data-git-cleanup-confirm]) button[data-hierarchy="secondary"] {
 	--button-fill: transparent;
 	--button-fill-hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
 	--button-fill-active: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
@@ -173,7 +174,7 @@
 }
 
 .button.button[data-hierarchy="secondary"],
-[data-git-delete-session] button[data-hierarchy="secondary"] {
+:is([data-git-delete-session], [data-git-cleanup-confirm]) button[data-hierarchy="secondary"] {
 	box-shadow: inset 0 0 0 1px var(--gd-line-strong, var(--semantic-color-border-secondary));
 }
 
@@ -424,11 +425,11 @@
 	padding-block: 8px;
 }
 
-.footer > .summary {
+:is(.footer, .sweep) > :is(.summary, [data-error-line]) {
 	flex: 1 1 100%;
 }
 
-.spaced {
+.footer > [data-git-clean] {
 	margin-inline-start: auto;
 }
 
@@ -488,6 +489,31 @@
 	margin: 4px 11px 2px 36px;
 }
 
+/* The sheet of cleanup: what goes, one line each. */
+
+.going {
+	display: grid;
+	gap: 8px;
+	max-block-size: min(240px, 40dvh);
+	overflow-y: auto;
+	color: var(--quiet);
+	font: 400 calc(12 * var(--u)) / calc(18 * var(--u)) var(--ui);
+	overflow-wrap: anywhere;
+}
+
+.going > :is(ul, p) {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.going li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
 .lost p {
 	margin: 0;
 	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
@@ -524,7 +550,7 @@
 	gap: 8px;
 }
 
-.days {
+.days input {
 	inline-size: 6rem;
 }
 

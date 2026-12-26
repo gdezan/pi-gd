@@ -2,7 +2,7 @@
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { messages } from "../messages.ts";
-import type { CleanupResult, WorktreeInfo, WorktreeRecord } from "./contract.ts";
+import type { WorktreeInfo, WorktreeRecord } from "./contract.ts";
 import styles from "./worktrees.module.css";
 
 const icon = (path: string) =>
@@ -58,19 +58,5 @@ export function TreeFacts({
 			{pull === undefined ? null : <span>{t("pullMerged", pull.number)}</span>}
 			<TimeAgo at={record.lastActiveAt} />
 		</span>
-	);
-}
-
-/** What a cleanup did, in a line. */
-export function CleanupWords({ result }: { readonly result: CleanupResult }) {
-	const { t } = useMessages(messages);
-	const { removed, skipped } = result;
-	const names = (entries: CleanupResult["removed"]) => entries.map(({ branch }) => branch).join(", ");
-	const kept = skipped.map(({ branch, reason }) => `${branch} (${reason})`).join(", ");
-	return (
-		<output className={styles.summary} data-git-cleanup-result="">
-			{removed.length === 0 ? t("removedNone") : t("removedSome", removed.length, names(removed))}
-			{skipped.length === 0 ? null : ` ${t("keptSome", skipped.length, kept)}`}
-		</output>
 	);
 }

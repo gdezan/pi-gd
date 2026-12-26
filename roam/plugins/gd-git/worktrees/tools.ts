@@ -144,8 +144,8 @@ function cleanup(here: Here) {
 		description:
 			"Runs the cleanup rules in effect on the managed worktrees now, as Pi does every hour. Never removes one with " +
 			"changes, at work, shared by sessions or that can't be checked. `dryRun`: only say what would be removed and " +
-			"why. `global`: the worktrees of no project.",
-		parameters: obj({ dryRun: opt(bool()), global: opt(bool()) }),
+			"why. `worktreeIds`: of those only (`id` in a dry run's `removed`). `global`: the worktrees of no project.",
+		parameters: obj({ dryRun: opt(bool()), global: opt(bool()), worktreeIds: opt(arr(str())) }),
 		structuredOutputSchema: CleanupResult,
 		execute: async ({ global, ...args }, _api, context) =>
 			answered(await chord(async (ctx) => (await opened(here, "edit", ctx, global)).cleanup(args, ctx), context)),

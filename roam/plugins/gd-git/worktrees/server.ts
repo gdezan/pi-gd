@@ -429,11 +429,12 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 						return { restored: false, error: why };
 					}
 				},
-				cleanup: async ({ dryRun = false }, ctx) => {
+				cleanup: async ({ dryRun = false, worktreeIds }, ctx) => {
+					const records = await store.of({ thing }, ctx);
 					const result = await sweep(
 						{
 							things,
-							records: await store.of({ thing }, ctx),
+							records: records.filter(({ id }) => worktreeIds?.includes(id) ?? true),
 							current: async ({ id }) => (await store.of({ thing }, ctx)).find((each) => each.id === id),
 							rules: async () => (await store.effective({ thing }, ctx)).cleanup,
 							reach: (record) => on(record.machine, ctx),

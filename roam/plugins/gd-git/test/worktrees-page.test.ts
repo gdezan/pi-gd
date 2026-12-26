@@ -38,6 +38,10 @@ const LINE = "[data-coding-start-places]";
 const WHERE = "[data-git-start-where]";
 const BASE = "[data-git-start-base]";
 const ROW = "[data-git-worktree]";
+const SETTINGS = "[data-git-worktree-settings]";
+const CONFIRM = "[data-git-cleanup-confirm]";
+const RESULT = "[data-git-cleanup-result]";
+const DAYS = "[data-git-days]";
 
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
 afterEach(async () => {
@@ -99,6 +103,15 @@ async function beside({ server, as }: OpenedPage, project: WorkspaceId, run: "re
 	}, context);
 }
 
+async function openDialog({ browser }: OpenedPage, project: WorkspaceId): Promise<void> {
+	const { seen, choose } = on(browser);
+	const place = `[data-gd-project="${project}"] [data-coding-item-of=place]`;
+	await seen(place);
+	await press(browser, place, "[data-coding-more]");
+	await choose("[role=menuitem]", "Worktrees…");
+	await seen("[data-git-worktrees]");
+}
+
 const worktreesOf = (folder: string) =>
 	execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: folder, encoding: "utf8" })
 		.split("\n")
@@ -122,13 +135,7 @@ it(
 		const start = () => open(`/w/${shop.pi}/${shop.shop}?app=pi.coding.app`);
 		const session = () => browser.evaluate<string>(`location.pathname.split("/").at(-1)`);
 		const sessionRow = (id: string) => `[data-gd-session="${id}"]`;
-		const dialog = async () => {
-			const place = `[data-gd-project="${shop.shop}"] [data-coding-item-of=place]`;
-			await seen(place);
-			await press(browser, place, "[data-coding-more]");
-			await choose("[role=menuitem]", "Worktrees…");
-			await seen("[data-git-worktrees]");
-		};
+		const dialog = () => openDialog(shop.page, shop.shop);
 
 		await start();
 		// The line is centered: its words move until Git's are there.
@@ -238,8 +245,9 @@ it(
 		await browser.wait(`document.querySelector('[data-git-rule="no-sessions"]').ariaChecked === "true"`);
 		await start();
 		await dialog();
-		await click("[data-git-worktrees-clean]");
-		await reads("[data-git-cleanup-result]", "Removed 1");
+		await click("[data-git-worktrees] [data-git-clean]");
+		await click("[data-things-confirm-go]");
+		await reads(RESULT, "Removed 1");
 		assert.deepEqual(worktreesOf(shop.folder), [folder]);
 		await key("Escape", 27);
 		await gone("[data-git-worktrees]");
@@ -354,6 +362,202 @@ it(
 		await choose('[data-git-start="error"] button', "Work locally");
 		await seen("[data-transcript]");
 		assert.deepEqual(worktreesOf(folder.path), []);
+		assert.deepEqual(browser.errors, []);
+	},
+);
+
+it(
+	"asks before Clean up now removes a worktree, in Settings and in the Worktrees dialog",
+	{
+		skip: BROWSER_SKIP,
+		timeout: 90_000,
+	},
+	async () => {
+		const shop = await openShop([COMMITS, GENERATOR, GD_UI]);
+		cleanups.push(shop.close);
+		const { browser, open } = shop.page;
+		const { seen, gone, reads, choose, click, key, shot, settled } = on(browser);
+		const home = `/w/${shop.pi}/${shop.shop}`;
+		const start = () => open(`${home}?app=pi.coding.app`);
+		const branch = (folder: string) => `pi/${folder.split("/").at(-1)}`;
+		const left = (...folders: string[]) =>
+			assert.deepEqual(worktreesOf(shop.folder).sort(), folders.sort(), "nothing is removed unasked");
+		/** A new worktree whose only session is archived, so that "No active sessions" takes it. */
+		const abandon = async () => {
+			const before = worktreesOf(shop.folder);
+			await start();
+			await openDialog(shop.page, shop.shop);
+			await click("[data-git-worktrees-new]");
+			await gone("[data-git-worktrees]");
+			await browser.wait("location.pathname.split('/').length === 5");
+			const row = `[data-gd-session="${await browser.evaluate<string>(`location.pathname.split("/").at(-1)`)}"]`;
+			await seen(row);
+			await press(browser, row, "[data-gd-archive]");
+			await gone(row);
+			return worktreesOf(shop.folder).find((each) => !before.includes(each))!;
+		};
+		/** Presses Clean up now of `where`, which must ask while every folder is still there. */
+		const ask = async (where: string, ...folders: string[]) => {
+			await click(`${where} [data-git-clean]`);
+			await browser.wait(
+				`document.querySelector(${q(CONFIRM)}) !== null || document.querySelector(${q(RESULT)})?.textContent.includes("Removed")`,
+			);
+			left(...folders);
+			await seen(CONFIRM);
+			await settled();
+		};
+		/** Presses Clean up now of `where` when no rule takes anything: it only says so. */
+		const nothing = async (where: string) => {
+			await click(`${where} [data-git-clean]`);
+			await reads(RESULT, "Nothing to remove.");
+			await gone(CONFIRM);
+		};
+
+		const first = await abandon();
+		const dirty = await abandon();
+		writeFileSync(join(dirty, "leaf.txt"), "new\n");
+
+		await open(`${home}/-/~settings?app=pi.coding.app`);
+		await choose("[data-gd-settings-item]", "Worktrees");
+		await nothing(SETTINGS);
+		left(first, dirty);
+		await click("[data-git-cleanup-mode]");
+		await choose("[role^=menuitem], [role=option]", "Custom");
+		await click('[data-git-rule="no-sessions"]');
+		await browser.wait(`document.querySelector('[data-git-rule="no-sessions"]').ariaChecked === "true"`);
+		await assertButtonsReached(browser, SETTINGS, ["[data-git-clean]"]);
+
+		await ask(SETTINGS, first, dirty);
+		await reads(CONFIRM, "Remove 1 worktree?");
+		await reads(CONFIRM, `${branch(first)}no active sessions`);
+		await reads(CONFIRM, `Kept 1: ${branch(dirty)} (it has uncommitted changes).`);
+		await assertButtonsReached(browser, CONFIRM, ["[data-things-confirm-cancel]", "[data-things-confirm-go]"]);
+		await shot("cleanup-settings");
+		await click("[data-things-confirm-cancel]");
+		await gone(CONFIRM);
+		await gone(RESULT);
+		left(first, dirty);
+		await ask(SETTINGS, first, dirty);
+		// The kept one loses its changes while the question is open: the rules take it now, but nobody was asked about it.
+		rmSync(join(dirty, "leaf.txt"));
+		await click("[data-things-confirm-go]");
+		await gone(CONFIRM);
+		await reads(RESULT, `Removed 1: ${branch(first)}.`);
+		left(dirty);
+		writeFileSync(join(dirty, "leaf.txt"), "new\n");
+
+		await start();
+		await openDialog(shop.page, shop.shop);
+		await nothing("[data-git-worktrees]");
+		left(dirty);
+		await key("Escape", 27);
+		await gone("[data-git-worktrees]");
+
+		const second = await abandon();
+		await openDialog(shop.page, shop.shop);
+		await assertButtonsReached(browser, "[data-git-worktrees] footer", [
+			"[data-git-worktrees-new]",
+			"[data-git-clean]",
+		]);
+		await ask("[data-git-worktrees]", dirty, second);
+		await reads(CONFIRM, `${branch(second)}no active sessions`);
+		await assertButtonsReached(browser, CONFIRM, ["[data-things-confirm-cancel]", "[data-things-confirm-go]"]);
+		await shot("cleanup-dialog");
+		await browser.colorScheme("light");
+		await shot("cleanup-dialog-light");
+		await browser.colorScheme("dark");
+		await click("[data-things-confirm-cancel]");
+		await gone(CONFIRM);
+		await seen("[data-git-worktrees]");
+		left(dirty, second);
+		await ask("[data-git-worktrees]", dirty, second);
+		// Escape answers the question alone: the dialog under it stays.
+		await key("Escape", 27);
+		await gone(CONFIRM);
+		await seen("[data-git-worktrees]");
+		left(dirty, second);
+		await ask("[data-git-worktrees]", dirty, second);
+		await click("[data-things-confirm-go]");
+		await gone(CONFIRM);
+		await reads(RESULT, `Removed 1: ${branch(second)}.`);
+		left(dirty);
+		await shot("cleanup-done");
+		assert.deepEqual(browser.errors, []);
+	},
+);
+
+it(
+	"keeps a wrong number of days in its field, and saves only a whole number in range",
+	{
+		skip: BROWSER_SKIP,
+		timeout: 90_000,
+	},
+	async () => {
+		const shop = await openShop([COMMITS, GENERATOR, GD_UI]);
+		cleanups.push(shop.close);
+		const { browser, open } = shop.page;
+		const { seen, reads, choose, click, key, shot } = on(browser);
+		const settings = async () => {
+			await open(`/w/${shop.pi}/${shop.shop}/-/~settings?app=pi.coding.app`);
+			await choose("[data-gd-settings-item]", "Worktrees");
+			await seen(SETTINGS);
+		};
+		const field = `document.querySelector(${q(DAYS)})`;
+		const days = () => browser.evaluate<string>(`${field}.value`);
+		const merged = `document.querySelector('[data-git-rule="merged"]')`;
+		/** A later call of the page has its answer only once the ones before it have theirs. */
+		const answered = async (checked: boolean) => {
+			// Pressed from the page's script: the focus, and so the field's edit, stays.
+			await browser.evaluate(`${merged}.click()`);
+			await browser.wait(`${merged}.ariaChecked === "${checked}"`);
+		};
+
+		await settings();
+		await click("[data-git-cleanup-mode]");
+		await choose("[role^=menuitem], [role=option]", "Custom");
+		await click('[data-git-rule="inactive"]');
+		await seen(DAYS);
+		assert.equal(await days(), "7");
+		for (const wrong of ["", "0", "1.5", "3651"]) {
+			await click(DAYS);
+			const selectAll = { key: "a", code: "KeyA", modifiers: 2, commands: ["selectAll"] };
+			await browser.call("Input.dispatchKeyEvent", { type: "keyDown", ...selectAll });
+			if (wrong === "") await key("Backspace", 8);
+			// Not `browser.type`, whose click would drop the selection.
+			else await browser.call("Input.insertText", { text: wrong });
+			await key("Enter", 13);
+			await browser.evaluate(`${field}.blur()`);
+			assert.equal(await days(), wrong, "a wrong edit stays in its field");
+			await reads(SETTINGS, "Enter a whole number from 1 to 3650.");
+			assert.equal(await browser.evaluate(`${field}.getAttribute("aria-invalid")`), "true");
+		}
+		assert.equal(await browser.evaluate(`${field}.type`), "number");
+		assert.equal(await browser.evaluate(`${field}.required`), true);
+		await shot("days-invalid");
+		await settings();
+		assert.equal(await days(), "7", "no wrong number was saved");
+
+		// Typed, saved and typed again before the save can have its answer.
+		const between = await browser.evaluate<string>(`(() => {
+			const input = ${field};
+			const type = (value) => {
+				Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			};
+			input.focus();
+			type("30");
+			input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+			const between = input.value;
+			type("12");
+			return between;
+		})()`);
+		assert.equal(between, "30", "the typed number stays while it is saved");
+		await answered(true);
+		assert.equal(await days(), "12", "the answer to a save leaves a later edit alone");
+		await browser.evaluate(`${field}.blur()`);
+		await answered(false);
+		await settings();
+		assert.equal(await days(), "12");
 		assert.deepEqual(browser.errors, []);
 	},
 );

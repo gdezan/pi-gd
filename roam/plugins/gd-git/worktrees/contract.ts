@@ -232,8 +232,8 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 		),
 		/** Makes a missing worktree again at its path. */
 		restore: method(obj({ worktreeId: str() }), obj({ restored: bool(), error: opt(str()) })),
-		/** Runs the cleanup rules now; `dryRun` only says what they would do. */
-		cleanup: method(obj({ dryRun: opt(bool()) }), CleanupResult),
+		/** Runs the cleanup rules now; `dryRun` only says what they would do; with `worktreeIds`, on those alone. */
+		cleanup: method(obj({ dryRun: opt(bool()), worktreeIds: opt(arr(str())) }), CleanupResult),
 		setSettings: method(WorktreeSettingsChange),
 		/** Records the name a worktree's first branch was given (or kept). */
 		markRenamed: method(obj({ worktreeId: str(), branch: str() })),

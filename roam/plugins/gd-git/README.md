@@ -6,8 +6,9 @@ of their own for sessions (`worktrees/contract.ts`).
 
 The plugin is `gdezan.git`. Its folder is `gd-git`, because Pi Roam has a `git` folder of its own.
 
-**Commit…** in the session's header opens a dialog with everything in it before anything runs: one line for each commit and
-one for the pull request, with the files and descriptions folded under them. All of it can be changed.
+Opening **Commit…** in the session's header may send parts of the diff to the text generator's model to draft messages.
+Before anything is committed, you can edit each commit and the pull request, with the files and descriptions folded
+under them. If Git can't read the changes, **Retry** reads them again. For the same snapshot, your edits stay.
 
 - **One commit or several**: it opens with everything as one commit, which is quick. **Split** then has the model sort the
   changes into commits when they are about different things; the one commit stays there to use meanwhile.
@@ -66,7 +67,7 @@ In a session's scripts, under `gdezan__git__commits__`:
 
 | Tool | What a person does instead |
 | --- | --- |
-| `changes` | Opens the dialog, and reads the header: the branch, uncommitted files and lines, commits ahead and behind, the pull request, the last run |
+| `changes` | Opens the dialog or presses Retry, and reads the header: the branch, uncommitted files and lines, commits ahead and behind, the pull request, the last run |
 | `draft` | Reads the words drafted for one commit and the pull request; with `instead`, presses Write again |
 | `split` | Presses Split; with `instead`, Write again over the split |
 | `commit` | Edits, moves, unchecks (by not naming a commit or a change), chooses how far to go, and presses the main button, Push or Open PR… |
@@ -111,7 +112,8 @@ as missing while a session is attached, so that the session's next request makes
 - **Over the message box**, when the worktree's folder is gone: **Recreate worktree** or **Move to main checkout**.
 - **Worktrees…** in the project's menu (on a phone, in its sheet), or **Worktrees of {project}** in the command menu: each
   worktree's branch, state, pull request, last use, folder, base and sessions, with **New session** and **Remove**. Below,
-  **New worktree** makes one with a session in it, and **Clean up now** runs the rules and says what it removed.
+  **New worktree** makes one with a session in it, and **Clean up now** previews what the rules would remove.
+  Confirm to remove the listed worktrees that are still eligible.
 - **Delete session and worktree…** in a session's ⋯ menu, while the session is the worktree's only one. It says what
   would be lost, and removes both.
 - **Settings → Worktrees**, for Pi and for each project: **Default workspace mode**, the cleanup rules (**PR merged**,
@@ -133,7 +135,7 @@ In a session's scripts, under `gdezan__git__worktrees__`, for the worktrees of t
 | `create` | Makes a worktree; `baseBranch`, `startFromOrigin` | New worktree on the start screen and in Worktrees…, the base branch and Start from remote |
 | `restore` | Makes a missing worktree again | Recreate worktree |
 | `remove` | Removes a worktree; `force` with changes or attached sessions. Its branch stays | Remove, Remove worktree, the worktree half of Delete session and worktree… |
-| `cleanup` | Runs the rules now, or previews them with `dryRun`; `global` for the worktrees of no project | Clean up now and its result |
+| `cleanup` | Runs the rules now, or previews them with `dryRun`; `worktreeIds` limits cleanup to the listed IDs; `global` for the worktrees of no project | Clean up now, its confirmation and result |
 | `config` | The project's and Pi's settings, what applies, and when cleanup last ran | Settings → Worktrees, the Common page |
 | `configure` | Changes the project's settings, or Pi's with `global`; `defaultMode: null` resets it | Changing them, and the Common page's reset |
 

@@ -271,6 +271,13 @@
 	font: 500 13px / 26px var(--ui);
 }
 
+.disclosure.disclosure {
+	flex-basis: 100%;
+	margin: 0 0 4px;
+	color: var(--quiet);
+	font: 400 12px / 18px var(--ui);
+}
+
 .mode.mode {
 	gap: 2px;
 	margin-inline-end: 4px;

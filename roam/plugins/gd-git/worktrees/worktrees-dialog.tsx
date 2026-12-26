@@ -9,9 +9,10 @@ import { useRef, useState } from "react";
 import commits from "../commits.module.css";
 import { messages } from "../messages.ts";
 import { Spinner, Tool } from "../parts.tsx";
-import type { CleanupResult, WorktreeInfo, WorktreeRecord } from "./contract.ts";
+import { CleanNow } from "./clean-now.tsx";
+import type { WorktreeInfo, WorktreeRecord } from "./contract.ts";
 import { dialogPlace } from "./entries.tsx";
-import { BranchChip, CleanupWords, TreeFacts } from "./parts.tsx";
+import { BranchChip, TreeFacts } from "./parts.tsx";
 import { RemoveConfirm } from "./remove.tsx";
 import {
 	folderChoice,
@@ -214,8 +215,6 @@ function Footer({
 	const at = nearest.kind === "ready" ? nearest.defaults?.location : undefined;
 	const start = useSessionInWorktree(place);
 	const creating = useAction(held);
-	const cleaning = useAction(held);
-	const [result, setResult] = useState<CleanupResult>();
 	const create = held.can.use?.create;
 	const cleanup = held.can.edit?.cleanup;
 	return (
@@ -238,20 +237,8 @@ function Footer({
 					{t("newWorktree")}
 				</Button>
 			)}
-			{cleanup === undefined ? null : (
-				<Button
-					className={`${styles.button} ${styles.spaced}`}
-					data-git-worktrees-clean=""
-					density="compact"
-					hierarchy="secondary"
-					onClick={() => void cleaning.run(async (ctx) => setResult(await cleanup({ dryRun: false }, ctx)))}
-					pending={cleaning.pending}
-				>
-					{t("cleanNow")}
-				</Button>
-			)}
-			{result === undefined ? null : <CleanupWords result={result} />}
-			<ErrorLine text={creating.error ?? cleaning.error} />
+			<ErrorLine text={creating.error} />
+			{cleanup === undefined ? null : <CleanNow cleanup={cleanup} held={held} />}
 		</footer>
 	);
 }

@@ -129,6 +129,7 @@ it("lets an agent make, list, restore, remove and clean up worktrees and change 
 
 	const swept = await script<{
 		dry: CleanupResult;
+		none: CleanupResult;
 		still: number;
 		done: CleanupResult;
 		left: WorktreeInfo[];
@@ -137,15 +138,17 @@ it("lets an agent make, list, restore, remove and clean up worktrees and change 
 	}>(`
 		const t = tools.gdezan.git.worktrees;
 		const dry = await t.cleanup({ dryRun: true });
+		const none = await t.cleanup({ worktreeIds: [] });
 		const still = (await t.list({})).worktrees.length;
-		const done = await t.cleanup({});
+		const done = await t.cleanup({ worktreeIds: dry.removed.map((each) => each.id) });
 		const global = await t.cleanup({ dryRun: true, global: true });
-		return { dry, still, done, global, left: (await t.list({})).worktrees, lastSweepAt: (await t.config({})).lastSweepAt };
+		return { dry, none, still, done, global, left: (await t.list({})).worktrees, lastSweepAt: (await t.config({})).lastSweepAt };
 	`);
 	assert.deepEqual(
 		swept.dry.removed.map((each) => each.reason),
 		["its pull request is merged"],
 	);
+	assert.deepEqual(swept.none, { removed: [], skipped: [] });
 	assert.equal(swept.still, 1);
 	assert.deepEqual([swept.done.removed.map((each) => each.id), swept.left], [[worktree.id], []]);
 	assert.equal(w.exists(worktree.path), false);

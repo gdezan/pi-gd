@@ -1,15 +1,7 @@
 // What the page keeps about commits: the session whose dialog is open, each session's review, and the run it watches.
 import { idOf, PI_WORKSPACE, type SessionId } from "@earendil-works/pi-roam/v1";
 import { plugin, useAction, useHeld, useThing, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
-import {
-	type Changes,
-	CommitsKind,
-	DEFAULT_SETTINGS,
-	type Draft,
-	SessionCommits,
-	type Split,
-	type UpTo,
-} from "./contract.ts";
+import { CommitsKind, DEFAULT_SETTINGS, type Draft, SessionCommits, type Split, type UpTo } from "./contract.ts";
 import type { Commit } from "./plan.ts";
 
 const page = plugin("gdezan.git");
@@ -17,7 +9,8 @@ const page = plugin("gdezan.git");
 export type Mode = "one" | "split";
 export type Words = { readonly title: string; readonly body: string };
 export type Review = {
-	readonly changes: Changes;
+	/** The draft belongs to these contents. Only the open dialog holds the current changes. */
+	readonly snapshot: string;
 	/** As the model wrote it; `undefined` until it has. */
 	readonly draft: Draft | undefined;
 	/** The commits to split into: none while nobody asked, or when one fits (`why`). */

@@ -1,6 +1,6 @@
 // Settings → Worktrees: where a new session works, and when a worktree is removed by itself. Pi's thing holds Global's,
 // a project's thing its own over them.
-import { Button, Field, Input } from "@earendil-works/elanor-react";
+import { Field, Input } from "@earendil-works/elanor-react";
 import { Pi, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
@@ -16,8 +16,8 @@ import {
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useState } from "react";
 import { messages } from "../messages.ts";
+import { CleanNow } from "./clean-now.tsx";
 import {
-	type CleanupResult,
 	DEFAULT_CLEANUP_RULES,
 	DEFAULT_INACTIVE_DAYS,
 	INACTIVE_DAYS_MAX,
@@ -27,7 +27,6 @@ import {
 	type WorktreeSettingsChange,
 	type WorktreesKind,
 } from "./contract.ts";
-import { CleanupWords } from "./parts.tsx";
 import styles from "./worktrees.module.css";
 
 export const WORKTREE_SETTINGS_READ = ["settings", "lastSweepAt"] as const;
@@ -78,10 +77,7 @@ export function WorktreeSettingsView({
 	const { settings, lastSweepAt } = held.data;
 	const edit = readOnly ? undefined : held.can.edit;
 	const action = useAction(held);
-	const cleaning = useAction(held);
-	const [result, setResult] = useState<CleanupResult>();
-	const set =
-		edit && ((change: WorktreeSettingsChange) => void action.overlap((ctx) => edit.setSettings(change, ctx)));
+	const set = edit && ((change: WorktreeSettingsChange) => action.overlap((ctx) => edit.setSettings(change, ctx)));
 	const rules = settings.cleanupMode === "off" ? DEFAULT_CLEANUP_RULES : settings.cleanup;
 	// In Global, a rule turned on also turns off "off".
 	const rule = (change: NonNullable<WorktreeSettingsChange["cleanup"]>) =>
@@ -127,7 +123,7 @@ export function WorktreeSettingsView({
 				) : null}
 			</RowList>
 			{(global || settings.cleanupMode === "custom") && rules.inactiveDays !== null ? (
-				<Days days={rules.inactiveDays} onChange={set && ((inactiveDays) => rule({ inactiveDays }))} />
+				<Days days={rules.inactiveDays} onSave={set && ((inactiveDays) => rule({ inactiveDays }))} />
 			) : null}
 			<RowNote>{t("cleanupNote")}</RowNote>
 			<div className={styles.sweep}>
@@ -136,49 +132,49 @@ export function WorktreeSettingsView({
 					{": "}
 					{lastSweepAt === null ? t("neverSwept") : <TimeAgo at={lastSweepAt} />}
 				</span>
-				{edit === undefined ? null : (
-					<Button
-						className={styles.button}
-						data-git-clean=""
-						density="compact"
-						hierarchy="secondary"
-						onClick={() =>
-							void cleaning.run(async (ctx) => setResult(await edit.cleanup({ dryRun: false }, ctx)))
-						}
-						pending={cleaning.pending}
-					>
-						{t("cleanNow")}
-					</Button>
-				)}
+				{edit === undefined ? null : <CleanNow cleanup={edit.cleanup} held={held} />}
 			</div>
-			{result === undefined ? null : <CleanupWords result={result} />}
-			<ErrorLine text={action.error ?? cleaning.error} />
+			<ErrorLine text={action.error} />
 		</div>
 	);
 }
 
-function Days({ days, onChange }: { readonly days: number; readonly onChange: ((days: number) => void) | undefined }) {
+function Days({
+	days,
+	onSave,
+}: {
+	readonly days: number;
+	readonly onSave: ((days: number) => Promise<{ readonly kind: string }> | undefined) | undefined;
+}) {
 	const { t } = useMessages(messages);
 	const [draft, setDraft] = useState<string>();
-	const save = () => {
-		const next = Math.round(Number(draft));
-		setDraft(undefined);
-		if (draft !== undefined && next >= 1) onChange?.(Math.min(next, INACTIVE_DAYS_MAX));
+	const typed = Number(draft ?? days);
+	const wrong = !Number.isInteger(typed) || typed < 1 || typed > INACTIVE_DAYS_MAX;
+	const save = async () => {
+		if (draft === undefined || wrong) return;
+		const result = await onSave?.(typed);
+		if (result?.kind === "done") setDraft((now) => (now === draft ? undefined : now));
 	};
 	return (
-		<Field.Root className={styles.days}>
+		<Field.Root className={styles.days} invalid={wrong}>
 			<Field.Label>{t("inactiveDays")}</Field.Label>
 			<Input
 				data-git-days=""
-				disabled={onChange === undefined}
-				inputMode="numeric"
-				onBlur={save}
-				onChange={(event) => setDraft(event.target.value)}
+				disabled={onSave === undefined}
+				max={INACTIVE_DAYS_MAX}
+				min={1}
+				onBlur={() => void save()}
 				onKeyDown={(event) => {
-					if (event.key === "Enter") save();
+					if (event.key === "Enter") void save();
 				}}
+				onValueChange={setDraft}
+				required
+				// Elanor's Input throws on `type="number"`; the element it renders may have it.
+				render={<input type="number" />}
+				step={1}
 				value={draft ?? String(days)}
 			/>
+			{wrong ? <Field.Error match>{t("wholeDays", INACTIVE_DAYS_MAX)}</Field.Error> : null}
 		</Field.Root>
 	);
 }

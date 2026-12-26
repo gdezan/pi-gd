@@ -1,5 +1,12 @@
-import { Button, IconButton, Menu, Skeleton, Tooltip } from "@earendil-works/elanor-react";
-import { CheckIcon, ExpandMoreIcon, MoreHorizIcon, OpenInNewIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { Button, IconButton, Skeleton, Tooltip } from "@earendil-works/elanor-react";
+import {
+	CheckIcon,
+	ExpandMoreIcon,
+	Menu,
+	MoreHorizIcon,
+	OpenInNewIcon,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
 import type { ReactElement, ReactNode } from "react";
 import styles from "./commits.module.css";
 import type { Repository, Run, UpTo } from "./contract.ts";

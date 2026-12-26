@@ -1,9 +1,10 @@
 // The session header's part: the next step there is, how far a run is, and then its pull request.
 import { Button } from "@earendil-works/elanor-react";
-import { useAction, usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import { useAction, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import type { SessionPartProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useEffectEvent } from "react";
 import styles from "./commits.module.css";
+import { messages } from "./messages.ts";
 import { useNextStep } from "./next-step.ts";
 import { ButtonShown } from "./page-state.ts";
 import { CommitIcon, PullIcon, PullLink, PushIcon, Spinner } from "./parts.tsx";
@@ -13,6 +14,7 @@ const FRESH_MS = 5_000;
 const ICONS = { commit: CommitIcon, open: PullIcon, push: PushIcon };
 
 export function CommitButton({ session }: SessionPartProps) {
+	const { t } = useMessages(messages);
 	const { send, run, watched, step, pending } = useNextStep(session);
 	const [, setShown] = usePageSlot(ButtonShown, session);
 	const reading = useAction(send);
@@ -54,6 +56,7 @@ export function CommitButton({ session }: SessionPartProps) {
 			iconStart={<Icon />}
 			onClick={step.kind === "running" ? undefined : step.press}
 			pending={step.kind === "running" || pending}
+			title={step.kind === "commit" || step.kind === "open" ? t("modelUse") : undefined}
 		>
 			{/* A push runs at once, with no dialog, so it always says so: its words stay where room is short. */}
 			{step.kind === "push" ? (
