@@ -78,10 +78,6 @@ const WORK = {
 	testsPassed: 38,
 	diffAdded: 412,
 	diffRemoved: 96,
-	proposedLearnings: [
-		{ topic: "Cache keys", text: "A key holds the station's time zone." },
-		{ topic: "Lunch", text: "The crew eats at noon." },
-	],
 };
 
 const OVERVIEW = "[data-chief-overview]";
@@ -402,72 +398,56 @@ it(
 	},
 );
 
-it("curates memory, decisions and documents beside the chat, in light too", { skip: BROWSER_SKIP }, async () => {
+const decisions = `${OVERVIEW} [data-chief-shelf="decision"]`;
+const docs = `${OVERVIEW} [data-chief-shelf="document"]`;
+
+async function assertShelves(place: string, attribute: string): Promise<void> {
+	assert.deepEqual(
+		await shop.page.browser.evaluate(
+			`[...document.querySelectorAll('${place} [${attribute}]')].map((button) => button.getAttribute('${attribute}'))`,
+		),
+		["decision", "document"],
+	);
+}
+
+it("records and replaces decisions and links documents beside the chat", { skip: BROWSER_SKIP }, async () => {
 	const chief = await withChief(DESKTOP);
 	const { browser } = shop.page;
 	await browser.colorScheme("light");
 	await openOverview();
 	await shot("5-overview-light");
-	const shelf = (name: string) => `${OVERVIEW} [data-chief-shelf="${name}"]`;
-	const [memory, decision, document] = ["memory", "decision", "document"].map(shelf) as [string, string, string];
+	await assertShelves(OVERVIEW, "data-chief-shelf");
 	const fill = async (place: string, form: string, fields: Readonly<Record<string, string>>) => {
 		for (const [name, words] of Object.entries(fields))
 			await browser.type(`${place} [data-chief-form="${form}"] [data-chief-field="${name}"]`, words);
 		await click(`${place} [data-chief-form="${form}"] [data-chief-save]`);
 		await gone(`${place} [data-chief-form="${form}"]`);
 	};
-	const count = (selector: string, wanted: number) =>
-		waits(`document.querySelectorAll(${js(selector)}).length === ${wanted}`);
 
-	await says(memory, "2 proposed");
-	await unfold(memory);
-	const proposed = `${memory} [data-chief-memory][data-proposed]`;
-	await says(proposed, "Cache keys");
-	await reached(proposed, "promote", "dismiss", "source");
-	await shot("6-memory-light");
-	await click(`${proposed} [data-chief-promote]`);
-	await count(proposed, 1);
-	await says(proposed, "Lunch");
-	await click(`${proposed} [data-chief-dismiss]`);
-	await count(`${memory} [data-chief-memory]`, 1);
-	await click(`${memory} [data-chief-add]`);
-	await fill(memory, "memory", { topic: "Units", text: "Levels are in metres." });
-	await count(`${memory} [data-chief-memory]`, 2);
-	await reached(`${memory} [data-chief-memory]`, "delete", "source");
-	await click(`${memory} [data-chief-delete]`);
-	const asked = "[data-chief-delete-memory-confirm]";
-	await says(asked, "Cache keys");
-	await shot("memory-delete-light");
-	await browser.escape();
-	await gone(asked);
-	await focused(`${memory} [data-chief-memory]:first-of-type [data-chief-delete]`);
-	assert.equal((await readBoard()).memories.length, 2, "asked first");
-	await click(`${memory} [data-chief-delete]`);
-	await click(`${asked} button:last-of-type`);
-	await count(`${memory} [data-chief-memory]`, 1);
-	await says(memory, "Levels are in metres.");
-	await focused(`${memory} [data-chief-memory] button`);
-
-	await unfold(decision);
-	await click(`${decision} [data-chief-add]`);
-	await fill(decision, "decision", { question: "Where do readings live?", choice: "JSON files", reason: "Simple." });
-	await reached(`${decision} [data-chief-decision]`, "replace");
-	await click(`${decision} [data-chief-replace]`);
-	await fill(decision, "replace", { choice: "SQLite", reason: "One file to back up." });
-	await says(`${decision} [data-chief-decision]`, "SQLite");
-	await click(`${decision} [data-chief-superseded]`);
-	await says(`${decision} [data-superseded]`, "JSON files");
+	await unfold(decisions);
+	await click(`${decisions} [data-chief-add]`);
+	await focused(`${decisions} [data-chief-field="question"]`);
+	await fill(decisions, "decision", { question: "Where do readings live?", choice: "JSON files", reason: "Simple." });
+	await focused(`${decisions} > [data-chief-unfold]`);
+	await reached(`${decisions} [data-chief-decision]`, "replace");
+	await click(`${decisions} [data-chief-replace]`);
+	await fill(decisions, "replace", { choice: "SQLite", reason: "One file to back up." });
+	await says(`${decisions} [data-chief-decision]`, "SQLite");
+	await click(`${decisions} [data-chief-superseded]`);
+	await says(`${decisions} [data-superseded]`, "JSON files");
 	await shot("7-decisions-light");
 
-	await unfold(document);
-	await click(`${document} [data-chief-add]`);
-	await click(`${document} [data-chief-attach-pick="${PLAN}"]`);
-	await reached(`${document} [data-chief-document]`, "detach", "document-open");
+	await unfold(docs);
+	await click(`${docs} [data-chief-add]`);
+	await focused(`${docs} [data-chief-form]`);
+	await click(`${docs} [data-chief-attach-pick="${PLAN}"]`);
+	await focused(`${docs} > [data-chief-unfold]`);
+	await reached(`${docs} [data-chief-document]`, "detach", "document-open");
 	await shot("8-documents-light");
-	await click(`${document} [data-chief-detach]`);
-	await gone(`${document} [data-chief-document]`);
-	const now = await asOwner(async (ctx) => (await board(ctx)).board.value);
-	assert.deepEqual([now.docs, now.memories.map(({ topic }) => topic)], [[], ["Units"]]);
+	await click(`${docs} [data-chief-detach]`);
+	await gone(`${docs} [data-chief-document]`);
+	await focused(`${docs} > [data-chief-unfold]`);
+	assert.deepEqual((await readBoard()).docs, []);
 
 	await asOwner(async (ctx) =>
 		(await board(ctx)).holdUpdates(
@@ -479,11 +459,6 @@ it("curates memory, decisions and documents beside the chat, in light too", { sk
 	await click(`${OVERVIEW} [data-chief-hold-end]`);
 	await gone("[data-chief-hold]");
 
-	await unfold(memory);
-	await click(`${memory} [data-chief-delete]`);
-	await click(`${asked} button:last-of-type`);
-	await gone(`${memory} [data-chief-memory]`);
-	await focused(`${memory} > [data-chief-unfold]`);
 	assertNoErrors();
 });
 
@@ -722,15 +697,8 @@ it(
 		await reached(names, "card-open", "up", "down", "start");
 		await reached(await cardOf(ASKS), "card-open", "act");
 		await reached(await cardOf(DOES), "card-open", "act");
-		await reached(
-			`${BOARD} header`,
-			"auto-pull",
-			"shelf-open='memory'",
-			"shelf-open='decision'",
-			"shelf-open='document'",
-			"add-ticket",
-		);
-		await says(`${BOARD} header`, "2 proposed");
+		await reached(`${BOARD} header`, "auto-pull", "shelf-open='decision'", "shelf-open='document'", "add-ticket");
+		await assertShelves(BOARD, "data-chief-shelf-open");
 		await shot("22-kanban-dark");
 
 		// Its order: by its buttons, and dragged.
@@ -832,24 +800,29 @@ it(
 		await inColumn("working", LIST[1]!);
 
 		// What the Chiefs know, in the same drawer.
-		await click(`${BOARD} [data-chief-shelf-open="memory"]`);
-		const memory = `${DRAWER} [data-chief-memory]`;
-		await reached(`${memory}[data-proposed]`, "promote", "dismiss", "source");
-		await click(`${memory}[data-proposed] [data-chief-promote]`);
-		await waits(`document.querySelectorAll('${memory}[data-proposed]').length === 1`);
-		await shot("29-kanban-memory-light");
-		await click(`${DRAWER} [data-chief-shelf-tab="decision"]`);
+		const opener = `${BOARD} [data-chief-shelf-open="decision"]`;
+		await click(opener);
+		await reached(DRAWER, "shelf-tab='decision'", "shelf-tab='document'", "add='decision'");
+		await assertShelves(DRAWER, "data-chief-shelf-tab");
 		await click(`${DRAWER} [data-chief-add="decision"]`);
 		await browser.type(`${DRAWER} [data-chief-field="question"]`, "Where do readings live?");
 		await browser.type(`${DRAWER} [data-chief-field="choice"]`, "SQLite");
 		await click(`${DRAWER} [data-chief-save]`);
 		await says(`${DRAWER} [data-chief-decision]`, "SQLite");
-		await click(`${DRAWER} [data-chief-shelf-tab="document"]`);
+		await focused(`${DRAWER} [data-chief-shelf-tab="decision"]`);
+		await shot("29-kanban-decisions-light");
+		await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", windowsVirtualKeyCode: 39 });
+		await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", windowsVirtualKeyCode: 39 });
+		await focused(`${DRAWER} [data-chief-shelf-tab="document"]`);
+		await browser.enter();
 		await click(`${DRAWER} [data-chief-add="document"]`);
 		await click(`${DRAWER} [data-chief-attach-pick="${PLAN}"]`);
 		await reached(`${DRAWER} [data-chief-document]`, "detach", "document-open");
-		await click(`${DRAWER} [data-chief-drawer-close]`);
-		await gone(DRAWER);
+		await shot("29-kanban-docs-light");
+		await closeDrawer();
+		await focused(opener);
+		await shows(`${opener}[aria-label="Decisions, 1"]`);
+		await shows(`${BOARD} [data-chief-shelf-open="document"][aria-label="Docs, 1"]`);
 		const now = await readBoard();
 		assert.deepEqual([now.docs.length, now.decisions.length], [1, 1]);
 		assertNoErrors();
@@ -1345,6 +1318,17 @@ it("shows the board a column at a time on a phone", { skip: BROWSER_SKIP }, asyn
 	await reached(await cardOf(LEGEND), "card-open", "up", "down");
 	await assertBoardFits();
 	await shot("30-phone-kanban-dark");
+	await tap(browser, `${BOARD} [data-chief-shelf-open="document"]`);
+	await reached(DRAWER, "shelf-tab='decision'", "shelf-tab='document'", "add='document'");
+	await tap(browser, `${DRAWER} [data-chief-add="document"]`);
+	await tap(browser, `${DRAWER} [data-chief-attach-pick="${PLAN}"]`);
+	await reached(`${DRAWER} [data-chief-document]`, "detach", "document-open");
+	await shot("30-phone-docs-dark");
+	await tap(browser, `${DRAWER} [data-chief-shelf-tab="decision"]`);
+	await says(DRAWER, "No decisions yet");
+	await shot("30-phone-decisions-dark");
+	await tap(browser, `${DRAWER} [data-chief-drawer-close]`);
+	await gone(DRAWER);
 	for (const name of ["working", "yours", "resolved", "queued"]) {
 		await click(`${BOARD} [data-chief-tab="${name}"]`);
 		assert.deepEqual(await columnsShown(), [name]);
@@ -1482,15 +1466,23 @@ it("fits a phone, in the chat, the menu and the overview", { skip: BROWSER_SKIP 
 		await unfold(inList(state));
 		await reached(inList(state), ...buttons);
 	}
-	await unfold(`${OVERVIEW} [data-chief-shelf="memory"]`);
-	await reached(`${OVERVIEW} [data-chief-memory][data-proposed]`, "promote", "dismiss", "source");
+	await assertShelves(OVERVIEW, "data-chief-shelf");
+	await unfold(decisions);
+	await click(`${decisions} [data-chief-add]`);
+	await focused(`${decisions} [data-chief-field="question"]`);
+	assert.equal(await shop.page.browser.evaluate("document.activeElement.labels[0].textContent"), "Question");
 	await shop.page.browser.colorScheme("light");
-	await shot("16-phone-memory-light");
-	await click(`${OVERVIEW} [data-chief-shelf="memory"] [data-chief-add]`);
-	const topic = `document.querySelector('${OVERVIEW} [data-chief-field="topic"]')`;
-	await waits(`${topic} !== null`);
-	assert.equal(await shop.page.browser.evaluate(`${topic}.labels[0].textContent`), "Topic");
-	await shot("memory-form-phone-light");
+	await reached(`${decisions} [data-chief-form]`, "save", "form-close");
+	await shot("16-phone-decision-form-light");
+	await click(`${decisions} [data-chief-form-close]`);
+	await focused(`${decisions} > [data-chief-unfold]`);
+	await unfold(docs);
+	await click(`${docs} [data-chief-add]`);
+	await reached(`${docs} [data-chief-form]`, `attach-pick='${PLAN}'`, "form-close");
+	await shot("16-phone-docs-light");
+	await tap(shop.page.browser, `${docs} [data-chief-attach-pick="${PLAN}"]`);
+	await tap(shop.page.browser, `${docs} [data-chief-document-open]`);
+	await shows("[data-markdown-documents-view]");
 	await shop.page.open(at(chief));
 	await shows(inDigest("needs_you"));
 	await shot("17-phone-digest-light");
