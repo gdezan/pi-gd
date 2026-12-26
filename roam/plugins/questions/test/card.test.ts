@@ -355,6 +355,30 @@ for (const scheme of ["dark", "light"] as const)
 		assert.deepEqual(browser.errors, []);
 	});
 
+/** Each text in the card: whether it is the field, its size and its line. */
+const TYPE = `[...document.querySelectorAll('${CARD} *')]
+	.filter((e) => e.matches("textarea") || [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
+	.map((e) => [e.matches("textarea"), parseFloat(getComputedStyle(e).fontSize), parseFloat(getComputedStyle(e).lineHeight)])`;
+
+it("follows gd-ui's text size, and keeps a phone's field at 16 px", { skip: BROWSER_SKIP }, async () => {
+	await opened([asking([{ ...EMPTY, multiSelect: true }, NAME]), "Done."], { viewport: PHONE });
+	const { browser } = page;
+	await browser.wait(`document.querySelector('${CARD} [data-question-preview]') !== null`);
+	const sized = (factor: number) =>
+		browser.evaluate<readonly [boolean, number, number][]>(
+			`document.documentElement.style.setProperty("--gd-interface-phone", "${factor}"), ${TYPE}`,
+		);
+	const designed = await sized(1);
+	for (const factor of [1.25, 0.8]) {
+		const scaled = (size: number, least: number) => Math.round(Math.max(least, size * factor));
+		assert.deepEqual(
+			(await sized(factor)).map(([field, size, line]) => [field, Math.round(size), Math.round(line)]),
+			designed.map(([field, size, line]) => [field, scaled(size, field ? 16 : 0), scaled(line, field ? 20 : 0)]),
+		);
+	}
+	assert.deepEqual(browser.errors, []);
+});
+
 it("asks in the Inbox too", { skip: BROWSER_SKIP }, async () => {
 	await opened([asking([QUEUE, EXTRAS]), "Done."]);
 	const { browser } = page;

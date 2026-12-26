@@ -1,8 +1,9 @@
 // The text generator's Settings part: each control writes only its own field.
-import { Field, TextArea } from "@earendil-works/elanor-react";
+import { Field, Stack, TextArea } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
+	NotAvailable,
 	RowList,
 	RowNote,
 	SwitchRow,
@@ -30,6 +31,15 @@ export function TextGeneratorSettings({
 	const action = useAction(held);
 	const writers = useWriters(workspace);
 	const { t } = useMessages(messages);
+	const notice =
+		writers.kind === "failed" ? (
+			<ErrorLine text={writers.error} />
+		) : writers.kind === "unavailable" ? (
+			<Stack align="center" gap="xxSmall">
+				<NotAvailable />
+				{writers.why === undefined ? null : <RowNote>{writers.why}</RowNote>}
+			</Stack>
+		) : null;
 	const [draft, setDraft] = useState<string>();
 	const set = (change: Partial<Settings>) => action.overlap((ctx) => edit!.setFields(change, ctx));
 	const saveInstructions = async () => {
@@ -40,14 +50,17 @@ export function TextGeneratorSettings({
 	return (
 		<>
 			<RowNote>{`${t("note")} ${t("automatic")}`}</RowNote>
+			{notice}
 			<RowList>
-				<ModelPicker
-					models={writers}
-					onChange={edit === undefined ? undefined : (model) => void set({ model })}
-					onNone={edit === undefined ? undefined : () => void set({ model: null })}
-					value={settings.model}
-					variant="rows"
-				/>
+				{notice === null ? (
+					<ModelPicker
+						models={writers.kind === "ready" ? writers.rows : undefined}
+						onChange={edit === undefined ? undefined : (model) => void set({ model })}
+						onNone={edit === undefined ? undefined : () => void set({ model: null })}
+						value={settings.model}
+						variant="rows"
+					/>
+				) : null}
 				<SwitchRow
 					checked={settings.names}
 					description={t("namesLine")}
@@ -82,11 +95,13 @@ export function TextGeneratorSettings({
 function useWriters(workspace: WorkspaceId | undefined) {
 	const offered = useSessionModels(workspace, "new");
 	const params = useMemo(() => (workspace === undefined ? undefined : { workspace }), [workspace]);
-	const hold = useHeld(ConversationOnlyProviders, params, PROVIDERS);
-	const rows = offered.kind === "ready" ? offered.rows : undefined;
-	const only = hold.kind === "ready" ? hold.held.data.providers : null;
-	return useMemo(
-		() => (only === null ? undefined : rows?.filter(({ provider }) => !only.includes(provider))),
-		[rows, only],
-	);
+	const refused = offered.kind === "failed" || offered.kind === "unavailable";
+	const hold = useHeld(ConversationOnlyProviders, refused ? undefined : params, PROVIDERS);
+	return useMemo(() => {
+		if (refused) return offered;
+		if (hold.kind !== "ready") return hold;
+		const only = hold.held.data.providers;
+		if (offered.kind === "loading" || only === null) return { kind: "loading" } as const;
+		return { kind: "ready", rows: offered.rows.filter(({ provider }) => !only.includes(provider)) } as const;
+	}, [offered, hold, refused]);
 }

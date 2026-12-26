@@ -19,7 +19,7 @@ export function OrchestrationSettings({
 		<>
 			<RowNote>{t("settingsNote")}</RowNote>
 			<RoleRows
-				models={offered.kind === "ready" ? offered.rows : undefined}
+				models={offered}
 				onChange={edit === undefined ? undefined : (change) => action.overlap((ctx) => edit.setRoles(change, ctx))}
 				roles={held.data.roles}
 			/>

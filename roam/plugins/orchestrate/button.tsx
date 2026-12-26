@@ -13,7 +13,7 @@ import {
 	usePopup,
 	useRegistry,
 } from "@earendil-works/pi-roam/v1/web";
-import { type ModelPickerProps, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { type SessionModelsHold, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -105,7 +105,7 @@ function BeforeSession({ handle, workspace }: { readonly handle: Handle; readonl
 			chosen={chosen}
 			error={action.error}
 			handle={handle}
-			models={offered.kind === "ready" ? offered.rows : undefined}
+			models={offered}
 			onReset={() => choose({ ...chosen, roles: {} })}
 			onRoles={(change) => choose({ ...chosen, roles: { ...chosen.roles, ...change } })}
 			onSwitch={(on) => choose({ ...chosen, on })}
@@ -138,7 +138,7 @@ function InSession({ handle, session }: { readonly handle: Handle; readonly sess
 			chosen={chosen}
 			error={action.error}
 			handle={handle}
-			models={offered.kind === "ready" ? offered.rows : undefined}
+			models={offered}
 			{...(send === undefined
 				? {}
 				: {
@@ -155,7 +155,7 @@ function InSession({ handle, session }: { readonly handle: Handle; readonly sess
 type MenuProps = {
 	readonly handle: Handle;
 	readonly chosen: Chosen;
-	readonly models: ModelPickerProps["models"];
+	readonly models: SessionModelsHold;
 	readonly error?: string | undefined;
 	/** Each is left out where the reader may not change it. */
 	readonly onSwitch?: (on: boolean) => void;

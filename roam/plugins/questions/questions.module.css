@@ -11,8 +11,10 @@
 	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	--hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
 	--active: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
-	--row: 13px / 20px var(--semantic-font-family-ui);
-	--small: 12px / 16px var(--semantic-font-family-ui);
+	--u: var(--gd-u, 1px);
+	--row: calc(13 * var(--u)) / calc(20 * var(--u)) var(--semantic-font-family-ui);
+	--small: calc(12 * var(--u)) / calc(16 * var(--u)) var(--semantic-font-family-ui);
+	--key: max(22px, calc(22 * var(--u)));
 
 	display: flex;
 	flex-direction: column;
@@ -65,7 +67,7 @@
 	flex: none;
 	align-items: center;
 	gap: 8px;
-	min-block-size: 28px;
+	min-block-size: calc(28 * var(--u));
 	padding-inline: 6px 2px;
 }
 
@@ -75,7 +77,7 @@
 	border-radius: 5px;
 	background: var(--active);
 	color: var(--quiet);
-	font: 500 11px / 18px var(--semantic-font-family-ui);
+	font: 500 calc(11 * var(--u)) / calc(18 * var(--u)) var(--semantic-font-family-ui);
 }
 
 .topic {
@@ -128,7 +130,7 @@
 
 .card .link {
 	flex: none;
-	block-size: 24px;
+	block-size: max(24px, calc(24 * var(--u)));
 	padding-inline: 8px;
 	border-radius: 6px;
 	font: 500 var(--small);
@@ -166,7 +168,7 @@
 	flex: none;
 	margin: 0;
 	padding: 4px 6px 2px;
-	font: 500 14px / 20px var(--semantic-font-family-ui);
+	font: 500 calc(14 * var(--u)) / calc(20 * var(--u)) var(--semantic-font-family-ui);
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
@@ -200,7 +202,7 @@
 }
 
 .option {
-	min-block-size: 36px;
+	min-block-size: calc(36 * var(--u));
 	padding: 7px 10px 7px 7px;
 }
 
@@ -214,8 +216,8 @@
 .key {
 	display: grid;
 	flex: none;
-	inline-size: 22px;
-	block-size: 22px;
+	inline-size: var(--key);
+	block-size: var(--key);
 	border-radius: 6px;
 	background: var(--active);
 	color: var(--quiet);
@@ -324,7 +326,7 @@
 /* A tag that doesn't fit beside the title goes under it; the title never breaks for it. */
 .tile .text {
 	flex-basis: auto;
-	max-inline-size: calc(100% - 30px);
+	max-inline-size: calc(100% - var(--key) - 8px);
 }
 
 .frame {
@@ -344,7 +346,7 @@
 	border-radius: 8px;
 	background: light-dark(oklch(97.5% 0 0), oklch(20.5% 0 0));
 	color: var(--semantic-color-text-primary);
-	font: 400 12px / 16px var(--semantic-font-family-code, ui-monospace, monospace);
+	font: 400 calc(12 * var(--u)) / calc(16 * var(--u)) var(--semantic-font-family-code, ui-monospace, monospace);
 	tab-size: 2;
 	white-space: pre;
 }
@@ -429,7 +431,7 @@
 }
 
 .own[data-open] .field {
-	min-block-size: 40px;
+	min-block-size: max(40px, calc(40 * var(--u)));
 }
 
 .field::placeholder {
@@ -463,8 +465,8 @@
 }
 
 .card .go {
-	min-block-size: 28px;
-	block-size: 28px;
+	min-block-size: max(28px, calc(28 * var(--u)));
+	block-size: max(28px, calc(28 * var(--u)));
 	padding: 0 12px;
 	border-radius: 7px;
 	font: 500 var(--row);
@@ -542,8 +544,8 @@
 /* Fingers: rows a finger high, and a field iOS doesn't zoom into. */
 @media (pointer: coarse) {
 	.card {
-		--row: 15px / 20px var(--semantic-font-family-ui);
-		--small: 13px / 18px var(--semantic-font-family-ui);
+		--row: calc(15 * var(--u)) / calc(20 * var(--u)) var(--semantic-font-family-ui);
+		--small: calc(13 * var(--u)) / calc(18 * var(--u)) var(--semantic-font-family-ui);
 	}
 
 	/* Let the transcript's two column wrappers and its foot shrink to the pane. The composer keeps its height. */
@@ -568,7 +570,7 @@
 	}
 
 	.option {
-		min-block-size: 44px;
+		min-block-size: max(44px, calc(44 * var(--u)));
 	}
 
 	.option .line {
@@ -577,23 +579,25 @@
 
 	.own {
 		align-items: center;
-		min-block-size: 44px;
+		min-block-size: max(44px, calc(44 * var(--u)));
 	}
 
 	.card .field {
-		font-size: 16px;
+		font-size: max(16px, calc(16 * var(--u)));
+		line-height: max(20px, calc(20 * var(--u)));
 	}
 
-	.card :is(.link, .page) {
+	.card .link {
+		block-size: max(32px, calc(32 * var(--u)));
+	}
+
+	.card .page {
+		inline-size: 32px;
 		block-size: 32px;
 	}
 
-	.page {
-		inline-size: 32px;
-	}
-
 	.card .go {
-		block-size: 36px;
+		block-size: max(36px, calc(36 * var(--u)));
 		padding-inline: 16px;
 	}
 

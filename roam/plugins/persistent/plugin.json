@@ -4,6 +4,6 @@
 	"version": "0.1.0",
 	"title": "Persistent reasoning",
 	"description": "GPT-6.3 Astra's Persistent mode for ChatGPT sign-in, with one deadline across tool calls.",
-	"icon": "bolt",
+	"icon": "neurology",
 	"requires": ["pi.providers", "pi.sessions", "pi.harness"]
 }

@@ -1,9 +1,10 @@
 // Web search's Settings part: each control writes only its own field.
 
-import { Field, Input, SegmentedControl, TextArea } from "@earendil-works/elanor-react";
+import { Field, Input, SegmentedControl, Stack, TextArea } from "@earendil-works/elanor-react";
 import { formatNumber, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
+	NotAvailable,
 	RowHeading,
 	RowList,
 	RowNote,
@@ -148,23 +149,34 @@ export function WebSearchSettings({
 					onChange={edit === undefined ? undefined : (preferCurrentModel) => void set({ preferCurrentModel })}
 				/>
 			</RowList>
-			{PICKERS.map(([field, label, description, mark]) => (
-				<div key={field}>
-					<RowHeading>{t(label)}</RowHeading>
-					<RowNote>{t(description)}</RowNote>
-					<RowList data={{ [mark]: "" }}>
-						<ModelPicker
-							models={models}
-							onChange={
-								edit === undefined ? undefined : (model) => void set({ [field]: { ...model, thinking: "off" } })
-							}
-							onNone={edit === undefined ? undefined : () => void set({ [field]: null })}
-							value={settings[field]}
-							variant="rows"
-						/>
-					</RowList>
-				</div>
-			))}
+			{models.kind === "failed" ? (
+				<ErrorLine text={models.error} />
+			) : models.kind === "unavailable" ? (
+				<Stack align="center" gap="xxSmall">
+					<NotAvailable />
+					{models.why === undefined ? null : <RowNote>{models.why}</RowNote>}
+				</Stack>
+			) : (
+				PICKERS.map(([field, label, description, mark]) => (
+					<div key={field}>
+						<RowHeading>{t(label)}</RowHeading>
+						<RowNote>{t(description)}</RowNote>
+						<RowList data={{ [mark]: "" }}>
+							<ModelPicker
+								models={models.kind === "ready" ? models.rows : undefined}
+								onChange={
+									edit === undefined
+										? undefined
+										: (model) => void set({ [field]: { ...model, thinking: "off" } })
+								}
+								onNone={edit === undefined ? undefined : () => void set({ [field]: null })}
+								value={settings[field]}
+								variant="rows"
+							/>
+						</RowList>
+					</div>
+				))
+			)}
 			<div className={styles.numbers}>
 				{NUMBERS.map(([field, label, hint, min, max, mark]) => (
 					<NumberField
@@ -266,21 +278,20 @@ function numberIn(text: string, min: number, max: number): number | undefined {
 function useSearchCapableModels(workspace: WorkspaceId | undefined) {
 	const offered = useSessionModels(workspace, "new");
 	const params = useMemo(() => (workspace === undefined ? undefined : { workspace }), [workspace]);
-	const hold = useHeld(SearchCapableProviders, params, PROVIDERS);
-	const rows = offered.kind === "ready" ? offered.rows : undefined;
-	const capable = hold.kind === "ready" ? hold.held.data.providers : null;
-	return useMemo(
-		() =>
-			capable === null
-				? undefined
-				: rows?.flatMap((row) => {
-						const offered = capable.find(({ provider }) => provider === row.provider)?.models;
-						if (offered === undefined) return [];
-						const models = row.models.filter(({ model }) => offered.includes(model));
-						// Offered as not reasoning, so the picker has no "Thinking" row: a search takes its effort from
-						// its depth and mode, never from the choice.
-						return [{ ...row, models: models.map((info) => ({ ...info, reasoning: false })) }];
-					}),
-		[rows, capable],
-	);
+	const refused = offered.kind === "failed" || offered.kind === "unavailable";
+	const hold = useHeld(SearchCapableProviders, refused ? undefined : params, PROVIDERS);
+	return useMemo(() => {
+		if (refused) return offered;
+		if (hold.kind !== "ready") return hold;
+		const capable = hold.held.data.providers;
+		if (offered.kind === "loading" || capable === null) return { kind: "loading" } as const;
+		const rows = offered.rows.flatMap((row) => {
+			const supported = capable.find(({ provider }) => provider === row.provider)?.models;
+			if (supported === undefined) return [];
+			const models = row.models.filter(({ model }) => supported.includes(model));
+			// A search takes its effort from its depth and mode, never from the choice.
+			return [{ ...row, models: models.map((info) => ({ ...info, reasoning: false })) }];
+		});
+		return { kind: "ready", rows } as const;
+	}, [offered, hold, refused]);
 }
