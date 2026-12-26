@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Chief chooses Orchestrate per task. It starts off for new tickets, even with a worktree.
 - **Chief** and **Orchestrate** in the command menu open the mode's menu at once in a phone's chat, not at the next Back.
 - A phone's message box has no empty ⋯ beside the mode's button any more.
 - Accepting, closing or cancelling a task archives its thread. Undoing an acceptance restores it.

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import {
+	builtInPlugin,
 	owner,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
@@ -20,7 +21,7 @@ let t: TestServer;
 let h: TestHarness;
 beforeEach(async () => {
 	t = await testServer({ plugins: [PLUGIN, TEST_MODEL_PROVIDER] }, context);
-	h = await testHarness(t, { plugins: [PLUGIN] }, context);
+	h = await testHarness(t, { plugins: [PLUGIN, builtInPlugin("subagents")] }, context);
 });
 afterEach(async () => {
 	try {
@@ -44,6 +45,16 @@ async function script<T>(code: string): Promise<T> {
 }
 
 type Row = { model: string; name?: string; providerName?: string; offered: boolean };
+
+it("points the agent choosing a subagent model to its available favorites", async () => {
+	h.respond([fauxAssistantMessage([fauxText("Done.")])]);
+	assert.equal((await h.ask("Spawn a Faux subagent.", context)).status, "done");
+	const prompt = h.sections().get("favorite-models")!;
+	assert.match(prompt, /subagent models: honor an explicit choice/i);
+	assert.match(prompt, /family.*prefer a matching favorite/);
+	assert.match(prompt, /gdezan__favorite_models__favorites__list/);
+	assert.match(prompt, /offered: true/);
+});
 
 it("lists, adds and removes favorites", async () => {
 	const by = await owner(t, context);

@@ -337,7 +337,7 @@ export async function queueTasks(
 	return side.board.change((board) => {
 		// Its reports find the Chief by this, also where its mode was never switched.
 		chiefIn(board, ownerChief);
-		return tasks.map(({ model = null, branch = null, orchestrate, ...asked }) => {
+		return tasks.map(({ model = null, branch = null, orchestrate = false, ...asked }) => {
 			if (asked.dependsOn !== undefined) checkWaitsOn(board, asked.dependsOn);
 			const id = uuidv7();
 			const now = epochNow();
@@ -352,7 +352,7 @@ export async function queueTasks(
 				workState: "queued",
 				branch,
 				model,
-				orchestrate: orchestrate ?? asked.useWorktree !== false,
+				orchestrate,
 				attempts: [],
 			});
 			placeInQueue(board, board.tasks[id]!);
@@ -545,7 +545,7 @@ function placeTask(
 		done,
 		proof,
 		workState: "launching",
-		orchestrate: asked.orchestrate ?? asked.useWorktree !== false,
+		orchestrate: asked.orchestrate ?? false,
 		attempts: [...(before?.attempts ?? []), newAttempt(now)],
 		requestId,
 	});

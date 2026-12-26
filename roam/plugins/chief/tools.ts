@@ -469,8 +469,8 @@ function launch(here: Here, dispatched: Dispatched) {
 			`Check ${named("overview")} first: a follow-up goes to the existing thread. A brief stands alone: \`goal\`, and ` +
 			"where there is something to say `context`, `constraints`, `done` (when it is finished) and `proof` (what shows " +
 			"it). `title`: 3 to 6 words, a verb first. `useWorktree`: a worktree and branch of its own (when left out: in a " +
-			"git repository); `orchestrate`: it delegates to subagents. Both true for coding, both false for read-only or " +
-			`tiny work. \`model\` (${MODELS}) only when the person names one. A \`requestId\` sent again starts nothing ` +
+			"git repository). `orchestrate`: the thread delegates to subagents. Off by default, independent of `useWorktree`. " +
+			`\`model\` (${MODELS}) only when the person names one. A \`requestId\` sent again starts nothing ` +
 			"twice. One that could not start answers `failed`; the others go on.",
 		parameters: obj({ tasks: arr(LaunchTask, { min: 1 }) }),
 		structuredOutputSchema: obj({ tasks: arr(TaskNow) }),

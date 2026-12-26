@@ -682,7 +682,8 @@ it(
 		await browser.type(`${NEW} [data-chief-new-goal]`, "Keep seven days, drop the rest.");
 		await pick(NEW, "priority", "high");
 		await pick(NEW, "depends-on", taskNamed(await readBoard(), DOES).id);
-		await click(`${NEW} [data-chief-new-worktree]`);
+		await shows(`${NEW} [data-chief-new-worktree][aria-pressed="true"]`);
+		await shows(`${NEW} [data-chief-new-orchestrate][aria-pressed="false"]`);
 		await reached(NEW, "new-worktree", "new-orchestrate", "new-add", "hold-queue='hold'");
 		await still();
 		await browser.screenshot(join(SHOTS, "chief-21-kanban-add-dark.png"));
@@ -692,16 +693,18 @@ it(
 			goal: "Keep seven days, drop the rest.",
 			priority: "high",
 			dependsOn: taskNamed(await readBoard(), DOES).id,
-			useWorktree: false,
+			useWorktree: true,
 			orchestrate: false,
 			ownerChief: chief,
 		});
 		// A list, one ticket a line.
 		await click(`${NEW} [data-chief-new-orchestrate]`);
+		await click(`${NEW} [data-chief-new-worktree]`);
 		await pick(NEW, "priority", "normal");
 		await pasteInto(`${NEW} [data-chief-new-title]`, `- ${LIST[0]}\n\n2. ${LIST[1]}\n${LIST[2]}\n`);
 		await inOrder(CACHE, ...LIST);
 		await says(NEW, "3 tickets added to the queue");
+		assert.partialDeepStrictEqual(taskNamed(await readBoard(), LIST[0]!), { useWorktree: false, orchestrate: true });
 		await closeDrawer();
 		const [cache, names, battery, archive] = (await Promise.all([CACHE, ...LIST].map(cardOf))) as [
 			string,
@@ -762,6 +765,8 @@ it(
 			goal: "Every gauge has a name.",
 			priority: "low",
 			holdQueue: true,
+			useWorktree: true,
+			orchestrate: false,
 		});
 		await click(`${DRAWER} [data-chief-delete-ticket]`);
 		await click("[data-chief-delete-confirm] button:last-of-type");

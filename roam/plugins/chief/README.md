@@ -106,8 +106,8 @@ thread does at the moment.
   curated memory, decisions in force and linked documents. It asks its Chief, not you.
 - Reports wake the Chief, several at once in one message. A hold collects completions until it ends. A question or a
   failure never waits for that.
-- Unless the launch says otherwise, a thread in a git repository gets a worktree and branch of its own, and starts with
-  Orchestrate on. The roles' models its Chief's session chose are its own too.
+- In a git repository, each thread gets its own worktree and branch by default. Orchestrate starts off unless you or
+  the Chief turn it on for that task. The thread inherits the models its Chief chose for each role.
 - A thread can't accept its own work, answer its own question or direct its own task.
 
 ## Agent tools

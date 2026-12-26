@@ -301,7 +301,7 @@ export const LaunchTask = obj({
 	model: opt(ModelChoice),
 	/** Left out: true for worktree tasks in a git repo; false reuses the project folder (e.g. research). */
 	useWorktree: opt(bool()),
-	/** Left out: on, except with `useWorktree: false`. */
+	/** Left out: off, with or without a worktree. */
 	orchestrate: opt(bool()),
 	/** Left out: named after the title. */
 	branch: opt(str()),

@@ -16,13 +16,14 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { ModelId, ModelProvider, ProviderId, SessionModels } from "@earendil-works/pi-roam/v1/providers";
-import { chord } from "@earendil-works/pi-roam/v1/worker";
+import { chord, section } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	defineTool,
 	inEffectAt,
 	ROLE_FIX,
 	type SessionObjects,
+	thingHarness,
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { FavoriteModel, FavoriteModelsKind } from "./contract.ts";
@@ -31,7 +32,16 @@ type Here = SessionObjects["here"];
 
 const MODEL_FROM = `\`provider\` and \`model\` from a row of ${agentTool(ModelProvider.name, "models")}`;
 
+const subagentModels = section("favorite-models", ({ agent }) => {
+	if (!agent.callable.some(({ name }) => name === "pi__subagents__tools__spawn")) return undefined;
+	return (
+		"Subagent models: honor an explicit choice. Keep defaults when no choice is needed. For a family or open choice, " +
+		`prefer a matching favorite with \`offered: true\` from ${agentTool(FavoriteModelsKind.name, "list")}; otherwise match as usual.`
+	);
+});
+
 export function favoriteModelsWorker(self: FacetSelf) {
+	thingHarness(self, FavoriteModelsKind, () => ({ prompt: [subagentModels] }));
 	thingTools(self, FavoriteModelsKind, {
 		description: "Favorite models: the starred models the model picker lists before a search; list, add, remove.",
 		tools: ({ here }) => [list(here), add(here), remove(here)],
