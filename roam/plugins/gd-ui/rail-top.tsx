@@ -13,7 +13,7 @@ import type { RailModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { CommandMenuButton } from "@earendil-works/pi-roam/v1/web/commands";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useOpenCommands } from "./command-menu.tsx";
-import { drawer } from "./drawer.ts";
+import { drawer, PhoneBack } from "./drawer.ts";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import styles from "./rail.module.css";
@@ -27,6 +27,7 @@ export function RailTop({ model }: { readonly model: RailModel }) {
 	if (useNarrowViewport())
 		return (
 			<div className={`${styles.head} ${styles.line}`} data-gd-rail-top="">
+				<PhoneBack />
 				{home ? <HomeMark side="bottom" /> : null}
 				<NewSession model={model} />
 				{/* A phone has no Ctrl+K, so Search stays with its switch off. */}

@@ -246,6 +246,68 @@ it("lists the sessions by what they need, and does everything to one from its â‹
 	assert.deepEqual(errors(), []);
 });
 
+it("returns to the sessions list on Back in the phone PWA", { skip: BROWSER_SKIP }, async () => {
+	await world();
+	const { browser } = page;
+	await browser.call("Emulation.setUserAgentOverride", {
+		userAgent: "Mozilla/5.0 (Linux; Android 15) Chrome/159 Mobile",
+	});
+	// Chromium's media emulation does not support display-mode. Keep real viewport queries and history.
+	await browser.call("Page.addScriptToEvaluateOnNewDocument", {
+		source: `const match = window.matchMedia.bind(window);
+			window.matchMedia = query => match(query === "(display-mode: standalone)" ? "all" : query);`,
+	});
+	await open(at(OUTAGES));
+	await titled(OUTAGES);
+	await says("[data-transcript-answer]", "Fixed.");
+	// Escape in headless Chromium sends the same close request as Android's Back key.
+	await browser.escape();
+	await there(row(GAPS));
+	await browser.back();
+	await gone(DRAWER);
+	await there("[data-coding-start-composer]");
+
+	await open(`${at(OUTAGES)}&modal=pi.chrome.me`);
+	await press("[data-me-close]");
+	await gone("[data-me-close]");
+	await titled(OUTAGES);
+	await says("[data-transcript-answer]", "Fixed.");
+	await browser.back();
+	await there(row(GAPS));
+	await browser.settled(DRAWER);
+	await assertButtonsReached(browser, row(GAPS), ["[data-coding-more]"]);
+	await shot("back");
+	await press(`${row(GAPS)} [data-coding-row]`);
+	await gone(DRAWER);
+	await titled(GAPS);
+	await openDrawer();
+	await press(`${row(OUTAGES)} [data-coding-row]`);
+	await gone(DRAWER);
+	await titled(OUTAGES);
+	await browser.back();
+	await there(row(OUTAGES));
+	await browser.back();
+	await gone(DRAWER);
+	await titled(GAPS);
+	await browser.back();
+	await there(row(GAPS));
+	await browser.back();
+	await gone(DRAWER);
+	await there("[data-coding-start-composer]");
+
+	await browser.size(DESKTOP);
+	await there('[data-coding-app="desktop"]');
+	for (const name of [OUTAGES, GAPS]) {
+		await browser.click(`[data-gd-session="${opens.sessions[name]}"] [data-coding-row]`);
+		await says("[data-pane-title]", name);
+	}
+	await browser.back();
+	await says("[data-pane-title]", OUTAGES);
+	await browser.forward();
+	await says("[data-pane-title]", GAPS);
+	assert.deepEqual(errors(), []);
+});
+
 it("opens the next session as the one shown is archived, and Undo comes back", { skip: BROWSER_SKIP }, async () => {
 	await world();
 	await open(HOME);

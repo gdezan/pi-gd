@@ -65,7 +65,8 @@ component stays mounted while the card is closed, so that its `attention` reache
 ## On a phone
 
 - **Drawer**: the same list. A row's ⋯ holds everything for that session: Snooze or Wake first, then Pi Roam's own
-  items, with an Archive you can undo. Undo shows in the drawer, or under the bar once it is closed.
+  items, with an Archive you can undo. Undo shows in the drawer, or under the bar once it is closed. Back from a chat
+  shows the sessions list, even when you opened the chat from a link. Back in the drawer closes it.
 - **One bar** over a session, in place of a bar and a header:
   - How many other sessions need you, which opens the next one.
   - The session's name. Its menu starts with the project and branch, which open where the session works, then has Rename,
