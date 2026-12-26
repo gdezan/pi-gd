@@ -26,7 +26,16 @@ import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useConversationLocation, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { Composer, type ComposerProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ComponentType, createContext, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	type ComponentType,
+	createContext,
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { cell, put } from "./cell.ts";
 import { RecentSessions } from "./contract.ts";
 import {
@@ -78,6 +87,7 @@ function KeptRead({ session }: { readonly session: SessionId }) {
 export const ownComposer = cell<ComponentType<ComposerProps> | undefined>(undefined);
 
 export const thinkingMode = cell<ComponentType<ThinkingModeProps> | undefined>(undefined);
+/** Where a composer writes, for its own model picker alone. */
 export const ComposerWhere = createContext<ComposerProps["where"] | undefined>(undefined);
 
 /** Keeps Pi Roam's `Composer` for the one that stands in its place, which draws it. */
@@ -96,12 +106,18 @@ export function HeldComposer(props: ComposerProps) {
 	const Own = ownComposer.use();
 	const machine = useShows("machine");
 	const command = ownLocationCommand.use();
+	const { where } = props;
+	// The composer's own model picker is in its footer. A picker elsewhere in it, as a role's in a menu, chooses for
+	// something else.
+	const footer = useMemo(
+		() => (props.footer === undefined ? undefined : <ComposerWhere value={where}>{props.footer}</ComposerWhere>),
+		[props.footer, where],
+	);
 	if (Own === undefined) return null;
 	// Pi Roam's start screen keeps its draft under `start/<place>`.
 	const hold = machine && command !== undefined && props.draft.startsWith("start/");
-	return (
-		<ComposerWhere value={props.where}>{hold ? <StartBox {...props} Own={Own} /> : <Own {...props} />}</ComposerWhere>
-	);
+	const composer = { ...props, footer };
+	return hold ? <StartBox {...composer} Own={Own} /> : <Own {...composer} />;
 }
 
 function StartBox({ Own, ...props }: ComposerProps & { readonly Own: ComponentType<ComposerProps> }) {

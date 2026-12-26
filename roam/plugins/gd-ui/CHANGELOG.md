@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Only the message box's own model picker offers **Persistent**. A role's picker in the Orchestrate or Chief menu showed
+  the session's choice, and changed it.
 - On phones, the machine and its next Git step sit beside the view count. Other header actions move into Views,
   where a plugin can add a hint to the view its button opens.
 - The sidebar can nest sessions under the one that leads them, for a plugin that adds to `SessionTreeHooks`. The parent

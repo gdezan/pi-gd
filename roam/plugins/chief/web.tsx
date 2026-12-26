@@ -1,12 +1,6 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { command, plugin, thingPage } from "@earendil-works/pi-roam/v1/web";
-import {
-	composerPart,
-	entryRenderer,
-	SessionParts,
-	sidePart,
-	toolCard,
-} from "@earendil-works/pi-roam/v1/web/transcript";
+import { entryRenderer, SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import type { ViewShortcuts as GdUiViewShortcuts } from "../gd-ui/contract.web.ts";
 import { OrchestrateModeHost } from "../orchestrate/contract.web.ts";
 import { AddToQueue, BoardButton, BoardCommands, BoardHint, BoardSide, OpenChiefBoard } from "./board.tsx";
@@ -32,7 +26,7 @@ import {
 const ViewShortcuts: typeof GdUiViewShortcuts = plugin("gdezan.gd-ui").registry("view-shortcuts", { version: 1 });
 
 export default defineFacet((_host, self) => {
-	self.contribute(OrchestrateModeHost, true);
+	self.contribute(OrchestrateModeHost, { button: ChiefButton, panel: ChiefPanel });
 	thingPage(self, ChiefKind, {
 		title: messages.message("kindTitle"),
 		icon: ChiefIcon,
@@ -40,8 +34,6 @@ export default defineFacet((_host, self) => {
 		configuration: true,
 		settings: { component: ChiefSettings, read: SETTINGS_READ },
 	});
-	composerPart(self, { slot: "controls", part: chiefPlugin.id("button"), component: ChiefButton });
-	composerPart(self, { slot: "below", part: chiefPlugin.id("panel"), component: ChiefPanel });
 	self.contribute(SessionParts, [
 		{ slot: "header", part: chiefPlugin.id("back"), component: ChildBreadcrumb },
 		{ slot: "header", part: chiefPlugin.id("overview-button"), component: OverviewButton },

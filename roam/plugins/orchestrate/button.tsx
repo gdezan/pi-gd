@@ -22,6 +22,7 @@ import { type Chosen, hasRoles, type RoleModelsChange } from "./contract.ts";
 import { OpenOrchestration, OrchestrateModeHost } from "./contract.web.ts";
 import { OrchestrateIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
+import { useOpenByCommand } from "./open-by-command.ts";
 import styles from "./orchestrate.module.css";
 import { useDefaults, useNext, useOrchestration } from "./page-state.ts";
 import { RoleRows } from "./role-rows.tsx";
@@ -37,8 +38,17 @@ function handleOf(where: MentionWhere): Handle {
 	return handle;
 }
 
-export function OrchestrateButton({ where }: ComposerButtonProps) {
-	if (useRegistry(OrchestrateModeHost) === true) return null;
+export function OrchestrateButton(props: ComposerButtonProps) {
+	const Host = useRegistry(OrchestrateModeHost)?.button;
+	return Host === undefined ? <OwnButton {...props} /> : <Host {...props} />;
+}
+
+export function OrchestratePanel(props: ComposerButtonProps) {
+	const Host = useRegistry(OrchestrateModeHost)?.panel;
+	return Host === undefined ? <OwnPanel {...props} /> : <Host {...props} />;
+}
+
+function OwnButton({ where }: ComposerButtonProps) {
 	const handle = handleOf(where);
 	return (
 		<Beside>
@@ -51,8 +61,7 @@ export function OrchestrateButton({ where }: ComposerButtonProps) {
 	);
 }
 
-export function OrchestratePanel({ where }: ComposerButtonProps) {
-	if (useRegistry(OrchestrateModeHost) === true) return null;
+function OwnPanel({ where }: ComposerButtonProps) {
 	const handle = handleOf(where);
 	return where.session === undefined ? (
 		<BeforeSession handle={handle} workspace={where.workspace} />
@@ -171,13 +180,7 @@ function OrchestrationMenu({ handle, chosen, models, error, onSwitch, onRoles, o
 	const defaults = useDefaults();
 	const saving = useAction(defaults);
 	const popup = usePopup();
-	useCommand(OpenOrchestration, () => {
-		const open = () => popup.onOpenChange(true);
-		// Pi Roam runs a pick of its command menu before the menu's step back in history lands, and a popup open by
-		// then closes with that step. The current entry is still the menu's until it does.
-		if (history.state?.roamSheet === undefined) open();
-		else addEventListener("popstate", open, { once: true });
-	});
+	useCommand(OpenOrchestration, useOpenByCommand(popup));
 	const { on } = chosen;
 	const own = hasRoles(chosen.roles);
 	const edit = defaults?.can.edit;

@@ -43,6 +43,11 @@ const shows = (selector: string) =>
 	shop.page.browser.wait(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`);
 const gone = (selector: string) =>
 	shop.page.browser.wait(`document.querySelector(${JSON.stringify(selector)}) === null`);
+/** The command menu's step back in the history lands late, and would close it. */
+async function stays(selector: string): Promise<void> {
+	await new Promise((done) => setTimeout(done, 600));
+	await shows(selector);
+}
 /** The desk has no page facet, which Pi Roam says in the console. */
 const errors = () => shop.page.browser.errors.filter((text) => !text.startsWith("chord page: Object { kind: host"));
 const written = () => shop.page.browser.text(PROMPT);
@@ -113,8 +118,19 @@ it("runs each of our commands from the command menu", { skip: BROWSER_SKIP }, as
 	const browser = await opened(GAPS);
 	await run("Orchestrate");
 	await browser.settled(PANEL);
+	await shot("7-by-command");
 	await browser.escape();
 	await gone(PANEL);
+
+	await shop.page.open(`/w/${shop.pi}/${shop.shop}?app=pi.coding.app`);
+	await shows(`[data-coding-start-composer] ${BUTTON}`);
+	await run("Chief");
+	await browser.settled(PANEL);
+	await stays(PANEL);
+	await shot("8-start-by-command");
+	await browser.escape();
+	await gone(PANEL);
+	await open(GAPS);
 
 	await run("Commit changes");
 	await shows("[data-commits-dialog]");

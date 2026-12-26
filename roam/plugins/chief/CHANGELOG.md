@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **Chief** and **Orchestrate** in the command menu open the mode's menu at once in a phone's chat, not at the next Back.
+- A phone's message box has no empty ⋯ beside the mode's button any more.
 - Accepting, closing or cancelling a task archives its thread. Undoing an acceptance restores it.
 - Checkpoints: a Chief looks at each long-running thread on a schedule, with what the thread and its subagents do then. It
   steers or stops one that hangs. A look where all is well leaves nothing in the transcript and no unread mark.

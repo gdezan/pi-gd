@@ -37,15 +37,20 @@ function useSignedIn({ where, value }: ThinkingModeProps) {
 function InSession(props: ThinkingModeProps) {
 	const { where, value, children } = props;
 	const signedIn = useSignedIn(props);
-	const hold = useHeld(ConversationMode, { session: where.session!, conversation: where.conversation! }, CHOSEN);
+	const hold = useHeld(
+		ConversationMode,
+		signedIn ? { session: where.session!, conversation: where.conversation! } : undefined,
+		CHOSEN,
+	);
 	const held = hold.kind === "ready" ? hold.held : undefined;
+	const chosen = held?.data.chosen;
 	const edit = held?.can.configure;
 	const { run, error } = useAction(held);
-	if (!signedIn || !edit) return children();
+	if (!edit) return children();
 	const change = async (on: boolean) => (await run((ctx) => edit.change({ on }, ctx))).kind === "done";
 	return (
 		<>
-			{children({ on: matches(held.data.chosen, value), change })}
+			{children({ on: matches(chosen, value), change })}
 			{error ? <ErrorLine text={error} /> : null}
 		</>
 	);
@@ -62,16 +67,17 @@ function Start(props: ThinkingModeProps) {
 	const rows = useThings(PI_WORKSPACE, { kind: Mode, from: "here" });
 	const row = rows.kind === "ready" ? rows.rows[0] : undefined;
 	const at = pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
-	const hold = useThing(Mode, at ?? PI_WORKSPACE, at && row ? idOf(Mode, row) : undefined, NEXT);
+	const hold = useThing(Mode, at ?? PI_WORKSPACE, signedIn && at && row ? idOf(Mode, row) : undefined, NEXT);
 	const held = hold.kind === "ready" ? hold.held : undefined;
+	const next = held?.data.next;
 	const start = held?.can.start;
 	const { run, error } = useAction(held);
-	if (!signedIn || !start || me?.kind !== "person") return children();
+	if (!next || !start || me?.kind !== "person") return children();
 	const change = async (on: boolean) =>
 		(await run((ctx) => start.pending({ workspace, choice: on ? value : null }, ctx))).kind === "done";
 	return (
 		<>
-			{children({ on: matches(held.data.next[keyOf(me.person, workspace)], value), change })}
+			{children({ on: matches(next[keyOf(me.person, workspace)], value), change })}
 			{error ? <ErrorLine text={error} /> : null}
 		</>
 	);

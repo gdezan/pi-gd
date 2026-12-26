@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-- Another plugin can draw the mode's button and menu in Orchestrate's place, through `OrchestrateModeHost`.
+- Another plugin can draw the mode's button and menu in Orchestrate's place: it gives both to `OrchestrateModeHost`. On a
+  phone this leaves no empty ⋯ in the message box.
+- **Orchestrate** in the command menu opens the menu at once in a phone's chat too, not at the next Back.
 - Allow the orchestrator to handle small or tightly sequential pieces directly (lifting the `write`/`edit` refusal),
   restore the concise opening blueprint framing, and inline the simplifying and refactoring rules before review.
 - Hand settled implementation, merges, review fixes and test runs from `specialist` or `designer` to a `worker`, freeze

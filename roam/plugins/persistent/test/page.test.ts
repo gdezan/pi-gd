@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { it } from "node:test";
-import { BROWSER_SKIP, PHONE, SHOTS } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
+import { Things } from "@earendil-works/pi-roam/v1/server";
+import { BROWSER_SKIP, PHONE, SHOTS, within } from "@earendil-works/pi-roam/v1/testing";
 import { assertButtonsReached, tap } from "../../../test/pointer.ts";
 import { OUTAGES, openShop } from "../../../test/shop.ts";
+import { OrchestrationKind } from "../../orchestrate/contract.ts";
 import { choose, login } from "./login.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -103,3 +106,70 @@ it(
 		assert.deepEqual(browser.errors, []);
 	},
 );
+
+it("leaves a session's Persistent alone in the pickers of its roles", { skip: BROWSER_SKIP }, async (t) => {
+	const world = await openShop([PLUGIN, ...["gd-ui", "orchestrate"].map((name) => join(PLUGIN, "..", name))]);
+	t.after(world.close);
+	const { pi, shop, sessions, page } = world;
+	const { browser, server } = page;
+	const { model } = await login(server);
+	const session = sessions[OUTAGES]!;
+	await choose(server, session, model);
+	// The very choice that is Persistent in the session.
+	await (await server.client(page.as, context)).root(async (ctx) => {
+		const things = await ctx.get(ThingsList, { workspace: pi, kind: OrchestrationKind.name, from: "" });
+		const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the thing", ctx))).rows;
+		const thing = await ctx.get(OrchestrationKind.contract, { workspace: pi, thing: idOf(OrchestrationKind, row!)! });
+		await withTicks(thing, "edit")!.setRoles({ worker: model }, ctx);
+	}, context);
+	const OWN = `[data-gd-tray] ${TRIGGER}`;
+	const ROLE = `[data-orchestrate-role="worker"] ${TRIGGER}`;
+	const says = (selector: string, level: string) =>
+		browser.wait(`document.querySelector('${selector}')?.textContent.includes('${level}')`);
+	await page.open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
+	await says(OWN, "high");
+	await browser.settled(OWN);
+	await browser.click(OWN);
+	await browser.settled(OPTION);
+	await browser.click(OPTION);
+	await says(OWN, "Persistent");
+
+	await browser.settled("[data-orchestrate]");
+	await browser.click("[data-orchestrate]");
+	await browser.settled("[data-orchestrate-panel]");
+	await browser.wait(`document.querySelector('${ROLE}') !== null`);
+	const shown = await browser.text(ROLE);
+	await browser.screenshot(join(SHOTS, "persistent-roles.png"));
+	await browser.click(ROLE);
+	// The session's own list stays in the page, closed.
+	const LIST = `${LEVELS}[data-open]`;
+	await browser.settled(LIST);
+	const offered = await browser.evaluate(`document.querySelector('${LIST} ${OPTION}') !== null`);
+	await browser.click(`${LIST} [data-providers-level="max"]`);
+	await says(ROLE, "max");
+	// The session would lose Persistent with a call of its own, after the role's.
+	await new Promise((done) => setTimeout(done, 1000));
+	assert.deepEqual(
+		{ role: shown, offered, session: await browser.text(OWN) },
+		{ role: "high", offered: false, session: "Persistent" },
+	);
+	assert.deepEqual(browser.errors, []);
+});
+
+it("says nothing in the console for Astra without a sign-in", { skip: BROWSER_SKIP }, async (t) => {
+	const world = await openShop([PLUGIN, join(PLUGIN, "../gd-ui")]);
+	t.after(world.close);
+	const { pi, shop, sessions, page } = world;
+	const { model } = await login(page.server);
+	const session = sessions[OUTAGES]!;
+	await choose(page.server, session, model);
+	await page.server.host.root(
+		async (ctx) => (await ctx.get(Things, {})).remove({ thing: model.provider }, ctx),
+		context,
+	);
+	await page.open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
+	await page.browser.wait(`document.querySelector('[data-gd-tray] [data-providers-model-trigger]') !== null`);
+	await page.open(`/w/${pi}/${shop}?app=pi.coding.app`);
+	await page.browser.wait(`document.querySelector('[data-coding-start-composer]') !== null`);
+	assert.deepEqual(page.browser.errors, []);
+});

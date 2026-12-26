@@ -12,7 +12,7 @@ import { OrchestrationSettings, SETTINGS_READ } from "./settings.tsx";
 import { SwitchedMarker } from "./switched.tsx";
 
 export default defineFacet((host, self) => {
-	host.serve(OrchestrateModeHost, { compose: (table) => table.length > 0 });
+	host.serve(OrchestrateModeHost, { compose: (table) => table[0]?.value });
 	thingPage(self, OrchestrationKind, {
 		title: messages.message("kindTitle"),
 		icon: OrchestrateIcon,

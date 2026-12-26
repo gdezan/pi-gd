@@ -25,7 +25,12 @@ import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@ear
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { hasRoles, ROLES, type RoleModelsChange } from "../orchestrate/contract.ts";
-import { OpenOrchestration, OrchestrateIcon, orchestrateMessages } from "../orchestrate/contract.web.ts";
+import {
+	OpenOrchestration,
+	OrchestrateIcon,
+	orchestrateMessages,
+	useOpenByCommand,
+} from "../orchestrate/contract.web.ts";
 import styles from "./chief.module.css";
 import type { ChiefTask } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
@@ -294,13 +299,7 @@ type MenuProps = {
 function ModeMenu({ handle, state, lead, offered, children }: MenuProps) {
 	const { t } = useMessages(messages);
 	const popup = usePopup();
-	const reveal = () => {
-		const open = () => popup.onOpenChange(true);
-		// Pi Roam runs a pick of its command menu before the menu's step back in history lands, and a popup open by
-		// then closes with that step. The current entry is still the menu's until it does.
-		if (history.state?.roamSheet === undefined) open();
-		else addEventListener("popstate", open, { once: true });
-	};
+	const reveal = useOpenByCommand(popup);
 	useCommand(OpenChief, reveal);
 	// Orchestrate declares it; while Chief draws the menu, the command opens this one.
 	useCommand(OpenOrchestration, reveal);
