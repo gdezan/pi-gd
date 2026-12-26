@@ -83,9 +83,20 @@ const UNKNOWN_PROVIDER = "unknown";
 type UsageThingId = IdOf<typeof ProviderUsageKind>;
 
 const Armed = providerUsagePlugin.thingValue(ProviderUsageKind, "armed", {
-	version: 1,
+	version: 2,
 	schema: map(ArmedResume),
 	empty: {},
+	migrate: (old) => {
+		if (typeof old !== "object" || old === null) return {};
+		const next: Record<string, ArmedResume> = {};
+		for (const [key, entry] of Object.entries(old as Record<string, ArmedResume>)) {
+			next[key] = {
+				...entry,
+				longWait: entry.longWait ?? isLongWait(entry.resetAt, entry.failedAt),
+			};
+		}
+		return next;
+	},
 });
 const AutoResumeDefault = providerUsagePlugin.thingValue(ProviderUsageKind, "auto-resume-default", {
 	version: 2,
