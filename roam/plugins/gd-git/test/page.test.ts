@@ -308,9 +308,15 @@ it("says Push in a phone's bar, where Commit is an icon", { skip: BROWSER_SKIP }
 	const { browser } = page;
 	const button = '[data-gd-phone-head] [data-commits-button=""]';
 	const looks = () =>
-		browser.evaluate<{ width: number; icon: string }>(`(() => {
+		browser.evaluate<{ width: number; words: boolean; icon: string | null }>(`(() => {
 			const button = document.querySelector('${button}');
-			return { width: button.getBoundingClientRect().width, icon: button.querySelector("svg").innerHTML };
+			const icon = [...button.querySelectorAll("svg")].find((svg) => svg.getClientRects().length > 0);
+			const hidden = button.querySelector("[data-gd-next-words]");
+			return {
+				width: button.getBoundingClientRect().width,
+				words: hidden === null || hidden.getBoundingClientRect().width > 1,
+				icon: icon?.innerHTML ?? null,
+			};
 		})()`);
 	await seen(button);
 	await tap(browser, "[data-gd-views]");
@@ -330,8 +336,10 @@ it("says Push in a phone's bar, where Commit is an icon", { skip: BROWSER_SKIP }
 	await browser.escape();
 	await browser.wait(`${CLOSED} && document.querySelector('${button}')?.textContent === "Push"`);
 	const push = await looks();
-	assert.ok(commit.width < 40 && push.width > 50, `Commit is ${commit.width}px wide, Push ${push.width}px`);
-	assert.equal(new Set([commit.icon, pull.icon, push.icon]).size, 3);
+	assert.deepEqual([commit.words, pull.words, push.words], [false, false, true]);
+	assert.ok(commit.width <= 42 && push.width >= 40, `Commit is ${commit.width}px wide, Push ${push.width}px`);
+	assert.ok(commit.icon !== null && pull.icon !== null && commit.icon !== pull.icon);
+	assert.equal(push.icon, null);
 	await assertButtonsReached(browser, "[data-gd-phone-head]", [
 		"[data-commits-button]",
 		"[data-gd-card]",
