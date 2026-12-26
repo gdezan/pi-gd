@@ -14,6 +14,7 @@ import {
 	TEST_MODEL_PROVIDER,
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
+import { assertButtonsReached, tap } from "../../../test/pointer.ts";
 import type { Question } from "../contract.ts";
 import { asking, newSession, PLUGIN, results, say, type World } from "./world.ts";
 
@@ -299,6 +300,40 @@ it("lets a message in the box stand for the answer", { skip: BROWSER_SKIP }, asy
 	await browser.click(BOX);
 	await browser.type(BOX, "What does replay cost?");
 	await browser.click("[data-composer-send]");
+	await gone();
+	assert.match((await results(world, session))[0]!, /wrote a message instead/);
+	assert.deepEqual(browser.errors, []);
+});
+
+it("keeps chat Send reachable above the phone keyboard while a question waits", { skip: BROWSER_SKIP }, async () => {
+	await opened([asking([QUEUE]), "Done."], { viewport: PHONE });
+	const { browser } = page;
+	await browser.settled(CARD);
+	await tap(browser, BOX);
+	await browser.size({ ...PHONE, height: 390 });
+	await browser.call("Input.insertText", {
+		text: "Before we choose a queue,\ncompare replay costs\nfor a full day of events.\nInclude:\n- Storage\n- Network\n- Compute",
+	});
+	await shot("17-phone-keyboard");
+	const send = "[data-composer-send]";
+	const reached = await browser.evaluate(`(() => {
+		const button = document.querySelector('${send}');
+		const { top, bottom, left, right } = button.getBoundingClientRect();
+		const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+		return { visible: top >= 0 && bottom <= innerHeight, reached: button.contains(hit) };
+	})()`);
+	assert.deepEqual(reached, { visible: true, reached: true });
+	await browser.settled(`${CARD} p`);
+	const option = await browser.box(OPTION);
+	const x = option.x + option.width / 2;
+	const y = option.y + option.height / 2;
+	await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+	for (let step = 1; step <= 10; step++)
+		await browser.call("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - step * 30 }] });
+	await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+	await browser.settled(OWN);
+	await assertButtonsReached(browser, "[data-composer]", [send]);
+	await tap(browser, send);
 	await gone();
 	assert.match((await results(world, session))[0]!, /wrote a message instead/);
 	assert.deepEqual(browser.errors, []);

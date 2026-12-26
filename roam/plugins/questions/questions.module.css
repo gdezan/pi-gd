@@ -546,6 +546,27 @@
 		--small: 13px / 18px var(--semantic-font-family-ui);
 	}
 
+	/* Let the transcript's two column wrappers and its foot shrink to the pane. The composer keeps its height. */
+	:has(> * > [data-main-foot] > .dock > .card),
+	:has(> [data-main-foot] > .dock > .card),
+	[data-main-foot]:has(> .dock > .card),
+	.dock:has(> .card) {
+		display: flex;
+		flex-direction: column;
+		min-block-size: 0;
+	}
+
+	.dock > .card {
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
+	/* With the keyboard up even the fixed header and answer fields can fill the card. Scroll it as one. */
+	.dock:has(~ [data-keyboard-up]) .body {
+		flex: none;
+		overflow: visible;
+	}
+
 	.option {
 		min-block-size: 44px;
 	}
