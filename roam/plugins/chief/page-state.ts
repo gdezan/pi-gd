@@ -36,7 +36,7 @@ const CHOSEN = ["chosen"] as const;
 export const NOTHING_NEXT: NextChiefChoice = { on: false, childLeadModel: null };
 
 /** Pi's own id, which a thing's params need in place of `PI_WORKSPACE`. */
-export function usePi(): WorkspaceId | undefined {
+function usePi(): WorkspaceId | undefined {
 	const pi = useWorkspace(PI_WORKSPACE, INFO);
 	return pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
 }
@@ -54,7 +54,7 @@ export function useChiefBoard(workspace: WorkspaceId) {
 	const home = row?.from ?? workspace;
 	/** `project`: where its thing is; none for Pi's own board, which applies where Chief was never used. */
 	const project = pi === undefined || home === pi ? undefined : home;
-	return { held, board: held.data.board, can: held.can, thing, project };
+	return { held, board: held.data.board, can: held.can, project };
 }
 export type ChiefBoard = NonNullable<ReturnType<typeof useChiefBoard>>;
 export type HeldBoard = ChiefBoard["held"];
@@ -230,16 +230,24 @@ export const useLastDone = () => usePageSlot(LastDone);
 const Unfolded = page.pageSlot<string>("unfolded", { initial: "" });
 export const useUnfolded = (place: string) => usePageSlot(Unfolded, place);
 
-export const OverviewPane = page.sidePart<undefined>("overview");
-const openers = new Map<SessionId, () => void>();
 /** A header may stand outside its session's area, which alone can open a pane: the area leaves its opener here. */
-export function offerOverview(session: SessionId, open: () => void): () => void {
-	openers.set(session, open);
-	return () => {
-		if (openers.get(session) === open) openers.delete(session);
+function paneOpeners() {
+	const openers = new Map<SessionId, () => void>();
+	return {
+		offer: (session: SessionId, open: () => void) => {
+			openers.set(session, open);
+			return () => {
+				if (openers.get(session) === open) openers.delete(session);
+			};
+		},
+		open: (session: SessionId) => openers.get(session)?.(),
 	};
 }
-export const openOverview = (session: SessionId) => openers.get(session)?.();
+
+export const OverviewPane = page.sidePart<undefined>("overview");
+export const { offer: offerOverview, open: openOverview } = paneOpeners();
+export const BoardPane = page.sidePart<undefined>("board");
+export const { offer: offerBoard, open: openBoard } = paneOpeners();
 
 const clockListeners = new Set<() => void>();
 let now = Date.now();

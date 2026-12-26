@@ -1,7 +1,7 @@
 // The sidebar's sessions by activity: what waits for you, the pinned ones, then every project with its busiest sessions
 // and one line for the quiet and the snoozed ones. Archive stays Pi Roam's own, after it; so does the whole list while it
 // shows all things.
-import { type Context, Pi, type SelectionRow, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type Context, Pi, type SelectionRow, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	ArchiveIcon,
@@ -15,9 +15,10 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { type HeldLevel, type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cell } from "./cell.ts";
 import { PINNED, PinnedSessions, RecentSessions } from "./contract.ts";
+import type { PlaceSessionTree } from "./contract.web.ts";
 import { CloneSign, needsSight } from "./folders/clone-body.tsx";
 import { CloneRows } from "./folders/clone-row.tsx";
 import type { Clone } from "./folders/contract.ts";
@@ -33,6 +34,7 @@ import styles from "./session-list.module.css";
 import { RowButton, type Session, SessionItem, type SessionRowOf, StandingSign, sessionModel } from "./session-row.tsx";
 import { useSlides } from "./slides.ts";
 import { calls, type Facts, hasSign, RANK, type Standing, standingOf } from "./standing.ts";
+import { type Kin, PlaceTree, withTree } from "./tree-hooks.tsx";
 
 type SectionProps = { readonly root: WorkspaceId; readonly model: RailModel };
 
@@ -499,33 +501,62 @@ function Signs({
 	);
 }
 
-/** One place's sessions but the pinned ones, the quiet and the snoozed folded into the last line. */
-function Rows({
-	place,
-	rows,
-	acts,
-	drawn,
-}: Shared & { readonly place: WorkspaceId; readonly rows: readonly SessionRowOf[] }) {
+const treeKey = (session: string) => `tree:${session}`;
+const foldTree = (session: string, open: boolean) => fold(treeKey(session), open);
+
+type RowsProps = Shared & { readonly place: WorkspaceId; readonly rows: readonly SessionRowOf[] };
+
+function Rows(props: RowsProps) {
+	return <PlaceTree place={props.place}>{(tree) => <PlaceRows {...props} tree={tree} />}</PlaceTree>;
+}
+
+/**
+ * One place's sessions but the pinned ones, the quiet and the snoozed folded into the last line, and those a plugin
+ * puts under another below it.
+ */
+function PlaceRows({ place, rows, acts, drawn, tree }: RowsProps & { readonly tree: PlaceSessionTree }) {
 	const { t } = useMessages(messages);
 	const own = useMemo(() => rows.filter((row) => !isPinned(row)), [rows]);
-	const { sessions, busy, quiet, snoozed } = useSorted(own, place);
+	const { sessions, ...parts } = useSorted(own, place);
+	const { kin, busy, quiet, snoozed } = withTree(parts, tree);
+	const folds = folded.use();
 	const held = useWorkspace(place, NOTHING);
 	const move = held.kind === "ready" ? held.held.can.move : undefined;
 	const items = (of: readonly Session[], list: "here" | "quiet" | "snoozed") =>
-		of.map((session) => (
-			<SessionItem acts={acts} key={session.id} list={list} model={drawn} move={move} session={session} />
-		));
+		of.map((session) => {
+			const kids = kin.get(session.id);
+			const open = kids === undefined ? undefined : !folds.has(treeKey(session.id));
+			const shared = { acts, model: drawn, move };
+			return (
+				<Fragment key={session.id}>
+					<SessionItem
+						{...shared}
+						list={list}
+						onFold={foldTree}
+						open={open}
+						parent={tree.parents.get(session.id as SessionId)}
+						session={session}
+					/>
+					{kids === undefined ? null : (
+						<TreeChildren {...shared} kids={kids} list={list} open={open === true} parent={session} tree={tree} />
+					)}
+				</Fragment>
+			);
+		});
+	const archivable = quiet.filter(
+		({ id }) => !kin.has(id) && tree.parents.get(id as SessionId)?.blockArchive === undefined,
+	);
 	return (
 		<ul className={styles.rows}>
 			<FoldersFeed place={place} sessions={sessions} />
 			{items(busy, "here")}
 			<Shelf
 				act={
-					quiet.length === 0 || move === undefined ? undefined : (
+					archivable.length === 0 || move === undefined ? undefined : (
 						<RowButton
 							data-gd-archive-quiet=""
-							label={t("archiveQuiet", quiet.length)}
-							onClick={(event) => acts.archive(quiet, move, false, howOf(event))}
+							label={t("archiveQuiet", archivable.length)}
+							onClick={(event) => acts.archive(archivable, move, false, howOf(event))}
 						>
 							<ArchiveIcon />
 						</RowButton>
@@ -540,5 +571,60 @@ function Rows({
 				{(open) => (open ? [...items(quiet, "quiet"), ...items(snoozed, "snoozed")] : null)}
 			</Shelf>
 		</ul>
+	);
+}
+
+/** The sessions under `parent`. The one shown stays in sight whatever is folded. */
+function TreeChildren({
+	parent,
+	kids: { live, resolved, snoozed },
+	tree,
+	open,
+	list,
+	...item
+}: Pick<Parameters<typeof SessionItem>[0], "acts" | "list" | "model" | "move"> & {
+	readonly parent: Session;
+	readonly kids: Kin;
+	readonly tree: PlaceSessionTree;
+	readonly open: boolean;
+}) {
+	const { t } = useMessages(messages);
+	const shown = useShown();
+	const items = (of: readonly Session[], within: typeof list) =>
+		of.map((session) => (
+			<SessionItem
+				{...item}
+				child={tree.children.get(session.id as SessionId)}
+				key={session.id}
+				list={list === "here" ? within : list}
+				session={session}
+			/>
+		));
+	const only = (of: readonly Session[]) => of.filter(({ id }) => id === shown);
+	const away = [...resolved, ...snoozed];
+	if (!open && only([...live, ...away]).length === 0) return null;
+	return (
+		<li className={styles.tree}>
+			<ul aria-label={t("treeOf", parent.name)} className={styles.treeChildren} data-gd-tree-children={parent.id}>
+				{open ? (
+					<>
+						{items(live, "here")}
+						<Shelf
+							of={treeKey(parent.id)}
+							words={[
+								...(resolved.length === 0 ? [] : [t("resolvedCount", resolved.length)]),
+								...(snoozed.length === 0 ? [] : [t("snoozedCount", snoozed.length)]),
+							]}
+						>
+							{(all) =>
+								all ? [...items(resolved, "quiet"), ...items(snoozed, "snoozed")] : items(only(away), "here")
+							}
+						</Shelf>
+					</>
+				) : (
+					items(only([...live, ...away]), "here")
+				)}
+			</ul>
+		</li>
 	);
 }

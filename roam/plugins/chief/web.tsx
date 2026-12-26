@@ -8,16 +8,17 @@ import {
 	toolCard,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { OrchestrateModeHost } from "../orchestrate/contract.web.ts";
-import { AddToQueue, BOARD_READ, BoardView, KanbanBoard } from "./board.tsx";
+import { AddToQueue, BoardButton, BoardCommands, BoardSide, OpenChiefBoard } from "./board.tsx";
 import { ChiefButton, ChiefPanel, OpenChief } from "./composer.tsx";
 import { ALL_WELL, ChiefKind } from "./contract.ts";
 import { ChiefCheckpoint, ChiefDigest, ChiefDispatch, ChiefSwitched } from "./entry.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { OpenChiefOverview, OverviewButton, OverviewCommands, OverviewSide } from "./overview.tsx";
-import { OverviewPane } from "./page-state.ts";
+import { BoardPane, OverviewPane } from "./page-state.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { ChiefSettings, SETTINGS_READ } from "./settings.tsx";
+import { ChildBreadcrumb, chiefTreeHook, SessionTreeHooks } from "./sidebar.tsx";
 import {
 	ChiefCheckpointRenderer,
 	ChiefDigestRenderer,
@@ -31,22 +32,16 @@ export default defineFacet((_host, self) => {
 	thingPage(self, ChiefKind, {
 		title: messages.message("kindTitle"),
 		icon: ChiefIcon,
-		views: [
-			{
-				id: BoardView,
-				title: messages.message("board"),
-				area: "main",
-				component: KanbanBoard,
-				read: BOARD_READ,
-			},
-		],
+		views: [],
 		configuration: true,
 		settings: { component: ChiefSettings, read: SETTINGS_READ },
 	});
 	composerPart(self, { slot: "controls", part: chiefPlugin.id("button"), component: ChiefButton });
 	composerPart(self, { slot: "below", part: chiefPlugin.id("panel"), component: ChiefPanel });
 	self.contribute(SessionParts, [
+		{ slot: "header", part: chiefPlugin.id("back"), component: ChildBreadcrumb },
 		{ slot: "header", part: chiefPlugin.id("overview-button"), component: OverviewButton },
+		{ slot: "header", part: chiefPlugin.id("board-button"), component: BoardButton },
 		sidePart({
 			token: OverviewPane,
 			title: messages.message("chiefOverview"),
@@ -54,7 +49,15 @@ export default defineFacet((_host, self) => {
 			component: OverviewSide,
 			commands: OverviewCommands,
 		}),
+		sidePart({
+			token: BoardPane,
+			title: messages.message("board"),
+			icon: ChiefIcon,
+			component: BoardSide,
+			commands: BoardCommands,
+		}),
 	]);
+	self.contribute(SessionTreeHooks, [chiefTreeHook]);
 	entryRenderer(self, ChiefSwitched, ChiefSwitchedRenderer);
 	entryRenderer(self, ChiefDispatch, ChiefDispatchRenderer);
 	entryRenderer(self, ChiefDigest, ChiefDigestRenderer);
@@ -64,6 +67,7 @@ export default defineFacet((_host, self) => {
 	// Orchestrate declares its own command, which opens Chief's menu too (composer.tsx).
 	command(self, OpenChief);
 	command(self, OpenChiefOverview);
+	command(self, OpenChiefBoard);
 	command(self, AddToQueue);
 	self.contribute(Translations, messages.translations);
 });

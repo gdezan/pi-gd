@@ -109,3 +109,49 @@ export const StartWorkspaceHooks = gdUiPlugin.registry<readonly StartWorkspaceHo
 	"start-workspace-hooks",
 	{ version: 1 },
 );
+
+export type TreeParent = {
+	/** Shown in place of the ordinary status sign, before the session's name. */
+	readonly icon: ReactNode;
+	/** The line below its name, such as "4 open threads". */
+	readonly subtitle?: ReactNode;
+	/** A child waits for the person: tints `foldedFact`. */
+	readonly warm?: boolean;
+	/** In place of `subtitle` while its children are folded, such as "1 needs you". */
+	readonly foldedFact?: ReactNode;
+	/** The row offers no Snooze. */
+	readonly noSnooze?: boolean;
+	/** Why the row can't be archived now, such as "4 threads still open". */
+	readonly blockArchive?: string;
+};
+
+export type TreeChild = {
+	readonly parent: SessionId;
+	/** Its order below its parent, as listed here; the resolved ones fold into one line. */
+	readonly state: "needs" | "ready" | "working" | "resolved";
+	/** In place of the ordinary status sign. */
+	readonly icon?: ReactNode;
+	/** The line below its name, such as "2 subagents at work" or its question. */
+	readonly detail?: ReactNode;
+	/** Tints `detail`. */
+	readonly warm?: boolean;
+	/** The row offers no Snooze. */
+	readonly noSnooze?: boolean;
+};
+
+export type PlaceSessionTree = {
+	readonly parents: ReadonlyMap<SessionId, TreeParent>;
+	readonly children: ReadonlyMap<SessionId, TreeChild>;
+};
+
+export type SessionTreeHook = {
+	readonly id: string;
+	/** The sessions of `place` that stand under others. Keep the answer the same object until something in it changes. */
+	readonly usePlaceTree: (place: WorkspaceId) => PlaceSessionTree | undefined;
+};
+
+/** Which sessions the sidebar nests under another one of their project. */
+export const SessionTreeHooks = gdUiPlugin.registry<readonly SessionTreeHook[], readonly SessionTreeHook[]>(
+	"session-tree-hooks",
+	{ version: 1 },
+);

@@ -9,10 +9,13 @@
   runs. A working thread's time says when its Chief checks next.
 - A queue for each project: tasks with a priority, a dependency and a hold wait until someone starts them, or until
   auto-pull starts the next one when a task is accepted or resolved. Agent tools for all of it.
-- The project's Chief thing is a board: queued, working, needs you and ready, and resolved, side by side, or as tabs on a
-  phone. Drag tickets to order or start them, paste a list to queue many, and open any card in a drawer to act on it.
-- The worklist beside the chat has the queue, and a button to the board. Its own button in the session's header shows only
-  where Chief is used.
+- In gd-ui's sidebar, each Chief's threads stand under it, with their state, and the Chief's row says what its folded
+  threads need. A thread's header leads back to its Chief.
+- The project's Chief thing has no row in the sidebar any more.
+- A board for each project, in a pane beside the chat: queued, working, needs you and ready, and resolved, side by side, or as tabs in a
+  narrow pane and on a phone. Drag tickets to order or start them, paste a list to queue many, and open any card in a drawer to act on it.
+- The worklist beside the chat has the queue. **Overview** and **Board** in the session's header show only where Chief is
+  used. The worklist and the command menu open the board too.
 - The counts of threads at work leave out queued tasks.
 - A project gets its Chief thing when Chief is first used there, not when the server starts. One that holds nothing is
   removed when Chief goes off, and when the server starts.

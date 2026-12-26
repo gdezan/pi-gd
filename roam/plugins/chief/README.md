@@ -16,17 +16,24 @@ away when its last Chief is switched off, or when the server starts.
 - **Overview** in the session's header opens the worklist beside the chat: every thread of the project, whichever Chief
   started it, by what waits for you, then the queue, and the project's memory, decisions and documents. The button is
   there once the project has a Chief thing, or while Chief is on in the session.
-- **Board** in the worklist, or the project's Chief thing, opens the board on a page of its own.
-- The Chief thing's settings have the child lead of one project, or of every project for the thing in Pi.
+- **Board** in the session's header, **Board** in the worklist and **Open Chief Board** in the command menu open the board
+  beside the chat. The header's button says how many tickets are queued.
+- In gd-ui's sidebar, a Chief's session has Chief's sign, and its threads stand under it: what needs you first, then what
+  is ready, at work and resolved. Folded, the Chief's row says how many there are of each. A Chief with open threads can't be
+  archived there, and neither it nor its threads can be snoozed.
+- A thread's header has **Back to** its Chief.
+- The project's Chief thing has no row in the sidebar and no page of its own. Its settings have the child lead of one
+  project, or of every project for the thing in Pi.
 
 ## The board
 
-Four columns that work flows through: **Queued**, **Working**, **Needs you & Ready** and **Resolved**. On a phone, or in a
-narrow pane, they are tabs, one column at a time.
+Four columns that work flows through: **Queued**, **Working**, **Needs you & Ready** and **Resolved**. They stand side by
+side in a pane 768 px wide or more. In a narrower one, and on a phone, they are tabs, one column at a time.
 
 - **Add to queue** (or `N`) opens a drawer for a ticket: its title, brief, priority, what it waits on, whether it gets a
   worktree and Orchestrate, and whether auto-pull may start it. A list pasted as the title becomes one ticket a line. The
-  drawer stays open for the next one. The new tickets go to a Chief of the project that is on, the latest one first.
+  drawer stays open for the next one. The new tickets go to the session's own Chief while that is on, else to
+  the Chief of the project that was switched on last.
 - A queued card says where it stands: **Up next**, its place in line, **Blocked** with what it waits on, or **On hold**.
   Drag it, or use its arrows, to change the order. **Start now** starts it, and so does dragging it to **Working**.
 - **Auto-pull** in the header starts the next ticket when a task is accepted or resolved. Beside it stands the ticket that
@@ -136,11 +143,18 @@ The rest of what the menu and the rows show has its tools elsewhere:
 | **Orchestrate** in the menu, the roles' models, their **Save as default** and **Reset** | `gdezan__orchestrate__mode__status`, `gdezan__orchestrate__mode__configure` |
 | The models to choose from | `pi__providers__model_provider__models` |
 | The session's subagents at work | `pi__subagents__tools__list` |
-| **Overview**, **Board**, **Open thread**, a thread by the name of what was learned in it, a linked document | `pi__things__workspace__open` |
+| The threads under each Chief in the sidebar, with their signs and lines, and whose thread a session is | `gdezan__chief__board__overview`, `gdezan__chief__board__status` |
+| **Open thread**, **Back to** a Chief, a thread by the name of what was learned in it, a linked document | `pi__things__workspace__open` |
 | The documents to attach | `pi__things__workspace__things` |
+
+**Overview** and **Board** only choose the pane beside the chat, which is the person's own view, so they have no tool.
+`overview` reads what both show.
 
 ## Limits
 
+- The sidebar's tree is gd-ui's (`SessionTreeHooks`). Without gd-ui, Chief's sessions and threads are ordinary rows.
+  They are too while the Chief is pinned.
+- A phone's bar has no room for **Board** beside **Back to** a Chief. In a thread there, open the board from the overview.
 - Chief has helpers of its own for quiet checkpoint turns (`all-well.ts`, `quiet.ts`), much like those of
   `gdezan.subagent-threads`, so that it works without that plugin. A fix in one may belong in the other.
 - The start screen's choice is a person's: `setNext` has no tool. An agent switches the session it is in, with

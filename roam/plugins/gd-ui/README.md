@@ -62,6 +62,19 @@ session) and a component. The component gets `{ session, Section }` and draws on
 component stays mounted while the card is closed, so that its `attention` reaches the button. Commits' branch line is
 `../gd-git/branch-section.tsx`: it declares the registry by its name, so that it needs no gd-ui to build.
 
+## Sessions under another one, for other plugins
+
+`contract.web.ts` has the registry `SessionTreeHooks`. An entry is an id and `usePlaceTree(place)`, a React hook that says
+which sessions of a project are parents (`TreeParent`) and which stand under one (`TreeChild`), or `undefined`. Return the
+same object until something in it changes.
+
+- Parents come first in their project, the one whose child needs most at the top. A parent with open children is never
+  among the quiet ones.
+- Children stand in the order needs, ready, working, resolved. The resolved and the snoozed ones fold into one line.
+- A folded parent shows `foldedFact`, and below it only the session that is open.
+- Trees are one level deep. A child whose parent isn't in the same list, such as a pinned one, is an ordinary row.
+- `blockArchive` holds back Archive in the sidebar's row and its menu. The plugin itself must refuse other ways to archive.
+
 ## On a phone
 
 - **Drawer**: the same list. A row's ⋯ holds everything for that session: Snooze or Wake first, then Pi Roam's own

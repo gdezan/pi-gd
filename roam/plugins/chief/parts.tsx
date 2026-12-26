@@ -3,7 +3,7 @@ import { Button } from "@earendil-works/elanor-react";
 import { formatTime, type SessionId } from "@earendil-works/pi-roam/v1";
 import { CheckIcon, KeyboardArrowDownIcon, Menu, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import styles from "./chief.module.css";
 import type { ChiefTask, TaskPriority } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -96,9 +96,17 @@ const SIGNS = {
 			<path d="M10.5 3.5v11" />
 		</>
 	),
+	board: (
+		<>
+			<rect height="11" rx="2" width="13" x="2.5" y="3.5" />
+			<path d="M6 6.5v5M9 6.5v2.5M12 6.5v3.8" />
+		</>
+	),
 } satisfies Readonly<Record<string, ReactNode>>;
 
-export function Sign({ name, warm = false }: { readonly name: keyof typeof SIGNS; readonly warm?: boolean }) {
+export type SignName = keyof typeof SIGNS;
+
+export function Sign({ name, warm = false }: { readonly name: SignName; readonly warm?: boolean }) {
 	return (
 		<svg
 			aria-hidden="true"
@@ -119,24 +127,37 @@ const EXECUTION_SIGN = {
 	stopped: "paused",
 	archived: "paused",
 	failed: "failed",
-} as const satisfies Readonly<Record<ChiefTask["execution"], keyof typeof SIGNS>>;
+} as const satisfies Readonly<Record<ChiefTask["execution"], SignName>>;
 
 /** Where a thread stands, as a sign: its own work, its subagents', or what it waits for. */
-export function StateSign({ task }: { readonly task: ChiefTask }) {
+export function signOf(task: ChiefTask): SignName {
 	switch (task.workState) {
 		case "needs_you":
-			return <Sign name="needs" warm />;
-		case "failed":
-			return <Sign name="failed" warm />;
-		case "queued":
+			return "needs";
 		case "launching":
-			return <Sign name="queued" />;
+			return "queued";
 		case "working":
-			return <Sign name={EXECUTION_SIGN[task.execution]} />;
+			return EXECUTION_SIGN[task.execution];
 		default:
-			return <Sign name={task.workState} />;
+			return task.workState;
 	}
 }
+
+export const StateSign = ({ task }: { readonly task: ChiefTask }) => (
+	<Sign name={signOf(task)} warm={groupOf(task) === "needs"} />
+);
+
+/** What a task's state is called. */
+export const STATE_WORDS = {
+	queued: "stateQueued",
+	launching: "stateLaunching",
+	working: "stateWorking",
+	needs_you: "stateNeedsYou",
+	ready: "stateReady",
+	resolved: "stateResolved",
+	failed: "stateFailed",
+	cancelled: "stateCancelled",
+} as const satisfies Readonly<Record<ChiefTask["workState"], string>>;
 
 const twoDigits = (value: number) => String(value).padStart(2, "0");
 function Elapsed({ since }: { readonly since: number }) {
@@ -166,45 +187,48 @@ export function TaskTime({ task }: { readonly task: ChiefTask }) {
 /** What a thread does or waits for, in one line. */
 export function useTaskLine(): (task: ChiefTask) => string {
 	const { t } = useMessages(messages);
-	return (task) => {
-		const report = task.latestReport;
-		switch (task.workState) {
-			case "needs_you":
-				return report?.question ?? report?.outcome ?? t("stateNeedsYou");
-			case "failed":
-				return report?.outcome ?? t("errorLaunch");
-			case "ready": {
-				const proof = [
-					report?.commits ? t("commits", report.commits) : "",
-					report?.testsPassed ? t("testsPassed", report.testsPassed) : "",
-				].filter(Boolean);
-				return proof.length > 0 ? proof.join(" · ") : (report?.outcome ?? t("stateReady"));
-			}
-			case "queued":
-				return t("stateQueued");
-			case "launching":
-				return t("stateLaunching");
-			case "working":
-				switch (task.execution) {
-					case "subagents_working":
-						return t("executionSubagents", task.subagentCount);
-					case "busy":
-						return task.activityLine ?? t("executionBusy");
-					case "failed":
-						return t("executionFailed");
-					case "stopped":
-						return t("executionStopped");
-					case "archived":
-						return t("executionArchived");
-					default:
-						return task.activityLine ?? t("executionIdle");
+	return useCallback(
+		(task) => {
+			const report = task.latestReport;
+			switch (task.workState) {
+				case "needs_you":
+					return report?.question ?? report?.outcome ?? t("stateNeedsYou");
+				case "failed":
+					return report?.outcome ?? t("errorLaunch");
+				case "ready": {
+					const proof = [
+						report?.commits ? t("commits", report.commits) : "",
+						report?.testsPassed ? t("testsPassed", report.testsPassed) : "",
+					].filter(Boolean);
+					return proof.length > 0 ? proof.join(" · ") : (report?.outcome ?? t("stateReady"));
 				}
-			case "cancelled":
-				return task.resolvedReason ?? t("stateCancelled");
-			case "resolved":
-				return task.resolvedReason ?? report?.outcome ?? t("accepted");
-		}
-	};
+				case "queued":
+					return t("stateQueued");
+				case "launching":
+					return t("stateLaunching");
+				case "working":
+					switch (task.execution) {
+						case "subagents_working":
+							return t("executionSubagents", task.subagentCount);
+						case "busy":
+							return task.activityLine ?? t("executionBusy");
+						case "failed":
+							return t("executionFailed");
+						case "stopped":
+							return t("executionStopped");
+						case "archived":
+							return t("executionArchived");
+						default:
+							return task.activityLine ?? t("executionIdle");
+					}
+				case "cancelled":
+					return task.resolvedReason ?? t("stateCancelled");
+				case "resolved":
+					return task.resolvedReason ?? report?.outcome ?? t("accepted");
+			}
+		},
+		[t],
+	);
 }
 
 export function BranchChip({ branch }: { readonly branch: string }) {
@@ -231,6 +255,29 @@ export function Fold({ open, children }: { readonly open: boolean; readonly chil
 		>
 			<div>{drawn ? children : null}</div>
 		</div>
+	);
+}
+
+/** A button of the session's header; on a phone, its sign and `count` alone. */
+export function HeaderButton({
+	label,
+	sign,
+	words,
+	count,
+	...props
+}: {
+	readonly label: string;
+	readonly sign: ReactNode;
+	readonly words: string;
+	readonly count?: ReactNode;
+	readonly onClick: () => void;
+} & { readonly [data: `data-${string}`]: string | undefined }) {
+	return (
+		<button aria-label={label} className={styles.headerButton} title={label} type="button" {...props}>
+			{sign}
+			<span className={styles.headerWords}>{words}</span>
+			{count}
+		</button>
 	);
 }
 

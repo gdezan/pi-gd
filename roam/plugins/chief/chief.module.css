@@ -10,6 +10,7 @@
 .menu,
 .card,
 .past,
+.treeSign,
 .headerButton {
 	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	--text: var(--gd-text, var(--semantic-color-text-primary));
@@ -934,9 +935,11 @@
 	}
 }
 
+/* After the button that gd-ui joins to its card's. */
 .headerButton {
 	display: inline-flex;
 	flex: none;
+	order: 1;
 	align-items: center;
 	gap: 6px;
 	block-size: 28px;
@@ -945,6 +948,29 @@
 	color: var(--text);
 	font: 500 calc(12.5 * var(--u)) / calc(18 * var(--u)) var(--ui);
 	white-space: nowrap;
+}
+
+.headerButton[data-chief-back] {
+	flex-shrink: 1;
+	min-inline-size: 0;
+	max-inline-size: 220px;
+	color: var(--quiet);
+	font-weight: 400;
+}
+
+.headerButton[data-chief-back] > .headerWords {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* What gd-ui's sidebar draws before a session's name. */
+.treeSign {
+	display: grid;
+	color: var(--quiet);
+}
+
+.treeSign > [data-chief-sign="ready"] {
+	color: var(--text);
 }
 
 .badge {
@@ -1270,7 +1296,7 @@
 	min-inline-size: 0;
 }
 
-/* The board: it fills its page, and its columns scroll. */
+/* The board: it fills its pane, whose height its columns scroll in, and is laid out by the pane's own width. */
 
 .board {
 	position: relative;
@@ -1282,7 +1308,7 @@
 	overflow: clip;
 	color: var(--text);
 	font: var(--body);
-	container-type: inline-size;
+	container-type: size;
 }
 
 .boardHead {
@@ -2043,7 +2069,6 @@
 	}
 }
 
-/* The board's own width: it may stand in a pane. */
 @container (width < 860px) {
 	.wide {
 		display: none;
@@ -2133,6 +2158,11 @@
 @media (width < 48rem) {
 	.roles small,
 	.headerWords {
+		display: none;
+	}
+
+	/* A phone's bar has no room for it beside the way back; the overview opens the board too. */
+	.headerButton[data-chief-back] ~ [data-chief-board-button] {
 		display: none;
 	}
 

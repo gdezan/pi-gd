@@ -34,6 +34,7 @@ import type { ChiefTask, ProjectDecision, ProjectDocLink, ProjectMemory } from "
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import {
+	BoardPane,
 	type ChiefBoard,
 	groupOf,
 	groupsOf,
@@ -41,6 +42,7 @@ import {
 	isOn,
 	OverviewPane,
 	offerOverview,
+	openBoard,
 	openOverview,
 	queueOwner,
 	standingOf,
@@ -57,6 +59,7 @@ import {
 	BranchChip,
 	Brief,
 	Fold,
+	HeaderButton,
 	Main,
 	OpenThread,
 	Sign,
@@ -1141,14 +1144,9 @@ const SECTIONS = [
 	["working", "stateWorking"],
 ] as const;
 
-function Overview({
-	held,
-	session,
-	thing,
-	project,
-}: Pick<ChiefBoard, "held" | "thing" | "project"> & { readonly session: SessionId }) {
+function Overview({ held, session, project }: Pick<ChiefBoard, "held" | "project"> & { readonly session: SessionId }) {
 	const { t } = useMessages(messages);
-	const links = useLinks();
+	const side = useSessionSide();
 	const workspace = session;
 	const { board } = held.data;
 	const [unfolded, unfold] = useUnfolded(`overview/${workspace}`);
@@ -1174,7 +1172,7 @@ function Overview({
 					<Act
 						data-chief-board-open=""
 						look="line"
-						onClick={() => links.open({ kind: "thing", workspace: project, thing })}
+						onClick={() => (side === undefined ? openBoard(session) : side.open(BoardPane))}
 					>
 						{t("board")}
 					</Act>
@@ -1259,7 +1257,7 @@ export function OverviewSide({ session }: SidePartProps<undefined>) {
 			</div>
 		</div>
 	) : (
-		<Overview held={board.held} project={board.project} session={session} thing={board.thing} />
+		<Overview held={board.held} project={board.project} session={session} />
 	);
 }
 
@@ -1282,17 +1280,13 @@ export function OverviewButton({ session }: SessionPartProps) {
 	if (board.project === undefined && !isOn(board.board, session)) return null;
 	const label = waiting > 0 ? `${t("chiefOverview")}, ${t("waitingForYou", waiting)}` : t("chiefOverview");
 	return (
-		<button
-			aria-label={label}
-			className={styles.headerButton}
+		<HeaderButton
+			count={waiting > 0 ? <span className={styles.badge}>{waiting}</span> : null}
 			data-chief-overview-button=""
+			label={label}
 			onClick={() => (side === undefined ? openOverview(session) : side.open(OverviewPane))}
-			title={label}
-			type="button"
-		>
-			<Sign name="pane" />
-			<span className={styles.headerWords}>{t("overview")}</span>
-			{waiting > 0 ? <span className={styles.badge}>{waiting}</span> : null}
-		</button>
+			sign={<Sign name="pane" />}
+			words={t("overview")}
+		/>
 	);
 }

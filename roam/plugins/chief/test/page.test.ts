@@ -512,6 +512,28 @@ const dragTo = (selector: string, x: number, y: number, held?: () => Promise<voi
 			});
 		await held?.();
 	});
+async function openBoard(): Promise<void> {
+	await click("[data-chief-board-button]");
+	await shows(BOARD);
+	await still();
+}
+const columnsShown = () =>
+	shop.page.browser.evaluate<readonly string[]>(
+		`[...document.querySelectorAll('${BOARD} [data-chief-column]')].filter((each) => each.checkVisibility()).map((each) => each.dataset.chiefColumn)`,
+	);
+/** Nothing of the board is wider than its pane. */
+const assertBoardFits = async () =>
+	assert.deepEqual(
+		await shop.page.browser.evaluate<readonly string[]>(`(() => {
+			const { left, right } = document.querySelector("${BOARD}").getBoundingClientRect();
+			return [...document.querySelectorAll("${BOARD} :is(header, nav, article, button)")].filter((each) => {
+				const at = each.getBoundingClientRect();
+				return at.width > 0 && each.closest("[data-chief-drawer]") === null && (at.left < left || at.right > right);
+			}).map((each) => each.outerHTML.slice(0, 200));
+		})()`),
+		[],
+		"nothing is cut off at the sides",
+	);
 /** What a new thread starts with here works on for as long as the test does. */
 const leadWith = async (name: string) => {
 	const busy = await model(name, [callAnswer("bash", { command: "sleep 100" }), "Late."]);
@@ -594,12 +616,14 @@ it(
 	"runs the project from the board: queue, reorder, start, decide, accept and what follows",
 	{ skip: BROWSER_SKIP },
 	async () => {
-		const chief = await withChief(DESKTOP);
+		const chief = await withChief({ ...DESKTOP, width: 2560 });
 		const { browser } = shop.page;
 		await leadWith("Pulled");
 		await openOverview();
 		await click(`${OVERVIEW} [data-chief-board-open]`);
 		await shows(BOARD);
+		assert.deepEqual(await columnsShown(), ["queued", "working", "yours", "resolved"]);
+		await assertBoardFits();
 		for (const [name, title] of [
 			["working", WORKS[0]!],
 			["working", THEIRS],
@@ -778,10 +802,82 @@ it(
 	},
 );
 
+const RAIL = "[data-gd-sessions]";
+const inRail = (session: SessionId) => `${RAIL} [data-gd-session="${session}"]`;
+
+it("nests each thread under its Chief in the sidebar, and leads back from it", { skip: BROWSER_SKIP }, async () => {
+	const chief = await withChief(DESKTOP);
+	const { browser } = shop.page;
+	await asOwner(async (ctx) =>
+		(await board(ctx)).queue({ ownerChief: chief, tasks: [{ title: CACHE, goal: CACHE }] }, ctx),
+	);
+	const theirs = shop.sessions[OUTAGES]!;
+	const kids = `${RAIL} [data-gd-tree-children="${chief}"]`;
+	const { tasks } = await readBoard();
+	const threadOf = (title: string) => Object.values(tasks).find((task) => task.title === title)!.childSession!;
+	await shows(kids);
+	await waits(`document.querySelectorAll('${kids} [data-gd-tree-child]').length === 5`);
+	assert.deepEqual(
+		await browser.evaluate(
+			`[...document.querySelectorAll('${kids} [data-gd-tree-child]')].map((row) => row.dataset.gdTreeChild)`,
+		),
+		["needs", "ready", "working", "working", "working"],
+	);
+	await shows(`${RAIL} [data-gd-tree-children="${theirs}"] [data-gd-session="${threadOf(THEIRS)}"]`);
+	for (const session of [chief, theirs]) await shows(`${inRail(session)}[data-gd-tree-parent] [data-chief-tree] svg`);
+	await says(inRail(chief), "5 open threads");
+	await says(inRail(theirs), "1 open thread");
+	await says(inRail(threadOf(ASKS)), QUESTION.question);
+	await says(inRail(threadOf(DOES)), "4 commits · 38 tests passed");
+	await shows(`${inRail(threadOf(ASKS))} [data-chief-sign="needs"][data-warm]`);
+	await shows(`${inRail(threadOf(DOES))} [data-chief-sign="ready"]`);
+	const noThing = async () => {
+		await shows('[data-coding-item-of="place"]');
+		assert.deepEqual(
+			await browser.evaluate(
+				`[...document.querySelectorAll('[data-coding-item-of="thing"]')].map((row) => row.innerText).filter((name) => name.includes("Chief"))`,
+			),
+			[],
+			"no row for the project's Chief thing",
+		);
+	};
+	await noThing();
+	await still();
+	await assertButtonsReached(browser, inRail(chief), ["[data-gd-tree-fold]", "[data-coding-more]"]);
+	for (const title of [ASKS, DOES, WORKS[0]!])
+		await assertButtonsReached(browser, inRail(threadOf(title)), ["[data-gd-archive]", "[data-coding-more]"]);
+
+	await openOverview();
+	await shot("36-tree-overview-dark");
+	await openBoard();
+	await says("[data-chief-board-button]", "1");
+	await assertBoardFits();
+	await shot("37-tree-board-dark");
+	await browser.colorScheme("light");
+	await shot("38-tree-board-light");
+	await browser.colorScheme("dark");
+	await noThing();
+
+	await click(`${inRail(chief)} [data-gd-tree-fold]`);
+	await gone(inRail(threadOf(ASKS)));
+	await says(inRail(chief), "1 needs you · 1 ready · 3 working");
+	await click(`${inRail(chief)} [data-gd-tree-fold]`);
+
+	await click(`${inRail(threadOf(ASKS))} a`);
+	await says("[data-chief-back]", "Back to Ship the station dashboard");
+	await shows("[data-transcript-user]");
+	await shot("39-thread-back-dark");
+	await click("[data-chief-back]");
+	await shows(`${DIGEST} [data-chief-row]`);
+	await gone("[data-chief-back]");
+	assert.ok((await browser.evaluate<string>("location.pathname")).includes(chief));
+	assertNoErrors();
+});
+
 it("shows the board a column at a time on a phone", { skip: BROWSER_SKIP }, async () => {
 	const chief = await withChief(PHONE);
 	const { browser } = shop.page;
-	const thing = await asOwner(async (ctx) => {
+	await asOwner(async (ctx) => {
 		const own = await board(ctx);
 		const [first, second] = await own.queue(
 			{
@@ -791,31 +887,25 @@ it("shows the board a column at a time on a phone", { skip: BROWSER_SKIP }, asyn
 			ctx,
 		);
 		await own.setQueueOptions({ taskId: second!.id, dependsOn: first!.id }, ctx);
-		const things = await ctx.get(ThingsList, { workspace: shop.shop, kind: ChiefKind.name, from: "here" });
-		return (await until(things.list, ({ rows }) => rows.some(({ from }) => from === null), ctx)).rows.at(-1)!.thing;
 	});
-	await shop.page.open(`/w/${shop.pi}/${shop.shop}/t/${thing}`);
+	const { childSession } = taskNamed(await readBoard(), ASKS);
+	await shop.page.open(at(childSession!));
+	await reached("[data-title-bar]", "back", "overview-button");
+	await shows("[data-transcript-user]");
+	await shot("40-phone-thread-back-dark");
+	await click("[data-chief-back]");
+	await shows(inDigest("needs_you"));
+	await gone("[data-chief-back]");
+	await reached("[data-title-bar]", "overview-button", "board-button");
+	await shot("41-phone-chief-dark");
+	await openBoard();
 	await reached(await cardOf(CACHE), "card-open", "up", "down", "start");
 	await reached(await cardOf(LEGEND), "card-open", "up", "down");
-	assert.equal(
-		await browser.evaluate(`(() => {
-			const { left, right } = document.querySelector("${BOARD}").getBoundingClientRect();
-			return [...document.querySelectorAll("${BOARD} :is(header, nav, article, button)")].filter((each) => {
-				const at = each.getBoundingClientRect();
-				return at.width > 0 && each.closest("[data-chief-drawer]") === null && (at.left < left || at.right > right);
-			}).length;
-		})()`),
-		0,
-		"nothing is cut off at the sides",
-	);
+	await assertBoardFits();
 	await shot("30-phone-kanban-dark");
-	const visible = () =>
-		browser.evaluate<readonly string[]>(
-			`[...document.querySelectorAll('${BOARD} [data-chief-column]')].filter((each) => each.checkVisibility()).map((each) => each.dataset.chiefColumn)`,
-		);
 	for (const name of ["working", "yours", "resolved", "queued"]) {
 		await click(`${BOARD} [data-chief-tab="${name}"]`);
-		assert.deepEqual(await visible(), [name]);
+		assert.deepEqual(await columnsShown(), [name]);
 		await shot(`31-phone-kanban-${name}-dark`);
 	}
 	await click(`${BOARD} [data-chief-tab="yours"]`);
@@ -871,7 +961,8 @@ it("chooses the mode and its models in one menu, before a session and in one", {
 	await click(`${PANEL} [data-chief-choose="orchestrate"]`);
 	await mode(IN_SESSION, "orchestrate");
 	await says(`${PANEL} [data-chief-keep-running]`, "4 child threads keep running; new launches paused");
-	assert.equal(await browser.evaluate(`document.querySelector('${LEAD}').closest("[inert]") !== null`), true);
+	// Out of reach as it folds, and gone once it has.
+	assert.equal(await browser.evaluate(`document.querySelector('${LEAD}')?.closest("[inert]") !== null`), true);
 	await choose("worker", "Busy");
 	await shot("10-menu-orchestrate-dark");
 	await click(`${PANEL} [data-chief-reset]`);

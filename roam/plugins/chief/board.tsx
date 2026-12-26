@@ -1,18 +1,24 @@
-// The board, on the page of a project's Chief thing: four columns that work flows through, from the queue to resolved,
-// and a drawer over them that a card, a new ticket or what the project's Chiefs know opens in.
+// The board, a pane beside a chat: four columns that work flows through, from the queue to resolved, side by side or as
+// tabs by the pane's own width, and a drawer over them that a card, a new ticket or what the project's Chiefs know
+// opens in.
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	CloseIcon,
 	type Command,
 	ErrorLine,
-	type ThingViewProps,
 	useAction,
 	useCommand,
 	useCommandKeys,
 	useMessages,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
+import {
+	type SessionPartProps,
+	type SideCommandsProps,
+	type SidePartProps,
+	useSessionSide,
+} from "@earendil-works/pi-roam/v1/web/transcript";
 import {
 	createContext,
 	type DragEvent,
@@ -26,32 +32,38 @@ import {
 	useState,
 } from "react";
 import styles from "./chief.module.css";
-import type { ChiefKind, ChiefTask } from "./contract.ts";
+import type { ChiefTask } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { Decisions, Documents, HoldLine, Memories, pickByNumber, TaskBody, UndoAct, UndoBar } from "./overview.tsx";
 import {
+	BoardPane,
 	chiefsOn,
 	groupOf,
 	groupsOf,
 	type HeldBoard,
+	isOn,
 	nextAutoPullId,
+	offerBoard,
+	openBoard,
 	queueOwner,
 	standingOf,
 	undoOf,
+	useChiefBoard,
 	useLastDone,
 	useModelName,
-	usePi,
 } from "./page-state.ts";
 import {
 	Act,
 	BranchChip,
 	Brief,
+	HeaderButton,
 	Main,
 	OpenThread,
 	Pick,
 	PrioritySign,
 	Sign,
+	STATE_WORDS,
 	StateSign,
 	TaskTime,
 	Toggle,
@@ -70,8 +82,11 @@ import {
 	useStandingWords,
 } from "./ticket.tsx";
 
-export const BOARD_READ = ["board"] as const;
-export const BoardView = chiefPlugin.view("board");
+export const OpenChiefBoard: Command = {
+	id: chiefPlugin.id("open-board"),
+	title: messages.message("openBoard"),
+	icon: ChiefIcon,
+};
 export const AddToQueue: Command = {
 	id: chiefPlugin.id("add-to-queue"),
 	title: messages.message("addToQueue"),
@@ -118,7 +133,17 @@ const useBoard = () => useContext(Board)!;
 const SETTLED = 20;
 const UNDO_FOR_MS = 10 * 60_000;
 
-export function KanbanBoard({ held, workspace }: ThingViewProps<typeof ChiefKind, typeof BOARD_READ>) {
+function KanbanBoard({
+	held,
+	workspace,
+	session,
+}: {
+	readonly held: HeldBoard;
+	/** The project whose board it is. */
+	readonly workspace: WorkspaceId;
+	/** The session beside it. */
+	readonly session: SessionId;
+}) {
 	const { t } = useMessages(messages);
 	const { board } = held.data;
 	const [asked, setAsked] = useState<Shown>();
@@ -133,9 +158,7 @@ export function KanbanBoard({ held, workspace }: ThingViewProps<typeof ChiefKind
 		setAsked(next);
 	};
 	const covered = shown !== undefined && shown.kind !== "new";
-	const pi = usePi();
-	const isProject = pi !== undefined && workspace !== pi;
-	const owner = !isProject || held.can.use === undefined ? undefined : queueOwner(board);
+	const owner = held.can.use === undefined ? undefined : queueOwner(board, session);
 	const { queued, working, needs, ready, resolved } = groupsOf(board);
 	const tasks: Readonly<Record<Column, readonly ChiefTask[]>> = {
 		queued,
@@ -163,7 +186,7 @@ export function KanbanBoard({ held, workspace }: ThingViewProps<typeof ChiefKind
 	return (
 		<Board value={{ held, shown, show, dragged, setDragged, named }}>
 			<div className={styles.board} data-chief-board="" ref={root}>
-				<Head canAdd={owner !== undefined} inert={covered} isProject={isProject} />
+				<Head canAdd={owner !== undefined} inert={covered} />
 				{(Object.keys(board.chiefs) as SessionId[]).map((chief) => (
 					<HoldLine held={held} key={chief} session={chief} />
 				))}
@@ -208,15 +231,7 @@ export function KanbanBoard({ held, workspace }: ThingViewProps<typeof ChiefKind
 	);
 }
 
-function Head({
-	canAdd,
-	inert,
-	isProject,
-}: {
-	readonly canAdd: boolean;
-	readonly inert: boolean;
-	readonly isProject: boolean;
-}) {
+function Head({ canAdd, inert }: { readonly canAdd: boolean; readonly inert: boolean }) {
 	const { t } = useMessages(messages);
 	const { held, shown, show } = useBoard();
 	const action = useAction(held);
@@ -235,26 +250,20 @@ function Head({
 	return (
 		<header className={styles.boardHead} inert={inert}>
 			<h2>{t("board")}</h2>
-			{isProject ? (
-				<>
-					<Toggle
-						data-chief-auto-pull=""
-						label={t("autoPull")}
-						on={on}
-						onChange={
-							use === undefined
-								? undefined
-								: (to) => void action.overlap((ctx) => use.setAutoPull({ on: to }, ctx))
-						}
-						title={t("autoPullDoes")}
-					>
-						<span>{t("autoPull")}</span>
-					</Toggle>
-					<span className={styles.next} data-chief-next="">
-						{next === undefined ? null : t("autoPullNext", next)}
-					</span>
-				</>
-			) : null}
+			<Toggle
+				data-chief-auto-pull=""
+				label={t("autoPull")}
+				on={on}
+				onChange={
+					use === undefined ? undefined : (to) => void action.overlap((ctx) => use.setAutoPull({ on: to }, ctx))
+				}
+				title={t("autoPullDoes")}
+			>
+				<span>{t("autoPull")}</span>
+			</Toggle>
+			<span className={styles.next} data-chief-next="">
+				{next === undefined ? null : t("autoPullNext", next)}
+			</span>
 			<ErrorLine text={action.error} />
 			<span className={styles.shelfButtons}>
 				{SHELVES.map(([shelf, title]) => {
@@ -749,19 +758,10 @@ function TaskHead({ task }: { readonly task: ChiefTask }) {
 			</>
 		);
 	}
-	const state = {
-		launching: "stateLaunching",
-		working: "stateWorking",
-		needs_you: "stateNeedsYou",
-		ready: "stateReady",
-		resolved: "stateResolved",
-		failed: "stateFailed",
-		cancelled: "stateCancelled",
-	} as const;
 	return (
 		<>
 			<StateSign task={task} />
-			<h2 data-warm={groupOf(task) === "needs" ? "" : undefined}>{t(state[task.workState])}</h2>
+			<h2 data-warm={groupOf(task) === "needs" ? "" : undefined}>{t(STATE_WORDS[task.workState])}</h2>
 			<TaskTime task={task} />
 		</>
 	);
@@ -969,4 +969,48 @@ function useMotion(root: RefObject<HTMLElement | null>, order: string) {
 		}
 		last.current = { order, places };
 	});
+}
+
+export function BoardSide({ session }: SidePartProps<undefined>) {
+	const { t } = useMessages(messages);
+	const board = useChiefBoard(session);
+	if (board === undefined) return null;
+	if (board?.project !== undefined)
+		return <KanbanBoard held={board.held} session={session} workspace={board.project} />;
+	return (
+		<div className={styles.board} data-chief-board="">
+			<div className={styles.boardEmpty} data-chief-empty="">
+				<p className={styles.strong}>{t("noTasks")}</p>
+				<p className={styles.quiet}>{t(board === null ? "errorNoProject" : "noTasksNote")}</p>
+			</div>
+		</div>
+	);
+}
+
+/** Mounted in a session's area, which is what can open the pane. */
+export function BoardCommands({ session, open }: SideCommandsProps<undefined>) {
+	useCommand(OpenChiefBoard, () => open());
+	const latest = useRef(open);
+	latest.current = open;
+	useEffect(() => offerBoard(session, () => latest.current()), [session]);
+	return null;
+}
+
+/** The session header's button, once Chief was used in the project. */
+export function BoardButton({ session }: SessionPartProps) {
+	const { t } = useMessages(messages);
+	const board = useChiefBoard(session);
+	const side = useSessionSide();
+	if (!board || (board.project === undefined && !isOn(board.board, session))) return null;
+	const queued = groupsOf(board.board).queued.length;
+	return (
+		<HeaderButton
+			count={queued > 0 ? <span className={`${styles.fact} ${styles.headerWords}`}>{queued}</span> : null}
+			data-chief-board-button=""
+			label={queued > 0 ? t("boardWith", queued) : t("board")}
+			onClick={() => (side === undefined ? openBoard(session) : side.open(BoardPane))}
+			sign={<Sign name="board" />}
+			words={t("board")}
+		/>
+	);
 }

@@ -703,6 +703,180 @@
 	}
 }
 
+/* A tree: a plugin's sessions under the one that leads them, on a line that ties them to it */
+.item {
+	--tree-top: 7px;
+	--tree-line: calc(26 * var(--gd-u));
+}
+
+.lead {
+	position: absolute;
+	inset-block-start: var(--tree-top);
+	inset-inline-start: 10px;
+	display: grid;
+	place-items: center;
+	inline-size: 16px;
+	block-size: calc(var(--tree-line) - var(--tree-top));
+	color: var(--gd-text-quiet);
+	pointer-events: none;
+}
+
+.lead > svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.list .item.item.item.item.led > div:first-child,
+.item.led > .facts {
+	padding-inline-start: 34px;
+}
+
+.item.folds > .treeFold {
+	position: absolute;
+	inset-block-start: 4px;
+	inset-inline-end: 6px;
+	z-index: 1;
+	color: var(--gd-text-quiet);
+}
+
+.treeFold > svg {
+	transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.treeFold[aria-expanded="false"] > svg {
+	transform: rotate(-90deg);
+}
+
+.list .item.item.item.item.folds > div:first-child {
+	padding-inline-end: 34px;
+}
+
+.list .item.item.item.item.folds [data-coding-more] {
+	inset-inline-end: 31px;
+}
+
+.item.folds > .acts {
+	inset-inline-end: 56px;
+}
+
+.fact[data-warm] {
+	color: var(--gd-warm);
+}
+
+.button[aria-disabled="true"] {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.list .tree {
+	margin-block: 2px 6px;
+	padding-inline-start: 23px;
+}
+
+.treeChildren {
+	position: relative;
+}
+
+.treeChildren::before {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: -5px;
+	border-inline-start: 1px solid var(--gd-line-strong);
+	content: "";
+}
+
+.list .treeChildren > * + * {
+	margin-block-start: 1px;
+}
+
+.treeChildren .shelfFold {
+	padding-inline-start: 34px;
+}
+
+.item:is([data-gd-tree-parent], [data-gd-tree-child="needs"], [data-gd-tree-child="ready"]) [data-coding-row-name] {
+	color: var(--gd-text);
+	font-weight: 500;
+}
+
+.item[data-gd-tree-child="resolved"]:not(:has([data-active])) [data-coding-row-name] {
+	color: var(--gd-text-quiet);
+	font-weight: 400;
+}
+
+.list .item.item.item.item[data-gd-tree-child] > div:first-child > a {
+	font-size: calc(13 * var(--gd-u));
+	line-height: calc(18 * var(--gd-u));
+}
+
+.item[data-gd-tree-child="resolved"] {
+	--tree-top: 0px;
+	--tree-line: calc(30 * var(--gd-u));
+}
+
+.list .item.item.item.item[data-gd-tree-child="resolved"] > div:first-child {
+	min-block-size: var(--tree-line);
+	padding-block: 0;
+}
+
+@media (width >= 48rem) {
+	.item[data-gd-tree-child]:not([data-gd-tree-child="resolved"]) {
+		--tree-top: 6px;
+		--tree-line: calc(24 * var(--gd-u));
+	}
+
+	.list .item.item.item.item[data-gd-tree-child]:not([data-gd-tree-child="resolved"]) > div:first-child {
+		min-block-size: var(--tree-line);
+		padding-block-start: var(--tree-top);
+	}
+
+	.item[data-gd-tree-child] > .facts {
+		min-block-size: calc(16 * var(--gd-u) + 8px);
+		padding-block-end: 6px;
+	}
+
+	.list .item.item.item.item[data-gd-tree-child] [data-coding-more],
+	.item[data-gd-tree-child] > .acts {
+		inset-block-start: 3px;
+	}
+}
+
+@media (hover: none) and (width >= 48rem) {
+	.list .item.item.item.item.folds > div:first-child {
+		padding-inline-end: 87px;
+	}
+}
+
+@media (width < 48rem) {
+	.item:not([data-gd-tree-child="resolved"]) {
+		--tree-top: 8px;
+		--tree-line: calc(30 * var(--gd-u));
+	}
+
+	.item[data-gd-tree-child="resolved"] {
+		--tree-line: max(40px, calc(40 * var(--gd-u)));
+	}
+
+	.item.folds > .treeFold {
+		inset-block-start: calc(8 * var(--gd-u));
+		inset-inline-end: 36px;
+		inline-size: 40px;
+		block-size: 40px;
+	}
+
+	.list .item.item.item.item.folds [data-coding-more] {
+		inset-inline-end: -4px;
+	}
+
+	.list .item.item.item.item.folds > div:first-child,
+	.item.folds > .facts {
+		padding-inline-end: 80px;
+	}
+
+	.list .item.item.item.item[data-gd-tree-child="resolved"] [data-coding-more] {
+		inset-block-start: calc((var(--tree-line) - 40px) / 2);
+	}
+}
+
 .when {
 	color: var(--gd-text-quiet);
 	font-variant-numeric: tabular-nums;
@@ -990,7 +1164,8 @@
 	.button,
 	.act,
 	.label > svg,
-	.shelfFold > svg {
+	.shelfFold > svg,
+	.treeFold > svg {
 		transition: none;
 	}
 

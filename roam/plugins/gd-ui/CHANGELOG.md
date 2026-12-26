@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The sidebar can nest sessions under the one that leads them, for a plugin that adds to `SessionTreeHooks`. The parent
+  has its own icon and line and folds; the fold is kept, and the open session stays in sight. Children stand by what they
+  need, with the resolved ones in one line.
 - The session's card: one button at the end of the header names the machine and what is wrong or changed, with the next
   step joined to it. It opens one line per section: where the session works, the files changed, Commits' branch, and
   what other plugins add to `CardSections`. It replaces the changes button and the machine in the message box; on the
