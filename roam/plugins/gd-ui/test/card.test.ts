@@ -206,6 +206,13 @@ it("separates uncommitted lines from outgoing and incoming commits", { skip: BRO
 	await reads(NEXT, "Push");
 	await reads(`${CARD} [data-gd-ahead]`, "1");
 	await shot("ahead");
+	await browser().size({ width: 320, height: 568, phone: true });
+	await has(`[data-gd-phone-head] ${NEXT}`);
+	await assertButtonsReached(browser(), "[data-gd-phone-head]", [CARD, NEXT, "[data-gd-views]"]);
+	assert.equal(await browser().evaluate(`document.querySelector("${NEXT}").innerText.trim()`), "Push");
+	await shot("phone-push");
+	await browser().size(DESKTOP);
+	await reads(`${CARD} [data-gd-ahead]`, "1");
 	await openCard();
 	await reads(section(BRANCH), "1 commit");
 	assert.equal(await count(section("changes")), 0);
@@ -516,7 +523,10 @@ it("is one line in a phone's bar, and a sheet under a finger", { skip: BROWSER_S
 	}))()`);
 	assert.ok(bar.name >= 100, `the session's name has ${bar.name}px`);
 	assert.equal(bar.card.trim(), hostname());
-	assert.ok(bar.next < 40 && bar.height >= 34, `the next step is ${bar.next}px wide, the button ${bar.height}px high`);
+	assert.ok(
+		bar.next >= 40 && bar.height >= 40,
+		`the next step is ${bar.next}px wide, the button ${bar.height}px high`,
+	);
 	await shot("9-phone-closed");
 
 	await tap(browser(), CARD);

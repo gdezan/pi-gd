@@ -31,6 +31,7 @@ const VIEWS = `${HEAD} [data-gd-views]`;
 const SHEET = "[data-things-row-sheet]";
 const FIELD = "[data-composer-field]";
 const CARD = `${HEAD} [data-gd-card]`;
+const NEXT = `${HEAD} [data-gd-next]`;
 const BODY = "[data-gd-card-body]";
 /** Longer than any phone is wide. */
 const LONG = "Keep readings from every tide station while the uplink is down";
@@ -109,8 +110,8 @@ const turn = (change: LookChange) =>
 		const look = await ctx.get(GdUiKind.contract, { workspace: opens.pi, thing: idOf(GdUiKind, row!)! });
 		await withTicks(look, "edit")!.change(change, ctx);
 	}, context);
-/** Check the actual 36px target before tap or assertButtonsReached can scroll a button into view. */
-async function assertTargets(buttons: string[], radius = 17.5): Promise<void> {
+/** Check the actual touch target before tap or assertButtonsReached can scroll a button into view. */
+async function assertTargets(buttons: string[], radius = 17.5, minimum = 36): Promise<void> {
 	const wrong = await page.browser.evaluate<string[]>(`(() => {
 		const misses = [];
 		for (const selector of ${JSON.stringify(buttons)}) {
@@ -119,7 +120,7 @@ async function assertTargets(buttons: string[], radius = 17.5): Promise<void> {
 			const cx = x + width / 2, cy = y + height / 2;
 			const hit = (x, y) => button.contains(document.elementFromPoint(x, y));
 			const radius = ${radius};
-			const small = radius >= 17 && (width < 36 || height < 36);
+			const small = radius >= 17 && (width < ${minimum} || height < ${minimum});
 			if (small || !hit(cx, cy) || !hit(cx - radius, cy) || !hit(cx + radius, cy) || !hit(cx, cy - radius) || !hit(cx, cy + radius))
 				misses.push(selector + " at " + [x, y, width, height].join(", "));
 		}
@@ -417,6 +418,8 @@ it("holds the name, the machine, Commit and the views in one bar", { skip: BROWS
 	await titled(LONG);
 	await assertOneLine(110);
 	await shot("5-bar");
+	await assertButtonsReached(browser, HEAD, ["[data-gd-card]", "[data-gd-next]", "[data-gd-views]"]);
+	await assertTargets([CARD, NEXT, VIEWS], 19, 40);
 	await assertPresses(NAME, "title");
 	await assertPresses(CARD, "machine");
 	assert.equal(
@@ -522,12 +525,20 @@ it("holds the name, the machine, Commit and the views in one bar", { skip: BROWS
 it("keeps its bar in one line on a narrow phone, at the largest text size too", { skip: BROWSER_SKIP }, async () => {
 	const { pi, shop, start } = await world([GD_UI, ...COMMITS], 320);
 	const { browser } = page;
+	await browser.size({ width: 320, height: 568, phone: true });
 	const session = await start(shop, LONG, "here", ["Done."]);
 	await open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
 	for (const part of ["[data-gd-card]", "[data-commits-button]"]) await there(`${HEAD} ${part}`);
 	await there(`${BAR} [data-gd-waiting]`);
-	await assertOneLine(110);
-	await assertButtonsReached(browser, BAR, ["[data-gd-waiting]", "[data-gd-card]", "[data-gd-views]"]);
+	await assertOneLine(100);
+	await assertButtonsReached(browser, BAR, [
+		"[data-gd-waiting]",
+		"[data-gd-card]",
+		"[data-gd-next]",
+		"[data-gd-views]",
+	]);
+	await shot("19-narrow");
+	await assertTargets([CARD, NEXT, VIEWS], 19, 40);
 	// The count ends where the name begins, and Chrome rounds a point 17.5px off its middle into the name.
 	await assertTargets([`${BAR} [data-gd-waiting]`], 17);
 	await view("Files");
@@ -806,7 +817,7 @@ it(
 		await open(at(OUTAGES));
 		await there("[data-shared-phone-bar] [data-phone-menu]");
 		await titled(OUTAGES);
-		await assertOneLine(110);
+		await assertOneLine(100);
 		await shot("10-radius");
 		await openDrawer();
 		await gone(`${DRAWER} [data-account]`);
@@ -816,7 +827,7 @@ it(
 		for (const words of ["Files", "Terminals"]) await view(words);
 		await says(`${HEAD} [data-gd-view-shown]`, "Terminals");
 		await titled(GAPS);
-		await assertOneLine(110);
+		await assertOneLine(100);
 		await shot("14-radius-several");
 		await there(`${HEAD} [data-commits-button]`);
 		await turn({ sizes: { interface: { phone: 20 } } });

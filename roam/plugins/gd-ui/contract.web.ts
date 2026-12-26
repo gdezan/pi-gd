@@ -35,6 +35,16 @@ export const CardSections = gdUiPlugin.registry<readonly CardSection[], readonly
 	version: 1,
 });
 
+/** A header button that opens a side view. On phones its hint goes on that view's row instead. */
+export type ViewShortcut = {
+	readonly button: string;
+	readonly part: string;
+	readonly hint: ComponentType<{ readonly session: SessionId }>;
+};
+export const ViewShortcuts = gdUiPlugin.registry<readonly ViewShortcut[], readonly ViewShortcut[]>("view-shortcuts", {
+	version: 1,
+});
+
 /** The Git section's figures for the session header. A finished run can leave only some files committed. */
 export type GitStatus = {
 	readonly at: Location;

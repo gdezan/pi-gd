@@ -43,6 +43,8 @@
 }
 
 .name > button {
+	flex: 1;
+	justify-content: flex-start;
 	block-size: auto;
 	min-block-size: max(40px, calc(32 * var(--gd-u)));
 	padding-inline: 6px 2px;
@@ -67,9 +69,7 @@
 	.name > button > svg {
 		display: none;
 	}
-}
 
-@container (inline-size < 5em) {
 	.name [data-gd-view-shown] {
 		flex-shrink: 1;
 		max-inline-size: none;

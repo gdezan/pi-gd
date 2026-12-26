@@ -42,7 +42,6 @@ import {
 	groupOf,
 	groupsOf,
 	type HeldBoard,
-	isOn,
 	nextAutoPullId,
 	offerBoard,
 	openBoard,
@@ -50,6 +49,7 @@ import {
 	standingOf,
 	undoOf,
 	useChiefBoard,
+	useHeaderBoard,
 	useLastDone,
 	useModelName,
 } from "./page-state.ts";
@@ -999,10 +999,10 @@ export function BoardCommands({ session, open }: SideCommandsProps<undefined>) {
 /** The session header's button, once Chief was used in the project. */
 export function BoardButton({ session }: SessionPartProps) {
 	const { t } = useMessages(messages);
-	const board = useChiefBoard(session);
+	const board = useHeaderBoard(session);
 	const side = useSessionSide();
-	if (!board || (board.project === undefined && !isOn(board.board, session))) return null;
-	const queued = groupsOf(board.board).queued.length;
+	if (board === undefined) return null;
+	const queued = groupsOf(board).queued.length;
 	return (
 		<HeaderButton
 			count={queued > 0 ? <span className={`${styles.fact} ${styles.headerWords}`}>{queued}</span> : null}
@@ -1013,4 +1013,11 @@ export function BoardButton({ session }: SessionPartProps) {
 			words={t("board")}
 		/>
 	);
+}
+
+export function BoardHint({ session }: { readonly session: SessionId }) {
+	const { t } = useMessages(messages);
+	const board = useHeaderBoard(session);
+	const queued = board === undefined ? 0 : groupsOf(board).queued.length;
+	return queued > 0 ? t("countQueued", queued) : null;
 }

@@ -26,7 +26,7 @@ import { CommandMenuHold } from "./command-menu.tsx";
 import "./composer.module.css";
 import { ComposerFooter, ComposerHold, ComposerTray } from "./composer-row.tsx";
 import { GdUiKind } from "./contract.ts";
-import { CardSections, SessionTreeHooks, StartWorkspaceHooks, ThinkingMode } from "./contract.web.ts";
+import { CardSections, SessionTreeHooks, StartWorkspaceHooks, ThinkingMode, ViewShortcuts } from "./contract.web.ts";
 import { PressWatch } from "./entrance.ts";
 import { ModelPickerView } from "./favorite-models/model-picker.tsx";
 import { favoriteModelsWeb } from "./favorite-models/web.tsx";
@@ -72,6 +72,7 @@ export default defineFacet((host, self) => {
 	pageHold(self, FoldersCommandHold);
 	self.contribute(Translations, messages.translations);
 	host.serve(CardSections, { compose: (table) => table.flatMap(({ value }) => value) });
+	host.serve(ViewShortcuts, { compose: (table) => table.flatMap(({ value }) => value) });
 	host.serve(StartWorkspaceHooks, { compose: (table) => table.flatMap(({ value }) => value) });
 	host.serve(ThinkingMode, { compose: (table) => table[0]?.value });
 	host.serve(SessionTreeHooks, { compose: (table) => table.flatMap(({ value }) => value) });

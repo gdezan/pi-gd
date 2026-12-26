@@ -87,9 +87,9 @@ same object until something in it changes.
     Share, Settings and Archive. With another view open, that view's name stands first: "Files · Buffer readings".
   - The card's button, naming the machine, and the next step as its icon. Push keeps its word: it runs at once. The
     card shows the lines changed, and opens and closes the diff.
-  - What other plugins add.
   - The number of open views, with a dot for something new. It opens the list of views: show one, close one or all, or add
-    one. **Keep** holds on to a file that the next one you open would replace. Back also returns to the chat.
+    one. Other plugins' header actions are here too. A shortcut to a view, such as Chief's Board, shows on its own
+    row in **Add** until you open it, then among the open views. **Keep** holds on to a file that the next one you open would replace. Back also returns to the chat.
   - A long machine name is cut short. Where the bar is narrow or its text large, an icon stands for it. The bar shared with Radius keeps its
     height, so text in it grows less.
 - **Your name** is at the drawer's foot.
@@ -247,7 +247,7 @@ one there. The command menu lists sessions, which
 `pi__things__workspace` finds too, and Pi Roam's own commands. `gdezan__git__commits__changes` reads the branch and the same Git counts:
 `repository.ahead` (↑), `repository.behind` (↓) and each uncommitted file's `added` and `removed` lines (+/−).
 The branch line's action is `gdezan__git__commits__commit`. Opening the card, unfolding a
-line and showing the Changes view change only what is on screen.
+line, the list of views, its count and new-view dot, and which view is open change only what is on screen.
 
 ## Limits
 

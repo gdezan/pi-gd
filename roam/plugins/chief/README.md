@@ -22,6 +22,9 @@ away when its last Chief is switched off, or when the server starts.
   is ready, at work and resolved. Folded, the Chief's row says how many there are of each. A Chief with open threads can't be
   archived there, and neither it nor its threads can be snoozed.
 - A thread's header has **Back to** its Chief.
+- With gd-ui on a phone, none of the three is in the bar. **Back to** is a row at the top of the sheet of views. The
+  sheet's **Overview** and **Board** rows say what the header's buttons count, as `2 for you` and `3 queued`, both before
+  a view is open and after.
 - The project's Chief thing has no row in the sidebar and no page of its own. Its settings have the child lead of one
   project, or of every project for the thing in Pi.
 
@@ -150,13 +153,12 @@ The rest of what the menu and the rows show has its tools elsewhere:
 | The documents to attach | `pi__things__workspace__things` |
 
 **Overview** and **Board** only choose the pane beside the chat, which is the person's own view, so they have no tool.
-`overview` reads what both show.
+`overview` reads what both show, and what their rows on a phone count. The phone's sheet has no action of its own.
 
 ## Limits
 
 - The sidebar's tree is gd-ui's (`SessionTreeHooks`). Without gd-ui, Chief's sessions and threads are ordinary rows.
   They are too while the Chief is pinned.
-- A phone's bar has no room for **Board** beside **Back to** a Chief. In a thread there, open the board from the overview.
 - Chief has helpers of its own for quiet checkpoint turns (`all-well.ts`, `quiet.ts`), much like those of
   `gdezan.subagent-threads`, so that it works without that plugin. A fix in one may belong in the other.
 - The start screen's choice is a person's: `setNext` has no tool. An agent switches the session it is in, with

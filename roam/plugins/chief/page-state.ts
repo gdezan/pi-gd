@@ -59,6 +59,12 @@ export function useChiefBoard(workspace: WorkspaceId) {
 export type ChiefBoard = NonNullable<ReturnType<typeof useChiefBoard>>;
 export type HeldBoard = ChiefBoard["held"];
 
+/** The board a session's header speaks of: none until Chief is used in the project or in the session. */
+export function useHeaderBoard(session: SessionId): ChiefBoardData | undefined {
+	const found = useChiefBoard(session);
+	return found && (found.project !== undefined || isOn(found.board, session)) ? found.board : undefined;
+}
+
 function useSeeded<const R extends Read<typeof ChiefKind.contract>>(read: R) {
 	const at = usePi();
 	const listed = useThings(PI_WORKSPACE, { kind: ChiefKind, from: "here" });

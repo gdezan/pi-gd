@@ -2,10 +2,10 @@
 
 .button.button {
 	position: relative;
-	inline-size: clamp(34px, calc(30 * var(--gd-u)), 56px);
-	block-size: max(40px, calc(30 * var(--gd-u)));
-	min-inline-size: 0;
-	min-block-size: 0;
+	inline-size: clamp(40px, calc(30 * var(--gd-u)), 56px);
+	block-size: max(42px, calc(30 * var(--gd-u)));
+	flex: none;
+	touch-action: manipulation;
 	color: var(--semantic-color-icon-secondary);
 }
 
@@ -40,6 +40,27 @@
 .sheet {
 	overflow-y: auto;
 	overscroll-behavior: contain;
+}
+
+.actions:not(:empty) {
+	display: grid;
+	gap: 4px;
+	margin-block-end: 8px;
+}
+
+.actions > :is(button, a) {
+	min-block-size: 44px;
+}
+
+.hint {
+	margin-inline-start: auto;
+	color: var(--gd-text-quiet);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+}
+
+.hint:empty {
+	display: none;
 }
 
 .view {

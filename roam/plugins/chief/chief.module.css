@@ -974,7 +974,7 @@
 }
 
 .badge {
-	color: var(--warm);
+	color: var(--gd-warm, var(--semantic-color-icon-warning));
 	font-variant-numeric: tabular-nums;
 }
 
@@ -2157,11 +2157,10 @@
 
 @media (width < 48rem) {
 	.roles small,
-	.headerWords {
+	.headerWords:not([data-gd-views-sheet] *) {
 		display: none;
 	}
 
-	/* A phone's bar has no room for it beside the way back; the overview opens the board too. */
 	.headerButton[data-chief-back] ~ [data-chief-board-button] {
 		display: none;
 	}
@@ -2249,4 +2248,29 @@
 	.undo {
 		animation: none;
 	}
+}
+
+/* In gd-ui's sheet of a phone's views, the way back is a row as the views' own. */
+[data-gd-views-sheet] .headerButton[data-chief-back] {
+	inline-size: 100%;
+	max-inline-size: none;
+	block-size: auto;
+	min-block-size: 44px;
+	gap: var(--semantic-dimension-space-gap-medium);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: 0;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+}
+
+[data-gd-views-sheet] .headerButton[data-chief-back] > svg {
+	flex: none;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+	color: var(--semantic-color-icon-secondary);
+}
+
+[data-gd-views-sheet] .headerButton[data-chief-back]:active {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
 }

@@ -1,5 +1,5 @@
 // A session's one bar on a phone: ☰ and the count of what needs you are others' items, and this one takes the room they
-// leave, with the session's name, its card, what other plugins add and its open views. It stands in the title bar,
+// leave, with the session's name, its card and its open views. It stands in the title bar,
 // also in the one Radius shares, so the session's own strip of tabs draws nothing.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { useWorkspace } from "@earendil-works/pi-roam/v1/web";
@@ -16,7 +16,6 @@ import { gdUiPlugin } from "./plugin.ts";
 import { useSessionAround, useSessionName } from "./session-name.tsx";
 import { SessionMenu } from "./session-title.tsx";
 import { CHAT } from "./view-tabs.tsx";
-import { ViewsButton } from "./views-sheet.tsx";
 
 export function PhoneHead({ tabs }: { readonly tabs: SessionTabs }) {
 	const probe = useRef<HTMLSpanElement>(null);
@@ -49,8 +48,11 @@ function SessionBar({ session, tabs }: { readonly session: SessionId; readonly t
 					withPlace
 				/>
 			</h1>
-			<SessionCard brief repository={repository} session={session} />
-			<ViewsButton line={[place, repository?.branch].filter(Boolean).join(" · ")} tabs={tabs} />
+			<SessionCard
+				phone={{ line: [place, repository?.branch].filter(Boolean).join(" · "), tabs }}
+				repository={repository}
+				session={session}
+			/>
 		</div>
 	);
 }

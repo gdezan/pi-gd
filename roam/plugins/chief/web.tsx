@@ -1,5 +1,5 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { command, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { command, plugin, thingPage } from "@earendil-works/pi-roam/v1/web";
 import {
 	composerPart,
 	entryRenderer,
@@ -7,14 +7,15 @@ import {
 	sidePart,
 	toolCard,
 } from "@earendil-works/pi-roam/v1/web/transcript";
+import type { ViewShortcuts as GdUiViewShortcuts } from "../gd-ui/contract.web.ts";
 import { OrchestrateModeHost } from "../orchestrate/contract.web.ts";
-import { AddToQueue, BoardButton, BoardCommands, BoardSide, OpenChiefBoard } from "./board.tsx";
+import { AddToQueue, BoardButton, BoardCommands, BoardHint, BoardSide, OpenChiefBoard } from "./board.tsx";
 import { ChiefButton, ChiefPanel, OpenChief } from "./composer.tsx";
 import { ALL_WELL, ChiefKind } from "./contract.ts";
 import { ChiefCheckpoint, ChiefDigest, ChiefDispatch, ChiefSwitched } from "./entry.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
-import { OpenChiefOverview, OverviewButton, OverviewCommands, OverviewSide } from "./overview.tsx";
+import { OpenChiefOverview, OverviewButton, OverviewCommands, OverviewHint, OverviewSide } from "./overview.tsx";
 import { BoardPane, OverviewPane } from "./page-state.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { ChiefSettings, SETTINGS_READ } from "./settings.tsx";
@@ -26,6 +27,9 @@ import {
 	ChiefSwitchedRenderer,
 	Well,
 } from "./transcript.tsx";
+
+/** gd-ui's, by its name, as `SessionTreeHooks` is. */
+const ViewShortcuts: typeof GdUiViewShortcuts = plugin("gdezan.gd-ui").registry("view-shortcuts", { version: 1 });
 
 export default defineFacet((_host, self) => {
 	self.contribute(OrchestrateModeHost, true);
@@ -58,6 +62,10 @@ export default defineFacet((_host, self) => {
 		}),
 	]);
 	self.contribute(SessionTreeHooks, [chiefTreeHook]);
+	self.contribute(ViewShortcuts, [
+		{ button: chiefPlugin.id("overview-button"), part: OverviewPane.part, hint: OverviewHint },
+		{ button: chiefPlugin.id("board-button"), part: BoardPane.part, hint: BoardHint },
+	]);
 	entryRenderer(self, ChiefSwitched, ChiefSwitchedRenderer);
 	entryRenderer(self, ChiefDispatch, ChiefDispatchRenderer);
 	entryRenderer(self, ChiefDigest, ChiefDigestRenderer);

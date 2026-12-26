@@ -17,6 +17,7 @@ import {
 	useRegistry,
 	WarningIcon,
 } from "@earendil-works/pi-roam/v1/web";
+import type { SessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import { LocationCommand, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
@@ -28,6 +29,7 @@ import { CloneSign } from "./folders/clone-body.tsx";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import { MachineSection } from "./run-on.tsx";
+import { ViewsButton } from "./views-sheet.tsx";
 
 type Entry = Omit<CardSection, "group"> & { readonly group: "where" | CardSection["group"] };
 
@@ -40,33 +42,38 @@ const MAIN = ["main"] as const;
 
 /**
  * The card's button, joined to the next step, and what other plugins add to a session's header, which Pi Roam's own
- * Coding screen has no place for. `brief`: in a phone's bar.
+ * Coding screen has no place for. On phones only Git stays beside the card.
  */
 export function SessionCard({
 	session,
 	repository,
-	brief,
+	phone,
 }: {
 	readonly session: SessionId;
 	readonly repository: Repository | undefined;
-	readonly brief?: boolean;
+	readonly phone?: { readonly line: string; readonly tabs: SessionTabs };
 }) {
 	const agent = useSessionAgent(session, MAIN);
 	const conversation = agent.kind === "ready" ? agent.held.data.main : null;
 	const parts = useRegistry(SessionParts);
+	const inline = [];
+	const actions = [];
+	for (const entry of parts ?? []) {
+		if (entry.slot !== "header" || conversation === null) continue;
+		const button = <entry.component conversation={conversation} key={entry.part} session={session} />;
+		if (!phone || entry.part === "gdezan.git.button") inline.push(button);
+		else actions.push({ part: entry.part, button });
+	}
 	return (
-		<span className={styles.joint} data-gd-brief={brief ? "" : undefined} data-gd-joint="">
-			{conversation === null ? null : (
-				<CardButton conversation={conversation} repository={repository} session={session} />
-			)}
-			{conversation === null
-				? null
-				: parts?.map((entry) =>
-						entry.slot === "header" ? (
-							<entry.component conversation={conversation} key={entry.part} session={session} />
-						) : null,
-					)}
-		</span>
+		<>
+			<span className={styles.joint} data-gd-brief={phone ? "" : undefined} data-gd-joint="">
+				{conversation === null ? null : (
+					<CardButton conversation={conversation} repository={repository} session={session} />
+				)}
+				{inline}
+			</span>
+			{phone ? <ViewsButton {...phone} actions={actions} session={session} /> : null}
+		</>
 	);
 }
 
@@ -179,7 +186,7 @@ function CardButton({
 			title={label}
 			type="button"
 		>
-			<span className={styles.sign} data-plain={off || attention || clone ? undefined : ""}>
+			<span className={styles.sign} data-plain={machine && !off && !attention && !clone ? "" : undefined}>
 				{clone ? <CloneSign clone={clone} /> : <Sign />}
 			</span>
 			{machine === undefined ? null : <span className={styles.who}>{machine.name}</span>}

@@ -88,6 +88,7 @@ export const messages = chiefPlugin.messages({
 		countNeedsYou: (count: number) => (count === 1 ? "1 needs you" : `${count} need you`),
 		countReady: (count: number) => `${count} ready`,
 		countAtWork: (count: number) => `${count} at work`,
+		countQueued: (count: number) => `${count} queued`,
 		countWorking: (count: number) => `${count} working`,
 		openThreads: (count: number) => counted(count, "open thread", "open threads"),
 		threadsStillOpen: (count: number) => `${counted(count, "thread", "threads")} still open`,

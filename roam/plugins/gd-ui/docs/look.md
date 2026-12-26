@@ -74,15 +74,16 @@ Examples to match: the command menu (`command-menu.module.css`), the Commit dial
 Below 48rem, Pi Roam's phone width:
 
 - **Surfaces:** the bar and the drawer are ground, and one sheet with 14 px top corners fills the rest.
-- **The bar:** one line, 44 px high, that holds everything over a session. The name takes the room the rest leaves, so a new
-  part must be an icon, and the bar has room for about one more.
+- **The bar:** one line, 44 px high, that holds everything over a session. The name takes the room before the machine, its next
+  Git step and the view count. The controls on the right have 40 to 42 px targets.
 - **Rows:** 40 px high, a session's two lines 57 px. Names are 15 px, facts 13 px.
 - **Controls:** 34 to 40 px, and never under 24 px. What a pointer reveals stays in sight, or goes in a row's ⋯.
 - **Fields:** text of 16 px or more, as a phone zooms in on less. On iOS gd-ui holds that at every chosen size.
-- **A header's button:** gd-ui puts `data-gd-brief` around the card's button and other plugins' buttons in the bar. A
-  button there shows its icon alone and keeps its words for screen readers, unless it acts at once: Commits' Push stays
-  named. A button that is the session's next step says so with `data-gd-next` and its words with `data-gd-next-words`,
-  and gd-ui joins it to the card's button. `data-gd-next-icon` marks an icon that shows only where the words don't.
+- **A header's button:** gd-ui puts `data-gd-brief` around the card and Git's `data-gd-next` button. Git's icon
+  stands for the `data-gd-next-words` that screen readers still read. Push stays named because it runs at once.
+  Other `SessionParts` header controls go at the top of Views. For a button that opens a view, contribute to
+  `ViewShortcuts` in `contract.web.ts` with its button and side part ids and a hint component. The view's row gets
+  the hint instead of a second button, both before and after it opens.
 
 ## affectUI as a reference
 

@@ -14,6 +14,8 @@
 - A Chief works side by side by default, and writes to you in a few plain sentences.
 - In gd-ui's sidebar, each Chief's threads stand under it, with their state, and the Chief's row says what its folded
   threads need. A thread's header leads back to its Chief.
+- With gd-ui on a phone, **Back to** its Chief, **Overview** and **Board** are in the sheet of views instead of the bar,
+  and their rows say how many threads wait for you and how many tickets are queued.
 - The project's Chief thing has no row in the sidebar any more.
 - A board for each project, in a pane beside the chat: queued, working, needs you and ready, and resolved, side by side, or as tabs in a
   narrow pane and on a phone. Drag tickets to order or start them, paste a list to queue many, and open any card in a drawer to act on it.

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- On phones, the machine and its next Git step sit beside the view count. Other header actions move into Views,
+  where a plugin can add a hint to the view its button opens.
 - The sidebar can nest sessions under the one that leads them, for a plugin that adds to `SessionTreeHooks`. The parent
   has its own icon and line and folds; the fold is kept, and the open session stays in sight. Children stand by what they
   need, with the resolved ones in one line.
@@ -25,7 +27,7 @@
 - Text size: Settings sets the size of the interface, the conversation and code, each for a computer and for a phone,
   with a preview. Agents read and set them with `config` and `configure`. The defaults are the look as it was.
 - gd-ui has a phone form: the session list, its ⋯ with Snooze and an Archive you can undo, a bar with the session's name
-  and its menu, Changes, other plugins' buttons, the open views and how many other sessions need you,
+  and its menu, the card, the open views and how many other sessions need you,
   one message box and the command menu. Settings says where a piece differs there.
 - On a phone, gd-ui and one more button fit beside Send. The offline notice with **Continue on** shows there, and also
   where the sidebar has no session list.

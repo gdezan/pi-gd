@@ -27,7 +27,7 @@ import {
 	type Viewport,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { assertButtonsReached } from "../../../test/pointer.ts";
+import { assertButtonsReached, tap } from "../../../test/pointer.ts";
 import { GAPS, OUTAGES, openShop, type Shop } from "../../../test/shop.ts";
 import { type ChiefBoardData, ChiefKind } from "../contract.ts";
 import { queuedIn } from "../queue.ts";
@@ -144,7 +144,7 @@ const model = async (name: string, script: readonly string[]): Promise<ModelChoi
 const at = (session: SessionId) => `/w/${shop.pi}/${shop.shop}/${session}?app=pi.coding.app`;
 
 /** The shop with a Chief at work: one thread asks, one is ready for review, three go on, and another Chief has its own. */
-async function withChief(viewport: Viewport): Promise<SessionId> {
+async function withChief(viewport: Viewport, name = "Ship the station dashboard"): Promise<SessionId> {
 	shop = await openShop(PLUGINS, viewport);
 	const busy = await model("Busy", [callAnswer("bash", { command: "sleep 100" }), "Late."]);
 	const asker = await model("Asker", [reports(QUESTION), "Asked.", "Going on."]);
@@ -169,7 +169,7 @@ async function withChief(viewport: Viewport): Promise<SessionId> {
 		await makeThing(await ctx.get(Things, {}), DocumentKind, args, ctx);
 	}, context);
 	const tasks = [brief(ASKS, asker), brief(DOES, doer, true), ...WORKS.map((title) => brief(title, busy))];
-	const chief = await shop.start(shop.shop, "Ship the station dashboard", "here", [
+	const chief = await shop.start(shop.shop, name, "here", [
 		callAnswer("codemode", {
 			code: `
 				const board = tools.gdezan.chief.board;
@@ -880,8 +880,36 @@ it("nests each thread under its Chief in the sidebar, and leads back from it", {
 	assertNoErrors();
 });
 
+const SHEET = "[data-gd-views-sheet]";
+const addRow = (view: string) => `${SHEET} [data-coding-add-item="gdezan.chief.${view}"]`;
+const openRow = (view: string) => `${SHEET} [data-gd-view="side:gdezan.chief.${view}"]`;
+/** A phone's bar has none of Chief's controls: they are in the sheet of views. */
+async function openViews(): Promise<void> {
+	await shows("[data-title-bar] [data-gd-views]");
+	assert.equal(
+		await shop.page.browser.evaluate(
+			`document.querySelectorAll('[data-title-bar] :is([data-chief-back], [data-chief-overview-button], [data-chief-board-button])').length`,
+		),
+		0,
+	);
+	await tap(shop.page.browser, "[data-title-bar] [data-gd-views]");
+	await shows(SHEET);
+	await still();
+}
+/** Taps `row` of the sheet of views, which closes it. */
+async function tapRow(row: string): Promise<void> {
+	await tap(shop.page.browser, row);
+	await gone(SHEET);
+}
+async function shots(name: string): Promise<void> {
+	await shot(`${name}-dark`);
+	await shop.page.browser.colorScheme("light");
+	await shot(`${name}-light`);
+	await shop.page.browser.colorScheme("dark");
+}
+
 it("shows the board a column at a time on a phone", { skip: BROWSER_SKIP }, async () => {
-	const chief = await withChief(PHONE);
+	const chief = await withChief(PHONE, "Ship the station dashboard before the spring tides come in");
 	const { browser } = shop.page;
 	await asOwner(async (ctx) => {
 		const own = await board(ctx);
@@ -895,16 +923,43 @@ it("shows the board a column at a time on a phone", { skip: BROWSER_SKIP }, asyn
 		await own.setQueueOptions({ taskId: second!.id, dependsOn: first!.id }, ctx);
 	});
 	const { childSession } = taskNamed(await readBoard(), ASKS);
-	await shop.page.open(at(childSession!));
-	await reached("[data-title-bar]", "back", "overview-button");
-	await shows("[data-transcript-user]");
-	await shot("40-phone-thread-back-dark");
-	await click("[data-chief-back]");
-	await shows(inDigest("needs_you"));
-	await gone("[data-chief-back]");
-	await reached("[data-title-bar]", "overview-button", "board-button");
-	await shot("41-phone-chief-dark");
-	await openBoard();
+	const back = `${SHEET} [data-gd-view-actions] [data-chief-back]`;
+	for (const { width, height } of [{ width: 320, height: 568 }, PHONE]) {
+		await browser.size({ width, height, phone: true });
+		await shop.page.open(at(childSession!));
+		await shows("[data-transcript-user]");
+		await shows("[data-gd-phone-head] [data-gd-next]");
+		await shots(`39-phone-thread-${width}`);
+		await openViews();
+		await says(back, "Back to Ship the station dashboard");
+		await assertButtonsReached(browser, `${SHEET} [data-gd-view-actions]`, ["[data-chief-back]"]);
+		const row = await browser.box(back);
+		assert.ok(row.height >= 44 && row.width >= (await browser.box(`${SHEET} [data-gd-view]`)).width - 1);
+		await shots(`40-phone-thread-back-${width}`);
+		await tapRow(back);
+		await shows(inDigest("needs_you"));
+		assert.ok((await browser.evaluate<string>("location.pathname")).includes(chief));
+		await openViews();
+		await says(addRow("overview"), "2 for you");
+		await says(addRow("board"), "2 queued");
+		await assertButtonsReached(browser, `${SHEET} [data-coding-add-menu]`, [
+			'[data-coding-add-item="gdezan.chief.overview"]',
+			'[data-coding-add-item="gdezan.chief.board"]',
+		]);
+		await shots(`41-phone-views-add-${width}`);
+		await tapRow(addRow("board"));
+		await shows(BOARD);
+		await openViews();
+		await says(openRow("board"), "2 queued");
+		await says(addRow("overview"), "2 for you");
+		await assertButtonsReached(browser, `${SHEET} li:has(> [data-gd-view="side:gdezan.chief.board"])`, [
+			'[data-gd-view="side:gdezan.chief.board"]',
+			'[data-gd-view-close="side:gdezan.chief.board"]',
+		]);
+		await shots(`42-phone-views-open-${width}`);
+		// Close it for the next width, or return to it to work on tickets.
+		await tapRow(width === 320 ? `${SHEET} [data-gd-view-close="side:gdezan.chief.board"]` : openRow("board"));
+	}
 	await reached(await cardOf(CACHE), "card-open", "up", "down", "start");
 	await reached(await cardOf(LEGEND), "card-open", "up", "down");
 	await assertBoardFits();
@@ -1024,7 +1079,18 @@ it("fits a phone, in the chat, the menu and the overview", { skip: BROWSER_SKIP 
 	await shot("14-phone-menu-dark");
 	await shop.page.browser.escape();
 	await gone(PANEL);
-	await openOverview();
+	await openViews();
+	await says(addRow("overview"), "2 for you");
+	await tapRow(addRow("overview"));
+	await shows(inList("needs_you"));
+	await openViews();
+	await says(openRow("overview"), "2 for you");
+	await assertButtonsReached(shop.page.browser, `${SHEET} li:has(> [data-gd-view="side:gdezan.chief.overview"])`, [
+		'[data-gd-view="side:gdezan.chief.overview"]',
+		'[data-gd-view-close="side:gdezan.chief.overview"]',
+	]);
+	await shots("43-phone-views-overview");
+	await tapRow(openRow("overview"));
 	await shot("15-phone-overview-dark");
 	for (const [state, ...buttons] of [
 		["needs_you", "submit", "in-words", "open"],

@@ -49,6 +49,7 @@ import {
 	undoOf,
 	useChiefBoard,
 	useDraft,
+	useHeaderBoard,
 	useLastDone,
 	useModelName,
 	useUnfolded,
@@ -1273,11 +1274,10 @@ export function OverviewCommands({ session, open }: SideCommandsProps<undefined>
 /** The session header's button, once Chief was used in the project. */
 export function OverviewButton({ session }: SessionPartProps) {
 	const { t } = useMessages(messages);
-	const board = useChiefBoard(session);
+	const board = useHeaderBoard(session);
 	const side = useSessionSide();
-	if (!board) return null;
-	const waiting = waitingIn(groupsOf(board.board));
-	if (board.project === undefined && !isOn(board.board, session)) return null;
+	if (board === undefined) return null;
+	const waiting = waitingIn(groupsOf(board));
 	const label = waiting > 0 ? `${t("chiefOverview")}, ${t("waitingForYou", waiting)}` : t("chiefOverview");
 	return (
 		<HeaderButton
@@ -1289,4 +1289,11 @@ export function OverviewButton({ session }: SessionPartProps) {
 			words={t("overview")}
 		/>
 	);
+}
+
+export function OverviewHint({ session }: { readonly session: SessionId }) {
+	const { t } = useMessages(messages);
+	const board = useHeaderBoard(session);
+	const waiting = board === undefined ? 0 : waitingIn(groupsOf(board));
+	return waiting > 0 ? <span className={styles.badge}>{t("forYou", waiting)}</span> : null;
 }

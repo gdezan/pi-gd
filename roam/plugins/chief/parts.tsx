@@ -258,7 +258,7 @@ export function Fold({ open, children }: { readonly open: boolean; readonly chil
 	);
 }
 
-/** A button of the session's header; on a phone, its sign and `count` alone. */
+/** A button of the session's header. */
 export function HeaderButton({
 	label,
 	sign,
