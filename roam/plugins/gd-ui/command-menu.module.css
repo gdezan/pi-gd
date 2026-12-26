@@ -15,7 +15,7 @@
 	min-inline-size: 0;
 }
 
-.line > [data-command-row]:has(~ .end:not(:empty)) {
+:root[data-gd-ui~="menu"] .line > [data-command-row]:has(~ .end:not(:empty)) {
 	padding-inline-end: 76px;
 }
 
@@ -85,12 +85,14 @@
 	color: var(--gd-text-quiet);
 }
 
-/* Escape and a press beside the panel close it. Its button stays for the keyboard and for those who listen. */
-:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-close]:not(:focus-visible) {
-	position: absolute;
-	inset-inline-end: 12px;
-	opacity: 0;
-	pointer-events: none;
+/* On a computer Escape and a press beside the panel close it. Keep Close in the tab order. */
+@media (pointer: fine) {
+	:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-close]:not(:focus-visible) {
+		position: absolute;
+		inset-inline-end: 12px;
+		opacity: 0;
+		pointer-events: none;
+	}
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-chip] {
@@ -146,4 +148,39 @@
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-hint] {
 	color: var(--gd-text-quiet);
+}
+
+/* A phone on its side can have the wide panel instead of the drawer. */
+@media (pointer: coarse) {
+	:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) input {
+		font-size: max(16px, calc(15 * var(--gd-u)));
+	}
+
+	:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-close] {
+		inline-size: 36px;
+		block-size: 36px;
+	}
+
+	:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [role="option"] {
+		min-block-size: max(36px, calc(34 * var(--gd-u)));
+	}
+}
+
+@media (pointer: coarse) and (height < 32rem) {
+	:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) {
+		--gd-menu-top: max(6px, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+		inset-block-start: var(--gd-menu-top);
+		max-block-size: calc(
+			100dvh -
+			var(--gd-menu-top) -
+			max(6px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))
+		);
+	}
+
+	:root[data-gd-ui~="menu"]
+		[data-command-menu]:not([data-swipe-direction])
+		[data-command-group]
+		> :first-child:not([data-command-row]) {
+		padding-block: 4px 2px;
+	}
 }

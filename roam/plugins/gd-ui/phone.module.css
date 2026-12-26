@@ -82,15 +82,39 @@
 }
 
 @media (width < 48rem) {
+	/* A browser or installed app names no insets itself, or 0px, so env() holds. A host's positive one wins, even
+	 * when smaller: sign() then drops env(). */
+	:root:has([data-coding-app="phone"]) {
+		--gd-host-top: var(--safe-area-inset-top, 0px);
+		--gd-host-left: var(--safe-area-inset-left, 0px);
+		--gd-host-right: var(--safe-area-inset-right, 0px);
+		--gd-inset-top: calc(var(--gd-host-top) + (1 - sign(var(--gd-host-top))) * env(safe-area-inset-top, 0px));
+		--gd-inset-left: calc(var(--gd-host-left) + (1 - sign(var(--gd-host-left))) * env(safe-area-inset-left, 0px));
+		--gd-inset-right: calc(var(--gd-host-right) + (1 - sign(var(--gd-host-right))) * env(safe-area-inset-right, 0px));
+	}
+
 	/* One line for every screen of Coding, so that it doesn't move from one to the next. */
 	:root[data-gd-ui~="header"]:has([data-coding-app="phone"]) header[data-standalone-phone-bar] {
 		block-size: max(44px, calc(34 * var(--gd-u)));
 		min-block-size: 0;
+		margin-block-start: max(var(--titlebar-area-y, 0px), var(--gd-inset-top));
+		padding-right: max(
+			var(--bar-padding),
+			100% -
+			var(--titlebar-area-x, 0px) -
+			var(--titlebar-area-width, 100%),
+			var(--gd-inset-right)
+		);
+		padding-left: max(var(--bar-padding), var(--titlebar-area-x, 0px), var(--gd-inset-left));
 	}
 
-	:root[data-gd-ui~="header"] header[data-standalone-phone-bar] [data-coding-rail-open] {
+	:root[data-gd-ui~="header"]:has([data-coding-app="phone"])
+		header[data-standalone-phone-bar]
+		[data-coding-rail-open] {
 		inline-size: 44px;
 		block-size: 44px;
+		/* Centred over the bar's edge line, it would reach half a pixel into the inset above. */
+		margin-block-end: calc(-1 * var(--semantic-dimension-border-width-default));
 	}
 
 	/* The host sets the height of a bar it shares, so text in it grows no further than our own bar of that height. */
@@ -122,6 +146,17 @@
 		--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
 		--row-font: calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
 		padding-block-end: max(6px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	}
+
+	/* Under a shared bar Pi Roam places the drawer below the host's own controls. */
+	:root[data-gd-ui~="sidebar"]:has(header[data-standalone-phone-bar]) [data-coding-drawer-kept] {
+		padding-block-start: max(
+			var(--semantic-dimension-space-padding-medium),
+			var(--gd-inset-top),
+			var(--titlebar-area-y, 0px) +
+			var(--titlebar-area-height, 0px)
+		);
+		padding-left: var(--gd-inset-left);
 	}
 
 	:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept] [data-coding-item-of="place"] > div:first-child {
