@@ -20,17 +20,26 @@
 	pointer-events: none;
 }
 
+.pill,
+.list.list {
+	font: 400 calc(13 * var(--gd-u, 1px)) / calc(20 * var(--gd-u, 1px)) var(--semantic-font-family-ui);
+}
+
+.pill time,
+.list time {
+	font-size: calc(12 * var(--gd-u, 1px));
+}
+
 .pill {
 	overflow: hidden;
 	max-inline-size: min(520px, 100%);
-	block-size: 30px;
+	block-size: max(30px, calc(30 * var(--gd-u, 1px)));
 	padding: 0 12px;
 	border: 1px solid var(--rail);
-	border-radius: 15px;
+	border-radius: 999px;
 	background: var(--panel);
 	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
 	color: var(--text);
-	font: 400 13px / 20px var(--semantic-font-family-ui);
 	cursor: pointer;
 	pointer-events: auto;
 	animation: rise 220ms var(--out);
@@ -75,7 +84,7 @@
 
 /* The list's names line up, whatever each one's type. */
 .open > .type {
-	inline-size: 62px;
+	inline-size: calc(62 * var(--gd-u, 1px));
 }
 
 .call[data-state="asks"],
@@ -136,7 +145,6 @@
 	background: var(--panel);
 	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
 	color: var(--text);
-	font: 400 13px / 20px var(--semantic-font-family-ui);
 	clip-path: inset(-48px round 14px);
 	transition:
 		clip-path 240ms var(--out),
@@ -171,7 +179,7 @@
 	flex: none;
 	align-items: center;
 	gap: 9px;
-	block-size: 38px;
+	block-size: max(38px, calc(38 * var(--gd-u, 1px)));
 	padding-inline: 14px 10px;
 	border-block-end: 1px solid var(--gd-line, var(--semantic-color-border-secondary));
 }
@@ -179,7 +187,8 @@
 .title.title {
 	flex: 1;
 	margin: 0;
-	font: 500 13px / 20px var(--semantic-font-family-ui);
+	font: inherit;
+	font-weight: 500;
 }
 
 .head > svg {
@@ -210,7 +219,7 @@
 	align-items: center;
 	gap: 9px;
 	min-inline-size: 0;
-	min-block-size: 34px;
+	min-block-size: max(34px, calc(34 * var(--gd-u, 1px)));
 	padding-inline: 8px;
 	border-radius: inherit;
 }
@@ -229,7 +238,7 @@
 
 .act {
 	flex: none;
-	min-block-size: 28px;
+	min-block-size: max(28px, calc(28 * var(--gd-u, 1px)));
 	padding-inline: 9px;
 	border-radius: 7px;
 }
@@ -286,7 +295,7 @@
 
 	.open,
 	.act {
-		min-block-size: 44px;
+		min-block-size: max(44px, calc(44 * var(--gd-u, 1px)));
 	}
 }
 

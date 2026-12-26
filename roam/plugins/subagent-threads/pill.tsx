@@ -14,7 +14,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type OpenConversation, useOpenConversation } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Line } from "./contract.ts";
 import { Mark, Model, Now, Took, useLines } from "./line.tsx";
 import { messages } from "./messages.ts";
@@ -80,6 +80,7 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 	const ended = useEnded(all);
 	const popupElement = useRef<HTMLDivElement>(null);
 	const toTab = useRef(false);
+	const bar = useRef<HTMLDivElement>(null);
 	if (!popup.open && ended === undefined && all.every(({ state }) => state === "done")) return null;
 
 	const working = all.filter(({ state }) => state === "working");
@@ -93,7 +94,7 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 	};
 	const says = ended !== undefined ? `ended ${ended.row.conversation}` : (calls?.row.conversation ?? "working");
 	return (
-		<div className={styles.bar} data-subagents-bar="">
+		<div className={styles.bar} data-subagents-bar="" ref={bar}>
 			<Popover.Root popup={popup}>
 				<Popover.Trigger
 					onClick={(event) => {
@@ -135,7 +136,13 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 						<Popover.Popup
 							className={styles.list}
 							data-subagents-list=""
-							finalFocus={() => !toTab.current}
+							finalFocus={() => {
+								if (toTab.current) return false;
+								if (bar.current) return true;
+								return document.querySelector<HTMLElement>(
+									`[data-coding-session="${session}"] [data-main-foot] [data-composer] [data-message]`,
+								);
+							}}
 							initialFocus={popupElement}
 							ref={popupElement}
 						>
@@ -280,6 +287,15 @@ type ListProps = {
 function List({ session, all, archive, onOpen, onClose }: ListProps) {
 	const { t } = useMessages(messages);
 	const action = useAction();
+	const head = useRef<HTMLButtonElement>(null);
+	const keepRowFocus = useCallback(
+		(row: HTMLLIElement) => () => {
+			if (!row.contains(document.activeElement)) return;
+			const next = row.nextElementSibling?.querySelector("button");
+			queueMicrotask(() => (next?.isConnected ? next : head.current)?.focus());
+		},
+		[],
+	);
 	const atWork = all.filter(({ state }) => state === "asks" || state === "working");
 	const typed = all.some(({ row }) => typedName(row.name).type !== undefined);
 	const over = all.filter(({ state }) => state === "failed" || state === "done");
@@ -302,7 +318,7 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 	const canStop = atWork.some((each) => stop(each) !== undefined);
 	return (
 		<>
-			<Popover.Close className={styles.head} data-subagents-close="">
+			<Popover.Close className={styles.head} data-subagents-close="" ref={head}>
 				<Dots all={all} />
 				<Popover.Title className={styles.title}>
 					{(["asks", "failed", "working"] as const)
@@ -327,6 +343,7 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 							data-subagents-row={row.name}
 							data-subagents-state={state}
 							key={row.conversation}
+							ref={keepRowFocus}
 						>
 							<button
 								aria-label={t("open", whole)}
@@ -383,11 +400,12 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 					className={styles.act}
 					data-subagents-clear-all=""
 					disabled={archive === undefined || over.length === 0 || action.pending}
-					onClick={() =>
+					onClick={() => {
+						head.current?.focus();
 						void action.run(async (ctx) => {
 							for (const { row } of over) await archive!(row.conversation, ctx);
-						})
-					}
+						});
+					}}
 					type="button"
 				>
 					{t("clearAll")}

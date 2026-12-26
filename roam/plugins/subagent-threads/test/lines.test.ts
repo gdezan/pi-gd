@@ -153,10 +153,18 @@ it("follows each subagent on one line, from its start to its answer", { skip: BR
 	assert.equal(await reports(), 0, "a report shows on its line alone");
 	const first = "[data-row-key]:has([data-subagent-more]) [data-subagent-line]";
 	await assertButtonsReached(browser, first, ["[data-subagent-more]"]);
+	await browser.evaluate(`{
+		const line = document.querySelector('${first}');
+		new MutationObserver((changes, observer) => {
+			window.loadingReport = line.querySelector('output')?.innerText;
+			observer.disconnect();
+		}).observe(line, { childList: true, subtree: true });
+	}`);
 	await browser.click(`[data-subagent-more="csv-writer"]`);
 	await browser.wait(
 		`document.querySelector('[data-subagent-end] [data-subagent-line]').innerText.includes("Tags have a column each")`,
 	);
+	assert.equal(await browser.evaluate("window.loadingReport"), "Loading report…");
 	await browser.settled("[data-subagent-end] [data-subagent-line]");
 	await shot("2-asks");
 

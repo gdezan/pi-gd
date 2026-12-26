@@ -102,10 +102,13 @@ it("says how many work, what one came to, and leaves", { skip: BROWSER_SKIP }, a
 	await still(LIST);
 	await browser.click(`${row("export-button")} [data-subagents-act="stop"]`);
 	await count(`${LIST} [data-subagents-state="done"]`, 2);
-	await browser.click(`${row("export-button")} [data-subagents-act="clear"]`);
+	await assertButtonsReached(browser, row("csv-writer"), ['[data-subagents-act="clear"]']);
+	await browser.click(`${row("csv-writer")} [data-subagents-act="clear"]`);
 	await count(`${LIST} [data-subagents-row]`, 2);
+	assert.ok(await browser.evaluate(`document.activeElement.matches('${row("export-button")} button:first-child')`));
 	await browser.click(`${LIST} [data-subagents-clear-all]`);
 	await count(`${LIST} [data-subagents-row]`, 1);
+	assert.ok(await browser.evaluate(`document.activeElement.matches('[data-subagents-close]')`));
 	await browser.click(`${LIST} [data-subagents-stop-all]`);
 	await says("Mobile diagnosis Stopped");
 	await gone();
@@ -149,8 +152,15 @@ it("opens a lone question at once, and keeps a failure until it is cleared", { s
 	await browser.click(PILL);
 	await still(LIST);
 	await shot("7-failed");
+	await browser.evaluate(`document.documentElement.style.fontSize = "125%"`);
+	for (const selector of [PILL, "[data-subagents-close] h2", `${row("export-button")} button`]) {
+		const font = await browser.evaluate(`getComputedStyle(document.querySelector('${selector}')).fontSize`);
+		assert.equal(font, "16.25px", selector);
+	}
+	await browser.evaluate(`document.documentElement.style.fontSize = ""`);
 	await browser.click(`${row("export-button")} [data-subagents-act="clear"]`);
 	await browser.wait(`document.querySelectorAll('${LIST} [data-subagents-row]').length === 0`);
 	await gone();
+	assert.ok(await browser.evaluate(`document.activeElement.matches('[data-composer-field] [data-message]')`));
 	assert.deepEqual(errors(), []);
 });

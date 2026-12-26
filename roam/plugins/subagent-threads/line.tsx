@@ -1,12 +1,13 @@
 // A subagent's line in the transcript: its name, what it does or came to, and its time, rewritten in place.
 import { Markdown } from "@earendil-works/elanor-markdown/react";
-import { Tooltip } from "@earendil-works/elanor-react";
+import { EmptyState, Tooltip } from "@earendil-works/elanor-react";
 import { BACKGROUND_CONTEXT, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
 	CheckIcon,
 	CloseIcon,
 	ExpandMoreIcon,
+	NotAvailable,
 	useHeld,
 	useMessages,
 	useMessageText,
@@ -323,8 +324,19 @@ function Report({ session, line: { conversation, at }, entry }: ReportProps) {
 			here = false;
 		};
 	}, [read, report, conversation, at, entry]);
-	if (failed) return t("reportFailed");
-	if (report === undefined) return null;
+	if (hold.kind === "unavailable" || (hold.kind === "ready" && read === undefined)) return <NotAvailable />;
+	if (hold.kind === "failed" || failed) return t("reportFailed");
+	if (hold.kind === "loading" || report === undefined) return <output>{t("reportLoading")}</output>;
+	if (report.trim() === "")
+		return (
+			<EmptyState.Root>
+				<EmptyState.Body>
+					<EmptyState.Copy>
+						<EmptyState.Description>{t("nothing")}</EmptyState.Description>
+					</EmptyState.Copy>
+				</EmptyState.Body>
+			</EmptyState.Root>
+		);
 	const review = reviewIn(report);
 	if (review !== undefined && review.findings.length > 0)
 		return (
@@ -332,7 +344,7 @@ function Report({ session, line: { conversation, at }, entry }: ReportProps) {
 				<Findings of={review} />
 			</FileLinks>
 		);
-	return report === "" ? t("nothing") : <Markdown text={report} />;
+	return <Markdown text={report} />;
 }
 
 export function Took({ startedAt, endedAt, checkAt }: Pick<Line, "startedAt" | "endedAt" | "checkAt">) {

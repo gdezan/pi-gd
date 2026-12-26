@@ -32,6 +32,7 @@ export const messages = threadsPlugin.messages({
 		showMore: (count: number) => `Show ${count} more`,
 		showLess: "Show less",
 		nothing: "It left no message.",
+		reportLoading: "Loading report…",
 		reportFailed: "The report could not be read. Open the subagent to see it.",
 		asksCount: (count: number) => (count === 1 ? "1 needs you" : `${count} need you`),
 		workingCount: (count: number) => `${count} working`,
