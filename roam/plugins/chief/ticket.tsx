@@ -524,11 +524,17 @@ type NewTicket = {
 	readonly priority: TaskPriority;
 	readonly dependsOn?: string;
 	readonly useWorktree: boolean;
-	/** Left out: as the worktree is, as for a launch. */
-	readonly orchestrate?: boolean;
+	readonly orchestrate: boolean;
 	readonly holdQueue: boolean;
 };
-const NEW: NewTicket = { title: "", goal: "", priority: "normal", useWorktree: true, holdQueue: false };
+const NEW: NewTicket = {
+	title: "",
+	goal: "",
+	priority: "normal",
+	useWorktree: true,
+	orchestrate: false,
+	holdQueue: false,
+};
 
 const lineTitles = (text: string) =>
 	text
@@ -556,7 +562,7 @@ export function AddTickets({
 	const title = useRef<HTMLInputElement>(null);
 	useEffect(() => title.current?.focus({ preventScroll: true }), []);
 	const { use } = held.can;
-	const { dependsOn, orchestrate = ticket.useWorktree } = ticket;
+	const { dependsOn, orchestrate } = ticket;
 	const change = (fields: Partial<NewTicket>) => setTicket((now) => ({ ...now, ...fields }));
 	const add = async (titles: readonly string[], goal: string) => {
 		if (titles.length === 0 || use === undefined) return;

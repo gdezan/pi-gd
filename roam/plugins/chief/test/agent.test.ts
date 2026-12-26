@@ -294,7 +294,7 @@ it("queues tasks by priority, reorders, changes and deletes them, and starts one
 	await w.person((board, ctx) => board.launch({ ownerChief: w.h.session, tasks: atWork }, ctx));
 	const queued = await w.script<Record<string, { tasks: Queued[] } & { taskIds: string[] }>>(`
 		const add = async (...tasks) => (await board.queue({ tasks: tasks.map((task) => ({ goal: "Do it.", useWorktree: false, model: ${js(model)}, ...task })) })).tasks;
-		const [low] = await add({ title: "Low", priority: "low" });
+		const [low] = await add({ title: "Low", priority: "low", orchestrate: true });
 		const [one, high, two] = await add({ title: "One" }, { title: "High", priority: "high" }, { title: "Two", dependsOn: low.id });
 		const byPriority = await board.overview({ workStates: ["queued"] });
 		const unknown = await failed(add({ title: "Lost", dependsOn: "none" }));
@@ -304,13 +304,14 @@ it("queues tasks by priority, reorders, changes and deletes them, and starts one
 		];
 		const model = await failed(board.set_queue_options({ taskId: low.id, model: { provider: "none", model: "none", thinking: "off" } }));
 		const reordered = await board.reorder_queue({ taskIds: [two.id, low.id] });
-		const changed = await board.set_queue_options({ taskId: low.id, title: "Lower", done: "It is done.", holdQueue: true, priority: "high" });
+		const changed = await board.set_queue_options({ taskId: low.id, title: "Lower", done: "It is done.", holdQueue: true, priority: "high", orchestrate: false });
 		const moved = await board.overview({ workStates: ["queued"] });
 		const blocked = await failed(board.start_queued({ taskId: two.id }));
 		return { byPriority, unknown, cycle, model, reordered, changed, moved, blocked, ids: { low, one, high, two } };`);
 	const ids = queued.ids as unknown as Record<"low" | "one" | "high" | "two", Queued>;
 	const order = (tasks: readonly Queued[]) => tasks.map(({ title, queueOrder }) => [title, queueOrder]);
 	assert.partialDeepStrictEqual(queued.byPriority, { counts: { queued: 4, working: 3 }, autoPull: true });
+	assert.partialDeepStrictEqual(queued.byPriority!.tasks.at(-1), { id: ids.low.id, orchestrate: true });
 	assert.deepEqual(order(queued.byPriority!.tasks), [
 		["High", 0],
 		["One", 1],
@@ -351,7 +352,9 @@ it("queues tasks by priority, reorders, changes and deletes them, and starts one
 			left: await board.delete_queued({ taskId: ${js(ids.high.id)} }),
 			off: await board.set_auto_pull({ on: false }),
 		};`);
-	const inputs = (await w.heard((await w.board()).tasks[ids.low.id]!.childSession!)).inputs;
+	const child = started.started!.childSession!;
+	assert.equal((await orchestrationOf(child))?.on, false, "a manual start honors the edited choice");
+	const { inputs } = await w.heard(child);
 	const freed = await w.script<Record<string, ChiefTask>>(`
 		return {
 			resolved: await board.resolve({ taskId: ${js(ids.low.id)}, reason: "Done by hand." }),
@@ -930,7 +933,7 @@ it("gives a thread a worktree and a branch of its own, or the project's folder w
 	assert.deepEqual([made!.workState, made!.branch], ["working", "csv-export"]);
 	assert.notEqual(made!.worktreePath, w.folder);
 	assert.ok(existsSync(made!.worktreePath!));
-	assert.equal((await w.board()).tasks[made!.id]!.orchestrate, true, "a thread with a worktree orchestrates");
+	assert.equal((await orchestrationOf(made!.childSession!))?.on, false, "a worktree alone starts one agent");
 	assert.deepEqual([broken!.workState, broken!.childSession, broken!.worktreePath], ["failed", null, null]);
 	assert.match((await w.board()).tasks[broken!.id]!.latestReport!.outcome, /the branch can't be named not a branch/);
 
@@ -944,8 +947,8 @@ it("gives a thread a worktree and a branch of its own, or the project's folder w
 	await writeFile(join(made!.worktreePath!, "notes.csv"), "one");
 	git("-C", made!.worktreePath!, "add", "notes.csv");
 	git("-C", made!.worktreePath!, "commit", "-qm", "Export notes");
-	const waiting = (title: string) => `board.queue({ tasks: [{ title: "${title}", goal: "Do it.",
-		dependsOn: ${js(made!.id)}, model: ${js(model)} }] })`;
+	const waiting = (title: string, orchestrate?: boolean) =>
+		`board.queue({ tasks: [${js({ title, goal: "Do it.", dependsOn: made!.id, model, orchestrate })}] })`;
 	const next = await w.script<{ tasks: ChiefTask[] }>(`
 		const queued = await ${waiting("Import notes")};
 		await board.resolve({ taskId: ${js(made!.id)}, reason: "Good." });
@@ -953,12 +956,14 @@ it("gives a thread a worktree and a branch of its own, or the project's folder w
 	assert.equal(next.tasks[0]!.workState, "queued");
 	const onIt = await w.task(next.tasks[0]!.id, ({ workState }) => workState === "working");
 	assert.ok(existsSync(join(onIt.worktreePath!, "notes.csv")));
+	assert.equal((await orchestrationOf(onIt.childSession!))?.on, false, "auto-pull also defaults to one agent");
 	git("-C", w.folder, "worktree", "remove", "--force", made!.worktreePath!);
 	git("-C", w.folder, "branch", "-D", "csv-export");
 	git("-C", w.folder, "push", "-q", "origin", ":csv-export");
-	const last = await w.script<{ tasks: ChiefTask[] }>(`return ${waiting("List notes")};`);
+	const last = await w.script<{ tasks: ChiefTask[] }>(`return ${waiting("List notes", true)};`);
 	const onDefault = await w.task(last.tasks[0]!.id, ({ workState }) => workState !== "launching");
 	assert.equal(onDefault.workState, "working");
+	assert.equal((await orchestrationOf(onDefault.childSession!))?.on, true, "auto-pull honors the ticket's choice");
 	assert.ok(!existsSync(join(onDefault.worktreePath!, "notes.csv")));
 
 	await rename(join(w.folder, ".git"), join(w.folder, "was-git"));
