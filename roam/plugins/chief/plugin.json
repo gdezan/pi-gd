@@ -4,6 +4,6 @@
 	"version": "0.1.0",
 	"title": "Chief",
 	"description": "A Chief mode for a session: its agent gives whole tasks to threads of their own, watches them, and brings you what only you can decide. The project keeps the tasks, decisions and memory its Chiefs share.",
-	"icon": "lan",
+	"icon": "view_agenda",
 	"requires": ["pi.sessions", "pi.coding", "gdezan.orchestrate"]
 }

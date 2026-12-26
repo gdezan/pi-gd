@@ -15,7 +15,7 @@ import styles from "./chief.module.css";
 import type { ChiefBoardData, ChiefTask } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
-import { groupOf, groupsOf, isOn, useChiefBoard } from "./page-state.ts";
+import { groupOf, groupsOf, isOn, useReadyBoard } from "./page-state.ts";
 import { HeaderButton, Sign, type SignName, STATE_WORDS, signOf, useOpenThread, useTaskLine } from "./parts.tsx";
 import { chiefPlugin } from "./plugin.ts";
 
@@ -110,7 +110,7 @@ const drawnOf = ({ parents, children }: Told): PlaceSessionTree => ({
 function usePlaceTree(place: WorkspaceId): PlaceSessionTree | undefined {
 	const { t } = useMessages(messages);
 	const line = useTaskLine();
-	const found = useChiefBoard(place);
+	const found = useReadyBoard(place);
 	const board = found?.project === place ? found.board : undefined;
 	// The board also changes for what the sidebar doesn't show, which must not draw its rows again.
 	const told = useMemo(
@@ -125,7 +125,7 @@ export const chiefTreeHook: SessionTreeHook = { id: chiefPlugin.id("threads"), u
 /** In the header of a Chief's thread: the way back to that Chief. */
 export function ChildBreadcrumb({ session }: SessionPartProps) {
 	const { t } = useMessages(messages);
-	const board = useChiefBoard(session);
+	const board = useReadyBoard(session);
 	const open = useOpenThread();
 	const task = Object.values(board?.board.tasks ?? {}).find(({ childSession }) => childSession === session);
 	if (task === undefined) return null;

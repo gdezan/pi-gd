@@ -1,5 +1,6 @@
 // The overview beside a chat: every thread of the project as a worklist, whichever Chief started it, and below it what
 // the project's Chiefs know. The parts a thread is answered and reviewed with are the transcript's too.
+import { Field, Fieldset, TextArea } from "@earendil-works/elanor-react";
 import {
 	formatTime,
 	idOf,
@@ -62,7 +63,10 @@ import {
 	Fold,
 	HeaderButton,
 	Main,
+	NoBoard,
+	NoTasks,
 	OpenThread,
+	passesFocus,
 	Sign,
 	StateSign,
 	TaskTime,
@@ -130,7 +134,7 @@ function Decision({ task, held, onDone, place }: TaskProps) {
 	};
 	return (
 		<>
-			<div>
+			<div className={styles.question} data-selectable="">
 				<p className={styles.strong}>{report?.question ?? report?.outcome}</p>
 				{report?.questionDetail === undefined ? null : <p className={styles.quiet}>{report.questionDetail}</p>}
 			</div>
@@ -256,44 +260,46 @@ function Review({ task, held, onDone, place }: TaskProps) {
 	const lines = added > 0 || removed > 0;
 	return (
 		<>
-			{report?.outcome === undefined ? null : <p>{report.outcome}</p>}
-			{report?.commits || report?.testsPassed || lines ? (
-				<div className={styles.proof} data-chief-proof="">
-					{report?.commits || lines ? (
-						<span>
-							<Sign name="commit" />
-							{t("commits", report?.commits ?? 0)}
-							{lines ? (
-								<span className={styles.lines}>
-									<span data-added="">+{added}</span> <span data-removed="">−{removed}</span>
-								</span>
-							) : null}
-						</span>
-					) : null}
-					{report?.testsPassed ? (
-						<span>
-							<Sign name="test" />
-							{t("testsPassed", report.testsPassed)}
-						</span>
-					) : null}
-				</div>
-			) : null}
-			{report?.evidence === undefined ? null : <p className={styles.quiet}>{report.evidence}</p>}
-			{report?.notVerified === undefined ? null : (
-				<p className={styles.warning} data-chief-not-verified="">
-					<strong>{t("notVerified")}</strong> {report.notVerified}
-				</p>
-			)}
-			{report?.followUps === undefined || report.followUps.length === 0 ? null : (
-				<div className={styles.quiet}>
-					<strong>{t("followUps")}</strong>
-					<ul>
-						{report.followUps.map((each) => (
-							<li key={each}>{each}</li>
-						))}
-					</ul>
-				</div>
-			)}
+			<div className={styles.report} data-selectable="">
+				{report?.outcome === undefined ? null : <p>{report.outcome}</p>}
+				{report?.commits || report?.testsPassed || lines ? (
+					<div className={styles.proof} data-chief-proof="">
+						{report?.commits || lines ? (
+							<span>
+								<Sign name="commit" />
+								{t("commits", report?.commits ?? 0)}
+								{lines ? (
+									<span className={styles.lines}>
+										<span data-added="">+{added}</span> <span data-removed="">−{removed}</span>
+									</span>
+								) : null}
+							</span>
+						) : null}
+						{report?.testsPassed ? (
+							<span>
+								<Sign name="test" />
+								{t("testsPassed", report.testsPassed)}
+							</span>
+						) : null}
+					</div>
+				) : null}
+				{report?.evidence === undefined ? null : <p className={styles.quiet}>{report.evidence}</p>}
+				{report?.notVerified === undefined ? null : (
+					<p className={styles.warning} data-chief-not-verified="">
+						<strong>{t("notVerified")}</strong> {report.notVerified}
+					</p>
+				)}
+				{report?.followUps === undefined || report.followUps.length === 0 ? null : (
+					<div className={styles.quiet}>
+						<strong>{t("followUps")}</strong>
+						<ul>
+							{report.followUps.map((each) => (
+								<li key={each}>{each}</li>
+							))}
+						</ul>
+					</div>
+				)}
+			</div>
 			{returning && use !== undefined ? (
 				<Words
 					focus
@@ -601,6 +607,8 @@ function TaskRow({ task, held, workspace, session, unfolded, unfold }: Place & {
 	);
 }
 
+const passTicketFocus = passesFocus('[data-chief-state="queued"]');
+
 /** A ticket, which starts from its row or unfolds to what it can be changed to. */
 function QueuedRow({ task, held, session, unfolded, unfold, saveTicket }: Place & { readonly task: ChiefTask }) {
 	const { t } = useMessages(messages);
@@ -618,6 +626,7 @@ function QueuedRow({ task, held, session, unfolded, unfold, saveTicket }: Place 
 			data-chief-state="queued"
 			data-chief-task={task.id}
 			data-open={open ? "" : undefined}
+			ref={passTicketFocus}
 		>
 			<div className={styles.rowWithAct}>
 				<button
@@ -639,7 +648,7 @@ function QueuedRow({ task, held, session, unfolded, unfold, saveTicket }: Place 
 			</div>
 			<Fold open={open}>
 				<div className={styles.body}>
-					<TicketEditor held={held} onDone={() => unfold("")} saveRef={open ? saveTicket : null} task={task} />
+					<TicketEditor held={held} saveRef={open ? saveTicket : null} task={task} />
 				</div>
 			</Fold>
 		</section>
@@ -659,7 +668,7 @@ function Queue({
 	if (tasks.length === 0 && owner === undefined) return null;
 	return (
 		<div data-chief-section="queued">
-			<h3 className={styles.section}>
+			<h3 className={styles.section} data-chief-head="" tabIndex={-1}>
 				{t("queued")} <span>{tasks.length}</span>
 			</h3>
 			{tasks.map((task) => (
@@ -683,7 +692,7 @@ function Queue({
 	);
 }
 
-type Field = { readonly name: string; readonly label: string; readonly needed?: boolean; readonly value?: string };
+type Asked = { readonly name: string; readonly label: string; readonly needed?: boolean; readonly value?: string };
 
 /** A few words written in place; it closes once they are saved. */
 function Form({
@@ -691,9 +700,11 @@ function Form({
 	save,
 	onClose,
 	name,
+	title,
 }: {
 	readonly name: string;
-	readonly fields: readonly Field[];
+	readonly title: string;
+	readonly fields: readonly Asked[];
 	readonly save: (values: Readonly<Record<string, string>>) => Promise<string | undefined>;
 	readonly onClose: () => void;
 }) {
@@ -715,19 +726,20 @@ function Form({
 		else setError(failed);
 	};
 	return (
-		<div className={styles.form} data-chief-form={name}>
+		<Fieldset.Root className={styles.form} data-chief-form={name}>
+			<Fieldset.Legend className={styles.legend}>{title}</Fieldset.Legend>
 			{fields.map((field, at) => (
-				<textarea
-					aria-label={field.label}
-					className={styles.area}
-					data-chief-field={field.name}
-					key={field.name}
-					onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
-					placeholder={field.label}
-					ref={at === 0 ? first : undefined}
-					rows={1}
-					value={values[field.name]}
-				/>
+				<Field.Root className={styles.field} key={field.name}>
+					<Field.Label className={styles.label}>{field.label}</Field.Label>
+					<TextArea
+						className={styles.area}
+						data-chief-field={field.name}
+						onValueChange={(value) => setValues({ ...values, [field.name]: value })}
+						ref={at === 0 ? first : undefined}
+						rows={1}
+						value={values[field.name]}
+					/>
+				</Field.Root>
 			))}
 			<ErrorLine text={error} />
 			<div className={styles.acts}>
@@ -738,7 +750,7 @@ function Form({
 					{t("cancel")}
 				</Act>
 			</div>
-		</div>
+		</Fieldset.Root>
 	);
 }
 
@@ -768,7 +780,14 @@ function Shelf({
 }) {
 	return (
 		<section className={styles.row} data-chief-shelf={name} data-open={open ? "" : undefined}>
-			<button aria-expanded={open} className={styles.rowMain} data-chief-unfold="" onClick={onToggle} type="button">
+			<button
+				aria-expanded={open}
+				className={styles.rowMain}
+				data-chief-head=""
+				data-chief-unfold=""
+				onClick={onToggle}
+				type="button"
+			>
 				<Sign name={name} />
 				<span className={styles.names}>
 					<strong>{title}</strong>
@@ -809,6 +828,8 @@ function Source({
 	);
 }
 
+const passMemoryFocus = passesFocus("[data-chief-memory]");
+
 function MemoryRow({ memory, held }: { readonly memory: ProjectMemory; readonly held: HeldBoard }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
@@ -816,7 +837,12 @@ function MemoryRow({ memory, held }: { readonly memory: ProjectMemory; readonly 
 	const call = { memoryId: memory.id };
 	const proposed = memory.status === "proposed";
 	return (
-		<div className={styles.entry} data-chief-memory={memory.id} data-proposed={proposed ? "" : undefined}>
+		<div
+			className={styles.entry}
+			data-chief-memory={memory.id}
+			data-proposed={proposed ? "" : undefined}
+			ref={passMemoryFocus}
+		>
 			<p>
 				{proposed ? <i className={styles.dot} data-state="needs" /> : null}
 				<strong>{memory.topic}</strong>
@@ -848,13 +874,20 @@ function MemoryRow({ memory, held }: { readonly memory: ProjectMemory; readonly 
 						</Act>
 					</>
 				) : (
-					<Act
-						data-chief-delete=""
-						disabled={action.pending}
-						onClick={() => void action.run((ctx) => edit.deleteMemory(call, ctx))}
-					>
-						{t("delete")}
-					</Act>
+					<ConfirmPopover
+						act={t("deleteMemory")}
+						data={{ "data-chief-delete-memory-confirm": "" }}
+						onConfirm={async (ctx) => {
+							await edit.deleteMemory(call, ctx);
+						}}
+						text={memory.topic}
+						title={t("deleteMemory")}
+						trigger={
+							<button className={styles.act} data-chief-delete="" data-look="plain" type="button">
+								{t("delete")}
+							</button>
+						}
+					/>
 				)}
 			</div>
 			<ErrorLine text={action.error} />
@@ -887,6 +920,7 @@ export function Memories({ held }: { readonly held: HeldBoard }) {
 					name="memory"
 					onClose={() => setAdding(false)}
 					save={({ topic = "", text = "" }) => save((ctx) => use.saveMemory({ topic, text }, ctx))}
+					title={t("addMemory")}
 				/>
 			) : (
 				<div className={styles.acts}>
@@ -923,6 +957,7 @@ function DecisionRow({ decision, held }: { readonly decision: ProjectDecision; r
 							edit.supersedeDecision({ decisionId: decision.id, choice, ...(reason ? { reason } : {}) }, ctx),
 						)
 					}
+					title={t("supersede")}
 				/>
 			) : (
 				<div className={styles.acts}>
@@ -970,6 +1005,7 @@ export function Decisions({ held }: { readonly held: HeldBoard }) {
 					save={({ question = "", choice = "", reason = "" }) =>
 						save((ctx) => use.recordDecision({ question, choice, ...(reason ? { reason } : {}) }, ctx))
 					}
+					title={t("recordDecision")}
 				/>
 			) : null}
 			<div className={styles.acts}>
@@ -1182,8 +1218,6 @@ function Overview({ held, session, project }: Pick<ChiefBoard, "held" | "project
 	return (
 		<div className={styles.pane} data-chief-overview="">
 			<header className={styles.head}>
-				<ChiefIcon />
-				<h2>{t("chiefOverview")}</h2>
 				<span className={styles.time} data-chief-waiting={waiting} data-warm={waiting > 0 ? "" : undefined}>
 					{waiting > 0 ? t("forYou", waiting) : t("nothingForYou")}
 				</span>
@@ -1199,12 +1233,7 @@ function Overview({ held, session, project }: Pick<ChiefBoard, "held" | "project
 			</header>
 			<div className={styles.list}>
 				<HoldLine held={held} session={session} />
-				{Object.keys(board.tasks).length > 0 ? null : (
-					<div className={styles.empty} data-chief-empty="">
-						<p className={styles.strong}>{t("noTasks")}</p>
-						<p className={styles.quiet}>{t("noTasksNote")}</p>
-					</div>
-				)}
+				{Object.keys(board.tasks).length > 0 ? null : <NoTasks session={session} />}
 				{SECTIONS.map(([group, title]) =>
 					groups[group].length === 0 ? null : (
 						<div data-chief-section={group} key={group}>
@@ -1266,17 +1295,13 @@ function Overview({ held, session, project }: Pick<ChiefBoard, "held" | "project
 }
 
 export function OverviewSide({ session }: SidePartProps<undefined>) {
-	const { t } = useMessages(messages);
-	const board = useChiefBoard(session);
-	if (board === undefined) return null;
-	return board === null ? (
-		<div className={styles.pane} data-chief-overview="">
-			<div className={styles.empty}>
-				<p className={styles.quiet}>{t("errorNoProject")}</p>
-			</div>
-		</div>
+	const hold = useChiefBoard(session);
+	return hold.kind === "ready" ? (
+		<Overview held={hold.held} project={hold.project} session={session} />
 	) : (
-		<Overview held={board.held} project={board.project} session={session} />
+		<div className={styles.pane} data-chief-overview="">
+			<NoBoard hold={hold} />
+		</div>
 	);
 }
 

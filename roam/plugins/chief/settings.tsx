@@ -1,7 +1,7 @@
 import { ErrorLine, RowNote, type ThingSettingsProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import styles from "./chief.module.css";
-import { ModelRow } from "./composer.tsx";
+import { ModelRow, Models } from "./composer.tsx";
 import type { ChiefKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { useDefaultLead } from "./page-state.ts";
@@ -23,20 +23,24 @@ export function ChiefSettings({
 	return (
 		<>
 			<RowNote>{t("settingsNote")}</RowNote>
-			<ul className={styles.roles}>
-				<ModelRow
-					does={t("childLeadDoes")}
-					models={offered.kind === "ready" ? offered.rows : undefined}
-					name="lead"
-					onChange={
-						edit === undefined
-							? undefined
-							: (model) => void action.overlap((ctx) => edit.setDefaultChildLead({ model }, ctx))
-					}
-					title={t("childLead")}
-					value={own ?? inherited}
-				/>
-			</ul>
+			<Models offered={offered}>
+				{(models) => (
+					<ul className={styles.roles}>
+						<ModelRow
+							does={t("childLeadDoes")}
+							models={models}
+							name="lead"
+							onChange={
+								edit === undefined
+									? undefined
+									: (model) => void action.overlap((ctx) => edit.setDefaultChildLead({ model }, ctx))
+							}
+							title={t("childLead")}
+							value={own ?? inherited}
+						/>
+					</ul>
+				)}
+			</Models>
 			{own === null || edit === undefined ? null : (
 				<div className={styles.settingsFoot}>
 					<Act

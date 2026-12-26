@@ -1,5 +1,6 @@
 // A task that waits in the queue, which the board and the overview call a ticket: where it stands, what it can be
 // changed to, and how a new one is written.
+import { SegmentedControl } from "@earendil-works/elanor-react";
 import { invalid, type SessionId } from "@earendil-works/pi-roam/v1";
 import {
 	ArrowDownwardIcon,
@@ -61,8 +62,8 @@ export function StartNow({
 	const action = useAction(held);
 	const { draft } = useTicketDraft(task.id);
 	const { use } = held.can;
-	if (use === undefined) return null;
 	if (before === undefined && draft !== undefined) return <span className={styles.fact}>{t("unsaved")}</span>;
+	if (use === undefined) return null;
 	const isBlocked = standingOf(held.data.board, task).kind === "blocked";
 	const onClick = () =>
 		void action.run(async (ctx) => {
@@ -222,21 +223,22 @@ function PickDependency({
 function HowItStarts({ held, onChange }: { readonly held: boolean; readonly onChange: (hold: boolean) => void }) {
 	const { t } = useMessages(messages);
 	return (
-		<span aria-label={t("howItStarts")} className={styles.halves} data-at={held ? 1 : 0} role="radiogroup">
-			{([false, true] as const).map((hold) => (
-				// biome-ignore lint/a11y/useSemanticElements: a segment is drawn as a button, as Pi Roam's own are.
-				<button
-					aria-checked={held === hold}
-					data-chief-hold-queue={hold ? "hold" : "auto"}
-					key={String(hold)}
-					onClick={() => onChange(hold)}
-					role="radio"
-					type="button"
-				>
-					{t(hold ? "hold" : "autoPull")}
-				</button>
-			))}
-		</span>
+		<SegmentedControl.Root<"auto" | "hold">
+			aria-label={t("howItStarts")}
+			className={styles.segments}
+			density="compact"
+			onValueChange={([next]) => {
+				if (next !== undefined) onChange(next === "hold");
+			}}
+			value={[held ? "hold" : "auto"]}
+		>
+			<SegmentedControl.Item data-chief-hold-queue="auto" value="auto">
+				{t("autoPull")}
+			</SegmentedControl.Item>
+			<SegmentedControl.Item data-chief-hold-queue="hold" value="hold">
+				{t("hold")}
+			</SegmentedControl.Item>
+		</SegmentedControl.Root>
 	);
 }
 
@@ -312,15 +314,21 @@ export function useTicketExit<T>(set: (next: T) => void) {
 	return [save, leave] as const;
 }
 
-/** What was not saved before the ticket left the queue, to copy or to tell its thread. */
-export function UnsavedTicket({ task }: { readonly task: ChiefTask }) {
+/** What was not saved while the ticket could be changed, to copy or to tell its thread. */
+export function UnsavedTicket({
+	task,
+	why = "unsavedStarted",
+}: {
+	readonly task: ChiefTask;
+	readonly why?: "unsavedStarted" | "unsavedNoAccess";
+}) {
 	const { t } = useMessages(messages);
 	const { draft, setDraft } = useTicketDraft(task.id);
 	if (draft === undefined) return null;
 	const { title, goal } = draft.changes;
 	return (
 		<div className={styles.unsaved} data-chief-unsaved="">
-			<ErrorLine text={t("unsavedStarted")} />
+			<ErrorLine text={t(why)} />
 			{[title, goal].map((text, at) => (text ? <p key={at === 0 ? "title" : "goal"}>{text}</p> : null))}
 			<div className={styles.acts}>
 				<Act data-chief-discard="" onClick={() => setDraft(undefined)}>
@@ -334,12 +342,7 @@ export function UnsavedTicket({ task }: { readonly task: ChiefTask }) {
 const NO_TITLE = { message: messages.message("errorTicketTitle") };
 
 /** Everything a ticket can be changed to while it waits. */
-export function TicketEditor({
-	task,
-	held,
-	onDone,
-	saveRef,
-}: TicketProps & { readonly onDone: () => void; readonly saveRef?: Ref<SaveTicket> }) {
+export function TicketEditor({ task, held, saveRef }: TicketProps & { readonly saveRef?: Ref<SaveTicket | null> }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const { draft, setDraft, read } = useTicketDraft(task.id);
@@ -391,10 +394,12 @@ export function TicketEditor({
 			});
 		return saving.current;
 	};
-	useImperativeHandle(saveRef, () => save);
+	// Who can no longer save may still leave: the draft stays.
+	useImperativeHandle<SaveTicket | null, SaveTicket | null>(saveRef, () => (use === undefined ? null : save));
 	if (use === undefined)
 		return (
 			<>
+				<UnsavedTicket task={task} why="unsavedNoAccess" />
 				<p className={styles.strong}>{task.title}</p>
 				<Brief task={task} />
 			</>
@@ -498,7 +503,6 @@ export function TicketEditor({
 					onConfirm={async (ctx) => {
 						await use.deleteQueued({ taskId: task.id }, ctx);
 						setDraft(undefined);
-						onDone();
 					}}
 					text={task.title}
 					title={t("deleteTicket")}

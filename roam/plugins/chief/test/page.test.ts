@@ -9,19 +9,23 @@ import {
 	idOf,
 	type PiRoamPrincipal,
 	type SessionId,
+	SIGN_IN_STORAGE,
 	ThingsList,
 	until,
+	Workspace,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import {
 	BROWSER_SKIP,
 	callAnswer,
 	DESKTOP,
 	ids,
 	PHONE,
+	person,
 	SHOTS,
 	testModelProvider,
 	type Viewport,
@@ -95,6 +99,7 @@ const shows = (selector: string) => waits(`document.querySelector(${js(selector)
 const gone = (selector: string) => waits(`document.querySelector(${js(selector)}) === null`);
 const says = (selector: string, words: string) =>
 	waits(`document.querySelector(${js(selector)})?.innerText.includes(${js(words)})`);
+const focused = (selector: string) => waits(`document.activeElement === document.querySelector(${js(selector)})`);
 /** A spinner never ends, so only what does is waited for. */
 const still = () =>
 	waits(
@@ -345,6 +350,15 @@ it(
 		await unfold(doesHere);
 		await says(doesHere, "38 tests passed");
 		await says(doesHere, "Not tried on a slow connection.");
+		assert.deepEqual(
+			await browser.evaluate(`(({ children, innerText }) => [
+				getComputedStyle(children[0]).userSelect,
+				innerText.includes("38 tests passed"),
+				document.querySelector('${doesHere} [data-selectable] button'),
+			])(document.querySelector('${doesHere} [data-selectable]'))`),
+			["text", true, null],
+			"the report can be selected, without its buttons",
+		);
 		await reached(doesHere, "accept", "return", "open");
 		await shot("3-worklist-review-dark");
 		await click(`${doesHere} [data-chief-accept]`);
@@ -421,8 +435,18 @@ it("curates memory, decisions and documents beside the chat, in light too", { sk
 	await count(`${memory} [data-chief-memory]`, 2);
 	await reached(`${memory} [data-chief-memory]`, "delete", "source");
 	await click(`${memory} [data-chief-delete]`);
+	const asked = "[data-chief-delete-memory-confirm]";
+	await says(asked, "Cache keys");
+	await shot("memory-delete-light");
+	await browser.escape();
+	await gone(asked);
+	await focused(`${memory} [data-chief-memory]:first-of-type [data-chief-delete]`);
+	assert.equal((await readBoard()).memories.length, 2, "asked first");
+	await click(`${memory} [data-chief-delete]`);
+	await click(`${asked} button:last-of-type`);
 	await count(`${memory} [data-chief-memory]`, 1);
 	await says(memory, "Levels are in metres.");
+	await focused(`${memory} [data-chief-memory] button`);
 
 	await unfold(decision);
 	await click(`${decision} [data-chief-add]`);
@@ -454,6 +478,12 @@ it("curates memory, decisions and documents beside the chat, in light too", { sk
 	await reached(`${OVERVIEW} [data-chief-hold]`, "hold-end");
 	await click(`${OVERVIEW} [data-chief-hold-end]`);
 	await gone("[data-chief-hold]");
+
+	await unfold(memory);
+	await click(`${memory} [data-chief-delete]`);
+	await click(`${asked} button:last-of-type`);
+	await gone(`${memory} [data-chief-memory]`);
+	await focused(`${memory} > [data-chief-unfold]`);
 	assertNoErrors();
 });
 
@@ -723,6 +753,8 @@ it(
 		await click(`${DRAWER} [data-chief-orchestrate]`);
 		await click(`${DRAWER} [data-chief-hold-queue="hold"]`);
 		await says(names, "On hold");
+		await click(`${DRAWER} [data-chief-hold-queue="hold"]`);
+		await shows(`${DRAWER} [data-chief-hold-queue="hold"][aria-pressed="true"]`);
 		await reached(DRAWER, "start", "delete-ticket", "up", "down", "drawer-close");
 		await shot("24-kanban-ticket-dark");
 		const changed = (await readBoard()).tasks[taskNamed(await readBoard(), `${LIST[0]} again`).id]!;
@@ -735,6 +767,7 @@ it(
 		await click("[data-chief-delete-confirm] button:last-of-type");
 		await gone(names);
 		await gone(DRAWER);
+		await focused(`${archive} [data-chief-card-open]`);
 
 		// Auto-pull off: nothing is next. Started by hand all the same.
 		await click(`${BOARD} [data-chief-auto-pull]`);
@@ -827,6 +860,47 @@ async function openIdleBoard(): Promise<SessionId> {
 	await openBoard();
 	return chief;
 }
+it("moves the focus on from a deleted ticket, to the next one or its heading", { skip: BROWSER_SKIP }, async () => {
+	const ownerChief = await openIdleBoard();
+	const queue = (...titles: readonly string[]) =>
+		asOwner(async (ctx) =>
+			(await board(ctx)).queue({ ownerChief, tasks: titles.map((title) => ({ title, goal: title })) }, ctx),
+		);
+	await queue(CACHE, LEGEND);
+	const remove = async (place: string) => {
+		await click(`${place} [data-chief-delete-ticket]`);
+		await click("[data-chief-delete-confirm] button:last-of-type");
+	};
+	const [cache, legend] = [await cardOf(CACHE), await cardOf(LEGEND)];
+	await click(`${legend} [data-chief-card-open]`);
+	await remove(DRAWER);
+	await gone(DRAWER);
+	await focused(`${cache} [data-chief-card-open]`);
+	await click(`${cache} [data-chief-card-open]`);
+	await remove(DRAWER);
+	await gone(DRAWER);
+	// A narrow board has a tab where a wide one has the column's heading.
+	await focused(`${BOARD} [data-chief-tab="queued"]`);
+
+	await queue(CACHE);
+	await click("[data-chief-overview-button]");
+	await unfold(inList("queued"));
+	await remove(inList("queued"));
+	await gone(inList("queued"));
+	await focused(`${OVERVIEW} [data-chief-section="queued"] h3`);
+	assertNoErrors();
+});
+
+/** Opens the ticket of `card` at a phone's size, in light: the drawer closes as the page changes its layout. */
+async function ticketOnPhone(card: string, name: string, tab = "queued"): Promise<void> {
+	const { browser } = shop.page;
+	await browser.colorScheme("light");
+	await browser.size(PHONE);
+	await shows("[data-gd-phone-head]");
+	await click(`${BOARD} [data-chief-tab="${tab}"]`);
+	await click(`${card} [data-chief-card-open]`);
+	await shot(`${name}-phone-light`);
+}
 /** Page script that writes over a field as typing does, in the same turn as what came before, so before any answer. */
 const writeOver = (selector: string, text: string) => `(() => {
 	const field = document.querySelector(${js(selector)});
@@ -870,6 +944,15 @@ for (const action of ["Escape", "Start"]) {
 			await click(`${DRAWER} [data-chief-retry]`);
 			await closeDrawer();
 			assert.equal((await readBoard()).tasks[ticket!.id]!.goal, "Keep a week. Archive the rest.");
+			await click(`${card} [data-chief-card-open]`);
+			await browser.evaluate(writeOver(goal, "Keep a day."));
+			await asOwner(async (ctx) =>
+				(await board(ctx)).setQueueOptions({ taskId: ticket!.id, goal: "Keep a month." }, ctx),
+			);
+			await browser.escape();
+			await says(DRAWER, "ticket changed");
+			await ticketOnPhone(card, "ticket-conflict");
+			await reached(DRAWER, "retry", "discard");
 		} else {
 			await click(`${DRAWER} [data-chief-discard]`);
 			assert.equal(await browser.evaluate(`document.querySelector('${goal}').value`), "Keep a month.");
@@ -931,8 +1014,150 @@ it("keeps an unsaved ticket behind another pane, and after it starts elsewhere",
 	await says(unsaved, "Keep a week.");
 	await reached(unsaved, "discard");
 	await shot("ticket-started-elsewhere");
+	await click(`${DRAWER} [data-chief-drawer-close]`);
+	await ticketOnPhone(card, "ticket-started-elsewhere", "working");
 	await click(`${unsaved} [data-chief-discard]`);
 	await gone(unsaved);
+	assertNoErrors();
+});
+
+it(
+	"shows an unsaved ticket to someone who can no longer change it, and lets them leave",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		const ownerChief = await openIdleBoard();
+		const { browser, server } = shop.page;
+		const ann = await person(server, { name: "Ann", in: [shop.shop], role: "editor" }, context);
+		await asOwner(async (ctx) =>
+			(await board(ctx)).queue({ ownerChief, tasks: [{ title: CACHE, goal: CACHE, useWorktree: false }] }, ctx),
+		);
+		const { token } = await server.host.root(
+			async (ctx) =>
+				(await ctx.get(SignIns, {})).issue(
+					{ ...ann, provider: "test", subject: ann.person, label: "browser test", kind: "browser" },
+					ctx,
+				),
+			context,
+		);
+		await browser.evaluate(`localStorage.setItem(${js(SIGN_IN_STORAGE)}, ${js(token)})`);
+		await shop.page.open(at(ownerChief));
+		await shows("[data-chief-overview-button], [data-chief-board]");
+		if (!(await browser.evaluate(`document.querySelector('${BOARD}') !== null`))) await openBoard();
+		const card = await cardOf(CACHE);
+		await click(`${card} [data-chief-card-open]`);
+		await still();
+		const goal = `${DRAWER} [data-chief-edit="goal"]`;
+		await browser.evaluate(writeOver(goal, "Keep a week."));
+		const mayOnlyRead = () =>
+			asOwner(async (ctx) => {
+				const share = withTicks(await ctx.get(Workspace, { workspace: shop.shop }), "share")!;
+				await share.setRole({ party: { kind: "person", person: ann.person }, role: "viewer" }, ctx);
+			});
+		await mayOnlyRead();
+		await gone(goal);
+		const unsaved = `${DRAWER} [data-chief-unsaved]`;
+		await says(unsaved, "Keep a week.");
+		await reached(unsaved, "discard");
+		await closeDrawer();
+		await ticketOnPhone(card, "ticket-no-access");
+		await closeDrawer();
+		await says(card, "Unsaved changes");
+		await click(`${card} [data-chief-card-open]`);
+		await click(`${unsaved} [data-chief-discard]`);
+		await gone(unsaved);
+		await closeDrawer();
+		assert.equal(taskNamed(await readBoard(), CACHE).goal, CACHE);
+		assertNoErrors();
+	},
+);
+
+/** What the page asks of the server, changed as `localStorage` says and no longer than it was. */
+const REFUSE = `const send = WebSocket.prototype.send;
+WebSocket.prototype.send = function (data) {
+	const frame = Array.from(new Uint8Array(data.buffer ?? data, data.byteOffset, data.byteLength), (byte) => String.fromCharCode(byte)).join("");
+	const [what, state] = (localStorage.getItem("refuse") ?? "").split(" ");
+	const isBoard = what === "board" && frame.includes("\x12gdezan.chief.board") && frame.includes('"thing":"');
+	const isModels = what === "models" && /"agents":"(own|new)"/.test(frame);
+	if (!isBoard && !isModels) return send.call(this, data);
+	if (state === "loading") return;
+	const id = isBoard ? "thing" : "workspace";
+	const changed = state === "failed"
+		? frame.replace(/"agents":"(own|new)"/, '"agents":"bad"').replace('"thing":"', '"thinx":"')
+		: frame.replace(new RegExp('("' + id + '":"[^"]*)([^"])"'), (_, start, last) => start + (last === "0" ? "1" : "0") + '"');
+	send.call(this, Uint8Array.from(changed, (char) => char.charCodeAt(0)));
+};`;
+const refuse = async (what: string) => {
+	await shop.page.browser.evaluate(`localStorage.setItem("refuse", ${js(what)})`);
+	await shop.page.open(await shop.page.browser.evaluate<string>("location.pathname + location.search"));
+};
+
+it("says why a phone's board and overview have nothing to show", { skip: BROWSER_SKIP }, async () => {
+	shop = await openShop(PLUGINS, PHONE);
+	const { browser } = shop.page;
+	await browser.colorScheme("light");
+	await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: REFUSE });
+	const chief = shop.sessions[GAPS]!;
+	await asOwner(async (ctx) => (await board(ctx)).setMode({ session: chief, on: true }, ctx));
+	const PANES = [
+		["overview", OVERVIEW],
+		["board", BOARD],
+	] as const;
+	for (const [view, pane] of PANES) {
+		await browser.evaluate('localStorage.removeItem("refuse")');
+		await shop.page.open(at(chief));
+		await openViews();
+		await tapRow(addRow(view));
+		await shows(pane);
+		for (const [state, words] of [
+			["loading", "Loading…"],
+			["failed", "thing: missing"],
+			["unavailable", "Not available"],
+		] as const) {
+			await refuse(`board ${state}`);
+			await says(`${pane} [data-chief-no-board="${state}"]`, words);
+			await shot(`${view}-${state}-phone-light`);
+		}
+	}
+	await browser.evaluate('localStorage.removeItem("refuse")');
+	const loose = await shop.start(shop.pi, "Loose thoughts", "here", ["Done."]);
+	await shop.page.open(`/w/${shop.pi}/${loose}?app=pi.coding.app`);
+	for (const [view, pane] of PANES) {
+		await openViews();
+		await tapRow(addRow(view));
+		await says(`${pane} [data-chief-empty="no-project"]`, "Chief needs a project");
+		await shot(`${view}-no-project-phone-light`);
+	}
+	assertNoErrors();
+});
+
+it("says why the menu and the settings have no models to choose", { skip: BROWSER_SKIP }, async () => {
+	shop = await openShop(PLUGINS, PHONE);
+	const { browser } = shop.page;
+	await browser.colorScheme("light");
+	await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: REFUSE });
+	const chief = shop.sessions[GAPS]!;
+	await asOwner(async (ctx) => (await board(ctx)).setMode({ session: chief, on: true }, ctx));
+	const thing = await asOwner(async (ctx) => {
+		const list = await ctx.get(ThingsList, { workspace: shop.shop, kind: ChiefKind.name, from: "here" });
+		return (await until(list.list, ({ rows }) => rows.some(({ from }) => from === null), ctx)).rows.at(-1)!.thing;
+	});
+	const settings = `/w/${shop.pi}/${shop.shop}/t/${thing}/settings`;
+	for (const [state, message] of [
+		["failed", "[data-error-line]"],
+		["unavailable", "[data-things-not-available]"],
+	] as const) {
+		await shop.page.open(at(chief));
+		await refuse(`models ${state}`);
+		await click(`${IN_SESSION} [data-chief-mode]`);
+		await shows(`${PANEL} ${message}`);
+		await gone(`${PANEL} [data-providers-model-trigger]`);
+		await reached(PANEL, "choose='off'", "choose='chief'");
+		await shot(`menu-models-${state}-phone-light`);
+		await shop.page.open(settings);
+		await shows(message);
+		await gone("[data-providers-model-trigger]");
+		await shot(`settings-models-${state}-phone-light`);
+	}
 	assertNoErrors();
 });
 
@@ -1242,6 +1467,7 @@ it("fits a phone, in the chat, the menu and the overview", { skip: BROWSER_SKIP 
 	]);
 	await shots("43-phone-views-overview");
 	await tapRow(openRow("overview"));
+	await says(`${OVERVIEW} [data-chief-waiting]`, "2 for you");
 	await shot("15-phone-overview-dark");
 	for (const [state, ...buttons] of [
 		["needs_you", "submit", "in-words", "open"],
@@ -1255,6 +1481,11 @@ it("fits a phone, in the chat, the menu and the overview", { skip: BROWSER_SKIP 
 	await reached(`${OVERVIEW} [data-chief-memory][data-proposed]`, "promote", "dismiss", "source");
 	await shop.page.browser.colorScheme("light");
 	await shot("16-phone-memory-light");
+	await click(`${OVERVIEW} [data-chief-shelf="memory"] [data-chief-add]`);
+	const topic = `document.querySelector('${OVERVIEW} [data-chief-field="topic"]')`;
+	await waits(`${topic} !== null`);
+	assert.equal(await shop.page.browser.evaluate(`${topic}.labels[0].textContent`), "Topic");
+	await shot("memory-form-phone-light");
 	await shop.page.open(at(chief));
 	await shows(inDigest("needs_you"));
 	await shot("17-phone-digest-light");

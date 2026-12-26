@@ -25,6 +25,7 @@ import {
 	type MouseEvent,
 	type ReactNode,
 	type RefObject,
+	useCallback,
 	useContext,
 	useEffect,
 	useLayoutEffect,
@@ -58,11 +59,15 @@ import {
 	Act,
 	BranchChip,
 	Brief,
+	besideRow,
 	HeaderButton,
 	Main,
+	NoBoard,
+	NoTasks,
 	OpenThread,
 	Pick,
 	PrioritySign,
+	passesFocus,
 	Sign,
 	STATE_WORDS,
 	StateSign,
@@ -126,6 +131,8 @@ type BoardState = {
 	readonly show: (shown: Shown | undefined) => void;
 	readonly dragged: Dragged | undefined;
 	readonly setDragged: (dragged: Dragged | undefined) => void;
+	/** What the focus goes back to once the drawer closes. */
+	readonly opener: RefObject<HTMLElement | null>;
 	/** More than one Chief has work here, so each card says whose it is. */
 	readonly named: boolean;
 };
@@ -186,7 +193,7 @@ function KanbanBoard({
 	}, [shown, leave]);
 	const isEmpty = Object.keys(board.tasks).length === 0 && owner === undefined;
 	return (
-		<Board value={{ held, shown, show, dragged, setDragged, named }}>
+		<Board value={{ held, shown, show, dragged, setDragged, opener, named }}>
 			<div className={styles.board} data-chief-board="" ref={root}>
 				<Head canAdd={owner !== undefined} inert={covered} />
 				{(Object.keys(board.chiefs) as SessionId[]).map((chief) => (
@@ -203,6 +210,7 @@ function KanbanBoard({
 							{COLUMNS.map((each) => (
 								<button
 									aria-pressed={each === column}
+									data-chief-head={each === column ? "" : undefined}
 									data-chief-tab={each}
 									key={each}
 									onClick={() => setColumn(each)}
@@ -227,7 +235,7 @@ function KanbanBoard({
 					</>
 				)}
 				<UndoBar held={held} />
-				<Drawer saveTicket={saveTicket} opener={opener} owner={owner} workspace={workspace} />
+				<Drawer owner={owner} saveTicket={saveTicket} workspace={workspace} />
 			</div>
 		</Board>
 	);
@@ -251,7 +259,6 @@ function Head({ canAdd, inert }: { readonly canAdd: boolean; readonly inert: boo
 	};
 	return (
 		<header className={styles.boardHead} inert={inert}>
-			<h2>{t("board")}</h2>
 			<Toggle
 				data-chief-auto-pull=""
 				label={t("autoPull")}
@@ -402,7 +409,9 @@ function ColumnFrame({
 			{...drop?.data}
 		>
 			<header>
-				<h3>{t(TITLES[name])}</h3>
+				<h3 data-chief-head="" tabIndex={-1}>
+					{t(TITLES[name])}
+				</h3>
 				<span className={styles.fact}>{count}</span>
 				{act}
 			</header>
@@ -415,6 +424,9 @@ function ColumnFrame({
 	);
 }
 
+const CARD = "[data-chief-card]";
+const passFocus = passesFocus(CARD);
+
 /** What a card has whichever column it is in: it opens the drawer, from anywhere but its own buttons, and may be dragged. */
 function Card({
 	task,
@@ -426,7 +438,18 @@ function Card({
 	readonly drags?: boolean;
 	readonly children: ReactNode;
 } & { readonly [data: `data-${string}`]: string | undefined }) {
-	const { shown, show, held, dragged, setDragged } = useBoard();
+	const { shown, show, held, dragged, setDragged, opener } = useBoard();
+	const leaves = useCallback(
+		(card: HTMLElement | null) => {
+			if (card === null) return undefined;
+			const pass = passFocus(card);
+			return () => {
+				if (card.contains(opener.current)) opener.current = besideRow(card, CARD) ?? null;
+				pass?.();
+			};
+		},
+		[opener],
+	);
 	const open = (event: MouseEvent<HTMLElement>) => {
 		const pressed = (event.target as Element).closest("button");
 		if (pressed === null || pressed.hasAttribute("data-chief-card-open")) show({ kind: "task", task: task.id });
@@ -447,6 +470,7 @@ function Card({
 				event.dataTransfer.setData("text/plain", task.title);
 				setDragged({ task });
 			}}
+			ref={leaves}
 			{...data}
 		>
 			{children}
@@ -664,15 +688,13 @@ function Drawer({
 	saveTicket,
 	workspace,
 	owner,
-	opener,
 }: {
 	readonly workspace: WorkspaceId;
 	readonly owner: SessionId | undefined;
 	readonly saveTicket: RefObject<SaveTicket | null>;
-	readonly opener: RefObject<HTMLElement | null>;
 }) {
 	const { t } = useMessages(messages);
-	const { held, shown, show } = useBoard();
+	const { held, shown, show, opener } = useBoard();
 	const [drawn, setDrawn] = useState<Shown>();
 	const drawer = useRef<HTMLElement>(null);
 	if (shown !== undefined && drawn !== shown) setDrawn(shown);
@@ -737,7 +759,7 @@ function Drawer({
 							) : task === undefined ? null : task.workState === "queued" ? (
 								<>
 									<Owner task={task} />
-									<TicketEditor held={held} onDone={close} saveRef={saveTicket} task={task} />
+									<TicketEditor held={held} saveRef={saveTicket} task={task} />
 									<Reassign task={task} />
 								</>
 							) : (
@@ -913,6 +935,7 @@ function Knowledge({ shelf, workspace }: { readonly shelf: ShelfName; readonly w
 					// biome-ignore lint/a11y/useSemanticElements: a segment is drawn as a button, as Pi Roam's own are.
 					<button
 						aria-checked={name === shelf}
+						data-chief-head={name === shelf ? "" : undefined}
 						data-chief-shelf-tab={name}
 						key={name}
 						onClick={() => show({ kind: "shelf", shelf: name })}
@@ -978,17 +1001,12 @@ function useMotion(root: RefObject<HTMLElement | null>, order: string) {
 }
 
 export function BoardSide({ session }: SidePartProps<undefined>) {
-	const { t } = useMessages(messages);
-	const board = useChiefBoard(session);
-	if (board === undefined) return null;
-	if (board?.project !== undefined)
-		return <KanbanBoard held={board.held} session={session} workspace={board.project} />;
-	return (
+	const hold = useChiefBoard(session);
+	return hold.kind === "ready" && hold.project !== undefined ? (
+		<KanbanBoard held={hold.held} session={session} workspace={hold.project} />
+	) : (
 		<div className={styles.board} data-chief-board="">
-			<div className={styles.boardEmpty} data-chief-empty="">
-				<p className={styles.strong}>{t("noTasks")}</p>
-				<p className={styles.quiet}>{t(board === null ? "errorNoProject" : "noTasksNote")}</p>
-			</div>
+			{hold.kind === "ready" ? <NoTasks session={session} /> : <NoBoard hold={hold} />}
 		</div>
 	);
 }

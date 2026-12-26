@@ -1,13 +1,22 @@
 // What Chief's parts of the page are drawn with: a thread's signs, facts and words, and the buttons.
-import { Button } from "@earendil-works/elanor-react";
+import { Button, Stack } from "@earendil-works/elanor-react";
 import { formatTime, type SessionId } from "@earendil-works/pi-roam/v1";
-import { CheckIcon, KeyboardArrowDownIcon, Menu, useLinks, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	CheckIcon,
+	ErrorLine,
+	KeyboardArrowDownIcon,
+	Menu,
+	NotAvailable,
+	RowNote,
+	useLinks,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import styles from "./chief.module.css";
 import type { ChiefTask, TaskPriority } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { attemptOf, groupOf, useSeconds } from "./page-state.ts";
+import { attemptOf, groupOf, useOutsideProject, useSeconds } from "./page-state.ts";
 
 const SIGNS = {
 	needs: (
@@ -454,6 +463,70 @@ export function Toggle({
 		</button>
 	);
 }
+
+type Refused =
+	| { readonly kind: "failed"; readonly error: string }
+	| { readonly kind: "unavailable"; readonly why: string | undefined };
+
+/** Why something can't be shown. */
+export const Refusal = ({ hold }: { readonly hold: Refused }) =>
+	hold.kind === "failed" ? (
+		<ErrorLine text={hold.error} />
+	) : (
+		<Stack align="center" gap="xxSmall">
+			<NotAvailable />
+			{hold.why === undefined ? null : <RowNote>{hold.why}</RowNote>}
+		</Stack>
+	);
+
+/** What a pane shows while it has no board. */
+export function NoBoard({ hold }: { readonly hold: Refused | { readonly kind: "loading" } }) {
+	const { t } = useMessages(messages);
+	return (
+		<div className={styles.empty} data-chief-no-board={hold.kind}>
+			{hold.kind === "loading" ? <output className={styles.quiet}>{t("loading")}</output> : <Refusal hold={hold} />}
+		</div>
+	);
+}
+
+/** Says that no thread was started yet, and what it takes to start one from `session`. */
+export function NoTasks({ session }: { readonly session: SessionId }) {
+	const { t } = useMessages(messages);
+	const outside = useOutsideProject(session);
+	return (
+		<div className={styles.empty} data-chief-empty={outside ? "no-project" : ""}>
+			<p className={styles.strong}>{t("noTasks")}</p>
+			<p className={styles.quiet}>{t(outside ? "errorNoProject" : "noTasksNote")}</p>
+		</div>
+	);
+}
+
+const mainButton = (row: Element | null, rows: string) =>
+	row?.matches(rows) === true
+		? (row.querySelector<HTMLElement>("[data-chief-card-open]") ?? row.querySelector<HTMLElement>("button"))
+		: null;
+
+/** Where the focus goes from a row that leaves: the next one like it, the one before, else the nearest heading in sight. */
+export function besideRow(row: HTMLElement, rows: string): HTMLElement | undefined {
+	const beside = mainButton(row.nextElementSibling, rows) ?? mainButton(row.previousElementSibling, rows);
+	if (beside !== null) return beside;
+	for (let at = row.parentElement; at !== null; at = at.parentElement) {
+		const heads = [...at.querySelectorAll<HTMLElement>("[data-chief-head]")];
+		const head = heads.find((each) => !row.contains(each) && each.checkVisibility());
+		if (head !== undefined) return head;
+	}
+	return undefined;
+}
+
+/** A ref for the rows of a list, by their selector: a row that leaves with the focus or its open question passes it on. */
+export const passesFocus = (rows: string) => (row: HTMLElement | null) => {
+	if (row === null) return undefined;
+	return () => {
+		if (!row.contains(document.activeElement) && row.querySelector("[data-popup-open]") === null) return;
+		const beside = besideRow(row, rows);
+		queueMicrotask(() => beside?.focus());
+	};
+};
 
 export type Choice = { readonly id: string; readonly name: ReactNode; readonly sign?: ReactNode };
 

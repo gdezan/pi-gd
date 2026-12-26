@@ -41,7 +41,8 @@ side in a pane 768 px wide or more. In a narrower one, and on a phone, they are 
   Drag it, or use its arrows, to change the order. **Start now** starts it, and so does dragging it to **Working**.
 - Leaving a ticket's field saves it. **Start now**, Escape and closing the editor wait for the save. If it fails, your
   words stay, also while another pane covers the board: compare them with the ticket as it is, then **Save** them over it
-  or **Discard changes**. If the ticket starts before they are saved, its thread's card shows them until you discard them.
+  or **Discard changes**. If the ticket starts before they are saved, its thread's card shows them until you discard them. The
+  ticket shows them too if you lose the right to change it.
 - **Auto-pull** in the header starts the next tickets when a thread reports or closes, up to three threads at work. Beside
   it stands the ticket that would be next.
 - A card opens in the drawer. There you change or delete a ticket, message or stop a thread, answer a question (`1`, `2`

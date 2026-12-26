@@ -44,27 +44,44 @@ function usePi(): WorkspaceId | undefined {
 	return pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
 }
 
-/** The board in effect at a workspace or in a session; `undefined` while it loads, `null` where there is none to read. */
+/** The board in effect at a workspace or in a session, or why there is none to show. */
 export function useChiefBoard(workspace: WorkspaceId) {
-	const pi = usePi();
+	const pi = useWorkspace(PI_WORKSPACE, INFO);
+	const top = pi.kind === "ready" ? pi.held.data.info.workspace : undefined;
 	const listed = useThings(workspace, { kind: ChiefKind });
 	const row = listed.kind === "ready" ? inEffectOf(listed.rows, ChiefKind.name) : undefined;
 	const thing = row === undefined ? undefined : idOf(ChiefKind, row);
 	const hold = useThing(ChiefKind, workspace, thing, BOARD);
-	const settled = listed.kind !== "loading" && (thing === undefined || hold.kind !== "loading");
-	if (thing === undefined || hold.kind !== "ready") return settled ? null : undefined;
+	const board = hold.kind === "ready" ? hold.held.data.board : undefined;
+	for (const each of [pi, listed]) if (each.kind !== "ready") return each;
+	if (thing === undefined) return { kind: "unavailable", why: undefined } as const;
+	if (hold.kind !== "ready") return hold;
 	const { held } = hold;
 	const home = row?.from ?? workspace;
 	/** `project`: where its thing is; none for Pi's own board, which applies where Chief was never used. */
-	const project = pi === undefined || home === pi ? undefined : home;
-	return { held, board: held.data.board, can: held.can, project };
+	const project = home === top ? undefined : home;
+	return { kind: "ready", held, board: board!, can: held.can, project } as const;
 }
-export type ChiefBoard = NonNullable<ReturnType<typeof useChiefBoard>>;
+type BoardHold = ReturnType<typeof useChiefBoard>;
+export type ChiefBoard = Extract<BoardHold, { kind: "ready" }>;
 export type HeldBoard = ChiefBoard["held"];
+
+/** The board for what draws nothing without one. */
+export function useReadyBoard(workspace: WorkspaceId): ChiefBoard | undefined {
+	const hold = useChiefBoard(workspace);
+	return hold.kind === "ready" ? hold : undefined;
+}
+
+/** Whether a session stands in Pi itself, where Chief has no project to work in. */
+export function useOutsideProject(session: SessionId): boolean {
+	const pi = usePi();
+	const place = useWorkspace(session, INFO);
+	return place.kind === "ready" && place.held.data.info.parent === pi;
+}
 
 /** The board a session's header speaks of: none until Chief is used in the project or in the session. */
 export function useHeaderBoard(session: SessionId): ChiefBoardData | undefined {
-	const found = useChiefBoard(session);
+	const found = useReadyBoard(session);
 	return found && (found.project !== undefined || isOn(found.board, session)) ? found.board : undefined;
 }
 

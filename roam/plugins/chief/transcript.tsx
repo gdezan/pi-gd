@@ -20,8 +20,8 @@ import {
 	OverviewPane,
 	openOverview,
 	undoOf,
-	useChiefBoard,
 	useModelName,
+	useReadyBoard,
 	useUnfolded,
 } from "./page-state.ts";
 import { Act, BranchChip, Brief, Fold, OpenThread, StateSign, TaskTime, useOpenThread, useTaskLine } from "./parts.tsx";
@@ -58,7 +58,7 @@ export function ChiefDispatchRenderer({
 	const [chosen, setOpen] = useState<boolean>();
 	const [unfolded, setUnfolded] = useState("");
 	const modelName = useModelName(session, "own");
-	const board = useChiefBoard(session)?.board;
+	const board = useReadyBoard(session)?.board;
 	const { taskIds, note } = entry.data;
 	const tasks = taskIds.flatMap((id) => board?.tasks[id] ?? []);
 	const open = chosen ?? !narrow;
@@ -143,10 +143,10 @@ export function ChiefDigestRenderer({
 	session,
 }: EntryRendererProps<{ readonly batchId: string; readonly summary?: string }>) {
 	const { t } = useMessages(messages);
-	const board = useChiefBoard(session);
+	const board = useReadyBoard(session);
 	const side = useSessionSide();
 	const { batchId, summary } = entry.data;
-	if (!board) return null;
+	if (board === undefined) return null;
 	const last = board.board.chiefs[session]?.lastDigestBatchId ?? null;
 	return last === null || last === batchId ? (
 		<LiveDigest batch={batchId} held={board.held} session={session} />

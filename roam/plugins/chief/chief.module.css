@@ -44,7 +44,6 @@
 .iconButton,
 .addRow,
 .cardName,
-.halves button,
 .tabs button,
 .shelfButtons button,
 .switch button,
@@ -77,7 +76,6 @@
 		.iconButton,
 		.addRow,
 		.cardName,
-		.halves button,
 		.tabs button,
 		.shelfButtons button,
 		.switch button,
@@ -537,10 +535,8 @@
 	border-block-end: 1px solid var(--line);
 }
 
-.head h2 {
+.head .time {
 	flex: 1;
-	min-inline-size: 0;
-	font: 500 calc(13 * var(--u)) / calc(20 * var(--u)) var(--ui);
 }
 
 .head .time[data-warm] {
@@ -559,6 +555,10 @@
 
 .empty {
 	padding: 24px 6px;
+}
+
+:is(.pane, .board) > .empty {
+	padding-inline: 16px;
 }
 
 .section {
@@ -739,7 +739,8 @@
 	cursor: default;
 }
 
-.area,
+/* Doubled to outweigh Elanor's TextArea. */
+.area.area,
 .input {
 	box-sizing: border-box;
 	inline-size: 100%;
@@ -752,7 +753,7 @@
 	font: var(--body);
 }
 
-.area {
+.area.area {
 	field-sizing: content;
 	min-block-size: calc(20 * var(--u) + 14px);
 	max-block-size: 240px;
@@ -764,7 +765,7 @@
 	color: var(--quiet);
 }
 
-.area:focus-visible,
+.area.area:focus-visible,
 .input:focus-visible {
 	border-color: var(--quiet);
 	outline: none;
@@ -796,6 +797,22 @@
 
 .lines [data-removed] {
 	color: var(--semantic-color-text-negative);
+}
+
+.report,
+.question {
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.report {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px;
+}
+
+.refused {
+	padding: 10px 14px;
 }
 
 .warning {
@@ -865,7 +882,22 @@
 }
 
 .form {
-	gap: 6px;
+	gap: 8px;
+}
+
+.legend {
+	margin-block-end: 6px;
+	padding: 0;
+	font: 500 calc(13 * var(--u)) / calc(20 * var(--u)) var(--ui);
+}
+
+.field.field {
+	gap: 3px;
+}
+
+.label.label {
+	color: var(--quiet);
+	font: 400 calc(12 * var(--u)) / calc(18 * var(--u)) var(--ui);
 }
 
 .entry + .entry {
@@ -1047,44 +1079,27 @@
 	cursor: default;
 }
 
-.halves {
-	position: relative;
-	display: inline-grid;
+.segments.segments {
 	flex: none;
-	grid-template-columns: 1fr 1fr;
+	gap: 0;
 	padding: 2px;
-	border-radius: 7px;
+	border-radius: 8px;
 	background: var(--active);
 }
 
-.halves::before {
-	position: absolute;
-	inset-block: 2px;
-	inset-inline-start: 2px;
-	inline-size: calc(50% - 2px);
-	border-radius: 5px;
-	background: light-dark(oklch(100% 0 0), oklch(37% 0 0));
-	box-shadow: 0 0 0 1px var(--line);
-	content: "";
-	transition: transform 160ms var(--out);
-}
-
-.halves[data-at="1"]::before {
-	transform: translateX(100%);
-}
-
-.halves button {
-	position: relative;
+.segments.segments button {
 	min-block-size: max(24px, calc(24 * var(--u)));
-	padding-inline: 8px;
-	border-radius: 5px;
+	padding: 0 8px;
+	border-radius: 6px;
+	background: none;
 	color: var(--quiet);
-	font-size: calc(12 * var(--u));
-	text-align: center;
+	font: 400 calc(12 * var(--u)) / calc(18 * var(--u)) var(--ui);
 	white-space: nowrap;
 }
 
-.halves [aria-checked="true"] {
+.segments.segments button[data-pressed] {
+	background: light-dark(oklch(100% 0 0), oklch(37% 0 0));
+	box-shadow: 0 0 0 1px var(--line);
 	color: var(--text);
 }
 
@@ -1258,7 +1273,7 @@
 	gap: 8px;
 }
 
-.newTicket .area {
+.newTicket .area.area {
 	min-block-size: calc(60 * var(--u));
 }
 
@@ -1329,7 +1344,6 @@
 	padding-inline: 16px 12px;
 }
 
-.boardHead h2,
 .drawerHead h2 {
 	font: 500 calc(13 * var(--u)) / calc(20 * var(--u)) var(--ui);
 }
@@ -2040,7 +2054,7 @@
 	}
 
 	.switch button:not(:disabled):hover,
-	.halves button:hover,
+	.segments.segments button:hover,
 	.past:hover,
 	.link:hover {
 		color: var(--text);
@@ -2092,10 +2106,6 @@
 	.boardHead {
 		gap: 4px;
 		padding-inline: 8px 12px;
-	}
-
-	.boardHead h2 {
-		display: none;
 	}
 
 	.boardHead .next {
@@ -2181,7 +2191,7 @@
 	.toggle,
 	.pickButton,
 	.press,
-	.halves button,
+	.segments.segments button,
 	.tabs button,
 	.shelfButtons button,
 	.switch button {
@@ -2212,7 +2222,7 @@
 		min-block-size: 34px;
 	}
 
-	.area,
+	.area.area,
 	.titleField,
 	.newTitle,
 	.input {
@@ -2241,7 +2251,6 @@
 	}
 
 	.toggle > i::after,
-	.halves::before,
 	.switch::before,
 	.trigger,
 	:is(.rowMain, .cardMain, .launchedMain, .section button) > svg:last-child {

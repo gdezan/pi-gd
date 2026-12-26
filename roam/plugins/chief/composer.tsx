@@ -14,7 +14,12 @@ import {
 	useMessages,
 	usePopup,
 } from "@earendil-works/pi-roam/v1/web";
-import { ModelPicker, type ModelPickerProps, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import {
+	ModelPicker,
+	type ModelPickerProps,
+	type SessionModelsHold,
+	useSessionModels,
+} from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -36,7 +41,7 @@ import {
 	useOrchestrateDefaults,
 	useOrchestrateState,
 } from "./page-state.ts";
-import { Act, Fold, Sign, StateSign, TaskTime, useOpenThread, useTaskLine } from "./parts.tsx";
+import { Act, Fold, Refusal, Sign, StateSign, TaskTime, useOpenThread, useTaskLine } from "./parts.tsx";
 import { chiefPlugin } from "./plugin.ts";
 
 export const OpenChief: Command = {
@@ -65,11 +70,12 @@ const NO_TASKS: readonly ChiefTask[] = [];
 
 /** How a session works, and the ways to change it that the reader has; `undefined` while it loads or says nothing. */
 function useSessionMode(session: SessionId) {
-	const chief = useChiefBoard(session);
+	const hold = useChiefBoard(session);
 	const orchestrate = useOrchestrateState(session);
 	const action = useAction();
 	const { chosen, send } = orchestrate;
-	if (chief === undefined || chosen === undefined) return undefined;
+	if (hold.kind === "loading" || chosen === undefined) return undefined;
+	const chief = hold.kind === "ready" ? hold : undefined;
 	const use = chief?.can.use;
 	const state = chief?.board.chiefs[session];
 	const mode: Mode = state?.on === true ? "chief" : chosen?.on === true ? "orchestrate" : "off";
@@ -94,7 +100,7 @@ function useSessionMode(session: SessionId) {
 		mode,
 		allowed,
 		choose,
-		tasks: chief === null ? NO_TASKS : activeOf(groupsOf(chief.board, session)),
+		tasks: chief === undefined ? NO_TASKS : activeOf(groupsOf(chief.board, session)),
 		chief,
 		ownRoles: chosen?.roles ?? {},
 		ownLead,
@@ -120,7 +126,7 @@ function useNextMode(workspace: WorkspaceId): SessionMode | undefined {
 	const orchestrate = useOrchestrateState(undefined);
 	const action = useAction();
 	const { chosen, start } = orchestrate;
-	if ((next === undefined && chosen === undefined) || board === undefined) return undefined;
+	if ((next === undefined && chosen === undefined) || board.kind === "loading") return undefined;
 	const lead = next?.chosen ?? NOTHING_NEXT;
 	const mode: Mode = lead.on ? "chief" : chosen?.on === true ? "orchestrate" : "off";
 	const setLead = (childLeadModel: ModelChoice | null) =>
@@ -136,7 +142,7 @@ function useNextMode(workspace: WorkspaceId): SessionMode | undefined {
 				if (to !== "chief" && lead.on) await next?.start.setNext({ ...lead, on: false }, ctx);
 			}),
 		tasks: NO_TASKS,
-		chief: board,
+		chief: board.kind === "ready" ? board : undefined,
 		ownRoles: chosen?.roles ?? {},
 		ownLead: lead.childLeadModel,
 		onLead: next === undefined ? undefined : setLead,
@@ -261,14 +267,7 @@ function BeforeSession({ handle, workspace }: { readonly handle: Handle; readonl
 	const state = useNextMode(workspace);
 	const offered = useSessionModels(workspace, "new");
 	const lead = useDefaultLead(workspace, "new");
-	return state === undefined ? null : (
-		<ModeMenu
-			handle={handle}
-			lead={lead}
-			models={offered.kind === "ready" ? offered.rows : undefined}
-			state={state}
-		/>
-	);
+	return state === undefined ? null : <ModeMenu handle={handle} lead={lead} offered={offered} state={state} />;
 }
 
 function InSession({ handle, session }: { readonly handle: Handle; readonly session: SessionId }) {
@@ -276,7 +275,7 @@ function InSession({ handle, session }: { readonly handle: Handle; readonly sess
 	const offered = useSessionModels(session, "own");
 	const lead = useDefaultLead(session, "own");
 	return state === undefined ? null : (
-		<ModeMenu handle={handle} lead={lead} models={offered.kind === "ready" ? offered.rows : undefined} state={state}>
+		<ModeMenu handle={handle} lead={lead} offered={offered} state={state}>
 			{(close) => <Subagents onOpen={close} session={session} />}
 		</ModeMenu>
 	);
@@ -287,12 +286,12 @@ type MenuProps = {
 	readonly state: SessionMode;
 	/** The child lead where neither the session nor its project chose one. */
 	readonly lead: ModelChoice | null;
-	readonly models: ModelPickerProps["models"];
+	readonly offered: SessionModelsHold;
 	/** The session's own subagents. */
 	readonly children?: (close: () => void) => ReactNode;
 };
 
-function ModeMenu({ handle, state, lead, models, children }: MenuProps) {
+function ModeMenu({ handle, state, lead, offered, children }: MenuProps) {
 	const { t } = useMessages(messages);
 	const popup = usePopup();
 	const reveal = () => {
@@ -324,22 +323,30 @@ function ModeMenu({ handle, state, lead, models, children }: MenuProps) {
 								{t("keepRunning", tasks.length)}
 							</output>
 						</Fold>
-						<Fold open={mode === "chief"}>
-							<ul className={styles.roles} data-lead="">
-								<ModelRow
-									does={t("childLeadDoes")}
-									models={models}
-									name="lead"
-									onChange={state.onLead}
-									title={t("childLead")}
-									value={state.ownLead ?? chief?.board.childLeadModel ?? lead}
-								/>
-							</ul>
-						</Fold>
-						<Fold open={mode !== "off" && defaults !== undefined}>
-							{defaults === undefined ? null : <Roles defaults={defaults} models={models} state={state} />}
-						</Fold>
 						<Fold open={mode !== "off"}>
+							<Models offered={offered}>
+								{(models) => (
+									<>
+										<Fold open={mode === "chief"}>
+											<ul className={styles.roles} data-lead="">
+												<ModelRow
+													does={t("childLeadDoes")}
+													models={models}
+													name="lead"
+													onChange={state.onLead}
+													title={t("childLead")}
+													value={state.ownLead ?? chief?.board.childLeadModel ?? lead}
+												/>
+											</ul>
+										</Fold>
+										<Fold open={defaults !== undefined}>
+											{defaults === undefined ? null : (
+												<Roles defaults={defaults} models={models} state={state} />
+											)}
+										</Fold>
+									</>
+								)}
+							</Models>
 							<Defaults defaults={defaults} state={state} />
 						</Fold>
 						{mode === "orchestrate" ? children?.(close) : null}
@@ -401,6 +408,24 @@ function ModeSwitch({
 	);
 }
 
+/** What draws the models offered, or why there are none. */
+export function Models({
+	offered,
+	children,
+}: {
+	readonly offered: SessionModelsHold;
+	/** `undefined` while they load. */
+	readonly children: (models: ModelPickerProps["models"]) => ReactNode;
+}) {
+	return offered.kind === "failed" || offered.kind === "unavailable" ? (
+		<div className={styles.refused}>
+			<Refusal hold={offered} />
+		</div>
+	) : (
+		children(offered.kind === "ready" ? offered.rows : undefined)
+	);
+}
+
 /** Who works, what for, and with which model. */
 export function ModelRow({
 	name,
@@ -430,7 +455,14 @@ export function ModelRow({
 
 type RoleDefaults = NonNullable<ReturnType<typeof useOrchestrateDefaults>>;
 
-function Roles({ state, models, defaults }: Pick<MenuProps, "state" | "models"> & { readonly defaults: RoleDefaults }) {
+function Roles({
+	state,
+	models,
+	defaults,
+}: Pick<MenuProps, "state"> & {
+	readonly models: ModelPickerProps["models"];
+	readonly defaults: RoleDefaults;
+}) {
 	const { t } = useMessages(messages);
 	const { t: tOrchestrate } = useMessages(orchestrateMessages);
 	const { ownRoles, onRoles, mode } = state;
