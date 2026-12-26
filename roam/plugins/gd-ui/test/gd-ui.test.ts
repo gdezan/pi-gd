@@ -10,6 +10,7 @@ import {
 	type OpenedPage,
 	openPage,
 	owner,
+	PHONE,
 	SHOTS,
 	TEST_MODEL_PROVIDER,
 	testModelProvider,
@@ -153,6 +154,55 @@ it(
 		assert.deepEqual(browser.errors, []);
 	},
 );
+
+for (const [width, viewport] of [
+	["wide", DESKTOP],
+	["narrow", PHONE],
+] as const)
+	it(
+		`keeps the focused draft and its selection through light and dark, ${width}`,
+		{ skip: BROWSER_SKIP },
+		async () => {
+			await opened(viewport, "dark", ["Done."]);
+			const { browser } = page;
+			await browser.wait(`document.querySelector('${START}') !== null`);
+			await started("Water the plants");
+			await browser.wait(`document.querySelector("[data-transcript-answer=final]") !== null`);
+			const box = "[data-composer-field]";
+			const field = `${box} [data-message]`;
+			await browser.wait(`document.querySelector('${box} [data-providers-model-trigger]') !== null`);
+			const draft = "Move the ferns into the shade.\nKeep the cactus in the sun.";
+			const selected = "shade.\nKeep the cactus";
+			await browser.type(field, draft);
+			await press("End", 35);
+			for (const _ of " in the sun.") await press("ArrowLeft", 37);
+			// Shift makes a selection that runs backwards, over the line break.
+			for (const _ of selected) await press("ArrowLeft", 37, 8);
+			await browser.evaluate(`void (window.field = document.querySelector('${field}'))`);
+			const writing = () =>
+				browser.evaluate(`(() => {
+				const { anchorOffset, focusOffset } = getSelection();
+				const focused = document.activeElement === window.field;
+				return { focused, draft: window.field.innerText, selected: String(getSelection()), anchorOffset, focusOffset };
+			})()`);
+			const before = await writing();
+			assert.partialDeepStrictEqual(before, { focused: true, draft, selected });
+			const background = `getComputedStyle(document.querySelector('${box}')).backgroundColor`;
+			const dark = await browser.evaluate<string>(background);
+			for (const scheme of ["light", "dark"] as const) {
+				await browser.colorScheme(scheme);
+				await browser.wait(
+					`${background} ${scheme === "light" ? "!==" : "==="} ${JSON.stringify(dark)} && document.querySelector('${box}').getAnimations().length === 0`,
+				);
+				assert.deepEqual(await writing(), before, `after the change to ${scheme}`);
+				await shot(`theme-${width}-${scheme}`);
+			}
+			// The editor's own selection held too: what is typed next takes its place.
+			await browser.call("Input.insertText", { text: "porch" });
+			assert.equal(await browser.evaluate("window.field.innerText"), draft.replace(selected, "porch"));
+			assert.deepEqual(browser.errors, []);
+		},
+	);
 
 it("gives Pi Roam's own part back when its piece is turned off", { skip: BROWSER_SKIP }, async () => {
 	await opened(DESKTOP, "light");

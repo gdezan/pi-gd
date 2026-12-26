@@ -2,7 +2,7 @@ import { Button, Composer, Popover, TextArea } from "@earendil-works/elanor-reac
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { appleDevice } from "@earendil-works/pi-roam/v1/web/kit";
 import type { MentionChip } from "@earendil-works/pi-roam/v1/web/mentions";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Citation } from "./citation.ts";
 import styles from "./citations.module.css";
 import { chip, replace, warning } from "./draft.ts";
@@ -23,6 +23,7 @@ export function Editor({
 }) {
 	const { t } = useMessages(messages);
 	const actions = Composer.useActions<MentionChip>();
+	const hint = useId();
 	const [comment, setComment] = useState(subject.comment);
 	const [failed, setFailed] = useState(false);
 	const citation = { quote: subject.quote, comment: comment.trim() };
@@ -62,11 +63,16 @@ export function Editor({
 						className={styles.panel}
 						aria-label={t(id ? "edit" : "comment")}
 						initialFocus={true}
-						finalFocus={false}
+						finalFocus={() => {
+							if (anchor instanceof HTMLElement && anchor.checkVisibility()) return anchor;
+							actions.focus({ at: "caret" });
+							return false;
+						}}
 					>
-						{id && <blockquote className={styles.quote}>{subject.quote}</blockquote>}
+						<blockquote className={styles.quote}>{subject.quote}</blockquote>
 						<TextArea
 							aria-label={t("comment")}
+							aria-describedby={hint}
 							autoFocus
 							rows={2}
 							placeholder={t("placeholder")}
@@ -85,7 +91,9 @@ export function Editor({
 							</p>
 						) : null}
 						<div className={styles.actions} data-cite-actions="">
-							<span className={styles.hint}>{t("send", appleDevice())}</span>
+							<span className={styles.hint} id={hint}>
+								{t("send", appleDevice())}
+							</span>
 							<Button data-cite-cancel="" density="compact" hierarchy="tertiary" onClick={close}>
 								{t("cancel")}
 							</Button>

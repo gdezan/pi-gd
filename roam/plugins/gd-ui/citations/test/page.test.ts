@@ -9,6 +9,7 @@ import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/
 import {
 	BROWSER_SKIP,
 	type Browser,
+	DESKTOP,
 	ids,
 	PHONE,
 	ROOT_CONVERSATION,
@@ -88,6 +89,7 @@ const shot = (name: string) => browser.screenshot(join(SHOTS, `citations-${name}
 const gone = (selector: string) => browser.wait(`document.querySelector('${selector}') === null`);
 const count = (selector: string) => browser.evaluate<number>(`document.querySelectorAll('${selector}').length`);
 const comment = () => browser.evaluate<string>(`document.querySelector('${EDITOR}').value`);
+const focused = (selector: string) => browser.evaluate<boolean>(`document.activeElement.matches('${selector}')`);
 
 const mouse = (type: string, x: number, y: number, buttons: number) =>
 	browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
@@ -133,8 +135,10 @@ async function add(quote: string, look?: string): Promise<void> {
 	await browser.click(`${ACTION} button`);
 	await browser.settled(PANEL);
 	assert.equal(await comment(), "");
+	assert.equal(await browser.text(`${PANEL} blockquote`), quote);
 	if (look) {
 		await assertButtonsReached(browser, "[data-cite-actions]", [SAVE, CANCEL]);
+		assert.match(await browser.text("[data-cite-actions] > span"), /(?:Ctrl|⌘)\+Enter sends the whole draft/);
 		const lines = await browser.evaluate<number>(`(() => {
 			const range = document.createRange();
 			range.selectNodeContents(document.querySelector('[data-cite-actions] > span'));
@@ -147,6 +151,7 @@ async function add(quote: string, look?: string): Promise<void> {
 async function saved(): Promise<void> {
 	await gone(EDITOR);
 	await browser.settled(CHIP);
+	assert.ok(await focused(BOX), "the composer gets focus after save");
 	assert.equal(await count(CHIP), 1);
 	assert.equal(await count("[data-transcript-user=own]"), 1, "saving did not send a second message");
 	await assertButtonsReached(browser, CHIP, [EDIT, REMOVE]);
@@ -199,15 +204,21 @@ async function preview(look: string, quote: string, note: string): Promise<void>
 	await gone(CHIP);
 	await browser.settled(SENT);
 	await assertButtonsReached(browser, `[data-transcript-user=own]:has(${SENT})`, [`button:has(${SENT})`]);
-	await browser.click(SENT);
+	if (look === "narrow-light") await tap(browser, SENT);
+	else await browser.click(SENT);
 	await browser.settled(PREVIEW);
 	const text = await browser.text(PREVIEW);
 	assert.ok(text.includes(quote), text);
 	if (note) assert.ok(text.includes(note), text);
 	await assertButtonsReached(browser, PREVIEW, ["button"]);
 	await shot(`${look}-preview`);
-	await browser.click(`${PREVIEW} button`);
+	if (look === "narrow-light") await tap(browser, `${PREVIEW} button`);
+	else await browser.escape();
 	await gone(PREVIEW);
+	assert.ok(
+		await browser.evaluate(`document.activeElement === document.querySelector('${SENT}').closest('button')`),
+		"focus returns to the sent chip",
+	);
 	assert.deepEqual(browser.errors, []);
 }
 
@@ -228,6 +239,7 @@ it(
 		await browser.click(EDITOR);
 		await browser.escape();
 		await gone(EDITOR);
+		assert.ok(await focused(BOX), "the composer gets focus after dismissing a new citation");
 		assert.equal(await count(CHIP), 0);
 
 		await add(RETRY);
@@ -244,6 +256,7 @@ it(
 		await edit();
 		await browser.click(CANCEL);
 		await gone(EDITOR);
+		assert.ok(await focused(EDIT), "focus returns to the chip after cancel");
 		await edit();
 		await browser.click(SAVE);
 		await saved();
@@ -269,6 +282,25 @@ it(
 		]);
 		await preview("wide-dark", BUFFER, EDITED);
 		assert.equal(await count(SENT), 2);
+
+		// A chip scrolled out of the transcript stays mounted and passes checkVisibility().
+		await browser.size({ ...DESKTOP, height: 360 });
+		await browser.click(SENT);
+		await browser.settled(PREVIEW);
+		// A wheel, as the transcript scrolls back to its end after a scroll by script.
+		const transcript = await browser.box("[data-transcript-scroller]");
+		await browser.call("Input.dispatchMouseEvent", {
+			type: "mouseWheel",
+			x: transcript.x + 5,
+			y: transcript.y + 5,
+			deltaX: 0,
+			deltaY: -2000,
+		});
+		await browser.wait(`document.querySelector('${PREVIEW}').closest('[data-anchor-hidden]') !== null`);
+		assert.equal(await count(SENT), 2);
+		await browser.escape();
+		await gone(PREVIEW);
+		assert.ok(await focused(BOX), "the composer gets focus when the sent chip is scrolled out of sight");
 	},
 );
 
@@ -369,7 +401,7 @@ it(
 		await saved();
 		await browser.click(`${CHIP} ${EDIT}`);
 		await browser.settled(PANEL);
-		assert.equal(await browser.evaluate(`document.activeElement.matches('${EDITOR}')`), true);
+		assert.ok(await focused(EDITOR));
 		const quote = await browser.text(`${PANEL} blockquote`);
 		for (const passage of [BUFFER, DETAIL, CODE]) assert.ok(quote.includes(passage), quote);
 		await browser.call("Input.insertText", { text: "山".repeat(18000) });

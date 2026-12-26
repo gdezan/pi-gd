@@ -1,7 +1,7 @@
 import { Composer, IconButton, Popover } from "@earendil-works/elanor-react";
 import { ChatBubbleIcon, CloseIcon, EditIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { ChipProps, LookProps, MentionChip } from "@earendil-works/pi-roam/v1/web/mentions";
-import { type MouseEvent, useState } from "react";
+import { type MouseEvent, useRef, useState } from "react";
 import type { Citation } from "./citation.ts";
 import styles from "./citations.module.css";
 import { replace } from "./draft.ts";
@@ -69,6 +69,9 @@ function DraftChip({ subject, label }: ChipProps<Citation>) {
 
 export function Preview({ origin, subject, ended }: LookProps<Citation>) {
 	const { t } = useMessages(messages);
+	const popup = useRef<HTMLDivElement>(null);
+	// Pi keeps the preview mounted even when the transcript drops the row with its chip.
+	const [conversation] = useState(() => origin?.closest("[data-attach-drop]"));
 	return (
 		<Popover.Root
 			open
@@ -78,7 +81,23 @@ export function Preview({ origin, subject, ended }: LookProps<Citation>) {
 		>
 			<Popover.Portal>
 				<Popover.Positioner anchor={origin} sideOffset={6} collisionPadding={10}>
-					<Popover.Popup data-cite-preview="" className={styles.panel} aria-label={t("title")}>
+					<Popover.Popup
+						ref={popup}
+						data-cite-preview=""
+						className={styles.panel}
+						aria-label={t("title")}
+						finalFocus={() => {
+							const active = document.activeElement;
+							if (active !== document.body && !popup.current?.contains(active)) return false;
+							if (
+								!popup.current?.closest("[data-anchor-hidden]") &&
+								origin instanceof HTMLElement &&
+								origin.checkVisibility()
+							)
+								return origin;
+							return conversation?.querySelector<HTMLElement>("[data-composer] [data-message]") ?? true;
+						}}
+					>
 						<div className={styles.preview}>
 							<blockquote className={styles.quote}>{subject.quote}</blockquote>
 							<IconButton

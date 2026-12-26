@@ -1,7 +1,7 @@
 # Citations
 
-Select text or code in a finished agent answer. Press **Comment** beside the selection. The passage stays highlighted
-while you write. Leave the comment empty to quote the passage alone.
+Select text or code in a finished agent answer. Press **Comment** beside the selection. The editor shows the quote
+above your comment. The passage stays highlighted while you write. Leave the comment empty to quote the passage alone.
 
 This is a piece of [gd-ui](../README.md). Its switch is **Comment on a selection** in Settings → gd-ui; off, a selection
 offers no Comment, and citations already in a draft or sent stay as they are.
@@ -15,6 +15,9 @@ offers no Comment, and citations already in a draft or sent stay as they are.
 | Draft chip or pencil | Read the quote, edit its comment, then Save. |
 | × on a draft chip | Remove that citation. |
 | Sent chip | Read the quote and comment. Close with ×, Escape or a click outside. |
+
+Closing an editor or preview returns focus to the chip that opened it, or to the message box if there is no longer a
+visible chip. Adding a citation or saving an edit returns focus to the message box.
 
 A chip shows the start of the comment, or the quote if there is no comment. The chip holds the complete pair in
 Pi’s normal draft and then in the sent message. There is no separate comment history or link back to the source.
@@ -37,7 +40,9 @@ answers. The agent can use the same words in its own replies.
   editor warns before adding a citation that would exceed those limits. A sent chip marked **!** did not reach the
   agent in full. Read its saved text with the tool above.
 - Pi offers no hook for a passage selection. `citations/selection.tsx` relies on `data-attach-drop`,
-  `data-transcript-answer` and `data-transcript-markdown`. `citations/chip.tsx` uses Elanor’s `data-chip-id` to distinguish identical copies in a draft.
+  `data-transcript-answer` and `data-transcript-markdown`. `citations/chip.tsx` uses Elanor’s
+  `data-chip-id` to distinguish identical copies in a draft and finds the message box via `data-attach-drop`,
+  `data-composer` and `data-message` if the sent chip disappears.
 
 ## Test
 
