@@ -269,6 +269,23 @@ it("makes the project's board for a queued task too", async () => {
 
 type Queued = Pick<ChiefTask, "id" | "title" | "workState" | "queueOrder">;
 
+it("refuses an edit or start against an older ticket revision", async () => {
+	const result = await w.script(`
+		const { tasks: [ticket] } = await board.queue({ tasks: [{ title: "Export", goal: "Export notes" }] });
+		const taskId = ticket.id;
+		const { tasks: [base] } = await board.overview({ taskId });
+		const seen = { taskId, expectedRevision: base.updatedAt };
+		await board.set_queue_options({ ...seen, goal: "Export as CSV" });
+		return {
+			edit: await failed(board.set_queue_options({ ...seen, goal: "Export as JSON" })),
+			start: await failed(board.start_queued(seen)),
+			task: (await board.overview({ taskId })).tasks[0],
+		};`);
+	assert.match(String(result.edit), /ticket changed/);
+	assert.match(String(result.start), /ticket changed/);
+	assert.partialDeepStrictEqual(result.task, { workState: "queued", goal: "Export as CSV" });
+});
+
 it("queues tasks by priority, reorders, changes and deletes them, and starts one once it is free", async () => {
 	const model = await w.model("Quiet", ["Hello."]);
 	await w.script("return board.configure({ on: true });");

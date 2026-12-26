@@ -28,7 +28,7 @@ import {
 	type SidePartProps,
 	useSessionSide,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import styles from "./chief.module.css";
 import type { ChiefTask, ProjectDecision, ProjectDocLink, ProjectMemory } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
@@ -71,7 +71,16 @@ import {
 	Words,
 } from "./parts.tsx";
 import { chiefPlugin } from "./plugin.ts";
-import { AddTickets, StandingSign, StartNow, TicketEditor, useStandingWords } from "./ticket.tsx";
+import {
+	AddTickets,
+	type SaveTicket,
+	StandingSign,
+	StartNow,
+	TicketEditor,
+	UnsavedTicket,
+	useStandingWords,
+	useTicketExit,
+} from "./ticket.tsx";
 
 export const OpenChiefOverview: Command = {
 	id: chiefPlugin.id("open-overview"),
@@ -490,7 +499,14 @@ export function pickByNumber(event: KeyboardEvent<HTMLElement>) {
 }
 
 /** What a task unfolds to. */
-export function TaskBody(props: TaskProps) {
+export const TaskBody = (props: TaskProps) => (
+	<>
+		<UnsavedTicket task={props.task} />
+		<TaskNow {...props} />
+	</>
+);
+
+function TaskNow(props: TaskProps) {
 	switch (props.task.workState) {
 		case "needs_you":
 			return <Decision {...props} />;
@@ -510,6 +526,7 @@ type Place = {
 	/** The session beside it. */
 	readonly session: SessionId;
 	readonly unfolded: string;
+	readonly saveTicket: RefObject<SaveTicket | null>;
 	readonly unfold: (id: string) => void;
 };
 
@@ -585,7 +602,7 @@ function TaskRow({ task, held, workspace, session, unfolded, unfold }: Place & {
 }
 
 /** A ticket, which starts from its row or unfolds to what it can be changed to. */
-function QueuedRow({ task, held, session, unfolded, unfold }: Place & { readonly task: ChiefTask }) {
+function QueuedRow({ task, held, session, unfolded, unfold, saveTicket }: Place & { readonly task: ChiefTask }) {
 	const { t } = useMessages(messages);
 	const words = useStandingWords();
 	const standing = standingOf(held.data.board, task);
@@ -622,7 +639,7 @@ function QueuedRow({ task, held, session, unfolded, unfold }: Place & { readonly
 			</div>
 			<Fold open={open}>
 				<div className={styles.body}>
-					<TicketEditor held={held} onDone={() => unfold("")} task={task} />
+					<TicketEditor held={held} onDone={() => unfold("")} saveRef={open ? saveTicket : null} task={task} />
 				</div>
 			</Fold>
 		</section>
@@ -1150,11 +1167,12 @@ function Overview({ held, session, project }: Pick<ChiefBoard, "held" | "project
 	const side = useSessionSide();
 	const workspace = session;
 	const { board } = held.data;
-	const [unfolded, unfold] = useUnfolded(`overview/${workspace}`);
+	const [unfolded, setUnfolded] = useUnfolded(`overview/${workspace}`);
+	const [saveTicket, unfold] = useTicketExit<string>(setUnfolded);
 	const [resolvedShown, setResolvedShown] = useState(false);
 	const groups = groupsOf(board);
 	const waiting = waitingIn(groups);
-	const place: Place = { held, workspace, session, unfolded, unfold };
+	const place: Place = { held, workspace, session, unfolded, unfold, saveTicket };
 	const shelf = (name: "memory" | "decision" | "document") => ({
 		name,
 		open: unfolded === name,

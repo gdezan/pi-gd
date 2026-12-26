@@ -39,6 +39,9 @@ side in a pane 768 px wide or more. In a narrower one, and on a phone, they are 
   the Chief of the project that was switched on last.
 - A queued card says where it stands: **Up next**, its place in line, **Blocked** with what it waits on, or **On hold**.
   Drag it, or use its arrows, to change the order. **Start now** starts it, and so does dragging it to **Working**.
+- Leaving a ticket's field saves it. **Start now**, Escape and closing the editor wait for the save. If it fails, your
+  words stay, also while another pane covers the board: compare them with the ticket as it is, then **Save** them over it
+  or **Discard changes**. If the ticket starts before they are saved, its thread's card shows them until you discard them.
 - **Auto-pull** in the header starts the next tickets when a thread reports or closes, up to three threads at work. Beside
   it stands the ticket that would be next.
 - A card opens in the drawer. There you change or delete a ticket, message or stop a thread, answer a question (`1`, `2`
@@ -117,9 +120,9 @@ In a session's scripts, under `gdezan__chief__board__`:
 | `gdezan__chief__board__overview` | The board, the worklist, both cards in the transcript and the counts: the queue in order, what blocks a ticket and auto-pull, each thread's state, brief, report, model, branch, attempts, times, subagents and Chief, each Chief's hold and last news, and the memory, decisions and documents |
 | `gdezan__chief__board__launch` | Asks the Chief for work: only a Chief's agent starts threads |
 | `gdezan__chief__board__queue` | **Add to queue** on the board and in the worklist, one ticket or a pasted list |
-| `gdezan__chief__board__start_queued` | **Start now**, or a ticket dragged to **Working** |
+| `gdezan__chief__board__start_queued` | **Start now**, or a ticket dragged to **Working**. Pass `updatedAt` from `overview` as `expectedRevision` to start only that version |
 | `gdezan__chief__board__reorder_queue` | A ticket's arrows, or dragging it within **Queued** |
-| `gdezan__chief__board__set_queue_options` | A ticket's title, brief, **Priority**, **Waits on**, **Worktree**, **Orchestrate** and **Auto-pull** or **Hold**. Also its model, which the page doesn't show |
+| `gdezan__chief__board__set_queue_options` | A ticket's title, brief, **Priority**, **Waits on**, **Worktree**, **Orchestrate** and **Auto-pull** or **Hold**. Also its model, which the page doesn't show. Pass `updatedAt` from `overview` as `expectedRevision` to edit only that version |
 | `gdezan__chief__board__delete_queued` | **Delete** in a ticket |
 | `gdezan__chief__board__set_auto_pull` | The **Auto-pull** switch |
 | `gdezan__chief__board__send_to_child` | **Send** in a working or failed thread's row. `steer: true` also reaches a turn that still runs, which the page doesn't do |

@@ -332,9 +332,11 @@ export const QueueTask = obj({
 });
 export type QueueTask = Static<typeof QueueTask>;
 
+/** `expectedRevision`: the `updatedAt` the caller saw; the call is refused once it differs. Left out: not checked. */
+export const QueuedTicket = { taskId: str(), expectedRevision: opt(EpochMs) };
 /** What can change while a task is queued. */
 export const QueueOptions = obj({
-	taskId: str(),
+	...QueuedTicket,
 	title: opt(str({ min: 1 })),
 	goal: opt(str({ min: 1 })),
 	...BRIEF,
@@ -356,7 +358,7 @@ const Memory = obj({ memoryId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. Task methods answer the task as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 1,
+	version: 2,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -381,7 +383,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		/** Keeps tasks for later, each behind those of its priority. */
 		queue: method(obj({ ownerChief: SessionId, tasks: arr(QueueTask, { min: 1 }) }), arr(ChiefTask)),
 		/** Starts one now, also one on hold, unless it is blocked. One that could not start is `failed`. */
-		startQueued: method(Task, ChiefTask),
+		startQueued: method(obj(QueuedTicket), ChiefTask),
 		/** Those left out come after, in the order they had. */
 		reorderQueue: method(obj({ taskIds: arr(str()) })),
 		setQueueOptions: method(QueueOptions, ChiefTask),

@@ -92,6 +92,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 		if (caller.kind === "agent" && caller.session !== session)
 			throw forbidden("chief: an agent does this for its own session only");
 	};
+	// A queued ticket's updatedAt doubles as its revision, even for two edits in the same millisecond.
+	const touch = (task: ChiefTask) => {
+		task.updatedAt = Math.max(epochNow(), task.updatedAt + 1) as EpochMs;
+	};
 	/** Changes a task for whoever directs it, which its own thread never does. */
 	const direct = (taskId: string, ctx: Call, edit: (task: ChiefTask, board: ChiefBoardData) => void) =>
 		board.change((draft) => {
@@ -99,7 +103,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 			if (caller.kind === "agent" && caller.session === task.childSession)
 				throw forbidden("chief: a thread can't direct or review its own task");
 			edit(task, draft);
-			task.updatedAt = epochNow();
+			touch(task);
 			return task;
 		}, ctx);
 	/** Tells a task's thread, and takes the change back when that fails. */
@@ -197,9 +201,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 			await pullAfter(queued[0]!);
 			return queued.map(({ id }) => taskIn(board.value.value, id));
 		},
-		startQueued: ({ taskId }, ctx) =>
+		startQueued: ({ taskId, expectedRevision }, ctx) =>
 			host.root(
-				(root) => startQueued(side, taskId, caller.kind === "agent" ? caller.session : undefined, root),
+				(root) =>
+					startQueued(side, taskId, expectedRevision, caller.kind === "agent" ? caller.session : undefined, root),
 				ctx,
 			),
 		reorderQueue: ({ taskIds }, ctx) =>
@@ -210,9 +215,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 				renumber([...first, ...queue.filter(({ id }) => !taskIds.includes(id))]);
 				return null;
 			}, ctx),
-		setQueueOptions: ({ taskId, dependsOn, priority, model, ...fields }, ctx) =>
+		setQueueOptions: ({ taskId, expectedRevision, dependsOn, priority, model, ...fields }, ctx) =>
 			direct(taskId, ctx, (task, draft) => {
-				queuedTaskIn(draft, taskId);
+				queuedTaskIn(draft, taskId, expectedRevision);
 				if (dependsOn === null) delete task.dependsOn;
 				else if (dependsOn !== undefined) {
 					checkWaitsOn(draft, dependsOn);
@@ -231,7 +236,11 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 			board.change((draft) => {
 				queuedTaskIn(draft, taskId);
 				delete draft.tasks[taskId];
-				for (const task of Object.values(draft.tasks)) if (task.dependsOn === taskId) delete task.dependsOn;
+				for (const task of Object.values(draft.tasks)) {
+					if (task.dependsOn !== taskId) continue;
+					delete task.dependsOn;
+					touch(task);
+				}
 				return null;
 			}, ctx),
 		setAutoPull: ({ on }, ctx) =>

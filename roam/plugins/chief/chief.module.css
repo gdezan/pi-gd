@@ -824,6 +824,15 @@
 	color: var(--quiet);
 }
 
+.unsaved {
+	display: grid;
+	gap: 6px;
+}
+
+.unsaved > p {
+	white-space: pre-wrap;
+}
+
 .hold {
 	display: flex;
 	flex-wrap: wrap;

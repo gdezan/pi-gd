@@ -417,6 +417,7 @@ async function takeQueued(side: BoardSide, pick: (board: ChiefBoardData) => Taki
 export async function startQueued(
 	side: BoardSide,
 	taskId: string,
+	expectedRevision: EpochMs | undefined,
 	by: SessionId | undefined,
 	root: Call,
 ): Promise<ChiefTask> {
@@ -424,7 +425,7 @@ export async function startQueued(
 	const taken = (await takeQueued(
 		side,
 		(board) => {
-			const task = queuedTaskIn(board, taskId);
+			const task = queuedTaskIn(board, taskId, expectedRevision);
 			if (by !== undefined && board.chiefs[by]?.on !== true) throw chiefIsOff();
 			if (blockerOf(board, task) !== undefined)
 				throw refused("the task waits on one that is not resolved", "errorBlocked");
@@ -482,9 +483,11 @@ const tellOf = ({ host, board }: BoardSide, taskId: string) =>
 		BACKGROUND_CONTEXT,
 	);
 
-export function queuedTaskIn(board: ChiefBoardData, taskId: string): ChiefTask {
+export function queuedTaskIn(board: ChiefBoardData, taskId: string, expectedRevision?: EpochMs): ChiefTask {
 	const task = taskIn(board, taskId);
 	if (task.workState !== "queued") throw refused("the task is not queued", "errorNotQueued");
+	if (expectedRevision !== undefined && task.updatedAt !== expectedRevision)
+		throw refused("the ticket changed", "errorTicketChanged");
 	return task;
 }
 

@@ -13,6 +13,8 @@
   or close. A task that waited on another starts from that one's branch.
 - A Chief is told when there is room and its queued tasks could start, also those on hold.
 - A Chief works side by side by default, and writes to you in a few plain sentences.
+- A ticket's unsaved words stay when a save fails, when the ticket changed or started elsewhere, and behind another pane.
+  **Start now** and closing wait for the save. Agent tools `set_queue_options` and `start_queued` take `expectedRevision`.
 - In gd-ui's sidebar, each Chief's threads stand under it, with their state, and the Chief's row says what its folded
   threads need. A thread's header leads back to its Chief.
 - With gd-ui on a phone, **Back to** its Chief, **Overview** and **Board** are in the sheet of views instead of the bar,

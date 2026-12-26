@@ -597,6 +597,16 @@ it(
 		await click(`${names} [data-chief-hold-queue="hold"]`);
 		await says(names, "Only when you start it");
 		await reached(names, "start", "delete-ticket", "up", "down");
+		await browser.evaluate(writeOver(`${names} [data-chief-edit="title"]`, " "));
+		await click(`${names} [data-chief-unfold]`);
+		await waits(
+			`document.querySelector('${names}').innerText.includes('Write a title') || !document.querySelector('${names}[data-open]')`,
+		);
+		assert.equal(
+			await browser.evaluate(`document.querySelector('${names}[data-open] [data-chief-edit="title"]')?.value`),
+			" ",
+		);
+		await click(`${names} [data-chief-discard]`);
 		await click(`${names} [data-chief-unfold]`);
 		await says(names, "On hold");
 		await reached(battery, "unfold");
@@ -807,6 +817,147 @@ it(
 		assertNoErrors();
 	},
 );
+
+/** The board of an untidy project's session that leads as a Chief with nothing to do yet. */
+async function openIdleBoard(): Promise<SessionId> {
+	shop = await openShop(PLUGINS, DESKTOP);
+	const chief = shop.sessions[GAPS]!;
+	await asOwner(async (ctx) => (await board(ctx)).setMode({ session: chief, on: true }, ctx));
+	await shop.page.open(at(chief));
+	await openBoard();
+	return chief;
+}
+/** Page script that writes over a field as typing does, in the same turn as what came before, so before any answer. */
+const writeOver = (selector: string, text: string) => `(() => {
+	const field = document.querySelector(${js(selector)});
+	field.focus();
+	field.select();
+	document.execCommand("insertText", false, ${js(text)});
+	return field.value;
+})()`;
+
+for (const action of ["Escape", "Start"]) {
+	it(`keeps a refused draft open instead of continuing with ${action}`, { skip: BROWSER_SKIP }, async () => {
+		const ownerChief = await openIdleBoard();
+		const { browser } = shop.page;
+		const [ticket] = await asOwner(async (ctx) =>
+			(await board(ctx)).queue({ ownerChief, tasks: [{ title: CACHE, goal: CACHE, useWorktree: false }] }, ctx),
+		);
+		const card = await cardOf(CACHE);
+		await click(`${card} [data-chief-card-open]`);
+		const goal = `${DRAWER} [data-chief-edit="goal"]`;
+		await still();
+		await browser.type(goal, "Keep a week.");
+		await asOwner(async (ctx) =>
+			(await board(ctx)).setQueueOptions({ taskId: ticket!.id, title: LEGEND, goal: "Keep a month." }, ctx),
+		);
+		await says(card, LEGEND);
+		if (action === "Escape") await browser.escape();
+		else await click(`${DRAWER} [data-chief-start]`);
+		await waits(
+			`!document.querySelector('${goal}') || document.querySelector('${DRAWER}').innerText.includes('ticket changed')`,
+		);
+		assert.equal(await browser.evaluate(`document.querySelector('${goal}')?.value`), "Keep a week.");
+		assert.partialDeepStrictEqual((await readBoard()).tasks[ticket!.id], {
+			goal: "Keep a month.",
+			workState: "queued",
+		});
+		await says(DRAWER, "ticket changed");
+		await reached(DRAWER, "retry", "discard");
+		if (action === "Escape") await shot("ticket-conflict");
+		if (action === "Escape") {
+			await browser.type(goal, " Archive the rest.");
+			await click(`${DRAWER} [data-chief-retry]`);
+			await closeDrawer();
+			assert.equal((await readBoard()).tasks[ticket!.id]!.goal, "Keep a week. Archive the rest.");
+		} else {
+			await click(`${DRAWER} [data-chief-discard]`);
+			assert.equal(await browser.evaluate(`document.querySelector('${goal}').value`), "Keep a month.");
+			await browser.evaluate(writeOver(goal, "Keep a year."));
+			await click(`${DRAWER} [data-chief-start]`);
+			await gone(goal);
+			assert.equal((await readBoard()).tasks[ticket!.id]!.goal, "Keep a year.");
+		}
+		assertNoErrors();
+	});
+}
+
+it("keeps what is typed into a ticket while its last change still saves", { skip: BROWSER_SKIP }, async () => {
+	const chief = await openIdleBoard();
+	const { browser } = shop.page;
+	await asOwner(async (ctx) =>
+		(await board(ctx)).queue({ ownerChief: chief, tasks: [{ title: CACHE, goal: CACHE }] }, ctx),
+	);
+	await click(`${await cardOf(CACHE)} [data-chief-card-open]`);
+	const title = `${DRAWER} [data-chief-edit="title"]`;
+	await browser.evaluate(writeOver(title, "Keep seven days."));
+	const typed = await browser.evaluate(
+		`(document.querySelector(${js(title)}).blur(), ${writeOver(title, "Keep thirty days.")})`,
+	);
+	assert.equal(typed, "Keep thirty days.");
+	await says(column("queued"), "Keep seven days.");
+	assert.equal(taskNamed(await readBoard(), "Keep seven days.").goal, "Keep seven days.");
+	assert.equal(await browser.evaluate(`document.querySelector(${js(title)}).value`), "Keep thirty days.");
+	await closeDrawer();
+	assert.equal(taskNamed(await readBoard(), "Keep thirty days.").goal, "Keep thirty days.");
+	assertNoErrors();
+});
+
+it("keeps an unsaved ticket behind another pane, and after it starts elsewhere", { skip: BROWSER_SKIP }, async () => {
+	const ownerChief = await openIdleBoard();
+	const { browser } = shop.page;
+	await leadWith("Pulled");
+	const [ticket] = await asOwner(async (ctx) =>
+		(await board(ctx)).queue({ ownerChief, tasks: [{ title: CACHE, goal: CACHE, useWorktree: false }] }, ctx),
+	);
+	const taskId = ticket!.id;
+	const card = await cardOf(CACHE);
+	await click(`${card} [data-chief-card-open]`);
+	const goal = `${DRAWER} [data-chief-edit="goal"]`;
+	await still();
+	await browser.type(goal, "Keep a week.");
+	await asOwner(async (ctx) => (await board(ctx)).setQueueOptions({ taskId, goal: "Keep a month." }, ctx));
+	await click("[data-chief-overview-button]");
+	await gone(BOARD);
+	await openBoard();
+	await says(card, "Unsaved changes");
+	await gone(`${card} [data-chief-start]`);
+	await click(`${card} [data-chief-card-open]`);
+	await says(DRAWER, "ticket changed");
+	assert.equal(await browser.evaluate(`document.querySelector(${js(goal)}).value`), "Keep a week.");
+
+	await asOwner(async (ctx) => (await board(ctx)).startQueued({ taskId }, ctx));
+	const unsaved = `${DRAWER} [data-chief-unsaved]`;
+	await says(unsaved, "Keep a week.");
+	await reached(unsaved, "discard");
+	await shot("ticket-started-elsewhere");
+	await click(`${unsaved} [data-chief-discard]`);
+	await gone(unsaved);
+	assertNoErrors();
+});
+
+it("keeps the next ticket typed while the last one is still being added", { skip: BROWSER_SKIP }, async () => {
+	await openIdleBoard();
+	const { browser } = shop.page;
+	await click(`${BOARD} [data-chief-add-ticket]`);
+	const title = `${NEW} [data-chief-new-title]`;
+	const goal = `${NEW} [data-chief-new-goal]`;
+	await browser.type(title, CACHE);
+	await browser.type(goal, "Keep seven days.");
+	const next = [LEGEND, "One line a series."] as const;
+	const typed = await browser.evaluate(`(
+		document.querySelector(${js(`${NEW} [data-chief-new-add]`)}).click(),
+		[${writeOver(title, next[0])}, ${writeOver(goal, next[1])}]
+	)`);
+	assert.deepEqual(typed, next);
+	await says(NEW, "1 ticket added to the queue");
+	assert.equal(taskNamed(await readBoard(), CACHE).goal, "Keep seven days.");
+	assert.deepEqual(
+		await browser.evaluate(`[${js(title)}, ${js(goal)}].map((field) => document.querySelector(field).value)`),
+		next,
+	);
+	assertNoErrors();
+});
 
 const RAIL = "[data-gd-sessions]";
 const inRail = (session: SessionId) => `${RAIL} [data-gd-session="${session}"]`;

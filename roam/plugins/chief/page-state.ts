@@ -4,7 +4,9 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import {
 	inEffectOf,
 	type Read,
+	slotOf,
 	useHeld,
+	useHost,
 	useMe,
 	usePageSlot,
 	useThing,
@@ -22,6 +24,7 @@ import {
 	ChiefKind,
 	type ChiefTask,
 	type NextChiefChoice,
+	type QueueOptions,
 } from "./contract.ts";
 import { autoPulls, blockerOf, pullableIn, queuedIn } from "./queue.ts";
 
@@ -226,6 +229,23 @@ export type Draft = {
 /** By task, so a question open in the transcript and in the overview is one question. */
 const DraftOf = page.pageSlot<Draft>("draft", { initial: { text: "" } });
 export const useDraft = (task: string) => usePageSlot(DraftOf, task);
+
+export type TicketChanges = Omit<QueueOptions, "taskId" | "expectedRevision">;
+export type TicketDraft = {
+	/** The ticket as the changes were made to it. */
+	readonly base: ChiefTask;
+	readonly changes: TicketChanges;
+	/** Why the last save failed. */
+	readonly failed?: string;
+};
+/** By task, so what is not saved outlives its pane, and the ticket's time in the queue. */
+const TicketDraftOf = page.pageSlot<TicketDraft | undefined>("ticket-draft", { initial: undefined });
+/** `read`: as it is now, also in a call that outlives the component. */
+export function useTicketDraft(task: string) {
+	const { read } = slotOf(useHost(), TicketDraftOf, task);
+	const [draft, setDraft] = usePageSlot(TicketDraftOf, task);
+	return { draft, setDraft, read };
+}
 
 export type Done = { readonly task: string; readonly at: number };
 /** The task last answered or accepted on this page, which the overview offers to undo. */

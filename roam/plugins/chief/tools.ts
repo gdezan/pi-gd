@@ -51,6 +51,7 @@ import {
 	ProjectDecision,
 	ProjectDocLink,
 	ProjectMemory,
+	QueuedTicket,
 	QueueOptions,
 	QueueTask,
 	ReportTask,
@@ -67,6 +68,7 @@ type Board = WithTicks<typeof ChiefKind.contract, ["use"]>;
 
 const named = (verb: string) => agentTool(ChiefKind.name, verb);
 const TASK = `\`taskId\` is a task's \`id\` from ${named("overview")}.`;
+const TICKET = `${TASK} Pass its \`updatedAt\` as \`expectedRevision\` to refuse if it has changed.`;
 const MODELS = `\`provider\` and \`model\` from a row of ${agentTool(ModelProvider.name, "models")}`;
 
 const TaskId = obj({ taskId: str() });
@@ -139,8 +141,8 @@ export const chiefTools = (dispatched: Dispatched): KindToolsDeclaration => ({
 			name: "start-queued",
 			description:
 				"Starts one queued task's thread now, also one on hold; needs Chief mode on. Refused while the task it " +
-				`depends on is not resolved. ${TASK}`,
-			parameters: TaskId,
+				`depends on is not resolved. ${TICKET}`,
+			parameters: obj(QueuedTicket),
 			act: (board, args, ctx) => board.startQueued(args, ctx),
 		}),
 		reorderQueue(here),
@@ -149,10 +151,11 @@ export const chiefTools = (dispatched: Dispatched): KindToolsDeclaration => ({
 			description:
 				"Changes a queued task: its title, brief, or how it starts, as `queue` takes them. The fields you give " +
 				"change, the others stay; a new `priority` moves it in the queue, null takes away `dependsOn` or `model`. " +
-				TASK,
+				TICKET,
 			parameters: QueueOptions,
 			act: async (board, args, ctx) => {
-				if (Object.keys(args).length === 1) throw invalid("args", "chief: give at least one field to change");
+				if (!Object.keys(args).some((key) => key !== "taskId" && key !== "expectedRevision"))
+					throw invalid("args", "chief: give at least one field to change");
 				await offered(here, [args.model], ctx);
 				return board.setQueueOptions(args, ctx);
 			},

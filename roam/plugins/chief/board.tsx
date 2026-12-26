@@ -52,6 +52,7 @@ import {
 	useHeaderBoard,
 	useLastDone,
 	useModelName,
+	useTicketDraft,
 } from "./page-state.ts";
 import {
 	Act,
@@ -75,11 +76,13 @@ import { autoPulls, blockerOf } from "./queue.ts";
 import {
 	AddTickets,
 	MoveActs,
+	type SaveTicket,
 	StandingSign,
 	StartNow,
 	TicketEditor,
 	useMoveTicket,
 	useStandingWords,
+	useTicketExit,
 } from "./ticket.tsx";
 
 export const OpenChiefBoard: Command = {
@@ -153,9 +156,10 @@ function KanbanBoard({
 	// A ticket deleted elsewhere takes its drawer with it.
 	const shown = asked?.kind === "task" && board.tasks[asked.task] === undefined ? undefined : asked;
 	const opener = useRef<HTMLElement | null>(null);
+	const [saveTicket, leave] = useTicketExit<Shown | undefined>(setAsked);
 	const show = (next: Shown | undefined) => {
 		if (shown === undefined) opener.current = document.activeElement as HTMLElement | null;
-		setAsked(next);
+		void leave(next);
 	};
 	const covered = shown !== undefined && shown.kind !== "new";
 	const owner = held.can.use === undefined ? undefined : queueOwner(board, session);
@@ -175,13 +179,11 @@ function KanbanBoard({
 			if (event.key !== "Escape" || event.defaultPrevented) return;
 			// A menu or a question over the drawer closes itself.
 			if (event.target !== document.body && !root.current?.contains(event.target as Node)) return;
-			// What is being written is saved as it is left.
-			(document.activeElement as HTMLElement | null)?.blur();
-			setAsked(undefined);
+			void leave(undefined);
 		};
 		document.addEventListener("keydown", close);
 		return () => document.removeEventListener("keydown", close);
-	}, [shown]);
+	}, [shown, leave]);
 	const isEmpty = Object.keys(board.tasks).length === 0 && owner === undefined;
 	return (
 		<Board value={{ held, shown, show, dragged, setDragged, named }}>
@@ -225,7 +227,7 @@ function KanbanBoard({
 					</>
 				)}
 				<UndoBar held={held} />
-				<Drawer opener={opener} owner={owner} workspace={workspace} />
+				<Drawer saveTicket={saveTicket} opener={opener} owner={owner} workspace={workspace} />
 			</div>
 		</Board>
 	);
@@ -322,11 +324,13 @@ function useDrop(column: Column) {
 	const action = useAction(held);
 	const { use } = held.can;
 	const task = dragged?.task;
+	const { draft } = useTicketDraft(task?.id ?? "");
 	const takes =
 		task !== undefined &&
 		use !== undefined &&
 		((task.workState === "queued" &&
-			(column === "queued" || (column === "working" && blockerOf(held.data.board, task) === undefined))) ||
+			(column === "queued" ||
+				(column === "working" && draft === undefined && blockerOf(held.data.board, task) === undefined))) ||
 			(task.workState === "ready" && column === "resolved"));
 	const over = dragged?.over?.column === column ? dragged.over.at : undefined;
 	return {
@@ -362,7 +366,7 @@ function useDrop(column: Column) {
 					if (to !== from) void move?.(taskId, to);
 				} else
 					void action.overlap(async (ctx) => {
-						if (column === "working") return use.startQueued({ taskId }, ctx);
+						if (column === "working") return use.startQueued({ taskId, expectedRevision: task.updatedAt }, ctx);
 						await use.accept({ taskId }, ctx);
 						setDone({ task: taskId, at: Date.now() });
 					});
@@ -657,12 +661,14 @@ function Resolved({ tasks, current }: ColumnProps) {
 
 /** It stays in the page until it has slid out, and then the focus goes back to what opened it. */
 function Drawer({
+	saveTicket,
 	workspace,
 	owner,
 	opener,
 }: {
 	readonly workspace: WorkspaceId;
 	readonly owner: SessionId | undefined;
+	readonly saveTicket: RefObject<SaveTicket | null>;
 	readonly opener: RefObject<HTMLElement | null>;
 }) {
 	const { t } = useMessages(messages);
@@ -731,7 +737,7 @@ function Drawer({
 							) : task === undefined ? null : task.workState === "queued" ? (
 								<>
 									<Owner task={task} />
-									<TicketEditor held={held} onDone={close} task={task} />
+									<TicketEditor held={held} onDone={close} saveRef={saveTicket} task={task} />
 									<Reassign task={task} />
 								</>
 							) : (

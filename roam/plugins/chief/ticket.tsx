@@ -1,6 +1,6 @@
 // A task that waits in the queue, which the board and the overview call a ticket: where it stands, what it can be
 // changed to, and how a new one is written.
-import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { invalid, type SessionId } from "@earendil-works/pi-roam/v1";
 import {
 	ArrowDownwardIcon,
 	ArrowUpwardIcon,
@@ -9,11 +9,21 @@ import {
 	useAction,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
-import { type ClipboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type ClipboardEvent,
+	type MouseEvent,
+	type ReactNode,
+	type Ref,
+	useCallback,
+	useEffect,
+	useImperativeHandle,
+	useRef,
+	useState,
+} from "react";
 import styles from "./chief.module.css";
-import type { ChiefBoardData, ChiefTask, QueueOptions, TaskPriority } from "./contract.ts";
+import type { ChiefBoardData, ChiefTask, TaskPriority } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { type HeldBoard, type Standing, standingOf } from "./page-state.ts";
+import { type HeldBoard, type Standing, standingOf, type TicketChanges, useTicketDraft } from "./page-state.ts";
 import { Act, Brief, type Choice, Main, Pick, PrioritySign, Sign, Toggle, usePriorityName } from "./parts.tsx";
 import { autoPulls, queuedIn, wouldCycle } from "./queue.ts";
 
@@ -44,22 +54,25 @@ export function StartNow({
 	task,
 	held,
 	solid = false,
+	failed = false,
 	before,
-}: TicketProps & { readonly solid?: boolean; readonly before?: () => Promise<unknown> }) {
+}: TicketProps & { readonly solid?: boolean; readonly failed?: boolean; readonly before?: SaveTicket }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
+	const { draft } = useTicketDraft(task.id);
 	const { use } = held.can;
 	if (use === undefined) return null;
+	if (before === undefined && draft !== undefined) return <span className={styles.fact}>{t("unsaved")}</span>;
 	const isBlocked = standingOf(held.data.board, task).kind === "blocked";
 	const onClick = () =>
 		void action.run(async (ctx) => {
-			await before?.();
-			await use.startQueued({ taskId: task.id }, ctx);
+			const saved = before === undefined ? task : await before();
+			if (saved !== undefined) await use.startQueued({ taskId: task.id, expectedRevision: saved.updatedAt }, ctx);
 		});
 	return (
 		<>
 			{solid ? (
-				<Main data-chief-start={task.id} disabled={isBlocked} onClick={onClick} pending={action.pending}>
+				<Main data-chief-start={task.id} disabled={isBlocked || failed} onClick={onClick} pending={action.pending}>
 					{t("startNow")}
 				</Main>
 			) : isBlocked ? null : (
@@ -232,6 +245,7 @@ function Written({
 	name,
 	label,
 	value,
+	onChange,
 	onSave,
 	className,
 	lines = 1,
@@ -239,22 +253,18 @@ function Written({
 	readonly name: string;
 	readonly label: string;
 	readonly value: string;
-	readonly onSave: (text: string) => Promise<unknown>;
+	readonly onChange: (text: string) => void;
+	readonly onSave: SaveTicket;
 	readonly className: string | undefined;
 	readonly lines?: number;
 }) {
-	const [draft, setDraft] = useState<string>();
 	return (
 		<textarea
 			aria-label={label}
 			className={className}
 			data-chief-edit={name}
-			onBlur={async () => {
-				if (draft === undefined) return;
-				if (draft.trim() !== value) await onSave(draft.trim());
-				setDraft(undefined);
-			}}
-			onChange={(event) => setDraft(lines === 1 ? event.target.value.replace(/\n/g, " ") : event.target.value)}
+			onBlur={() => void onSave()}
+			onChange={(event) => onChange(lines === 1 ? event.target.value.replace(/\n/g, " ") : event.target.value)}
 			onKeyDown={(event) => {
 				if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
 				if (lines > 1 && !(event.metaKey || event.ctrlKey)) return;
@@ -263,7 +273,7 @@ function Written({
 			}}
 			placeholder={label}
 			rows={lines}
-			value={draft ?? value}
+			value={value}
 		/>
 	);
 }
@@ -288,17 +298,100 @@ function Setting({
 	);
 }
 
+export type SaveTicket = () => Promise<ChiefTask | undefined>;
+
+/** Do not hide a ticket with unsaved changes, whether in a drawer or in the worklist. */
+export function useTicketExit<T>(set: (next: T) => void) {
+	const save = useRef<SaveTicket>(null);
+	const leave = useCallback(
+		async (next: T) => {
+			if (save.current === null || (await save.current()) !== undefined) set(next);
+		},
+		[set],
+	);
+	return [save, leave] as const;
+}
+
+/** What was not saved before the ticket left the queue, to copy or to tell its thread. */
+export function UnsavedTicket({ task }: { readonly task: ChiefTask }) {
+	const { t } = useMessages(messages);
+	const { draft, setDraft } = useTicketDraft(task.id);
+	if (draft === undefined) return null;
+	const { title, goal } = draft.changes;
+	return (
+		<div className={styles.unsaved} data-chief-unsaved="">
+			<ErrorLine text={t("unsavedStarted")} />
+			{[title, goal].map((text, at) => (text ? <p key={at === 0 ? "title" : "goal"}>{text}</p> : null))}
+			<div className={styles.acts}>
+				<Act data-chief-discard="" onClick={() => setDraft(undefined)}>
+					{t("discardChanges")}
+				</Act>
+			</div>
+		</div>
+	);
+}
+
+const NO_TITLE = { message: messages.message("errorTicketTitle") };
+
 /** Everything a ticket can be changed to while it waits. */
-export function TicketEditor({ task, held, onDone }: TicketProps & { readonly onDone: () => void }) {
+export function TicketEditor({
+	task,
+	held,
+	onDone,
+	saveRef,
+}: TicketProps & { readonly onDone: () => void; readonly saveRef?: Ref<SaveTicket> }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
-	const saved = useRef<Promise<unknown>>(undefined);
+	const { draft, setDraft, read } = useTicketDraft(task.id);
+	const queued = useRef<TicketChanges>(undefined);
+	const saving = useRef<ReturnType<SaveTicket>>(undefined);
+	const fields = draft?.changes ?? {};
+	const failed = draft?.failed;
 	const { board } = held.data;
 	const { use } = held.can;
 	const standing = standingOf(board, task);
-	const worktree = task.useWorktree !== false;
-	const holds = task.holdQueue === true;
-	const unbriefed = task.goal === task.title;
+	const worktree = fields.useWorktree ?? task.useWorktree !== false;
+	const holds = fields.holdQueue ?? task.holdQueue === true;
+	const orchestrate = fields.orchestrate ?? task.orchestrate;
+	const edit = (patch: TicketChanges) =>
+		setDraft((now = { base: task, changes: {} }) => ({ ...now, changes: { ...now.changes, ...patch } }));
+	const save: SaveTicket = async () => {
+		const now = read();
+		if (now === undefined) return task;
+		if (now.failed !== undefined || use === undefined) return undefined;
+		queued.current = now.changes;
+		// Each write follows the one before it, never a revision from elsewhere. Typing alone queues none.
+		saving.current ??= action
+			.overlap(async (ctx) => {
+				let { base } = now;
+				while (queued.current !== undefined) {
+					const changes = queued.current;
+					queued.current = undefined;
+					const patch = { ...changes };
+					if (patch.title !== undefined) {
+						patch.title = patch.title.trim();
+						if (patch.title === "") throw invalid("args", "chief: a ticket needs a title", NO_TITLE);
+						if (base.title === base.goal) patch.goal ??= patch.title;
+					}
+					if (patch.goal !== undefined) patch.goal = patch.goal.trim() || patch.title || base.title;
+					base = await use.setQueueOptions({ ...patch, taskId: task.id, expectedRevision: base.updatedAt }, ctx);
+					const saved = base;
+					// Leaving the field and pressing Start ask for the same save.
+					if (queued.current === changes) queued.current = undefined;
+					setDraft((latest) => (latest?.changes === changes ? undefined : latest && { ...latest, base: saved }));
+				}
+				return read() === undefined ? base : undefined;
+			})
+			.then((result) => {
+				saving.current = undefined;
+				if (result.kind === "done") return result.value;
+				queued.current = undefined;
+				setDraft((latest) => latest && { ...latest, failed: result.error });
+				return undefined;
+			});
+		return saving.current;
+	};
+	useImperativeHandle(saveRef, () => save);
 	if (use === undefined)
 		return (
 			<>
@@ -306,9 +399,9 @@ export function TicketEditor({ task, held, onDone }: TicketProps & { readonly on
 				<Brief task={task} />
 			</>
 		);
-	const change = (options: Omit<QueueOptions, "taskId">) => {
-		saved.current = action.overlap((ctx) => use.setQueueOptions({ taskId: task.id, ...options }, ctx));
-		return saved.current;
+	const change = (options: TicketChanges) => {
+		edit(options);
+		void save();
 	};
 	return (
 		<>
@@ -316,30 +409,33 @@ export function TicketEditor({ task, held, onDone }: TicketProps & { readonly on
 				className={styles.titleField}
 				label={t("title")}
 				name="title"
-				onSave={async (title) => {
-					if (title !== "") await change({ title, ...(unbriefed ? { goal: title } : {}) });
-				}}
-				value={task.title}
+				onChange={(title) => edit({ title })}
+				onSave={save}
+				value={fields.title ?? task.title}
 			/>
 			<Written
 				className={styles.area}
 				label={t("goalHint")}
 				lines={3}
 				name="goal"
-				onSave={(goal) => change({ goal: goal || task.title })}
-				value={unbriefed ? "" : task.goal}
+				onChange={(goal) => edit({ goal })}
+				onSave={save}
+				value={fields.goal ?? (task.goal === task.title ? "" : task.goal)}
 			/>
 			<Brief goal={false} task={task} />
 			<div className={styles.settings}>
 				<Setting title={t("priority")}>
-					<PickPriority onChange={(priority) => void change({ priority })} value={task.priority ?? "normal"} />
+					<PickPriority
+						onChange={(priority) => change({ priority })}
+						value={fields.priority ?? task.priority ?? "normal"}
+					/>
 				</Setting>
 				<Setting title={t("dependsOn")}>
 					<PickDependency
 						board={board}
-						onChange={(dependsOn) => void change({ dependsOn })}
+						onChange={(dependsOn) => change({ dependsOn })}
 						task={task}
-						value={task.dependsOn}
+						value={fields.dependsOn === null ? undefined : (fields.dependsOn ?? task.dependsOn)}
 					/>
 				</Setting>
 				<Setting does={t(worktree ? "worktreeOwn" : "worktreeNone")} title={t("worktree")}>
@@ -347,15 +443,15 @@ export function TicketEditor({ task, held, onDone }: TicketProps & { readonly on
 						data-chief-worktree=""
 						label={t("worktree")}
 						on={worktree}
-						onChange={(useWorktree) => void change({ useWorktree })}
+						onChange={(useWorktree) => change({ useWorktree })}
 					/>
 				</Setting>
-				<Setting does={t(task.orchestrate ? "orchestrateOwn" : "orchestrateNone")} title={t("modeOrchestrate")}>
+				<Setting does={t(orchestrate ? "orchestrateOwn" : "orchestrateNone")} title={t("modeOrchestrate")}>
 					<Toggle
 						data-chief-orchestrate=""
 						label={t("modeOrchestrate")}
-						on={task.orchestrate}
-						onChange={(orchestrate) => void change({ orchestrate })}
+						on={orchestrate}
+						onChange={(orchestrate) => change({ orchestrate })}
 					/>
 				</Setting>
 				<Setting
@@ -370,17 +466,38 @@ export function TicketEditor({ task, held, onDone }: TicketProps & { readonly on
 					}
 					title={t("howItStarts")}
 				>
-					<HowItStarts held={holds} onChange={(holdQueue) => void change({ holdQueue })} />
+					<HowItStarts held={holds} onChange={(holdQueue) => change({ holdQueue })} />
 				</Setting>
 			</div>
-			<ErrorLine text={action.error} />
+			<ErrorLine text={failed} />
+			{failed === undefined ? null : (
+				<>
+					<p className={styles.fact}>{t("savedTicket", task.title, task.goal)}</p>
+					<div className={styles.acts}>
+						<Act
+							data-chief-retry=""
+							look="line"
+							onClick={() => {
+								setDraft((latest) => latest && { base: task, changes: latest.changes });
+								void save();
+							}}
+						>
+							{t("save")}
+						</Act>
+						<Act data-chief-discard="" onClick={() => setDraft(undefined)}>
+							{t("discardChanges")}
+						</Act>
+					</div>
+				</>
+			)}
 			<div className={styles.acts}>
-				<StartNow before={async () => saved.current} held={held} solid task={task} />
+				<StartNow before={save} failed={failed !== undefined} held={held} solid task={task} />
 				<ConfirmPopover
 					act={t("deleteTicket")}
 					data={{ "data-chief-delete-confirm": "" }}
 					onConfirm={async (ctx) => {
 						await use.deleteQueued({ taskId: task.id }, ctx);
+						setDraft(undefined);
 						onDone();
 					}}
 					text={task.title}
@@ -452,10 +569,21 @@ export function AddTickets({
 		}));
 		const result = await action.run((ctx) => use.queue({ ownerChief: owner, tasks }, ctx));
 		if (result.kind !== "done") return;
-		setTicket(({ dependsOn: _before, ...kept }) => ({ ...kept, title: "", goal: "" }));
+		// What is typed in the brief meanwhile keeps the focus.
+		const at = document.activeElement;
+		const goesOn = at instanceof HTMLTextAreaElement && at.value !== ticket.goal;
+		setTicket((now) => {
+			const { dependsOn: waiting, ...kept } = now;
+			return {
+				...kept,
+				...(waiting === undefined || waiting === dependsOn ? {} : { dependsOn: waiting }),
+				title: now.title === ticket.title ? "" : now.title,
+				goal: now.goal === ticket.goal ? "" : now.goal,
+			};
+		});
 		setAdded(titles.length);
 		onAdded?.(result.value.map(({ id }) => id));
-		title.current?.focus({ preventScroll: true });
+		if (!goesOn) title.current?.focus({ preventScroll: true });
 	};
 	const submit = () => void add([ticket.title.trim()].filter(Boolean), ticket.goal.trim());
 	const paste = (event: ClipboardEvent) => {
