@@ -469,6 +469,14 @@ it("keeps three threads at work from the queue, passes over those on hold, and t
 	assert.deepEqual([taken.ownerChief, taken.pulledFromQueue], [w.h.session, true]);
 	await w.task(four, ({ workState }) => workState === "working");
 	assert.equal(await stateOf(held), "queued");
+	const idle = () => /Only .* are at work.*/.exec(w.h.sections().get("chief-context")!)?.[0] ?? "";
+	await w.script("return board.status({});");
+	assert.equal(idle(), "", "there is no room");
+	await w.script(`return board.resolve({ taskId: ${js(four)}, reason: "Enough." });`);
+	assert.match(
+		idle(),
+		new RegExp(`Only 2 of 3 threads are at work, and nothing blocks these: \`${held}\` \\(on hold\\)\\.`),
+	);
 });
 
 it("is on from the first request where its person chose so on the start screen, for that session alone", async () => {

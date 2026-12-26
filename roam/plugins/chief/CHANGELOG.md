@@ -11,6 +11,7 @@
   auto-pull does. Agent tools for all of it.
 - Auto-pull keeps up to three threads at work: it starts tasks as soon as a Chief queues them, and more as threads report
   or close. A task that waited on another starts from that one's branch.
+- A Chief is told when there is room and its queued tasks could start, also those on hold.
 - A Chief works side by side by default, and writes to you in a few plain sentences.
 - In gd-ui's sidebar, each Chief's threads stand under it, with their state, and the Chief's row says what its folded
   threads need. A thread's header leads back to its Chief.

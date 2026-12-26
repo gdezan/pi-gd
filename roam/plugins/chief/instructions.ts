@@ -89,6 +89,17 @@ function queueIndex(board: ChiefBoardData, chief: SessionId): string[] {
 	return [`queued, in order:\n${lines.join("\n")}`];
 }
 
+/** The Chief's queued tasks that nothing but a hold, or nobody, keeps from starting while there is room. */
+function idleIndex(board: ChiefBoardData, chief: SessionId): string {
+	const atWork = Object.values(board.tasks).filter(
+		({ workState }) => workState === "working" || workState === "launching",
+	).length;
+	const idle = queuedIn(board).filter((task) => task.ownerChief === chief && blockerOf(board, task) === undefined);
+	if (!autoPulls(board) || atWork >= AT_ONCE || idle.length === 0) return "";
+	const names = idle.map((task) => `\`${task.id}\`${task.holdQueue === true ? " (on hold)" : ""}`);
+	return `\nOnly ${atWork} of ${AT_ONCE} threads are at work, and nothing blocks these: ${names.join(", ")}. Start them now with ${tool("start-queued")}, except one the person wants on hold.`;
+}
+
 /** What every thread of the project knows. */
 function knowledgeIndex(board: ChiefBoardData): string {
 	const curated = board.memories.filter(({ status }) => status === "curated");
@@ -130,7 +141,7 @@ Only two things make a task wait for another one: it needs that one's result, or
 
 More work than fits at once goes to ${tool("queue")}, with \`dependsOn\` only for those two reasons. While auto-pull is on, tasks you queue start by themselves until ${AT_ONCE} threads are at work in the project, and the next ones start as threads report or close. So do not launch those again. Start more with ${tool("start-queued")} when the work is light, such as research, reviews or small edits.
 
-A task with \`dependsOn\` starts on the branch of the one it waited on, once you accept that. So never put a task on hold until something is merged, pushed or deployed. When a thread reports or closes, look for queued tasks that wait without a reason, and start them.
+A task with \`dependsOn\` starts on the branch of the one it waited on, once you accept that. So nothing has to wait until something is merged, pushed or deployed. Put a task on hold only when the person asks for that. When the project's board says that tasks could start now, start them in that same turn, also those you put on hold yourself.
 
 # Briefs
 
@@ -193,7 +204,7 @@ This is live. ${tool("overview")} also tells what each thread does at the moment
 ## Board
 
 ${boardIndex(board, chiefSession)}
-Auto-pull is ${autoPulls(board) ? `on, up to ${AT_ONCE} threads at work` : "off: queued tasks wait until someone starts them"}.
+Auto-pull is ${autoPulls(board) ? `on, up to ${AT_ONCE} threads at work` : "off: queued tasks wait until someone starts them"}.${idleIndex(board, chiefSession)}
 
 ${knowledgeIndex(board)}
 Learnings that wait for your review: ${proposed}.`;

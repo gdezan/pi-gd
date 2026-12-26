@@ -77,7 +77,7 @@ const QUEUED = {
 	priority: opt(TaskPriority),
 	queueOrder: opt(described(int(), "Its place in the queue, the lowest first")),
 	dependsOn: opt(described(str(), "The task it waits on")),
-	holdQueue: opt(described(bool(), "Auto-pull passes it over")),
+	holdQueue: opt(described(bool(), "Auto-pull passes it over: the person wants it to wait")),
 	useWorktree: opt(bool()),
 	pulledFromQueue: opt(described(bool(), "Auto-pull started it")),
 };
@@ -504,7 +504,7 @@ function queue(here: Here) {
 			"and the next ones as threads report or close. A brief is as " +
 			`for ${named("launch")}. \`priority\` (normal when left out) places it behind those of the same one; \`dependsOn\` ` +
 			"is the `id` of a task that must be resolved first, so queue that one before it: it then starts on that one's " +
-			"branch, merged or not, unless `baseBranch` says another. `holdQueue`: only " +
+			"branch, merged or not, unless `baseBranch` says another. `holdQueue`, only when the person asks for it: only " +
 			`${named("start-queued")} starts it.`,
 		parameters: obj({ tasks: arr(QueueTask, { min: 1 }) }),
 		structuredOutputSchema: obj({ tasks: arr(TaskNow) }),
