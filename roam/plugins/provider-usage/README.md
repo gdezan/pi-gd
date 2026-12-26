@@ -24,7 +24,8 @@ limit resets and counts down to it. Its button does the next step:
 Press the line to unfold the shelf. It then shows the provider's limits and a few other models, with how much is left at
 their providers. What is left counts only the limits that apply to that model: Antigravity keeps Gemini apart from
 Claude and GPT, and Anthropic has weekly limits for single models. A press on a model switches the conversation to it
-and continues there. At its foot are the
+and continues there. While the models load, the shelf says so. If Pi cannot list them, it shows the error or the
+reason they are unavailable. An empty list says no other model is offered. At its foot are the
 **Auto-resume after limits** switch, **Resume now** and **Raw error**, the provider's own words.
 
 **Resume after usage limits** in the plugin's Settings, the same switch, arms every conversation that a limit stops,
@@ -48,10 +49,15 @@ It reads them as [T3 Code](https://github.com/pingdotgg/t3code) does, but never 
 
 It checks every 5 minutes while a page or an agent uses it, at once when a provider is added, and when you press the
 button in the card. A failed run that may be at a limit asks for one check, and so does unfolding the shelf. When a
-check fails, the last limits
-stay, with a note. It covers the providers that live in Pi, not those of a single project.
+check fails temporarily, the card and the shelf mark that provider's last limits **Stale** and show their age and the
+reason. The card's footer gives the time of the last check, even if it failed. It covers the providers that live in Pi,
+not those of a single project.
 
 ## Agent tools
+
+In `get_usage`, `limits` and `refresh`, `checkedAt` is when the latest check finished. Each provider's `sampledAt` is
+when its figures were last read successfully (ISO time, or `null` if there is no sample). `stale` is true when a
+failed check left those figures in place. `note` says why.
 
 In a session's scripts, under `gdezan__provider_usage__usage__`:
 
@@ -70,15 +76,15 @@ Each control and value on screen, and the tool that does or reads the same:
 
 | What a person sees or does | Tool |
 | --- | --- |
-| The button's bars, and the card's providers, plans, limits, reset times, even pace, credits, notes, links and check time | `limits`, `get_usage` |
+| The button's bars, and the card's providers, plans, limits, reset times, even pace, credits, notes, links, check time, stale marker and sample age | `limits`, `get_usage` |
 | **Check again** in the card | `refresh` |
 | The shelf's kind of limit, reset time and countdown, and **Raw error** | `recovery_status` |
 | The shelf says **Resuming**, and the time it resumes | `recovery_status` |
 | **Resume at reset** | `arm_auto_resume` with the reset time |
 | **Cancel** | `cancel_auto_resume` |
 | **Resume now**, **Retry now** | `resume_now` |
-| The shelf's limits of the current provider | `get_usage` |
-| The other models, and how much is left for them | `pi__providers__model_provider__models`, `limits` |
+| The shelf's limits of the current provider, stale marker and sample age | `get_usage` |
+| The other models, their availability and how much is left for them | `pi__providers__model_provider__models`, `limits` |
 | A press on a model | `resume_now` with `model` |
 | **Resume now** and a model press, in another session | `pi__sessions__session__configure` with `session`, then a message with `pi__agent_to_agent__messages__send` |
 | **Auto-resume after limits**, **Resume after usage limits** | `set_auto_resume_default`, read with `recovery_status` |
@@ -89,6 +95,7 @@ Unfolding the shelf, **Raw error** and the calm notice change only what is on sc
 
 | Part | T3 Code file |
 | --- | --- |
+| Sample time per provider | `packages/contracts/src/providerUsageLimits.ts` |
 | The arithmetic of a limit and even pace | `packages/shared/src/usageLimits.ts` |
 | Reading each provider | `cliproxyApi.ts`, `claudeUsageLimits.ts`, `claudeResetCredits.ts`, `antigravityUsageLimits.ts`, provider-opencode's `usageLimits.ts` |
 | Telling a limit from another failure, and its reset | `AntigravityTurnOutcome.ts`, `codexUsageLimits.ts`, provider-opencode's `adapter.ts`, `usageLimitRecovery.ts` |
@@ -98,6 +105,7 @@ Unfolding the shelf, **Raw error** and the calm notice change only what is on sc
 
 Differences:
 
+- Pi keeps the last reading on a temporary failure, so it shows its age separately from the time of the latest check.
 - The notice is one line on the message box that unfolds, not an item of a banner stack.
 - **Cancel** stands for T3 Code's **Cancel auto-resume**: the line has room for one short word.
 - The unfolded shelf adds the limits, the other models, **Resume now** and the provider's error. They answer what to do

@@ -34,7 +34,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { type Account, ArmedResume, armedKey, type Limit, ProviderUsageKind, type Usage } from "./contract.ts";
 import { stoppedConversations } from "./conversations.ts";
-import { evenUsedOf, HIGH, limitsForModel, remainingOf, usedOf } from "./limits.ts";
+import { evenUsedOf, HIGH, limitsForModel, remainingOf, staleSampleOf, usedOf } from "./limits.ts";
 import { canScheduleResume, classifyLimitFailure } from "./limits-detect.ts";
 
 type Here = SessionObjects["here"];
@@ -52,6 +52,8 @@ const LIMIT = {
 const ROW = {
 	provider: ProviderId,
 	name: str(),
+	sampledAt: Text,
+	stale: bool(),
 	plan: Text,
 	resetCredits: union([obj({ count: num(), nextExpiresAt: Text }), nul()]),
 	note: Text,
@@ -61,6 +63,8 @@ const Row = obj({ ...ROW, limits: arr(obj(LIMIT)) });
 const Answer = obj({ checkedAt: str(), providers: arr(Row) });
 
 const FIELDS =
+	"`checkedAt` is the latest check, not necessarily a success. Each provider's `sampledAt` is its last successful " +
+	"reading (`null`: none); `stale` means the last check failed and the figures are from that earlier reading. " +
 	"Each provider's `limits`: `usedPercent`, `remainingPercent` (the allowance left), `high` (85 or more used), " +
 	"`evenPacePercent` (what even spending would have used now: less than `usedPercent` means it runs out before " +
 	"`resetsAt`; `null`: unknown). `note`: why there are no limits, or why these are the last ones read; `link`: the " +
@@ -114,7 +118,7 @@ function getUsage(here: Here) {
 			"`current` is that model's provider, whose limits marked `applicable` are the ones your work spends " +
 			"(`null`: its usage can't be read, or it has no limits); `providers` is every provider with limits, " +
 			'`current` among them. To keep a budget such as "work until 80% is left", stop when any `applicable` ' +
-			"limit of `current` has a `remainingPercent` of 80 or less. The reading is up to 5 minutes old; " +
+			"limit of `current` has a `remainingPercent` of 80 or less. Checks run every 5 minutes; " +
 			`\`refresh: true\` checks again now (one under 10 seconds old is answered as it is). ${FIELDS}`,
 		parameters: obj({ refresh: opt(bool()) }),
 		structuredOutputSchema: CurrentUsage,
@@ -383,16 +387,21 @@ const answerOf = ({ accounts, checkedAt }: Usage, now: number): Static<typeof An
 	providers: accounts.map((account) => rowOf(account, now)),
 });
 
-const rowOf = ({ provider, name, plan, limits, resetCredits, note, link }: Account, now: number) => ({
-	provider,
-	name,
-	plan,
-	limits: limits.map((limit) => limitOf(limit, now)),
-	resetCredits:
-		resetCredits === null ? null : { count: resetCredits.count, nextExpiresAt: iso(resetCredits.nextExpiresAt) },
-	note,
-	link,
-});
+const rowOf = (account: Account, now: number) => {
+	const { provider, name, sampledAt, plan, limits, resetCredits, note, link } = account;
+	return {
+		provider,
+		name,
+		sampledAt: iso(sampledAt),
+		stale: staleSampleOf(account) !== null,
+		plan,
+		limits: limits.map((limit) => limitOf(limit, now)),
+		resetCredits:
+			resetCredits === null ? null : { count: resetCredits.count, nextExpiresAt: iso(resetCredits.nextExpiresAt) },
+		note,
+		link,
+	};
+};
 
 const limitOf = (limit: Limit, now: number) => ({
 	limit: limit.label,

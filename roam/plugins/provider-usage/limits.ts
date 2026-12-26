@@ -6,6 +6,8 @@ const MINUTE = 60_000;
 /** A limit with this much used or more is nearly gone. */
 export const HIGH = 85;
 
+export const staleSampleOf = ({ sampledAt, note }: Account) => (note === null ? null : sampledAt);
+
 export const usedOf = ({ usedPercent }: Limit) => Math.round(usedPercent);
 
 export const remainingOf = (limit: Limit): number => Math.max(0, 100 - usedOf(limit));

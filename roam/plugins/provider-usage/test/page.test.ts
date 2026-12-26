@@ -88,6 +88,31 @@ for (const scheme of ["dark", "light"] as const)
 		assert.deepEqual(browser.errors, []);
 	});
 
+it("shows the age of stale limits after a failed check", { skip: BROWSER_SKIP }, async (test) => {
+	await opened(DESKTOP, "dark");
+	const { browser } = page;
+	await browser.wait(`document.querySelector('${BUTTON}')?.ariaLabel?.includes("Fable, 88% used")`);
+	const { now } = Date;
+	const elapsed = 7 * 60_000;
+	test.mock.method(Date, "now", () => now() + elapsed);
+	await browser.evaluate(`{ const now = Date.now; Date.now = () => now() + ${elapsed}; }`);
+	await hover(BUTTON);
+	await browser.wait(shown(CARD));
+	answers.claude.status = 429;
+	await browser.click(`${CARD} [data-provider-usage-refresh]`);
+	const text = (name: string) => `document.querySelector('${CARD} section[aria-label="${name}"]').textContent`;
+	await browser.wait(`${text("Anthropic")}.includes("limited for now")`);
+	assert.match(await browser.evaluate<string>(text("Anthropic")), /Stale · sampled 7m ago/);
+	assert.doesNotMatch(await browser.evaluate<string>(text("OpenCode Go")), /Stale/);
+	await shot("stale-dark");
+	await browser.call("Emulation.setEmulatedMedia", {
+		features: [{ name: "prefers-color-scheme", value: "light" }],
+	});
+	await browser.settled(CARD);
+	await shot("stale-light");
+	assert.deepEqual(browser.errors, []);
+});
+
 it("moves to the title bar while gd-ui's sidebar is off", { skip: BROWSER_SKIP }, async () => {
 	await opened(DESKTOP, "dark");
 	const { browser } = page;

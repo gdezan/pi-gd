@@ -110,9 +110,17 @@
 	box-shadow: 0 0 0 2px var(--semantic-color-background-canvas);
 }
 
+.stale {
+	color: var(--gd-warm, var(--semantic-color-icon-warning));
+}
+
+.card .stale,
+.note {
+	padding-inline-start: 24px;
+}
+
 .note {
 	margin: 0;
-	padding-inline-start: 24px;
 	color: var(--quiet);
 	line-height: calc(17 * var(--gd-u, 1px));
 }

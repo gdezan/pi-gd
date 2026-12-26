@@ -13,7 +13,7 @@ import {
 	uuidv7,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
+import { type ProviderId, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -68,7 +68,11 @@ afterEach(async () => {
 const q = JSON.stringify;
 
 /** A session of the shop whose model says its usage limit is reached, open on the screen. */
-async function stopped(viewport: Viewport, prompt = "Run the whole suite, then fix what fails.") {
+async function stopped(
+	viewport: Viewport,
+	prompt = "Run the whole suite, then fix what fails.",
+	beforeOpen?: (browser: OpenedPage["browser"]) => Promise<unknown>,
+) {
 	answers = answerUsage();
 	answers.claude.session = 100;
 	shop = await openShop([PLUGIN, GD_UI, LIMITED], viewport);
@@ -84,6 +88,7 @@ async function stopped(viewport: Viewport, prompt = "Run the whole suite, then f
 	const limited = await provide("Claude", "anthropic", "claude-token");
 	await provide("OpenCode Go", "opencode-go", "go-key");
 	await sendOn(opened, session, limited, prompt);
+	await beforeOpen?.(opened.browser);
 	await opened.open(`/w/${shop.pi}/${shop.shop}/${session}?app=pi.coding.app`);
 	const { browser } = opened;
 	await browser.wait(`document.querySelector(${q(SHELF)}) !== null`);
@@ -91,7 +96,7 @@ async function stopped(viewport: Viewport, prompt = "Run the whole suite, then f
 	const has = (selector: string, words: string) =>
 		browser.wait(`document.querySelector(${q(selector)})?.textContent.includes(${q(words)}) === true`);
 	const shot = (name: string) => browser.screenshot(join(SHOTS, `provider-usage-recovery-${name}.png`));
-	return { opened, browser, has, shot };
+	return { opened, session, browser, has, shot };
 }
 
 /** Chooses the limited model for the session's main conversation, then sends it `text`. */
@@ -202,6 +207,72 @@ it("continues on another model", { skip: BROWSER_SKIP }, async () => {
 	await browser.wait(`document.querySelector("main").textContent.includes("Continue where you left off.")`);
 	// The limit stays one calm notice in the history of a conversation that went on.
 	await browser.wait(oneCalmNotice);
+	assert.deepEqual(browser.errors, []);
+});
+
+// Each rewrite is of the page's own hold of the session's models, so the real server leaves it loading, refuses it (a
+// session it doesn't know) or fails it (params it can't read).
+for (const { state, rewrite, at, says } of [
+	{ state: "loading", rewrite: `""`, at: DRAWER, says: "Loading models…" },
+	{
+		state: "unavailable",
+		rewrite: `frame.replace(/("workspace":"[^"]*)([^"])"/, (_, id, last) => id + (last === "0" ? "1" : "0") + '"')`,
+		at: DRAWER,
+		says: "Nothing of this session is given to you.",
+	},
+	{
+		state: "failed",
+		rewrite: `frame.replace('"agents":"own"', '"agents":"owx"')`,
+		at: `${DRAWER} [data-error-line]`,
+		says: "agents",
+	},
+]) {
+	it(`says the models are ${state}, not that there is no other`, { skip: BROWSER_SKIP }, async () => {
+		const { browser, has, shot } = await stopped(DESKTOP, undefined, (browser) =>
+			browser.call("Page.addScriptToEvaluateOnNewDocument", {
+				source: `const send = WebSocket.prototype.send;
+WebSocket.prototype.send = function (data) {
+	const frame = Array.from(new Uint8Array(data.buffer ?? data, data.byteOffset, data.byteLength), (byte) => String.fromCharCode(byte)).join("");
+	if (!frame.includes('"agents":"own"')) return send.call(this, data);
+	const changed = ${rewrite};
+	if (changed !== "") send.call(this, Uint8Array.from(changed, (char) => char.charCodeAt(0)));
+};`,
+			}),
+		);
+		await browser.click(TOGGLE);
+		await browser.wait(open);
+		await has(DRAWER, "Continue on another model");
+		await has(at, says);
+		await browser.settled(DRAWER);
+		await rest();
+		await shot(`models-${state}`);
+		const drawn = await browser.evaluate<string>(`document.querySelector(${q(DRAWER)}).innerText`);
+		assert.ok(!drawn.includes("No other model is offered here."), drawn);
+		assert.equal(await browser.evaluate<number>(`document.querySelectorAll(${q(MODEL)}).length`), 0);
+		await assertButtonsReached(browser, ROW, [TOGGLE, PRIMARY]);
+		assert.deepEqual(browser.errors, []);
+	});
+}
+
+it("says no other model is offered once the models are read and there is none", { skip: BROWSER_SKIP }, async () => {
+	const { opened, session, browser, has, shot } = await stopped(DESKTOP);
+	await browser.click(TOGGLE);
+	await browser.wait(open);
+	await has(MODELS, "53% left");
+	const client = await opened.server.client(opened.as, context);
+	const offered = await client.root(async (ctx: Ctx<PiRoamPrincipal>) => {
+		const models = await ctx.get(SessionModels, { workspace: session, agents: "own" });
+		return (await until(models.providers, ({ length }) => length > 0, within("the providers", ctx)))!;
+	}, context);
+	await opened.server.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		for (const thing of offered) await things.remove({ thing }, ctx);
+	}, context);
+	await has(DRAWER, "No other model is offered here.");
+	await browser.settled(DRAWER);
+	await rest();
+	await shot("models-empty");
+	assert.equal(await browser.evaluate<number>(`document.querySelectorAll(${q(MODEL)}).length`), 0);
 	assert.deepEqual(browser.errors, []);
 });
 

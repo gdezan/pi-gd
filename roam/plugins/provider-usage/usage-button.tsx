@@ -1,6 +1,5 @@
-import { IconButton, Popover } from "@earendil-works/elanor-react";
-import { useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { IconButton } from "@earendil-works/elanor-react";
+import { Popover, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { Account, Limit, Usage } from "./contract.ts";
 import { HIGH, mostUsedOf, usedOf } from "./limits.ts";
 import { messages } from "./messages.ts";
@@ -13,7 +12,6 @@ type MostUsed = { readonly account: Account; readonly limit: Limit };
 export function UsageButtonView({ side }: { readonly side: "top" | "inline-end" }) {
 	const { t } = useMessages(messages);
 	const { usage, ...check } = useUsage();
-	const [open, setOpen] = useState(false);
 	if (usage === undefined) return null;
 	const mostUsed = mostUsedLimits(usage);
 	const worst = mostUsed.reduce<MostUsed | undefined>(
@@ -21,7 +19,7 @@ export function UsageButtonView({ side }: { readonly side: "top" | "inline-end" 
 		undefined,
 	);
 	return (
-		<Popover.Root onOpenChange={setOpen} open={open}>
+		<Popover.Root>
 			<Popover.Trigger
 				closeDelay={140}
 				delay={90}

@@ -45,6 +45,8 @@ export const Account = obj({
 	provider: ProviderId,
 	kind: str<KindName>(),
 	name: str(),
+	/** Last successful read of these figures, not the time of the latest check. */
+	sampledAt: union([EpochMs, nul()]),
 	plan: union([str(), nul()]),
 	limits: arr(Limit),
 	resetCredits: union([ResetCredits, nul()]),
@@ -55,7 +57,7 @@ export const Account = obj({
 });
 export type Account = Static<typeof Account>;
 
-/** `checkedAt` is 0 until the first check ends. */
+/** `checkedAt` is when the latest check ended, even on failure. It is 0 before the first check ends. */
 export const Usage = obj({ accounts: arr(Account), checkedAt: EpochMs });
 export type Usage = Static<typeof Usage>;
 
@@ -75,7 +77,7 @@ export type ArmedResume = Static<typeof ArmedResume>;
 export const armedKey = (session: SessionId, conversation: ConversationKey) => `${session}:${conversation}`;
 
 export const ProviderUsageKind = providerUsagePlugin.thing("usage", {
-	version: 1,
+	version: 2,
 	state: {
 		usage: Usage,
 		/** Whether a conversation that a limit stops is armed without being asked. */

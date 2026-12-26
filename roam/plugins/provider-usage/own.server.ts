@@ -4,7 +4,7 @@ import { providerUsagePlugin } from "./plugin.ts";
 
 /** The Pi's one reading, shared by every page and agent that holds the thing. */
 export const UsageReadings = providerUsagePlugin.local("readings", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: { usage: Usage, refresh: method(obj({})) },
 });

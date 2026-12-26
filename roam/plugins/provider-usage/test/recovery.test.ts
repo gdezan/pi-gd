@@ -43,6 +43,7 @@ const reading = (...limits: readonly [used: number, hours: number][]): Account =
 	provider,
 	kind: "test.kind" as Account["kind"],
 	name: "Work",
+	sampledAt: FAILED,
 	plan: null,
 	limits: limits.map(([usedPercent, hours], at) => ({
 		id: `${at}`,

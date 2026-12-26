@@ -2,6 +2,7 @@
 import {
 	type Context,
 	type Ctx,
+	epochNow,
 	type Host,
 	idOf,
 	isChordError,
@@ -55,16 +56,16 @@ export function checkUsage(
 		const accounts = rows.map(async (row): Promise<Account | undefined> => {
 			const provider = idOf(ModelProvider, row);
 			if (provider === undefined) return undefined;
-			const none = { limits: [], plan: null, resetCredits: null, note: null, link: null };
 			const account = { provider, kind: row.kind, name: row.name };
 			try {
 				const reading = await readProvider(open, provider, root);
-				return reading === undefined ? undefined : { ...account, ...reading };
+				return reading === undefined ? undefined : { ...account, ...reading, sampledAt: epochNow() };
 			} catch (error) {
 				if (!(error instanceof NoReading)) reportError(`provider-usage: reading ${row.kind}`, error, root);
 				const known = error instanceof NoReading ? error : new NoReading("Could not read its usage");
 				const last = known.lasting ? undefined : before.find((each) => each.provider === provider);
-				return { ...none, ...last, ...account, note: known.message, link: known.link };
+				const none = { sampledAt: null, limits: [], plan: null, resetCredits: null };
+				return { ...(last ?? none), ...account, note: known.message, link: known.link };
 			}
 		});
 		return (await Promise.all(accounts)).filter((account) => account !== undefined);

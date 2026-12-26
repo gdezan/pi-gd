@@ -17,7 +17,7 @@ import { limitsForModel, remainingOf } from "./limits.ts";
 import { canScheduleResume, classifyLimitFailure, type LimitFailure, mayBeLimit } from "./limits-detect.ts";
 import { messages } from "./messages.ts";
 import styles from "./recovery-dock.module.css";
-import { LimitRow } from "./usage-card.tsx";
+import { LimitRow, StaleSample } from "./usage-card.tsx";
 import { useUsageRecovery } from "./use-usage.ts";
 
 const CONVERSATIONS = ["conversations"] as const;
@@ -482,6 +482,7 @@ function Quota({
 				<p className={styles.note}>{account?.note ?? t("noFigures", who)}</p>
 			) : (
 				<div className={styles.limits}>
+					<StaleSample account={account} now={now} />
 					{account.limits.map((limit) => (
 						<LimitRow key={limit.id} limit={limit} now={now} />
 					))}
@@ -515,12 +516,21 @@ function Models({
 	const { t } = useMessages(messages);
 	const offered = useSessionModels(session, "own");
 	const options = offered.kind === "ready" ? otherModels(offered.rows, current, usage?.accounts ?? []) : undefined;
+	const note =
+		offered.kind === "loading"
+			? t("loadingModels")
+			: offered.kind === "unavailable"
+				? offered.why
+				: options?.length === 0
+					? t("noOtherModel")
+					: undefined;
 	return (
 		<div className={styles.column}>
 			<div className={styles.head}>
 				<span>{t("continueOn")}</span>
 			</div>
-			{options?.length === 0 ? <p className={styles.note}>{t("noOtherModel")}</p> : null}
+			{note === undefined ? null : <p className={styles.note}>{note}</p>}
+			<ErrorLine text={offered.kind === "failed" ? offered.error : undefined} />
 			<div className={styles.models} data-provider-usage-recovery-models="">
 				{options?.map(({ provider, providerName, model, name, left }) => (
 					<button

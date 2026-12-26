@@ -3,7 +3,7 @@ import { ErrorLine, RefreshIcon, useMessages } from "@earendil-works/pi-roam/v1/
 import { ProviderMark } from "@earendil-works/pi-roam/v1/web/providers";
 import { useEffect, useState } from "react";
 import type { Account, Limit, Usage } from "./contract.ts";
-import { evenUsedOf, HIGH, usedOf } from "./limits.ts";
+import { evenUsedOf, HIGH, staleSampleOf, usedOf } from "./limits.ts";
 import { messages } from "./messages.ts";
 import styles from "./usage-card.module.css";
 
@@ -71,6 +71,7 @@ function Provider({ account, now }: { readonly account: Account; readonly now: n
 				<b>{name}</b>
 				<span>{noteInHead ? note : plan}</span>
 			</header>
+			<StaleSample account={account} now={now} />
 			{limits.map((limit) => (
 				<LimitRow key={limit.id} limit={limit} now={now} />
 			))}
@@ -93,6 +94,18 @@ function Provider({ account, now }: { readonly account: Account; readonly now: n
 				</p>
 			)}
 		</section>
+	);
+}
+
+export function StaleSample({ account, now }: { readonly account: Account; readonly now: number }) {
+	const { t } = useMessages(messages);
+	const at = staleSampleOf(account);
+	if (at === null) return null;
+	const date = new Date(at);
+	return (
+		<time className={styles.stale} dateTime={date.toISOString()} title={date.toLocaleString()}>
+			{t("stale", Math.floor((now - at) / MINUTE))}
+		</time>
 	);
 }
 

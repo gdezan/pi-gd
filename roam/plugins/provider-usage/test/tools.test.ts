@@ -50,6 +50,8 @@ type Answer = {
 	checkedAt: string;
 	providers: {
 		name: string;
+		sampledAt: string | null;
+		stale: boolean;
 		plan: string | null;
 		limits: {
 			limit: string;
@@ -95,6 +97,8 @@ it("reads each provider's limits with its own sign-in, and keeps the last ones w
 		`every limit has a pace: ${paces}`,
 	);
 	assert.deepEqual(used(first, "Work key"), []);
+	assert.equal(named(first, "Work key").sampledAt, null);
+	assert.equal(named(first, "Work key").stale, false);
 	assert.match(named(first, "Work key").note ?? "", /API key/);
 	assert.equal(named(first, "Radius"), undefined, "a provider without limits is left out");
 	assert.deepEqual([...new Set(answers.asked)].sort(), [
@@ -105,12 +109,21 @@ it("reads each provider's limits with its own sign-in, and keeps the last ones w
 	const { now } = Date;
 	test.mock.method(Date, "now", () => now() + 30_000);
 	answers.claude.session = 70;
-	assert.deepEqual(used(await script<Answer>(REFRESH), "Anthropic")[0], ["Session", 70]);
+	const second = await script<Answer>(REFRESH);
+	assert.deepEqual(used(second, "Anthropic")[0], ["Session", 70]);
+	const { sampledAt } = named(second, "Anthropic");
+	assert.ok(sampledAt && sampledAt > first.checkedAt && sampledAt <= second.checkedAt);
+	assert.equal(named(second, "Anthropic").stale, false);
 
 	test.mock.method(Date, "now", () => now() + 60_000);
 	answers.claude.status = 429;
 	const failed = await script<Answer>(REFRESH);
 	assert.deepEqual(used(failed, "Anthropic")[0], ["Session", 70], "the last limits stay");
+	assert.ok(failed.checkedAt > second.checkedAt);
+	assert.equal(named(failed, "Anthropic").sampledAt, sampledAt);
+	assert.equal(named(failed, "Anthropic").stale, true);
+	assert.equal(named(failed, "OpenCode Go").stale, false);
+	assert.ok(named(failed, "OpenCode Go").sampledAt! > second.checkedAt);
 	assert.match(named(failed, "Anthropic").note ?? "", /limited for now/);
 });
 
@@ -157,6 +170,11 @@ it("says what is left, with the model the conversation runs on, and checks again
 	);
 	const again = await script<Current>(`${USAGE} return usage.get_usage({ refresh: true })`);
 	assert.equal(named(again, "Anthropic").limits[0]!.remainingPercent, 30);
+	test.mock.method(Date, "now", () => now() + 60_000);
+	answers.claude.status = 429;
+	const failed = await script<Current>(`${USAGE} return usage.get_usage({ refresh: true })`);
+	assert.equal(named(failed, "Anthropic").stale, true);
+	assert.equal(named(failed, "Anthropic").sampledAt, named(again, "Anthropic").sampledAt);
 });
 
 it("sets the default, and refuses what names no stopped conversation of its own", async () => {
