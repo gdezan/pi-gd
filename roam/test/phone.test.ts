@@ -16,9 +16,10 @@ const OURS = readdirSync(PLUGINS)
 	.map((name) => join(PLUGINS, name));
 const FIELD = "[data-composer-field]";
 const PROMPT = `${FIELD} [data-message]`;
-const BUTTON = "[data-orchestrate]";
-const PANEL = "[data-orchestrate-panel]";
-const SWITCH = `${PANEL} [data-orchestrate-switch]`;
+/** Chief's button for how a session works, which stands in for Orchestrate's own, and the menu it opens. */
+const BUTTON = "[data-chief-mode]";
+const PANEL = "[data-chief-panel]";
+const choice = (mode: "off" | "orchestrate") => `${PANEL} [data-chief-choose="${mode}"]`;
 const USE = "[data-next-prompt-accept]";
 const MENU = "[data-command-menu]";
 const OFFLINE = "[data-gd-offline]";
@@ -45,8 +46,11 @@ const gone = (selector: string) =>
 /** The desk has no page facet, which Pi Roam says in the console. */
 const errors = () => shop.page.browser.errors.filter((text) => !text.startsWith("chord page: Object { kind: host"));
 const written = () => shop.page.browser.text(PROMPT);
-const mode = (on: "on" | "off") =>
-	shop.page.browser.wait(`document.querySelector('${BUTTON}')?.dataset.orchestrate === "${on}"`);
+/** The menu shows `mode` as chosen, and the button in the message box does too. */
+async function chosen(mode: "off" | "orchestrate"): Promise<void> {
+	await shows(`${choice(mode)}[aria-checked="true"]`);
+	await shows(`${FIELD} ${BUTTON}[data-chief-mode="${mode}"]`);
+}
 /** The grey text of the empty message box. */
 const greyText = (words: string) =>
 	shop.page.browser.wait(
@@ -81,15 +85,15 @@ it("opens and switches orchestration from the message box", { skip: BROWSER_SKIP
 	const browser = await opened(GAPS);
 	await shows(`${FIELD} ${BUTTON}`);
 	await shows(`${FIELD} ${USE}`);
-	assert.equal(await browser.evaluate("document.querySelector('[data-composer-more]')"), null, "all the buttons fit");
+	assert.ok(await browser.evaluate("document.querySelector('[data-composer-more]') === null"), "all the buttons fit");
 	await assertButtonsReached(browser, FIELD, [BUTTON, USE, "[data-composer-send]", "[data-composer-attach]"]);
 	await tap(browser, `${FIELD} ${BUTTON}`);
 	await browser.settled(PANEL);
 	await shot("2-orchestrate");
-	await tap(browser, SWITCH);
-	await mode("on");
-	await tap(browser, SWITCH);
-	await mode("off");
+	await tap(browser, choice("orchestrate"));
+	await chosen("orchestrate");
+	await tap(browser, choice("off"));
+	await chosen("off");
 	await tap(browser, `${FIELD} ${BUTTON}`);
 	await gone(PANEL);
 	await tap(browser, "[data-composer] [data-providers-model-trigger]");
@@ -164,12 +168,12 @@ it("keeps orchestration in reach behind another plugin's buttons", { skip: BROWS
 	await gone("[data-composer-more-popup]");
 	await browser.settled(PANEL);
 	await shot("5-behind-more");
-	await tap(browser, SWITCH);
-	await browser.wait(`document.querySelector('${SWITCH}').getAttribute("aria-checked") === "true"`);
+	await tap(browser, choice("orchestrate"));
+	await shows(`${choice("orchestrate")}[aria-checked="true"]`);
 	await browser.escape();
 	await gone(PANEL);
 	await tap(browser, "[data-composer-more]");
-	await shows(`[data-composer-more-popup] ${BUTTON}[data-orchestrate="on"]`);
+	await shows(`[data-composer-more-popup] ${BUTTON}[data-chief-mode="orchestrate"]`);
 	await browser.escape();
 	await gone(PANEL);
 	await run("Orchestrate");
