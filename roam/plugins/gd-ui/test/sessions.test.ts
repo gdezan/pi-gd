@@ -74,7 +74,7 @@ async function opened(sessions: Shop["sessions"], at = "/?app=pi.coding.app"): P
 }
 
 it("tells which machine a session is on, and what two copies both changed", { skip: BROWSER_SKIP }, async () => {
-	const { pi, shop, sessions } = await world();
+	const { pi, shop, notes, sessions } = await world();
 	const { browser } = opens.page;
 	const row = await opened(sessions);
 	await browser.wait(`document.querySelectorAll('${LIST} [data-gd-machine]').length === 5`);
@@ -116,6 +116,13 @@ it("tells which machine a session is on, and what two copies both changed", { sk
 	await browser.wait(`document.querySelectorAll('[data-gd-project="${shop}"] [data-gd-session]').length === 4`);
 	await browser.wait(
 		`document.querySelector('${LIST} [data-gd-session]:has([data-active]) [data-gd-machine]')?.textContent === "${DESK}"`,
+	);
+	assert.deepEqual(
+		await browser.evaluate<readonly string[]>(
+			`[...document.querySelectorAll('${LIST} [data-gd-project]')].map((each) => each.dataset.gdProject)`,
+		),
+		[notes, shop],
+		"projects keep alphabetical order when a lower one gets a newer session",
 	);
 
 	const project = `[data-gd-project="${shop}"]`;
@@ -408,5 +415,38 @@ it("treats a pinned session as the others, and gives it back to its project", { 
 	await press(browser, row(CERTIFICATES), "[data-coding-more]");
 	await choose("Pin");
 	await browser.wait(`document.querySelector('${inPins}') !== null`);
+	assert.deepEqual(browser.errors, []);
+});
+
+it("orders sessions by stage, with working threads at the bottom", { skip: BROWSER_SKIP }, async () => {
+	const { shop, sessions, start } = await world();
+	const { browser } = opens.page;
+	const working = await start(shop, "Rebuild sensor index", "here", [
+		callAnswer("bash", { command: "sleep 30" }),
+		"Done.",
+	]);
+	await opened(sessions);
+	await browser.wait(
+		`document.querySelector('[data-gd-project="${shop}"] [data-gd-session="${working}"]')?.dataset.gdStanding === "working"`,
+	);
+	await browser.wait(
+		`document.querySelector('[data-gd-project="${shop}"] [data-gd-session="${sessions[STORAGE]}"]')?.dataset.gdStanding === "asks"`,
+	);
+	const inShop = () =>
+		browser.evaluate<readonly string[]>(
+			`[...document.querySelectorAll('[data-gd-project="${shop}"] [data-gd-session]')].map((row) => row.dataset.gdStanding + " | " + row.querySelector("[data-coding-row-name]").textContent)`,
+		);
+	assert.deepEqual(await inShop(), [
+		`asks | ${STORAGE}`,
+		`recent | ${OUTAGES}`,
+		`recent | ${GAPS}`,
+		"working | Rebuild sensor index",
+	]);
+	await shot("11-stage-order");
+
+	// A folded project still shows the working spinner alongside asks.
+	await browser.click(`${place(shop)} [data-coding-fold]`);
+	await browser.wait(`document.querySelector('[data-gd-project="${shop}"] [data-gd-sign="working"]') !== null`);
+	await browser.wait(`document.querySelector('[data-gd-project="${shop}"] [data-gd-sign="asks"]') !== null`);
 	assert.deepEqual(browser.errors, []);
 });

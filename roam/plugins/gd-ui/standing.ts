@@ -16,20 +16,23 @@ export type Facts = Pick<SelectionRow, "touchedAt" | "attention" | "summary" | "
 export type Ask = { readonly text: string; readonly raisedAt: number };
 
 /** `asks`, `failed`, `woke`: it waits for you. */
-export type Standing = "asks" | "failed" | "woke" | "working" | "unread" | "recent" | "quiet" | "snoozed";
+export type Standing = "asks" | "failed" | "woke" | "unread" | "recent" | "working" | "quiet" | "snoozed";
 
 export const RANK: Record<Standing, number> = {
 	asks: 0,
 	failed: 0,
 	woke: 0,
-	working: 1,
-	unread: 2,
-	recent: 3,
+	unread: 1,
+	recent: 2,
+	working: 3,
 	quiet: 4,
 	snoozed: 5,
 };
 
 export const calls = (standing: Standing) => RANK[standing] === 0;
+
+/** Whether a standing draws a sign on its row and on a folded project. */
+export const hasSign = (standing: Standing) => standing !== "recent" && standing !== "quiet" && standing !== "snoozed";
 
 /**
  * Only a question or a failure ends a snooze early: a run that finishes is what the person put off. A failure nobody

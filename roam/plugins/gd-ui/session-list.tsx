@@ -32,7 +32,7 @@ import { AsksFeed, asks, checkoutsAt, FoldersFeed, listed, MachinesFeed, useNow 
 import styles from "./session-list.module.css";
 import { RowButton, type Session, SessionItem, type SessionRowOf, StandingSign, sessionModel } from "./session-row.tsx";
 import { useSlides } from "./slides.ts";
-import { calls, type Facts, RANK, type Standing, standingOf } from "./standing.ts";
+import { calls, type Facts, hasSign, RANK, type Standing, standingOf } from "./standing.ts";
 
 type SectionProps = { readonly root: WorkspaceId; readonly model: RailModel };
 
@@ -170,15 +170,12 @@ type Shared = {
 	readonly recent: readonly SelectionRow[];
 };
 
-/** Places, the one with the newest session first; those with none lately by name, as they come. */
+/** Places in alphabetical order, as Pi Roam lists them; sessions still sort inside each place. */
 function Places({ places, ...shared }: Shared & { readonly places: readonly RailRow[] }) {
-	const order = [...new Set(shared.recent.map(({ parent }) => parent as string))];
-	const at = (row: RailRow) => (order.indexOf(row.workspace) + order.length + 1) % (order.length + 1);
-	const sorted = places.toSorted((a, b) => at(a) - at(b));
-	if (sorted.length === 0) return null;
+	if (places.length === 0) return null;
 	return (
 		<ul className={styles.places}>
-			{sorted.map((row) =>
+			{places.map((row) =>
 				row.kind === "workspace" ? <Project {...shared} key={row.workspace} row={row} /> : null,
 			)}
 		</ul>
@@ -227,9 +224,7 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 				.filter((each) => each.parent === place && !gone.has(each.row))
 				.flatMap((each) => {
 					const stands = standing(each.row, each);
-					return RANK[stands] < RANK.recent
-						? [{ id: each.row as WorkspaceId, standing: stands, row: rowOf(each) }]
-						: [];
+					return hasSign(stands) ? [{ id: each.row as WorkspaceId, standing: stands, row: rowOf(each) }] : [];
 				});
 	return (
 		<li className={styles.project} data-gd-project={place}>
@@ -361,7 +356,10 @@ function useSorted(rows: readonly SessionRowOf[], from: string) {
 	const placeOf = ({ id, facts, standing: stands }: Session): Place => {
 		// One that is back from a snooze came back at its end.
 		const own = { rank: RANK[stands], at: stands === "woke" ? (snoozes[id]?.until ?? 0) : facts.touchedAt };
-		if (id !== shown || stands === "snoozed") return own;
+		if (id !== shown || stands === "snoozed" || stands === "working") {
+			if (id === shown && kept.current?.id === id) kept.current = undefined;
+			return own;
+		}
 		const before = kept.current?.id === id ? kept.current : (last.current.get(id) ?? own);
 		kept.current = {
 			id,
@@ -381,7 +379,7 @@ function useSorted(rows: readonly SessionRowOf[], from: string) {
 			.map(({ session }) => session);
 	return {
 		sessions,
-		busy: part("asks", "recent"),
+		busy: part("asks", "working"),
 		quiet: part("quiet", "quiet"),
 		snoozed: part("snoozed", "snoozed").sort((a, b) => (snoozes[a.id]?.until ?? 0) - (snoozes[b.id]?.until ?? 0)),
 	};
@@ -432,7 +430,7 @@ function Pinned({
 	const open = !folded.use().has(PINS);
 	const rows = useMemo(() => pinned.map(rowOf), [pinned]);
 	const { sessions, busy, quiet, snoozed } = useSorted(rows, PINS);
-	const signs = open ? [] : busy.filter(({ standing }) => RANK[standing] < RANK.recent);
+	const signs = open ? [] : busy.filter(({ standing }) => hasSign(standing));
 	if (sessions.length === 0) return null;
 	const items = (of: readonly Session[], list: "here" | "snoozed") =>
 		of.map((session) => <PinnedItem acts={acts} key={session.id} list={list} model={drawn} session={session} />);

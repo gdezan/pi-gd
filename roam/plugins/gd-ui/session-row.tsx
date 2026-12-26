@@ -1,5 +1,5 @@
-// A session's row: Pi Roam's own, so its link, its menu, its rename and its drag are the ones people know, with a sign
-// of what the session needs before its name, and below it where it works and when it last did something.
+// A session's row: Pi Roam's own, so its link, its menu, its rename and its drag are the ones people know, with its
+// state and time in the top-right corner and below its name where it works.
 import { Button } from "@earendil-works/elanor-react";
 import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
 import {
@@ -39,9 +39,13 @@ export function RowButton({ label, ...props }: ComponentProps<"button"> & { read
 	);
 }
 
-const Stands = createContext<Standing>("recent");
+const Corner = createContext<{
+	readonly standing: Standing;
+	readonly touchedAt: EpochMs;
+	readonly when: string | undefined;
+}>({ standing: "recent", touchedAt: 0 as EpochMs, when: undefined });
 
-/** What a session needs, as a sign; nothing for one that needs nothing, whose time shows instead. */
+/** What a session needs, as a micro-sign; nothing for one that needs nothing, whose time shows alone. */
 export function StandingSign({ row, standing }: { readonly row: SessionRowOf; readonly standing: Standing }) {
 	const { t } = useMessages(messages);
 	const machine = machines.use().get(locations.use().get(row.workspace)?.machine ?? "");
@@ -65,10 +69,10 @@ export function StandingSign({ row, standing }: { readonly row: SessionRowOf; re
 				: sign(
 						t("working"),
 						standing,
-						<span className={styles.pulse}>
-							<span className={styles.pulseRing} />
-							<span className={styles.pulseCore} />
-						</span>,
+						<svg aria-hidden="true" className={styles.arc} viewBox="0 0 16 16">
+							<circle className={styles.arcTrack} cx="8" cy="8" r="5.5" />
+							<circle className={styles.arcSpin} cx="8" cy="8" r="5.5" />
+						</svg>,
 					);
 		case "unread":
 			return sign(t("unread"), standing, <span className={styles.dot} />);
@@ -77,24 +81,27 @@ export function StandingSign({ row, standing }: { readonly row: SessionRowOf; re
 	}
 }
 
-function RowSign({ row }: { readonly row: RailRow }) {
-	const standing = useContext(Stands);
+function RowCorner({ row }: { readonly row: RailRow }) {
+	const { standing, touchedAt, when } = useContext(Corner);
 	if (row.kind !== "workspace") return null;
 	return (
-		<>
+		<span className={styles.corner}>
 			<StandingSign row={row} standing={standing} />
-			{/* The head of a phone's sheet always has an icon. */}
-			<span className={styles.inSheet}>
-				<ForumIcon />
-			</span>
-		</>
+			{when === undefined ? (
+				<TimeAgo at={touchedAt} className={styles.time} data-coding-session-time="" />
+			) : (
+				<span className={styles.time} data-coding-session-time="">
+					{when}
+				</span>
+			)}
+		</span>
 	);
 }
 
-/** `model` with a session's row led by its sign, and nothing after its name. */
+/** `model` with a session's row starting at its name, its state and time in the top-right corner. */
 export const sessionModel = (model: RailModel): RailModel => ({
 	...model,
-	look: () => ({ lead: "icon", icon: { kind: "row", component: RowSign }, mark: undefined, line: undefined }),
+	look: () => ({ lead: "none", icon: { kind: "kind", component: ForumIcon }, mark: RowCorner, line: undefined }),
 });
 
 export const SessionItem = memo(function SessionItem({
@@ -121,6 +128,11 @@ export const SessionItem = memo(function SessionItem({
 	const { edit, snoozes } = snoozing.use();
 	const now = useNow();
 	const until = standing === "snoozed" ? snoozes[id]?.until : undefined;
+	const when = until === undefined ? undefined : whenOf(until, now, locale);
+	const corner = useMemo(
+		() => ({ standing, touchedAt: session.facts.touchedAt, when }),
+		[standing, session.facts.touchedAt, when],
+	);
 	const reason = row.presence.kind === "present" ? reasonOf(row.presence) : undefined;
 	const helpers = subagentsAtWork(session.facts);
 	const call = standing === "asks" ? ask?.text : standing === "failed" ? reason : undefined;
@@ -142,9 +154,9 @@ export const SessionItem = memo(function SessionItem({
 			data-gd-slides={id}
 			data-gd-standing={standing}
 		>
-			<Stands value={standing}>
+			<Corner value={corner}>
 				<RailRowView model={menu} row={row} />
-			</Stands>
+			</Corner>
 			<a className={styles.facts} href={model.linkOf(row)} tabIndex={-1}>
 				{place === undefined ? null : (
 					<span className={`${styles.fact} ${styles.cut} ${styles.from}`} data-gd-place-of="" title={place}>
@@ -162,14 +174,6 @@ export const SessionItem = memo(function SessionItem({
 						{t("subagents", helpers)}
 					</span>
 				) : null}
-				<span className={styles.gap} />
-				{until === undefined ? (
-					<TimeAgo at={session.facts.touchedAt} className={styles.time} data-coding-session-time="" />
-				) : (
-					<span className={styles.time} data-coding-session-time="">
-						{whenOf(until, now, locale)}
-					</span>
-				)}
 			</a>
 			{narrow ? (
 				picksSnooze && <SnoozeSheet acts={acts} onClose={() => setPicksSnooze(false)} session={session} />
