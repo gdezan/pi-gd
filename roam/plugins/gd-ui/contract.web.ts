@@ -34,6 +34,16 @@ export const CardSections = gdUiPlugin.registry<readonly CardSection[], readonly
 	version: 1,
 });
 
+/** The Git section's figures for the session header. A finished run can leave only some files committed. */
+export type GitStatus = {
+	readonly at: Location;
+	readonly branch: string;
+	readonly ahead: number;
+	readonly behind: number;
+	readonly finished: string | undefined;
+};
+export const HeaderGit = plugin("gdezan.gd-ui").pageSlot<GitStatus | undefined>("header-git", { initial: undefined });
+
 /** Whether gd-ui's sidebar foot is active on the screen (so provider-usage does not duplicate its button in the title bar). */
 export const RailFootShown = plugin("gdezan.gd-ui").pageSlot<boolean>("rail-foot-shown", { initial: false });
 

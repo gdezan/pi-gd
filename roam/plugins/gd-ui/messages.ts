@@ -127,6 +127,9 @@ export const messages = gdUiPlugin.messages({
 		onMachineOff: (machine: string) => `On ${machine}, offline`,
 		nameOffline: (machine: string) => `${machine} offline`,
 		filesChanged: (count: number) => (count === 1 ? "1 file changed" : `${count} files changed`),
+		uncommittedLines: (added: number, removed: number) => `Uncommitted lines: ${added} added, ${removed} removed`,
+		outgoing: (count: number) => (count === 1 ? "1 commit ahead" : `${count} commits ahead`),
+		incoming: (count: number) => (count === 1 ? "1 commit behind" : `${count} commits behind`),
 		commitsAhead: (count: number, base: string) =>
 			`${count === 1 ? "1 commit" : `${count} commits`} ahead of ${base}`,
 		noBranch: "no branch",

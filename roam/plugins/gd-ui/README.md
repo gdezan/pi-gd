@@ -19,8 +19,9 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 - **One project on several machines**: a branch shows where it isn't the main one, a triangle says that two copies changed
   the same file. While a machine is offline its sessions offer to continue on another one; so does the project's name in
   the session's header.
-- **The session's card**: the button at the end of a session's header names the machine it works on, with the lines
-  changed, or else with what is wrong: the machine offline, a section's warning, or a ring for a clone under way. Joined
+- **The session's card**: the button at the end of a session's header names the machine. `+` and `−` count only
+  uncommitted lines. With Git, `↑` counts unpushed commits and `↓` counts incoming commits as of the last fetch.
+  Zero counts stay hidden. An offline machine or a warning takes the place of the counts. Joined
   to it stands the next step, Commit…, Push or Open PR…, still one press. The button opens a card with one line per
   section: where the session works, the files changed, and what other plugins add, such as Commits' branch. A line
   unfolds in place, one at a time, and has at most one button. On a phone the card is a sheet from the bottom.
@@ -228,8 +229,9 @@ Every session's agents may use them. What a session needs is in Pi Roam's own to
 name, model, thinking level, machine, folder and archiving (`pi__sessions__session`). The machines are
 `pi__things__workspace__things` of kind `pi__environments__machine`; `configure` moves a session to one, and `make` starts
 one there. The command menu lists sessions, which
-`pi__things__workspace` finds too, and Pi Roam's own commands. The files and lines changed are `git diff --numstat` in
-the session's folder. The card's branch line is Commits' `changes` and `commit` tools. Opening the card, unfolding a
+`pi__things__workspace` finds too, and Pi Roam's own commands. `gdezan__git__commits__changes` reads the branch and the same Git counts:
+`repository.ahead` (↑), `repository.behind` (↓) and each uncommitted file's `added` and `removed` lines (+/−).
+The branch line's action is `gdezan__git__commits__commit`. Opening the card, unfolding a
 line and showing the Changes view change only what is on screen.
 
 ## Limits

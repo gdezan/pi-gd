@@ -60,7 +60,8 @@ it("lets an agent read, draft, commit in parts and change the settings, as a per
 		const made = await git.commit({ snapshot, upTo: "commit", commits: [first, { ...second, changes: ["care.txt#2"] }] });
 		const after = await git.changes({});
 		return { before, configured, none, files: files.map((file) => [file.path, file.hunks.length]), branch: repository.branch, run,
-			why, twice, made, left: after.files.map((file) => file.path), last: after.run.id };`;
+			why, twice, made, left: after.files.map(({path, added, removed}) => [path, added, removed]),
+			outgoing: after.repository.ahead, incoming: after.repository.behind, last: after.run.id };`;
 	const { made, ...said } = await byAgent(w, folder, code);
 	assert.deepEqual(said, {
 		before: { upTo: "pull", instructions: "" },
@@ -74,7 +75,9 @@ it("lets an agent read, draft, commit in parts and change the settings, as a per
 		run: null,
 		why: "",
 		twice: said["twice"],
-		left: ["notes.md"],
+		left: [["notes.md", 1, 0]],
+		outgoing: 3,
+		incoming: 0,
 		last: (made as { id: string }).id,
 	});
 	assert.match(String(said["none"]), /at least one field/);

@@ -1,7 +1,13 @@
 // The branch's line in gd-ui's card of a session: how the work stands, and the header button's next step.
 import { plugin } from "@earendil-works/pi-roam/v1";
-import { OpenInNewIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
-import type { CardSection, CardSections as GdUiSections } from "../gd-ui/contract.web.ts";
+import { OpenInNewIcon, useMessages, usePageSlot, plugin as web } from "@earendil-works/pi-roam/v1/web";
+import { useLayoutEffect } from "react";
+import type {
+	CardSection,
+	HeaderGit as GdUiHeaderGit,
+	CardSections as GdUiSections,
+	GitStatus,
+} from "../gd-ui/contract.web.ts";
 import styles from "./commits.module.css";
 import { messages } from "./messages.ts";
 import { useNextStep } from "./next-step.ts";
@@ -11,17 +17,30 @@ import { resultWords } from "./run-words.ts";
 // Named here, not imported: a build without gd-ui installed can't read its files, and Commits works without it.
 export const CardSections: typeof GdUiSections = plugin("gdezan.gd-ui").registry("card-sections", { version: 1 });
 
+const HeaderGit: typeof GdUiHeaderGit = web("gdezan.gd-ui").pageSlot<GitStatus | undefined>("header-git", {
+	initial: undefined,
+});
+
 export const BranchSection: CardSection["component"] = ({ session, Section }) => {
 	const { t } = useMessages(messages);
 	const { repository, run, watched, step } = useNextStep(session);
+	const [, show] = usePageSlot(HeaderGit, session);
+	const finished = run?.state === "running" ? undefined : run?.id;
+	useLayoutEffect(() => {
+		if (!repository) return;
+		const { at, branch, ahead, behind } = repository;
+		show({ at, branch, ahead, behind, finished });
+		return () => show(undefined);
+	}, [show, repository, finished]);
 	if (repository === undefined) return null;
 	// Until the person dismisses its notice.
 	const failed = run?.state === "failed" && run.id === watched ? run : undefined;
-	if (step === undefined && failed === undefined) return null;
-	const { branch, dirty, ahead, pull } = repository;
+	const { branch, dirty, ahead, behind, pull } = repository;
+	if (step === undefined && failed === undefined && behind === 0) return null;
 	const stands = () => {
 		if (step?.kind === "running") return step.words;
 		if (failed !== undefined) return resultWords(t, failed);
+		if (behind > 0) return t("divergence", ahead, behind);
 		if (dirty) return t("notCommitted");
 		if (ahead > 0) return t("toPush", ahead);
 		return pull === null ? t("noPull") : t("pullOpen", pull.number);

@@ -16,7 +16,7 @@ one for the pull request, with the files and descriptions folded under them. All
 - **Leave out what is still in flight**: uncheck a commit, or a file in it. It stays in your files, uncommitted, and the
   pull request's text and branch name no longer mention that commit.
 - **On a phone** the button is an icon in the session's bar. **Push** keeps its word there: it runs at once.
-- **In gd-ui's session card** the branch has a line of its own: not committed, commits to push or the pull request, with
+- **In gd-ui's session card** the branch has a line of its own: uncommitted changes, commits ahead or behind, or the pull request, with
   the same next step as the header's button. A run that failed shows there too, until you close its notice.
 - **How far to go**: the arrow beside the main button chooses between Commit, Commit & push, and Commit & open PR. The
   choice is kept. From the base branch, a pull request gets a new branch of its own.
@@ -66,7 +66,7 @@ In a session's scripts, under `gdezan__git__commits__`:
 
 | Tool | What a person does instead |
 | --- | --- |
-| `changes` | Opens the dialog, and reads the header: the branch, the files, what isn't pushed, the pull request, the last run |
+| `changes` | Opens the dialog, and reads the header: the branch, uncommitted files and lines, commits ahead and behind, the pull request, the last run |
 | `draft` | Reads the words drafted for one commit and the pull request; with `instead`, presses Write again |
 | `split` | Presses Split; with `instead`, Write again over the split |
 | `commit` | Edits, moves, unchecks (by not naming a commit or a change), chooses how far to go, and presses the main button, Push or Open PR… |

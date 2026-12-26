@@ -34,7 +34,7 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 	],
 	changes: [
 		"Changes",
-		"In the session's card, the files changed with their lines, opening the diff; on its button, the lines added and removed.",
+		"Uncommitted files and lines in the session card. Its button shows lines added and removed, and commits ahead and behind.",
 	],
 	addView: ["Add a view", "The + for files, terminals and changes. On a phone these are in the list of open views."],
 	box: ["One message box", "The model and the figures are inside the box, not under it."],

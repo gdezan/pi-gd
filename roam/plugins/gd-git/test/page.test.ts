@@ -139,6 +139,7 @@ it("splits the changes, moves a file, and opens a pull request", { skip: BROWSER
 	await shot("5-running");
 	await browser.wait(CLOSED);
 	await seen('[data-commits-notice="done"]');
+	await browser.wait(`document.querySelector('[data-gd-card] [data-gd-lines]') === null`);
 	await shot("6-done");
 	assert.match(await text("[data-commits-notice]"), /Pull request #42 is open2 commits onplant-care/);
 	assert.equal(
@@ -208,6 +209,8 @@ it("says why when one commit fits, leaves a file out, and commits only", { skip:
 	await seen('[data-commits-notice="done"]');
 	assert.match(await text("[data-commits-notice]"), /Made 1 commit on main/);
 	assert.equal(folder.git("status", "--porcelain"), "?? src/notes.md\n");
+	await browser.wait(`document.querySelector('[data-gd-card] [data-gd-ahead]')?.textContent === "1"`);
+	await browser.wait(`document.querySelector('[data-gd-card] [data-gd-lines]')?.textContent === "+1"`);
 	assert.deepEqual(browser.errors, []);
 });
 
@@ -299,7 +302,8 @@ it("says Push in a phone's bar, where Commit is an icon", { skip: BROWSER_SKIP }
 	]);
 	await shot("11-push");
 	await tap(browser, button);
-	await browser.wait(`document.querySelector('${button}') === null`);
+	await seen('[data-commits-notice="done"]');
+	await browser.wait(`document.querySelector('[data-gd-phone-head] [data-commits-button]') === null`);
 	assert.equal(
 		folder.git("ls-remote", folder.git("config", "remote.origin.pushurl").trim(), "main").split("\t")[0],
 		folder.git("rev-parse", "main").trim(),

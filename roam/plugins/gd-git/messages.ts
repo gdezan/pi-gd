@@ -111,6 +111,8 @@ export const messages = gitPlugin.messages({
 		viewPull: (number: number) => `View #${number}`,
 		noBranch: "No branch",
 		notCommitted: "Not committed",
+		divergence: (ahead: number, behind: number) =>
+			ahead === 0 ? `${behind} behind` : `${ahead} ahead, ${behind} behind`,
 		toPush: (count: number) => `${count === 1 ? "1 commit" : `${count} commits`} to push`,
 		pullOpen: (number: number) => `Pull request #${number}`,
 		noPull: "No pull request",

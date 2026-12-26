@@ -191,6 +191,67 @@ it(
 	},
 );
 
+it("separates uncommitted lines from outgoing and incoming commits", { skip: BROWSER_SKIP }, async () => {
+	const { shop, start } = await world();
+	const folder = await cleanRepository();
+	const origin = join(folder, "..", "origin");
+	const git = (...args: string[]) =>
+		execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: folder, stdio: "pipe" });
+	git("-C", origin, "config", "receive.denyCurrentBranch", "updateInstead");
+	const commit = ["commit", "-qam", "Read water levels"];
+	await writeFile(join(folder, "kept.ts"), "low\nhigh\n");
+	git(...commit);
+	const session = await start(shop, "Track local and remote changes", "here", ["Done."], folder);
+	await open(session);
+	await reads(NEXT, "Push");
+	await reads(`${CARD} [data-gd-ahead]`, "1");
+	await shot("ahead");
+	await openCard();
+	await reads(section(BRANCH), "1 commit");
+	assert.equal(await count(section("changes")), 0);
+	assert.equal(await text(CARD), `${hostname()}1`);
+	await browser().escape();
+	await browser().click(NEXT);
+	await gone(`${CARD} [data-gd-ahead]`);
+	assert.equal(await text(CARD), hostname());
+
+	git("-C", origin, ...commit, "--allow-empty");
+	git("-C", origin, ...commit, "--allow-empty");
+	git("fetch", "-q");
+	await browser().reload();
+	await reads(`${CARD} [data-gd-behind]`, "2");
+	assert.equal(await text(CARD), `${hostname()}2`);
+	await shot("behind");
+
+	git(...commit, "--allow-empty");
+	await writeFile(join(folder, "kept.ts"), "tide\n");
+	git("add", "kept.ts");
+	await writeFile(join(folder, "fresh.ts"), "west\neast\n");
+	await browser().reload();
+	await reads(CARD, "+3−2");
+	await reads(`${CARD} [data-gd-ahead]`, "1");
+	await reads(`${CARD} [data-gd-behind]`, "2");
+	assert.match(
+		await browser().evaluate<string>(`document.querySelector('${CARD}').ariaLabel`),
+		/1 commit ahead. 2 commits behind/,
+	);
+	await reads(NEXT, "Commit…");
+	await settled();
+	await assertButtonsReached(browser(), "[data-gd-band]", [CARD, NEXT, "[data-coding-add]"]);
+	await shot("mixed");
+	await browser().colorScheme("light");
+	await settled();
+	await shot("mixed-light");
+	await openCard();
+	await reads(section("changes"), "2 files changed");
+	await reads(section(BRANCH), "2 behind");
+	await browser().escape();
+	await turn({ changes: false });
+	await gone(`${CARD} [data-gd-behind]`);
+	assert.equal(await text(CARD), hostname());
+	assert.deepEqual(errors(), []);
+});
+
 it("leaves out what has nothing to say, and says that a machine is offline", { skip: BROWSER_SKIP }, async () => {
 	const { shop, sessions, start, deskOff } = await world();
 	const clean = await start(shop, "Nothing left to do", "here", ["Done."], await cleanRepository());

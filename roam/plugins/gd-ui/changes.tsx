@@ -2,7 +2,14 @@
 import { type SessionId, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { Vcs } from "@earendil-works/pi-roam/v1/vcs";
-import { CallSplitIcon, useAction, useHeld, useMessages, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
+import {
+	CallSplitIcon,
+	useAction,
+	useHeld,
+	useMessages,
+	useNarrowViewport,
+	usePageSlot,
+} from "@earendil-works/pi-roam/v1/web";
 import { useSessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import type { PaneId } from "@earendil-works/pi-roam/v1/web/layout";
 import { useConversationLocation, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -10,7 +17,7 @@ import { ChangesPaneToken } from "@earendil-works/pi-roam/v1/web/vcs";
 import { useEffect, useEffectEvent, useState } from "react";
 import styles from "./card.module.css";
 import { useCard } from "./card-section.tsx";
-import type { CardSection } from "./contract.web.ts";
+import { type CardSection, HeaderGit } from "./contract.web.ts";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 
@@ -20,12 +27,14 @@ const NOTHING = [] as const;
 const CONVERSATIONS = ["conversations"] as const;
 
 type File = { readonly path: string; readonly additions: number; readonly deletions: number };
-export type Repository = {
+type WorkingCopy = {
 	readonly branch: string;
 	readonly added: number;
 	readonly removed: number;
 	readonly files: readonly File[];
 };
+
+export type Repository = WorkingCopy & { readonly ahead: number; readonly behind: number };
 
 /** Whether the session's area offers the Changes view, and whether it is open: neither without a version control plugin. */
 export function useChangesView() {
@@ -36,7 +45,7 @@ export function useChangesView() {
 
 export function Counts({ added, removed }: { readonly added: number; readonly removed: number }) {
 	return (
-		<span className={styles.counts}>
+		<span className={styles.counts} data-gd-lines="">
 			{added === 0 ? null : <span className={styles.added}>+{added}</span>}
 			{removed === 0 ? null : <span className={styles.removed}>−{removed}</span>}
 		</span>
@@ -86,10 +95,7 @@ export const ChangesSection: CardSection["component"] = ({ Section }) => {
 	);
 };
 
-/**
- * The branch, and what the Changes view shows first (uncommitted, else the branch's), read as the session opens and each
- * time its agent starts or stops working; `undefined` until read, and outside a repository.
- */
+/** Lines come only from the working copy. The review stack's base need not be the branch's upstream. */
 export function useRepository(session: SessionId, active: boolean): Repository | undefined {
 	const where = useConversationLocation(session, undefined);
 	const machine = where.kind === "ready" ? where.chosen?.machine : undefined;
@@ -100,18 +106,19 @@ export function useRepository(session: SessionId, active: boolean): Repository |
 	const hold = useHeld(Vcs, active ? { session } : undefined, NOTHING);
 	const review = hold.kind === "ready" ? hold.held.plain : undefined;
 	const action = useAction();
-	const [repository, setRepository] = useState<Repository & { readonly at: string }>();
+	const [status] = usePageSlot(HeaderGit, session);
+	const git = status && status.at.machine === machine && status.at.folder === folder ? status : undefined;
+	const finished = git?.finished;
+	const [repository, setRepository] = useState<WorkingCopy & { readonly at: string }>();
 	const read = useEffectEvent((at: Location, signal: AbortSignal) =>
 		action.overlap(async (context) => {
 			const ctx = withAbortSignal(signal, context);
 			const found = await review?.stack({ at }, ctx);
-			if (found?.kind !== "repository") return undefined;
+			if (review === undefined || found?.kind !== "repository") return undefined;
 			const { branch, revisions } = found.stack;
-			const newest = revisions[0];
-			const oldest = newest?.kind === "working" ? newest : revisions.at(-1);
-			const range = newest && oldest && { from: oldest.revision, to: newest.revision };
+			const working = revisions.find(({ kind }) => kind === "working")?.revision;
 			const files =
-				range === undefined || review === undefined ? [] : (await review.files({ at, range }, ctx)).files;
+				working === undefined ? [] : (await review.files({ at, range: { from: working, to: working } }, ctx)).files;
 			let added = 0;
 			let removed = 0;
 			for (const file of files) {
@@ -125,12 +132,24 @@ export function useRepository(session: SessionId, active: boolean): Repository |
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a run starting or ending is when the lines may differ.
 	useEffect(() => {
 		if (!ready || machine === undefined || folder === undefined) return;
-		const aborted = new AbortController();
-		void read({ machine, folder }, aborted.signal).then((result) => {
-			if (!aborted.signal.aborted && result.kind === "done") setRepository(result.value);
-		});
-		return () => aborted.abort();
-	}, [ready, busy, machine, folder]);
+		let pending: AbortController | undefined;
+		const refresh = () => {
+			pending?.abort();
+			pending = new AbortController();
+			const { signal } = pending;
+			void read({ machine, folder }, signal).then((result) => {
+				if (!signal.aborted && result.kind === "done") setRepository(result.value);
+			});
+		};
+		refresh();
+		window.addEventListener("focus", refresh);
+		return () => {
+			pending?.abort();
+			window.removeEventListener("focus", refresh);
+		};
+	}, [ready, busy, machine, folder, finished]);
 	// What was read of the folder a session has left says nothing of the one it is in.
-	return repository?.at === `${machine}\n${folder}` ? repository : undefined;
+	if (repository?.at !== `${machine}\n${folder}`) return undefined;
+	const sync = git?.branch === repository.branch && repository.branch !== "" ? git : undefined;
+	return { ...repository, ahead: sync?.ahead ?? 0, behind: sync?.behind ?? 0 };
 }

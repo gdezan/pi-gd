@@ -3,6 +3,8 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
+	ArrowDownwardIcon,
+	ArrowUpwardIcon,
 	CallSplitIcon,
 	CloudOffIcon,
 	ComputerIcon,
@@ -141,14 +143,19 @@ function CardButton({
 	const off = card.offline;
 	const attention = present.map((each) => told[each.id]?.attention).find(Boolean);
 	const clone = off || attention ? undefined : machine?.clone;
-	const touched =
-		changes && !off && repository !== undefined && repository.added + repository.removed > 0 ? repository : undefined;
+	const status = changes && !off && !attention ? repository : undefined;
+	const { added = 0, removed = 0, ahead = 0, behind = 0 } = status ?? {};
+	const lines = added + removed > 0;
+	const commits = ahead + behind > 0;
 	const Sign = off ? CloudOffIcon : attention ? WarningIcon : machine ? ComputerIcon : CallSplitIcon;
 	const label = [
 		machine?.tip ?? t("cardLabel"),
 		machine?.going,
 		attention,
-		touched && t("filesChanged", touched.files.length),
+		status?.files.length && t("filesChanged", status.files.length),
+		lines && t("uncommittedLines", added, removed),
+		ahead && t("outgoing", ahead),
+		behind && t("incoming", behind),
 	]
 		.filter(Boolean)
 		.join(". ");
@@ -169,7 +176,7 @@ function CardButton({
 					: undefined
 			}
 			ref={button}
-			title={machine?.tip}
+			title={label}
 			type="button"
 		>
 			<span className={styles.sign} data-plain={off || attention || clone ? undefined : ""}>
@@ -178,9 +185,25 @@ function CardButton({
 			{machine === undefined ? null : <span className={styles.who}>{machine.name}</span>}
 			{off || attention ? (
 				<span className={styles.fact}>{off ? t("offline") : attention}</span>
-			) : touched ? (
-				<span className={styles.fact}>
-					<Counts added={touched.added} removed={touched.removed} />
+			) : lines || commits ? (
+				<span className={`${styles.fact} ${styles.status}`}>
+					{lines ? <Counts added={added} removed={removed} /> : null}
+					{commits ? (
+						<span className={styles.commits}>
+							{ahead > 0 ? (
+								<span data-gd-ahead="">
+									<ArrowUpwardIcon />
+									{ahead}
+								</span>
+							) : null}
+							{behind > 0 ? (
+								<span data-gd-behind="">
+									<ArrowDownwardIcon />
+									{behind}
+								</span>
+							) : null}
+						</span>
+					) : null}
 				</span>
 			) : null}
 			<KeyboardArrowDownIcon className={styles.down} />

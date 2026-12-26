@@ -90,6 +90,37 @@
 	font-weight: 400;
 }
 
+.status {
+	display: inline-flex;
+	align-items: center;
+	max-inline-size: none;
+	color: var(--text);
+}
+
+.commits,
+.commits > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 1px;
+}
+
+.commits {
+	gap: 5px;
+}
+
+.counts + .commits::before {
+	inline-size: 1px;
+	block-size: calc(13 * var(--gd-u));
+	margin-inline: 8px 3px;
+	background: var(--line);
+	content: "";
+}
+
+.commits svg {
+	inline-size: calc(13 * var(--gd-u));
+	block-size: calc(13 * var(--gd-u));
+}
+
 .work[data-warm] :is(.sign svg, .fact) {
 	color: var(--warm);
 }
