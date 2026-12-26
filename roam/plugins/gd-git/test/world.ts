@@ -48,27 +48,46 @@ import { type Changes, type Run, type RunInput, SessionCommits } from "../contra
 export const COMMITS = join(import.meta.dirname, "..");
 export const GENERATOR = join(COMMITS, "..", "text-generator");
 
-/** `gh` as a program of its own: Node under that name, answering before it would run anything. */
 const FAKE_GH = `
-const { basename } = require("node:path");
-if (/^gh(\\.exe)?$/.test(basename(process.execPath))) {
-	const fs = require("node:fs");
-	const [kind, verb, ...rest] = [basename(process.argv[1]), ...process.argv.slice(2)];
-	const option = (name) => rest[rest.indexOf(name) + 1];
-	const file = process.env.FAKE_GH_PULLS;
-	const pulls = JSON.parse(fs.readFileSync(file, "utf8"));
-	if (kind === "pr" && verb === "list")
-		process.stdout.write(JSON.stringify(pulls.filter((pull) => pull.head === option("--head"))));
-	if (kind === "pr" && verb === "create") {
-		const number = 42 + pulls.length;
-		const url = "https://github.com/acme/plants/pull/" + number;
-		const body = fs.readFileSync(option("--body-file"), "utf8");
-		pulls.push({ number, url, head: option("--head"), base: option("--base"), title: option("--title"), body });
-		fs.writeFileSync(file, JSON.stringify(pulls));
-		process.stdout.write(url + "\\n");
-	}
-	process.exit(0);
-}`;
+const fs = require("node:fs");
+const [kind, verb, ...rest] = [basename(process.argv[1]), ...process.argv.slice(2)];
+const option = (name) => rest[rest.indexOf(name) + 1];
+const file = process.env.FAKE_GH_PULLS;
+const pulls = JSON.parse(fs.readFileSync(file, "utf8"));
+if (kind === "pr" && verb === "list")
+	process.stdout.write(JSON.stringify(pulls.filter((pull) => pull.head === option("--head"))));
+if (kind === "pr" && verb === "create") {
+	const number = 42 + pulls.length;
+	const url = "https://github.com/acme/plants/pull/" + number;
+	const body = fs.readFileSync(option("--body-file"), "utf8");
+	pulls.push({ number, url, head: option("--head"), base: option("--base"), title: option("--title"), body });
+	fs.writeFileSync(file, JSON.stringify(pulls));
+	process.stdout.write(url + "\\n");
+}
+process.exit(0);`;
+
+/**
+ * Puts `gh` on the PATH as a program of its own: Node under that name, running `script` before it would run anything.
+ * Answers how to take it off again.
+ */
+export function standInGh(base: string, script: string): () => void {
+	const bin = join(base, "bin");
+	const main = join(base, "gh.cjs");
+	mkdirSync(bin);
+	writeFileSync(
+		main,
+		`const { basename } = require("node:path");\nif (/^gh(\\.exe)?$/.test(basename(process.execPath))) {${script}\n}`,
+	);
+	linkSync(realpathSync.native(process.execPath), join(bin, process.platform === "win32" ? "gh.exe" : "gh"));
+	const before = { PATH: process.env["PATH"], NODE_OPTIONS: process.env["NODE_OPTIONS"] };
+	process.env["PATH"] = `${bin}${delimiter}${before.PATH}`;
+	process.env["NODE_OPTIONS"] = `${before.NODE_OPTIONS ?? ""} --require=${JSON.stringify(main.replaceAll("\\", "/"))}`;
+	return () => {
+		process.env["PATH"] = before.PATH;
+		if (before.NODE_OPTIONS === undefined) delete process.env["NODE_OPTIONS"];
+		else process.env["NODE_OPTIONS"] = before.NODE_OPTIONS;
+	};
+}
 
 export type Folder = {
 	readonly path: string;
@@ -82,16 +101,10 @@ export function newFolder(): Folder & { readonly remove: () => void } {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "pi-commits-test-")));
 	const path = join(base, "plants");
 	const remote = join(base, "remote.git");
-	const bin = join(base, "bin");
 	const pulls = join(base, "pulls.json");
-	for (const folder of [path, bin]) mkdirSync(folder);
+	mkdirSync(path);
 	writeFileSync(pulls, "[]");
-	writeFileSync(join(base, "gh.cjs"), FAKE_GH);
-	linkSync(realpathSync.native(process.execPath), join(bin, process.platform === "win32" ? "gh.exe" : "gh"));
-	const before = { PATH: process.env["PATH"], NODE_OPTIONS: process.env["NODE_OPTIONS"] };
-	process.env["PATH"] = `${bin}${delimiter}${before.PATH}`;
-	process.env["NODE_OPTIONS"] =
-		`${before.NODE_OPTIONS ?? ""} --require=${JSON.stringify(join(base, "gh.cjs").replaceAll("\\", "/"))}`;
+	const restoreGh = standInGh(base, FAKE_GH);
 	process.env["FAKE_GH_PULLS"] = pulls;
 	const git = (...args: string[]) =>
 		execFileSync("git", args, { cwd: path, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -117,9 +130,7 @@ export function newFolder(): Folder & { readonly remove: () => void } {
 		read: (name) => readFileSync(join(path, name), "utf8"),
 		pulls: () => JSON.parse(readFileSync(pulls, "utf8")) as Record<string, unknown>[],
 		remove: () => {
-			process.env["PATH"] = before.PATH;
-			if (before.NODE_OPTIONS === undefined) delete process.env["NODE_OPTIONS"];
-			else process.env["NODE_OPTIONS"] = before.NODE_OPTIONS;
+			restoreGh();
 			rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 		},
 	};

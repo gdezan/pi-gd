@@ -16,6 +16,8 @@ import { CommitsKind, DEFAULT_SETTINGS, type Settings, type UpTo } from "./contr
 import { messages } from "./messages.ts";
 import { gitPlugin } from "./plugin.ts";
 import { SETTINGS_READ } from "./settings.tsx";
+import { WorktreesKind } from "./worktrees/contract.ts";
+import { DefaultModeRow } from "./worktrees/settings.tsx";
 
 type Place = { readonly workspace: WorkspaceId; readonly row: ManagedRow };
 
@@ -101,7 +103,65 @@ function setting(field: keyof Settings, order: number, offered: boolean): Common
 	};
 }
 
-const commonSettings: readonly CommonSetting[] = [setting("upTo", 20, true), setting("instructions", 60, false)];
+const defaultMode: CommonSetting = {
+	part: "gdezan.git.defaultMode",
+	order: 25,
+	kind: WorktreesKind.name,
+	title: messages.message("defaultMode"),
+	Row: ({ report, ...place }) => {
+		const hold = useThing(WorktreesKind, place.workspace, idOf(WorktreesKind, place.row), ["settings"]);
+		const held = hold.kind === "ready" ? hold.held : undefined;
+		const edit = held?.can.edit;
+		const action = useAction(held);
+		const differs = held !== undefined && held.data.settings.defaultMode !== null;
+		useEffect(() => {
+			report(defaultMode.part, differs);
+			return () => report(defaultMode.part, false);
+		}, [differs, report]);
+		if (held === undefined) return null;
+		return (
+			<DefaultModeRow
+				error={action.error}
+				onChange={edit && ((change) => void action.overlap((ctx) => edit.setSettings(change, ctx)))}
+				settings={held.data.settings}
+				workspace={place.workspace}
+			/>
+		);
+	},
+	Reset: ({ className, ...place }) => {
+		const { t } = useMessages(messages);
+		const hold = useThing(WorktreesKind, place.workspace, idOf(WorktreesKind, place.row), []);
+		const held = hold.kind === "ready" ? hold.held : undefined;
+		const edit = held?.can.edit;
+		const action = useAction(held);
+		return (
+			<ValueRow
+				control={
+					edit && (
+						<Button
+							aria-label={t("resetNamed", t("defaultMode"))}
+							className={className}
+							data-gd-settings-reset={defaultMode.part}
+							density="compact"
+							hierarchy="tertiary"
+							onClick={() => void action.overlap((ctx) => edit.setSettings({ defaultMode: null }, ctx))}
+						>
+							{t("reset")}
+						</Button>
+					)
+				}
+				description={action.error}
+				label={t("defaultMode")}
+			/>
+		);
+	},
+};
+
+const commonSettings: readonly CommonSetting[] = [
+	setting("upTo", 20, true),
+	defaultMode,
+	setting("instructions", 60, false),
+];
 
 const CommonSettings = gitPlugin.registry<readonly CommonSetting[], readonly CommonSetting[]>("common-settings", {
 	version: 1,

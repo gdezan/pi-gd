@@ -74,35 +74,12 @@ export type StartWorkspaceHook = {
 	}>;
 	/** `undefined` where the send of a new session in `workspace` goes as it is. */
 	readonly useBeforeSend: (workspace: WorkspaceId) => BeforeSend | undefined;
-	/** The managed worktree at `location`; `undefined` for any other folder. */
-	readonly useManagedWorktree: (location: Location | undefined) => ManagedWorktree | undefined;
+	/** The managed worktree at `location`; `undefined` for any other folder, `null` while that isn't known. */
+	readonly useManagedWorktree: (location: Location | undefined) => ManagedWorktree | null | undefined;
 };
 
 /** What other plugins add to where a new session works. */
 export const StartWorkspaceHooks = gdUiPlugin.registry<readonly StartWorkspaceHook[], readonly StartWorkspaceHook[]>(
 	"start-workspace-hooks",
-	{ version: 1 },
-);
-
-export type SessionDeleteHook = {
-	readonly id: string;
-	/** Drawn in the confirmation of a session's Delete, or nothing; `state` is what `usePrepare` started it at. */
-	readonly Control: ComponentType<{
-		readonly session: SessionId;
-		readonly state: unknown;
-		readonly onChange: (state: unknown) => void;
-	}>;
-	/** `undefined` where the Delete has nothing to do beside the session. `afterDelete` runs once it is deleted. */
-	readonly usePrepare: (session: SessionId) =>
-		| {
-				readonly initial: unknown;
-				readonly afterDelete: (state: unknown, context: Context) => Promise<void>;
-		  }
-		| undefined;
-};
-
-/** What other plugins add to the Delete of a session. */
-export const SessionDeleteHooks = gdUiPlugin.registry<readonly SessionDeleteHook[], readonly SessionDeleteHook[]>(
-	"session-delete-hooks",
 	{ version: 1 },
 );

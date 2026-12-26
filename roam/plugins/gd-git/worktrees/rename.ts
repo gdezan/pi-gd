@@ -1,9 +1,8 @@
 // What a session's worker does for the worktree it works in, before each request of its main conversation: it records
-// the session, makes a missing folder again, and after the first message gives the temporary branch a name that says
+// where the session works, makes a missing folder again, and after the first message gives the temporary branch a name that says
 // what the work is.
 import {
 	type Context,
-	pathBelow,
 	type Reference,
 	reportError,
 	type SessionId,
@@ -16,7 +15,7 @@ import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { Machine } from "../git.ts";
 import { branchName } from "../plan.ts";
 import { gitPlugin } from "../plugin.ts";
-import type { WorktreesKind } from "./contract.ts";
+import { type WorktreesKind, worksIn } from "./contract.ts";
 import { freeBranchName, isCheckedOut } from "./git-ops.ts";
 
 /** The first answer waits for its branch's name no longer than this. */
@@ -65,13 +64,16 @@ async function tend(deps: Tending, api: HookApi, context: Context) {
 	if (location === undefined) return;
 	for (const thing of deps.held()) {
 		const worktrees = withTicks(thing, "use");
-		const record = worktrees?.worktrees.value.find(
-			(each) => each.machine === location.machine && pathBelow(each.path, location.folder) !== undefined,
-		);
-		if (worktrees === undefined || record === undefined) continue;
+		if (worktrees === undefined) continue;
+		const records = worktrees.worktrees.value;
+		const record = records.find((each) => worksIn(location, each));
+		const unseen =
+			record !== undefined &&
+			(!record.sessions.includes(deps.session) || Date.now() - record.lastActiveAt > SEEN_MS);
+		if (unseen || records.some((each) => each !== record && each.sessions.includes(deps.session)))
+			await worktrees.syncSession({ session: deps.session, location }, context);
+		if (record === undefined) continue;
 		const { id: worktreeId } = record;
-		if (!record.sessions.includes(deps.session) || Date.now() - record.lastActiveAt > SEEN_MS)
-			await worktrees.attachSession({ worktreeId, session: deps.session }, context);
 		const env = await open!.env(location, context);
 		if (env === undefined) return;
 		if (!(await isCheckedOut(env, record.path, context))) {

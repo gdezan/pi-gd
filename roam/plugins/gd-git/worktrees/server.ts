@@ -51,6 +51,7 @@ import {
 	WorktreeSettings,
 	WorktreeSettingsChange,
 	WorktreesKind,
+	worksIn,
 	worktreeSettings,
 } from "./contract.ts";
 import {
@@ -62,7 +63,7 @@ import {
 	removeWorktree,
 	restoreWorktree,
 } from "./git-ops.ts";
-import { removeAbandoned, sessionsOf, sweep, worktreeInfo } from "./sweep.ts";
+import { forgetIfGone, removeAbandoned, sessionsOf, sweep, worktreeInfo } from "./sweep.ts";
 
 /** Long enough that a restart's own work comes first. */
 const FIRST_SWEEP_MS = 60_000;
@@ -83,8 +84,13 @@ const Places = gitPlugin.table("worktree-places", {
 	key: ["thing"],
 });
 
+const Revisions = gitPlugin.table("worktree-revisions", {
+	version: 1,
+	columns: { thing: str<ThingId>(), revision: int() },
+	key: ["thing"],
+});
+
 const OfThing = obj({ thing: ThingId });
-const OfWorktree = obj({ thing: ThingId, id: str() });
 const Home = obj({ thing: ThingId, workspace: WorkspaceId });
 
 /** Server code of this plugin only: it checks no caller. */
@@ -94,6 +100,9 @@ const Store = gitPlugin.local("worktrees-store", {
 	members: {
 		records: queries(WorktreeRecord, { of: OfThing }),
 		places: queries(Place, { of: OfThing }),
+		revisions: queries(obj({ revision: int() }), { of: OfThing }),
+		/** Says that `list` may answer differently; the methods that change a record say so themselves. */
+		touch: method(OfThing),
 		of: method(OfThing, arr(WorktreeRecord)),
 		all: method(obj({}), arr(obj({ thing: ThingId, record: WorktreeRecord }))),
 		put: method(obj({ thing: ThingId, record: WorktreeRecord })),
@@ -101,7 +110,7 @@ const Store = gitPlugin.local("worktrees-store", {
 		attach: method(obj({ thing: ThingId, id: str(), session: SessionId }), bool()),
 		detach: method(obj({ thing: ThingId, id: str(), session: SessionId }), bool()),
 		renamed: method(obj({ thing: ThingId, id: str(), branch: str() }), bool()),
-		drop: method(OfWorktree),
+		drop: method(obj({ thing: ThingId, id: str(), onlyIfEmpty: opt(bool()) })),
 		configure: method(obj({ thing: ThingId, change: WorktreeSettingsChange })),
 		/** What applies to a thing's worktrees: its settings over Global's. */
 		effective: method(OfThing, WorktreeSettings),
@@ -124,9 +133,14 @@ function serveStore(host: FacetHost<PiRoamPrincipal>) {
 	host.serve(Store, (_params, self) => {
 		const records = self.table(Records);
 		const places = self.table(Places);
+		const revisions = self.table(Revisions);
 		const things = self.get(Things, {});
 		let homes = new Map<ThingId, WorkspaceId>();
 
+		const bump = async (tx: Parameters<Parameters<typeof self.tx>[0]>[0], thing: ThingId) => {
+			const revision = (await tx.get(revisions, { thing }))?.revision ?? 0;
+			tx.put(revisions, { thing, revision: revision + 1 });
+		};
 		const change = (
 			{ thing, id }: { readonly thing: ThingId; readonly id: string },
 			to: (record: WorktreeRecord) => WorktreeRecord,
@@ -136,6 +150,7 @@ function serveStore(host: FacetHost<PiRoamPrincipal>) {
 				const row = await tx.get(records, { thing, id });
 				if (row === undefined) return false;
 				tx.put(records, { thing, id, record: to(row.record) });
+				await bump(tx, thing);
 				return true;
 			}, ctx);
 		const placeOf = async (thing: ThingId, ctx: Context) =>
@@ -156,6 +171,16 @@ function serveStore(host: FacetHost<PiRoamPrincipal>) {
 				{ map: ({ settings, lastSweepAt }) => ({ settings, lastSweepAt }) },
 				{ of: ({ thing }: { thing: ThingId }) => query(Places).where((row) => eq(row.thing, thing)) },
 			),
+			revisions: self.queries(
+				revisions,
+				{ map: ({ revision }) => ({ revision }) },
+				{ of: ({ thing }: { thing: ThingId }) => query(Revisions).where((row) => eq(row.thing, thing)) },
+			),
+			touch: ({ thing }, ctx) =>
+				self.tx(async (tx) => {
+					await bump(tx, thing);
+					return null;
+				}, ctx),
 			of: ({ thing }, ctx) =>
 				self.tx(async (tx) => {
 					const found: WorktreeRecord[] = [];
@@ -175,6 +200,7 @@ function serveStore(host: FacetHost<PiRoamPrincipal>) {
 			put: ({ thing, record }, ctx) =>
 				self.tx(async (tx) => {
 					tx.put(records, { thing, id: record.id, record });
+					await bump(tx, thing);
 					return null;
 				}, ctx),
 			attach: ({ session, ...at }, ctx) =>
@@ -190,9 +216,18 @@ function serveStore(host: FacetHost<PiRoamPrincipal>) {
 			detach: ({ session, ...at }, ctx) =>
 				change(at, (record) => ({ ...record, sessions: record.sessions.filter((each) => each !== session) }), ctx),
 			renamed: ({ branch, ...at }, ctx) => change(at, (record) => ({ ...record, branch, renamed: true }), ctx),
-			drop: (at, ctx) =>
+			drop: ({ thing, id, onlyIfEmpty }, ctx) =>
 				self.tx(async (tx) => {
-					tx.delete(records, at);
+					if (onlyIfEmpty) {
+						const row = await tx.get(records, { thing, id });
+						if (row === undefined) return null;
+						if (row.record.sessions.length > 0) {
+							await bump(tx, thing);
+							return null;
+						}
+					}
+					tx.delete(records, { thing, id });
+					await bump(tx, thing);
 					return null;
 				}, ctx),
 			configure: async ({ thing, change: { cleanup, ...fields } }, ctx) => {
@@ -215,6 +250,7 @@ function serveStore(host: FacetHost<PiRoamPrincipal>) {
 				const now = await placeOf(thing, ctx);
 				return self.tx(async (tx) => {
 					tx.put(places, { ...now, lastSweepAt: Date.now() });
+					await bump(tx, thing);
 					return null;
 				}, ctx);
 			},
@@ -222,6 +258,7 @@ function serveStore(host: FacetHost<PiRoamPrincipal>) {
 				self.tx(async (tx) => {
 					tx.deleteWhere(records, (row) => eq(row.thing, thing));
 					tx.deleteWhere(places, (row) => eq(row.thing, thing));
+					tx.deleteWhere(revisions, (row) => eq(row.thing, thing));
 					return null;
 				}, ctx),
 			homes: async ({ rows }) => {
@@ -245,6 +282,9 @@ async function connect(
 	if (at === undefined) throw invalid("args", "git: that machine is not available here");
 	return at;
 }
+
+const refused = (why: string, message: "dirtyRefused" | "attachedRefused" | "sharedRefused") =>
+	invalid("args", why, { message: messages.message(message) });
 
 /** Git's own words, for whoever asked. */
 async function said<T>(run: () => Promise<T>): Promise<T> {
@@ -284,6 +324,11 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 				worktrees: () =>
 					self.derive([self.liveQuery(store.records.of, { thing }, { first: ROWS_MAX })], ([{ rows }]) => rows),
 				lastSweepAt: () => self.derive([place()], ([{ rows }]) => (rows[0]?.lastSweepAt || null) as EpochMs | null),
+				revision: () =>
+					self.derive(
+						[self.liveQuery(store.revisions.of, { thing }, { first: 1 })],
+						([{ rows }]) => rows[0]?.revision ?? 0,
+					),
 				branches: ({ location }, ctx) =>
 					said(async () => inspectBranches(await on(location.machine, ctx), location.folder, ctx)),
 				list: async ({ machine }, ctx) => {
@@ -326,27 +371,58 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 					found(await store.attach({ thing, id: worktreeId, session }, ctx)),
 				markRenamed: async ({ worktreeId, branch }, ctx) =>
 					found(await store.renamed({ thing, id: worktreeId, branch }, ctx)),
-				remove: ({ worktreeId, force = false }, ctx) =>
-					said(async () => {
-						const record = await recordOf(worktreeId, ctx);
-						const at = await on(record.machine, ctx);
-						if (!force) {
-							if (
-								(await isCheckedOut(at.env, record.path, ctx)) &&
-								(await changesIn(at.env, record.path, ctx)) > 0
-							)
-								throw invalid("args", "git: the worktree has uncommitted changes; force removes them too");
-							if ((await sessionsOf(things, record.sessions, ctx)).activeSessions.length > 0)
-								throw invalid("args", "git: sessions work in the worktree; force removes it all the same");
+				syncSession: async ({ session, location }, ctx) => {
+					for (const record of await store.of({ thing }, ctx)) {
+						const at = { thing, id: record.id };
+						if (location !== null && worksIn(location, record)) await store.attach({ ...at, session }, ctx);
+						else if (record.sessions.includes(session)) {
+							await store.detach({ ...at, session }, ctx);
+							if (record.sessions.length === 1)
+								await forgetIfGone(
+									{
+										reach: (each) => on(each.machine, ctx),
+										drop: () => store.drop({ ...at, onlyIfEmpty: true }, ctx),
+									},
+									record,
+									ctx,
+								);
 						}
-						await removeWorktree(at, record, { force }, ctx);
-						await store.drop({ thing, id: worktreeId }, ctx);
+					}
+					return null;
+				},
+				remove: (
+					{ worktreeId, force = false, confirmedDirtyCount = 0, confirmedAttachedCount = 0, soleSession },
+					ctx,
+				) =>
+					said(async () => {
+						const { machine, path } = await recordOf(worktreeId, ctx);
+						const at = await on(machine, ctx);
+						const dirtyCount =
+							!force && (await isCheckedOut(at.env, path, ctx)) ? await changesIn(at.env, path, ctx) : 0;
+						if (dirtyCount > confirmedDirtyCount)
+							throw refused("git: the worktree has uncommitted changes; force removes them too", "dirtyRefused");
+						// Read last: sessions may have come or gone while the folder was looked at.
+						const record = await recordOf(worktreeId, ctx);
+						const { activeSessions, archivedSessions } = await sessionsOf(things, record.sessions, ctx);
+						const attached = [...activeSessions, ...archivedSessions];
+						if (soleSession !== undefined) {
+							if (attached.length !== 1 || attached[0] !== soleSession)
+								throw refused("git: the worktree is not that session's alone", "sharedRefused");
+						} else if (!force && attached.length > confirmedAttachedCount)
+							throw refused(
+								"git: sessions work in the worktree; force removes it all the same",
+								"attachedRefused",
+							);
+						await removeWorktree(at, record, { force: force || dirtyCount > 0 }, ctx);
+						await store.drop({ thing, id: worktreeId, onlyIfEmpty: true }, ctx);
 						return { removed: true, branch: record.branch };
 					}),
 				restore: async ({ worktreeId }, ctx) => {
 					const record = await recordOf(worktreeId, ctx);
 					try {
-						return { restored: await restoreWorktree(await on(record.machine, ctx), record, ctx) };
+						const restored = await restoreWorktree(await on(record.machine, ctx), record, ctx);
+						await store.touch({ thing }, ctx);
+						return { restored };
 					} catch (error) {
 						ctx.abortSignal?.throwIfAborted();
 						const why = error instanceof CommandFailed ? error.said : String((error as Error).message ?? error);
@@ -358,9 +434,10 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 						{
 							things,
 							records: await store.of({ thing }, ctx),
-							rules: (await store.effective({ thing }, ctx)).cleanup,
+							current: async ({ id }) => (await store.of({ thing }, ctx)).find((each) => each.id === id),
+							rules: async () => (await store.effective({ thing }, ctx)).cleanup,
 							reach: (record) => on(record.machine, ctx),
-							drop: (record) => store.drop({ thing, id: record.id }, ctx),
+							drop: (record) => store.drop({ thing, id: record.id, onlyIfEmpty: true }, ctx),
 							dryRun,
 						},
 						ctx,
@@ -396,7 +473,7 @@ function keepWorktrees(host: FacetHost<PiRoamPrincipal>) {
 					{
 						things,
 						reach: (each) => connect(things, keep.value, home, each.machine, ctx),
-						drop: () => store.drop(at, ctx),
+						drop: () => store.drop({ ...at, onlyIfEmpty: true }, ctx),
 					},
 					{ ...record, sessions: record.sessions.filter((each) => each !== session) },
 					ctx,
@@ -444,9 +521,11 @@ function keepWorktrees(host: FacetHost<PiRoamPrincipal>) {
 									{
 										things,
 										records: await store.of({ thing }, ctx),
-										rules: (await store.effective({ thing }, ctx)).cleanup,
+										current: async ({ id }) =>
+											(await store.of({ thing }, ctx)).find((each) => each.id === id),
+										rules: async () => (await store.effective({ thing }, ctx)).cleanup,
 										reach: (record) => connect(things, keep.value, workspace, record.machine, ctx),
-										drop: (record) => store.drop({ thing, id: record.id }, ctx),
+										drop: (record) => store.drop({ thing, id: record.id, onlyIfEmpty: true }, ctx),
 										dryRun: false,
 									},
 									ctx,

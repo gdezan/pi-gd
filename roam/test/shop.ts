@@ -66,7 +66,8 @@ export type Shop = {
 	) => Promise<SessionId>;
 	/** One more project, with no session. */
 	readonly project: (name: string) => Promise<WorkspaceId>;
-	/** The shop's folder on the desk. */
+	/** The shop's folder here, and on the desk. */
+	readonly folder: string;
 	readonly deskFolder: string;
 	/** Takes the desk off, as a computer that sleeps. */
 	readonly deskOff: () => Promise<void>;
@@ -174,7 +175,7 @@ async function fill(page: OpenedPage): Promise<Omit<Shop, "page" | "close">> {
 				await machineHome(pi, there.machine, own).catch(() => undefined);
 			}, context);
 		};
-		return { pi, shop, notes, sessions, start, project, deskFolder: there.folder, deskOff };
+		return { pi, shop, notes, sessions, start, project, folder: here.folder, deskFolder: there.folder, deskOff };
 	}, context);
 }
 

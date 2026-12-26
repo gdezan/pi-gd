@@ -1,12 +1,14 @@
 // Managed worktrees on a real server with real git: making and removing them, the cleanup rules, what a removed session
 // leaves, and what a session's worker does in one.
 import assert from "node:assert/strict";
-import { lstatSync, readFileSync, readlinkSync, rmSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, it, mock } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { builtInPlugin, testHarness } from "@earendil-works/pi-roam/v1/testing";
-import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-roam/v1/worker";
+import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
+import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
+import { builtInPlugin, ids, testHarness, within } from "@earendil-works/pi-roam/v1/testing";
+import { fauxAssistantMessage, fauxText, NodeExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
+import { createWorktree } from "../worktrees/git-ops.ts";
 import { eventually, type World, world } from "./worktrees-world.ts";
 
 let w: World;
@@ -52,13 +54,33 @@ it("makes a worktree from the freshly fetched default branch, with the env files
 	assert.deepEqual([info!.exists, info!.dirty, info!.dirtyCount, info!.running], [true, false, 0, false]);
 });
 
+/** The test's machine, where no link can be made: Windows without the right, and some file systems elsewhere. */
+function unlinkable() {
+	const env = new NodeExecutionEnv({ cwd: w.home });
+	const exec: NodeExecutionEnv["exec"] = async (argv, options, ctx) =>
+		argv[0] === "ln" || argv[0] === "powershell"
+			? { ok: true, value: { exitCode: 1, truncated: false } as never }
+			: env.exec(argv, options, ctx);
+	return new Proxy(env, {
+		get: (target, key) => {
+			if (key === "exec") return exec;
+			const value = Reflect.get(target, key);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
 it("works offline, copies env files where they can't be linked, and refuses what is no repository of its own", async () => {
 	w.git("remote", "set-url", "origin", join(w.base, "nowhere.git"));
-	w.refuseLinks();
-	const made = await w.create();
+	const host = {
+		env: unlinkable(),
+		home: w.home,
+		platform: process.platform === "win32" ? "windows" : "posix",
+	} as const;
+	const made = await createWorktree({ ...host, home: ids.folder(w.home) }, { repoPath: w.repo }, context);
 	assert.deepEqual([made.fetchedRemote, made.envSymlinked, made.envCopied], [false, 0, 2]);
-	assert.equal(isLink(join(made.worktree.path, ".env")), false);
-	assert.equal(readFileSync(join(made.worktree.path, ".env"), "utf8"), "KEY=secret\n");
+	assert.equal(isLink(join(made.path, ".env")), false);
+	assert.equal(readFileSync(join(made.path, ".env"), "utf8"), "KEY=secret\n");
 
 	w.write(join(w.repo, "scratch/notes.txt"), "mine\n");
 	const scratch = w.at(join(w.repo, "scratch"));
@@ -72,17 +94,41 @@ it("works offline, copies env files where they can't be linked, and refuses what
 		name: "main",
 		isDefault: true,
 		current: true,
+		hasLocal: true,
 		hasRemote: true,
 		remoteAhead: 0,
 		remoteBehind: 0,
 	});
 });
 
+it("offers a branch that is only on origin, and makes a worktree from it", async () => {
+	const other = join(w.base, "other");
+	w.gitIn(w.base, "clone", "--quiet", w.remote, other);
+	w.gitIn(other, "switch", "--quiet", "-c", "plant/ferns");
+	w.write(join(other, "ferns.txt"), "shade\n");
+	w.gitIn(other, "add", "ferns.txt");
+	w.gitIn(other, "commit", "--quiet", "-m", "Ferns");
+	w.gitIn(other, "push", "--quiet", "origin", "plant/ferns");
+	w.git("fetch", "--quiet", "origin");
+
+	const { branches } = await w.held((thing, ctx) => thing.branches({ location: w.at(w.repo) }, ctx));
+	assert.deepEqual(
+		branches.map(({ name, hasLocal, hasRemote }) => [name, hasLocal, hasRemote]),
+		[
+			["main", true, true],
+			["plant/ferns", false, true],
+		],
+	);
+	const { worktree, fetchedRemote } = await w.create({ baseBranch: "plant/ferns" });
+	assert.deepEqual([worktree.baseBranch, fetchedRemote], ["plant/ferns", true]);
+	assert.ok(w.exists(join(worktree.path, "ferns.txt")));
+});
+
 it("removes a worktree by hand only with force when it has changes or sessions, and keeps its branch", async () => {
 	const dirty = (await w.create()).worktree;
 	const used = (await w.create()).worktree;
 	w.write(join(dirty.path, "care.txt"), "less water\n");
-	await w.session(used.path, used.id);
+	const session = await w.session(used.path, used.id);
 	const remove = (worktreeId: string, force?: boolean) =>
 		w.held((thing, ctx) => thing.remove({ worktreeId, ...(force && { force }) }, ctx));
 
@@ -92,10 +138,146 @@ it("removes a worktree by hand only with force when it has changes or sessions, 
 
 	assert.deepEqual(await remove(dirty.id, true), { removed: true, branch: dirty.branch });
 	await remove(used.id, true);
-	assert.deepEqual(await w.list(), []);
+	// A session is still attached: the worktree stays known, to be made again when it is used.
+	assert.deepEqual(
+		(await w.list()).map(({ record, exists }) => [record.id, record.sessions, exists]),
+		[[used.id, [session], false]],
+	);
 	assert.equal(w.exists(dirty.path) || w.exists(used.path), false);
+	await w.removeSession(session);
+	await eventually(w.list, (now) => now.length === 0);
 	assert.deepEqual(w.branches().sort(), ["main", dirty.branch, used.branch].sort());
 	assert.equal(readFileSync(join(w.repo, ".env"), "utf8"), "KEY=secret\n", "a link's file stays");
+});
+
+it("loses only what was confirmed, and only a session's own worktree", async () => {
+	const own = (await w.create()).worktree;
+	const session = await w.session(own.path, own.id);
+	type Args = { confirmedDirtyCount?: number; confirmedAttachedCount?: number; soleSession?: typeof session };
+	const remove = (args: Args) => w.held((thing, ctx) => thing.remove({ worktreeId: own.id, ...args }, ctx));
+	w.write(join(own.path, "notes.txt"), "mine\n");
+	await assert.rejects(remove({ confirmedDirtyCount: 1 }), /sessions work in the worktree/);
+	// Changed after a dialog counted one file.
+	w.write(join(own.path, "more.txt"), "also mine\n");
+	await assert.rejects(remove({ confirmedDirtyCount: 1, confirmedAttachedCount: 1 }), /uncommitted changes/);
+
+	const other = await w.session(own.path, own.id);
+	await assert.rejects(remove({ confirmedDirtyCount: 2, soleSession: session }), /not that session's alone/);
+	await w.removeSession(other);
+	await eventually(w.list, (now) => now[0]!.record.sessions.length === 1);
+	// The session moved away before the confirmation.
+	await w.held((thing, ctx) => thing.syncSession({ session, location: w.at(w.repo) }, ctx));
+	await assert.rejects(remove({ confirmedDirtyCount: 2, soleSession: session }), /not that session's alone/);
+	assert.ok(w.exists(join(own.path, "more.txt")));
+
+	await w.held((thing, ctx) => thing.attachSession({ worktreeId: own.id, session }, ctx));
+	assert.deepEqual(await remove({ confirmedDirtyCount: 2, soleSession: session }), {
+		removed: true,
+		branch: own.branch,
+	});
+	assert.equal(w.exists(own.path), false);
+});
+
+it("leaves a worktree a session came to while cleanup was looking at it", async () => {
+	const worktree = (await w.create()).worktree;
+	await w.held((thing, ctx) => thing.setSettings({ cleanup: { onNoActiveSessions: true } }, ctx));
+	mock.timers.enable({ apis: ["Date"], now: Date.now() + 86_400_000 });
+	const answer = w.holdPull(worktree.branch);
+	const cleaning = w.held((thing, ctx) => thing.cleanup({}, ctx));
+	await eventually(async () => answer.asked(), Boolean);
+	const session = await w.session(worktree.path, worktree.id);
+	answer.give();
+	const { removed } = await cleaning;
+	mock.timers.reset();
+	assert.deepEqual(removed, []);
+	assert.ok(w.exists(worktree.path));
+	assert.deepEqual((await w.info(worktree.id))!.record.sessions, [session]);
+});
+
+it("says that a worktree it can't check is unchecked, never clean, and leaves it", async () => {
+	const broken = (await w.create()).worktree;
+	writeFileSync(join(broken.path, ".git"), "gitdir: /nowhere\n");
+	const info = (await w.info(broken.id))!;
+	assert.match(info.unavailable!, /valid repository/);
+	await w.held((thing, ctx) => thing.setSettings({ cleanup: { onNoActiveSessions: true } }, ctx));
+	mock.timers.enable({ apis: ["Date"], now: Date.now() + 86_400_000 });
+	const { removed, skipped } = await w.held((thing, ctx) => thing.cleanup({}, ctx));
+	mock.timers.reset();
+	assert.deepEqual([removed, skipped.map(({ id, reason }) => [id, reason])], [[], [[broken.id, info.unavailable]]]);
+	await assert.rejects(
+		w.held((thing, ctx) => thing.remove({ worktreeId: broken.id }, ctx)),
+		/valid repository/,
+	);
+	assert.ok(w.exists(broken.path));
+});
+
+it("never cleans up a worktree that several sessions are attached to, archived ones too", async () => {
+	const mixed = (await w.create()).worktree;
+	const old = (await w.create()).worktree;
+	await w.session(mixed.path, mixed.id);
+	await w.archive(await w.session(mixed.path, mixed.id));
+	for (let n = 0; n < 2; n++) await w.archive(await w.session(old.path, old.id));
+	await w.held((thing, ctx) => thing.setSettings({ cleanup: { inactiveDays: 3, onNoActiveSessions: true } }, ctx));
+	mock.timers.enable({ apis: ["Date"], now: Date.now() + 4 * 86_400_000 });
+	const { removed, skipped } = await w.held((thing, ctx) => thing.cleanup({}, ctx));
+	mock.timers.reset();
+	assert.deepEqual(removed, []);
+	assert.deepEqual(
+		skipped.map(({ id, reason }) => [id, reason]),
+		[
+			[mixed.id, "several sessions share it"],
+			[old.id, "several sessions share it"],
+		],
+	);
+	assert.ok(w.exists(mixed.path) && w.exists(old.path));
+});
+
+it("detaches a session from the worktree it leaves, and forgets one left behind that is gone", async () => {
+	const first = (await w.create()).worktree;
+	const second = (await w.create()).worktree;
+	const plugins = [...w.plugins.slice(0, 2), builtInPlugin("environments")];
+	const h = await testHarness(w.server, { plugins, location: w.at(first.path), settings: "agent thing" }, context);
+	const move = (folder: string) =>
+		w.asOwner(async (ctx) => {
+			const things = await ctx.get(ThingsList, { workspace: h.workspace, kind: AgentKind.name, from: "" });
+			const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the agent", ctx))).rows;
+			const agent = await ctx.get(AgentKind.contract, {
+				workspace: h.workspace,
+				thing: idOf(AgentKind, row!)!,
+			});
+			const main = (await until(agent.main, (key) => key !== null, within("the main conversation", ctx)))!;
+			await withTicks(agent, "configure")!.moveLocation({ conversation: main, location: w.at(folder) }, ctx);
+		});
+	const attached = async () => Object.fromEntries((await w.list()).map(({ record }) => [record.id, record.sessions]));
+	const revision = () => w.held(async (thing) => thing.revision.value);
+	try {
+		h.respond([fauxAssistantMessage([fauxText("Done.")])]);
+		assert.equal((await h.ask("Water the plants", context)).status, "done");
+		await eventually(attached, (now) => now[first.id]!.length === 1);
+		const before = await revision();
+
+		await move(w.repo);
+		await eventually(attached, (now) => now[first.id]!.length === 0);
+		assert.ok((await revision()) > before);
+		assert.deepEqual((await w.info(first.id))!.activeSessions, []);
+
+		await move(second.path);
+		await eventually(attached, (now) => now[second.id]!.length === 1);
+		await w.held((thing, ctx) => thing.setSettings({ cleanup: { onNoActiveSessions: true } }, ctx));
+		mock.timers.enable({ apis: ["Date"], now: Date.now() + 86_400_000 });
+		const dry = await w.held((thing, ctx) => thing.cleanup({ dryRun: true }, ctx));
+		mock.timers.reset();
+		assert.deepEqual(
+			dry.removed.map(({ id }) => id),
+			[first.id],
+		);
+
+		rmSync(second.path, { recursive: true, force: true });
+		await move(w.repo);
+		await eventually(attached, (now) => now[second.id] === undefined);
+	} finally {
+		await h.close(context);
+	}
 });
 
 it("cleans up by the three rules, dry first, and keeps what has changes; a project's rules stand over Global's", async () => {

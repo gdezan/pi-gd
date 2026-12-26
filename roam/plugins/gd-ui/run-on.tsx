@@ -66,6 +66,7 @@ import { messages } from "./messages.ts";
 import styles from "./run-on.module.css";
 import { checkouts, choiceKey, keyOf, type MachineSeen, useMachineList } from "./session-feeds.tsx";
 import { useSessionPlace } from "./session-name.tsx";
+import { startRuns, useStartHooks } from "./start-hooks.tsx";
 
 type HandledCommand = ReturnType<typeof commandsAt>[number];
 
@@ -889,7 +890,37 @@ function TellStart({ workspace, value, onChange }: Extract<LocationCommandProps,
 
 export function StartRunOn({ workspace }: { readonly workspace: WorkspaceId }) {
 	const start = starts.use().get(workspace);
-	return start === undefined ? null : (
-		<RunOn at={start.value} from="start" onPick={start.onChange} place={workspace} workspace={workspace} />
+	const run = startRuns.use().get(workspace);
+	const hooks = useStartHooks();
+	if (start === undefined) return null;
+	const phase = run?.phase ?? IDLE;
+	// The message is back in its box after a failure: to try again is to send it again.
+	const again = () =>
+		document
+			.querySelector<HTMLButtonElement>(`[data-coding-start-composer="${workspace}"] [data-composer-send]`)
+			?.click();
+	const dismiss = () => put(startRuns, workspace, undefined);
+	return (
+		<>
+			<RunOn at={start.value} from="start" onPick={start.onChange} place={workspace} workspace={workspace} />
+			{hooks.length === 0 ? null : (
+				<span className={styles.hooks} data-gd-start-phase={phase.kind}>
+					{hooks.map(({ id, InlineControl }) => (
+						<InlineControl
+							key={id}
+							location={start.value}
+							onCancel={run?.cancel}
+							onDismissError={dismiss}
+							onLocationChange={start.onChange}
+							onRetry={again}
+							onWorkLocally={again}
+							phase={phase}
+							workspace={workspace}
+						/>
+					))}
+				</span>
+			)}
+		</>
 	);
 }
+const IDLE = { kind: "idle" } as const;

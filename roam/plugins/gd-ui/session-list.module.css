@@ -242,6 +242,13 @@
 	white-space: nowrap;
 }
 
+.branch > svg {
+	inline-size: 12px;
+	block-size: 12px;
+	margin-inline-end: 3px;
+	vertical-align: -2px;
+}
+
 .from {
 	max-inline-size: 45%;
 }

@@ -1,0 +1,619 @@
+/* Where a session works, in gd-ui's look: a word in the start screen's line, its two lists, the Worktrees dialog's rows
+ * and the settings. Without gd-ui the colors are Elanor's. */
+
+.where,
+.says,
+.popup,
+.rows,
+.settings,
+.notice,
+.confirm,
+.cardBody {
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--text: var(--gd-text, var(--semantic-color-text-primary));
+	--line: var(--gd-line, var(--semantic-color-border-secondary));
+	--line-strong: var(--gd-line-strong, var(--semantic-color-border-primary));
+	--panel: var(--gd-panel, var(--semantic-color-background-canvas));
+	--hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--active: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
+	--warm: var(--gd-warm, var(--semantic-color-text-warning, #c98a2b));
+	--ui: var(--semantic-font-family-ui);
+	--mono: var(--semantic-typography-code-secondary-font-family);
+	--out: cubic-bezier(0.23, 1, 0.32, 1);
+	--u: var(--gd-u, 1px);
+}
+
+/* The start screen's line */
+
+.where {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	white-space: nowrap;
+}
+
+.joins {
+	padding-inline: 3px;
+}
+
+.word.word {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-inline-size: 0;
+	block-size: auto;
+	min-block-size: max(26px, calc(26 * var(--u)));
+	padding-inline: 4px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	box-shadow: none;
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background-color 120ms ease;
+}
+
+.word > svg {
+	flex: none;
+	inline-size: 15px;
+	block-size: 15px;
+	color: var(--semantic-color-text-secondary);
+}
+
+.wordText {
+	overflow: hidden;
+	max-inline-size: 260px;
+	text-overflow: ellipsis;
+}
+
+.origin {
+	color: var(--quiet);
+	font-weight: 400;
+}
+
+.word.word:is([data-popup-open], :active) {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.word.word:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.unfold {
+	display: inline-flex;
+	align-items: center;
+	animation: reveal 200ms var(--out);
+}
+
+.also {
+	padding-inline-start: 6px;
+}
+
+.says {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	max-inline-size: 100%;
+	color: var(--semantic-color-text-secondary);
+	animation: rise 200ms var(--out);
+}
+
+.saysRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-block-size: 28px;
+}
+
+.saysRow strong {
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.why {
+	max-inline-size: 640px;
+	color: var(--quiet);
+	font: 400 calc(12 * var(--u)) / calc(18 * var(--u)) var(--mono);
+	overflow-wrap: anywhere;
+	text-align: center;
+	white-space: pre-wrap;
+}
+
+.tell {
+	color: var(--quiet);
+	font-size: calc(12 * var(--u));
+	text-align: center;
+	white-space: normal;
+}
+
+.warm {
+	color: var(--warm);
+}
+
+.saysRow > svg {
+	flex: none;
+	inline-size: 16px;
+	block-size: 16px;
+	color: var(--warm);
+}
+
+/* Buttons of the line, the dialog and the notices */
+
+.button.button {
+	block-size: max(28px, calc(28 * var(--u)));
+	min-block-size: max(28px, calc(28 * var(--u)));
+	padding-inline: 10px;
+	border-radius: 8px;
+	font: 500 calc(12.5 * var(--u)) / calc(18 * var(--u)) var(--semantic-font-family-ui);
+	white-space: nowrap;
+	transition:
+		background-color 120ms ease,
+		transform 160ms var(--out, ease-out);
+}
+
+.button:active:not([data-disabled]) {
+	transform: scale(0.97);
+}
+
+/* Elanor's other hierarchies are teal. The sheet's Cancel is Pi Roam's. */
+.button.button:is([data-hierarchy="secondary"], [data-hierarchy="tertiary"]),
+[data-git-delete-session] button[data-hierarchy="secondary"] {
+	--button-fill: transparent;
+	--button-fill-hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--button-fill-active: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
+	color: var(--gd-text, var(--semantic-color-text-primary));
+}
+
+.button.button[data-hierarchy="secondary"],
+[data-git-delete-session] button[data-hierarchy="secondary"] {
+	box-shadow: inset 0 0 0 1px var(--gd-line-strong, var(--semantic-color-border-secondary));
+}
+
+.button.button[data-hierarchy="tertiary"] {
+	box-shadow: none;
+}
+
+.icon.icon {
+	flex: none;
+	inline-size: 28px;
+	min-inline-size: 28px;
+	block-size: 28px;
+	border-radius: 7px;
+}
+
+.icon svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+/* The two lists */
+
+.popup.popup {
+	inline-size: min(380px, 100vw - 16px);
+	max-inline-size: min(380px, 100vw - 16px);
+}
+
+.title {
+	padding: 6px 10px 4px;
+	color: var(--quiet);
+	font: 400 calc(12 * var(--u)) / calc(18 * var(--u)) var(--ui);
+}
+
+.item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-inline-size: 0;
+	padding-block: 3px;
+	font: 500 calc(13 * var(--u)) / calc(18 * var(--u)) var(--semantic-font-family-ui);
+}
+
+.words {
+	display: grid;
+	min-inline-size: 0;
+}
+
+.sub {
+	overflow: hidden;
+	color: var(--quiet);
+	font: 400 calc(12 * var(--u)) / calc(18 * var(--u)) var(--ui);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.end {
+	display: inline-flex;
+	flex: 1 0 auto;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+	color: var(--quiet);
+	font: 400 calc(12 * var(--u)) / calc(18 * var(--u)) var(--ui);
+	font-variant-numeric: tabular-nums;
+}
+
+.tick {
+	display: inline-flex;
+	flex: none;
+	inline-size: 16px;
+	color: var(--text);
+}
+
+.tick svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.name {
+	overflow: hidden;
+	font: 400 calc(12 * var(--u)) / calc(18 * var(--u)) var(--mono);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.chip {
+	display: inline-flex;
+	align-items: center;
+	min-inline-size: 0;
+	padding-inline: 5px;
+	border-radius: 5px;
+	background: var(--active);
+	color: var(--text);
+	font: 400 calc(11.5 * var(--u)) / calc(20 * var(--u)) var(--mono);
+}
+
+.chip > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.facts {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0;
+	min-inline-size: 0;
+	color: var(--quiet);
+	font: 400 calc(12 * var(--u)) / calc(18 * var(--u)) var(--ui);
+	font-variant-numeric: tabular-nums;
+}
+
+.facts > * + *::before {
+	padding-inline: 4px;
+	color: var(--quiet);
+	content: "·";
+}
+
+.list {
+	max-block-size: min(320px, 50dvh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.empty {
+	padding: 14px 10px;
+	color: var(--quiet);
+}
+
+.empty > p {
+	margin: 0;
+}
+
+.empty:empty {
+	display: none;
+}
+
+.foot {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	min-block-size: 40px;
+	padding: 6px 12px 6px 16px;
+	border-block-start: 1px solid var(--line);
+	cursor: pointer;
+}
+
+.foot > span:first-child {
+	display: grid;
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.switch[data-checked] {
+	background: var(--text);
+}
+
+.switch[data-checked] > * {
+	background: var(--panel);
+}
+
+/* The dialog's rows */
+
+.rows {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	padding: 8px 6px;
+	border-radius: 8px;
+}
+
+.row + .row {
+	border-block-start: 1px solid var(--line);
+	border-start-start-radius: 0;
+	border-start-end-radius: 0;
+}
+
+.row > .words {
+	flex: 1 1 14rem;
+	gap: 2px;
+}
+
+.path {
+	overflow: hidden;
+	color: var(--quiet);
+	font: 400 calc(11.5 * var(--u)) / calc(18 * var(--u)) var(--mono);
+	direction: rtl;
+	text-align: left;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.path > bdi {
+	direction: ltr;
+}
+
+.acts {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	margin-inline-start: auto;
+}
+
+.confirm {
+	display: grid;
+	flex: 1 0 100%;
+	gap: 6px;
+	padding: 8px 10px;
+	border-radius: 10px;
+	background: var(--hover);
+	animation: rise 200ms var(--out);
+}
+
+.confirm > p {
+	margin: 0;
+}
+
+.confirmActs {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 6px;
+}
+
+.summary {
+	display: block;
+	min-inline-size: 0;
+	color: var(--quiet);
+	font: 400 calc(12 * var(--u)) / calc(18 * var(--u)) var(--ui);
+	overflow-wrap: anywhere;
+}
+
+.footer {
+	flex-wrap: wrap;
+	padding-block: 8px;
+}
+
+.footer > .summary {
+	flex: 1 1 100%;
+}
+
+.spaced {
+	margin-inline-start: auto;
+}
+
+/* The session's card, the delete question and the notice over the message box */
+
+/* In the columns of the section's line. */
+.cardBody {
+	display: grid;
+}
+
+.cardPath {
+	margin-block-end: 4px;
+	padding-inline: 36px 11px;
+	color: var(--quiet);
+	font: 400 calc(11.5 * var(--u)) / calc(18 * var(--u)) var(--mono);
+	overflow-wrap: anywhere;
+}
+
+.cardItem {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	min-block-size: 30px;
+	padding: 4px 11px 4px 9px;
+	border: 0;
+	border-radius: 9px;
+	background: none;
+	color: var(--text);
+	font: 400 calc(13.5 * var(--u)) / calc(20 * var(--u)) var(--ui);
+	text-align: start;
+	cursor: pointer;
+}
+
+.cardItem > svg {
+	flex: none;
+	inline-size: 18px;
+	block-size: 18px;
+	color: var(--quiet);
+}
+
+@media (hover: hover) {
+	.cardItem:hover {
+		background: var(--hover);
+	}
+}
+
+.cardItem:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+[data-gd-card-sheet] .cardItem {
+	min-block-size: 48px;
+}
+
+.cardConfirm {
+	margin: 4px 11px 2px 36px;
+}
+
+.lost p {
+	margin: 0;
+	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+}
+
+.lost .lostWarm {
+	color: var(--gd-warm, var(--semantic-color-text-warning, #c98a2b));
+}
+
+.notice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px 8px 14px;
+	border: 1px solid var(--line-strong);
+	border-radius: 14px;
+	background: var(--panel);
+	color: var(--text);
+	font: 400 calc(13 * var(--u)) / calc(20 * var(--u)) var(--ui);
+	animation: rise 240ms var(--out);
+}
+
+.notice > span:first-child {
+	flex: 1 1 16rem;
+	min-inline-size: 0;
+}
+
+/* Settings */
+
+.settings {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.days {
+	inline-size: 6rem;
+}
+
+.sweep {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+@media (hover: hover) {
+	.word.word:hover:not([data-popup-open]) {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+@media (width < 48rem) {
+	.popup [role="menuitem"],
+	.popup [role="option"],
+	.button.button {
+		min-block-size: 40px;
+	}
+
+	.icon.icon {
+		inline-size: 40px;
+		min-inline-size: 40px;
+		block-size: 40px;
+	}
+
+	.popup input,
+	.settings input {
+		font-size: 16px;
+	}
+
+	/* The dialog is a sheet from the foot, over the Commit dialog's rules whichever sheet loads last. */
+	.sheet.sheet.sheet {
+		grid-template-columns: minmax(0, 1fr);
+		align-items: end;
+		padding: 0;
+	}
+
+	.sheet .panel.panel.panel {
+		inline-size: 100%;
+		min-inline-size: 0;
+		max-block-size: calc(100dvh - 24px);
+		border-inline: 0;
+		border-block-end: 0;
+		border-radius: 14px 14px 0 0;
+	}
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+}
+
+@keyframes reveal {
+	from {
+		opacity: 0;
+		clip-path: inset(0 100% 0 0);
+	}
+
+	to {
+		clip-path: inset(0);
+	}
+}
+
+@keyframes fade {
+	from {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.says,
+	.unfold,
+	.confirm,
+	.notice {
+		animation-name: fade;
+	}
+
+	.button:active:not([data-disabled]) {
+		transform: none;
+	}
+}
+
+:root:not([data-gd-ui~="motion"]) :is(.says, .unfold, .confirm, .notice) {
+	animation-name: fade;
+}

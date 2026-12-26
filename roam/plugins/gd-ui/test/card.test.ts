@@ -497,10 +497,11 @@ it("leaves the machine to a word in the start screen's line", { skip: BROWSER_SK
 	);
 	await reads(word, DESK);
 	await settled();
-	// One line, "Work on shop on atlas": Pi Roam's own words for the folder give way to the machine's.
+	// One line, "Work on shop on atlas in checkout": Pi Roam's own words for the folder give way to the machine's,
+	// and Git says whether the session gets a worktree of its own.
 	assert.equal(
 		(await browser().evaluate<string>(`document.querySelector(${q(line)}).innerText`)).replace(/\s+/g, " ").trim(),
-		`Work on shop on ${DESK}`,
+		`Work on shop on ${DESK} in checkout`,
 	);
 	await shot("13-start-picked");
 	const { notes } = opens;

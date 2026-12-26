@@ -173,12 +173,22 @@ export default defineFacet((host, facet) => {
 		const refreshBeside = () => {
 			refresh(bounded(READ_MS)).catch((error: unknown) => report("reading the repository", error));
 		};
+		const recordPlace = (location: Location | null) => {
+			for (const thing of worktrees)
+				withTicks(thing, "use")
+					?.syncSession({ session, location }, bounded(READ_MS))
+					.catch((error: unknown) => report("recording where the session works", error));
+		};
 		/** A move drops what was read of the place left, also an agent's, and reads the new one. */
 		const moved = async (open: OpenHarness, context: Context) => {
 			const which = main();
-			const key = keyOf(which === undefined ? undefined : await open.location(which, context));
+			const location = which === undefined ? undefined : await open.location(which, context);
+			const key = keyOf(location);
 			if (key === worksAt) return;
+			const before = worksAt;
 			worksAt = key;
+			// Not for a main conversation that isn't known: that says nothing about where the session works.
+			if (which !== undefined && (location !== undefined || before)) recordPlace(location ?? null);
 			if (!followed) return;
 			if (keyOf(shown.value?.at) !== key) shown.set(null);
 			// A read under way may be of the place left: the next one starts after it.

@@ -105,24 +105,34 @@ export async function inspectBranches(host: Host, folder: string, context: Conte
 		),
 		must(at, ["status", "--porcelain"], context),
 	]);
-	const names = refs.split("\n");
-	const remote = new Set(names.filter((name) => name.startsWith("refs/remotes/origin/")));
-	const local = names.filter((name) => name.startsWith("refs/heads/")).map((name) => name.slice(11));
+	const refNames = refs.split("\n");
+	const under = (prefix: string) =>
+		new Set(refNames.filter((ref) => ref.startsWith(prefix)).map((ref) => ref.slice(prefix.length)));
+	const local = under("refs/heads/");
+	const remote = under("refs/remotes/origin/");
+	remote.delete("HEAD");
+	// Newest first, as git sorted them.
+	const names = [...new Set(refNames.map((ref) => ref.replace(/^refs\/(heads|remotes\/origin)\//, "")))].filter(
+		(name) => local.has(name) || remote.has(name),
+	);
 	const branches: BranchChoice[] = [];
-	for (let from = 0; from < local.length; from += AT_ONCE)
+	for (let from = 0; from < names.length; from += AT_ONCE)
 		branches.push(
 			...(await Promise.all(
-				local.slice(from, from + AT_ONCE).map(async (name) => {
-					const hasRemote = remote.has(`refs/remotes/origin/${name}`);
+				names.slice(from, from + AT_ONCE).map(async (name) => {
+					const hasLocal = local.has(name);
+					const hasRemote = remote.has(name);
 					const range = `refs/heads/${name}...refs/remotes/origin/${name}`;
-					const counts = hasRemote
-						? await line(at, ["rev-list", "--left-right", "--count", range], context)
-						: undefined;
+					const counts =
+						hasLocal && hasRemote
+							? await line(at, ["rev-list", "--left-right", "--count", range], context)
+							: undefined;
 					const [behind = 0, ahead = 0] = (counts ?? "").split(/\s+/).filter(Boolean).map(Number);
 					return {
 						name,
 						isDefault: name === repo.defaultBranch,
 						current: name === repo.current,
+						hasLocal,
 						hasRemote,
 						remoteAhead: ahead,
 						remoteBehind: behind,

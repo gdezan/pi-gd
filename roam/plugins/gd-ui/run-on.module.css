@@ -59,13 +59,22 @@
 	text-overflow: ellipsis;
 }
 
-/* The line's × stays at its end, after the machine. */
-[data-coding-start-places]:has(> [data-gd-start-on]) > span:not([data-gd-start-on]) {
+/* The line's × stays at its end, after the machine and what other plugins add. */
+[data-coding-start-places]:has(> :is([data-gd-start-on], [data-gd-start-phase])) > span:not([data-gd-start-on]) {
 	display: contents;
 }
 
-[data-coding-start-places]:has(> [data-gd-start-on]) [data-coding-start-reset] {
+[data-coding-start-places]:has(> :is([data-gd-start-on], [data-gd-start-phase])) [data-coding-start-reset] {
 	order: 1;
+}
+
+/* What other plugins add after the word. While one prepares a send, or says why it couldn't, it has the line alone. */
+.hooks {
+	display: contents;
+}
+
+[data-coding-start-places]:has([data-gd-start-phase]:not([data-gd-start-phase="idle"])) > :not([data-gd-start-phase]) {
+	display: none;
 }
 
 /* The word says where, and its menu holds the folder and the way to another: Pi Roam's own words for them go. */

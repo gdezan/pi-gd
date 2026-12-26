@@ -19,6 +19,7 @@ import { cell, put } from "../cell.ts";
 import { RecentSessions } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { keyOf, LocationFeed, locations, useMachineList } from "../session-feeds.tsx";
+import { TellManaged, useStartHooks } from "../start-hooks.tsx";
 import { type Clone, type Folder, FoldersKind, type Looked } from "./contract.ts";
 
 const STATE = ["folders", "removed", "clones"] as const;
@@ -54,6 +55,20 @@ export type ProjectFolders = {
 	readonly feeds: ReactNode;
 };
 
+/** Whether each folder sessions work in is a plugin's worktree, by `keyOf` it: no folder of the project's. */
+const worktrees = cell<ReadonlyMap<string, boolean>>(new Map());
+
+/** Follows where `session` works, and whether that is a worktree. */
+function SessionFolder({ session }: { readonly session: SessionId }) {
+	const at = locations.use().get(session);
+	return (
+		<>
+			<LocationFeed session={session} />
+			{at === undefined ? null : <TellManaged at={at} onKnown={(is) => put(worktrees, keyOf(at), is)} />}
+		</>
+	);
+}
+
 const NOTHING = [] as const;
 const INFO = ["info"] as const;
 
@@ -85,6 +100,8 @@ export function useFolders(place: WorkspaceId): ProjectFolders | undefined {
 	// Its own sessions: a project inside it has folders of its own.
 	const rows = recent.kind === "ready" ? recent.rows.filter(({ parent }) => parent === place) : NOTHING;
 	const where = locations.use();
+	const managed = worktrees.use();
+	const hooked = useStartHooks().length > 0;
 	// Read before the early return: a reader that leaves meanwhile must have used what it asked for.
 	const name = info.kind === "ready" ? info.held.data.info.name : "";
 	if (held === undefined || nearest.kind !== "ready") return undefined;
@@ -111,7 +128,8 @@ export function useFolders(place: WorkspaceId): ProjectFolders | undefined {
 	const off = new Set(removed.map(keyOf));
 	for (const { row: session } of rows) {
 		const at = where.get(session);
-		if (at !== undefined && !off.has(keyOf(at))) have(at, undefined);
+		// With hooks, one not yet known to be no worktree is left out, so none shows for a moment.
+		if (at !== undefined && !off.has(keyOf(at)) && !(hooked && managed.get(keyOf(at)) !== false)) have(at, undefined);
 	}
 	return {
 		place,
@@ -122,7 +140,7 @@ export function useFolders(place: WorkspaceId): ProjectFolders | undefined {
 		removed: own === undefined ? removed : removed.filter((each) => keyOf(each) !== keyOf(own)),
 		clones,
 		calls: held.can.edit,
-		feeds: rows.map(({ row: session }) => <LocationFeed key={session} session={session as SessionId} />),
+		feeds: rows.map(({ row: session }) => <SessionFolder key={session} session={session as SessionId} />),
 	};
 }
 

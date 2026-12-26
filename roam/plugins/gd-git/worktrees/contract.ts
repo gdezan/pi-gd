@@ -14,6 +14,7 @@ import {
 	oneOf,
 	opt,
 	participant,
+	pathBelow,
 	SessionId,
 	type Static,
 	str,
@@ -116,12 +117,20 @@ export const WorktreeRecord = obj({
 });
 export type WorktreeRecord = Static<typeof WorktreeRecord>;
 
+export const worksIn = (location: Location, { machine, path }: WorktreeRecord): boolean =>
+	location.machine === machine && pathBelow(path, location.folder) !== undefined;
+
 export const WorktreePull = obj({ number: int(), url: str(), merged: bool() });
 export type WorktreePull = Static<typeof WorktreePull>;
 
 /** A managed worktree as it is now. */
 export const WorktreeInfo = obj({
 	record: WorktreeRecord,
+	/**
+	 * Why its folder couldn't be checked; `null` when it was. While set, `exists`, `dirty`, `dirtyCount` and `pull` say
+	 * nothing.
+	 */
+	unavailable: union([str(), nul()]),
 	/** Its folder is there. */
 	exists: bool(),
 	dirty: bool(),
@@ -138,6 +147,8 @@ export type WorktreeInfo = Static<typeof WorktreeInfo>;
 export const BranchChoice = obj({
 	name: str(),
 	isDefault: bool(),
+	/** `false`: the branch is only on origin. */
+	hasLocal: bool(),
 	hasRemote: bool(),
 	/** Commits the remote branch has and this one doesn't, as of the last fetch. */
 	remoteAhead: int(),
@@ -191,6 +202,8 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 		settings: ProjectWorktreeOverrides,
 		worktrees: arr(WorktreeRecord),
 		lastSweepAt: union([EpochMs, nul()]),
+		/** Goes up when `list` may answer differently, also where `worktrees` stays the same. */
+		revision: int(),
 	},
 	methods: {
 		/** The repository a folder is in, and the branches a worktree can start from. */
@@ -200,8 +213,23 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 		create: method(CreateWorktree, CreatedWorktree),
 		/** Records that a session works in a worktree, and that it was used now. */
 		attachSession: method(obj({ worktreeId: str(), session: SessionId }), nul()),
-		/** Refuses one with changes or shared by sessions without `force`. The branch stays. */
-		remove: method(obj({ worktreeId: str(), force: opt(bool()) }), obj({ removed: bool(), branch: str() })),
+		/** Records that a session works at `location`, and no longer in any other worktree. */
+		syncSession: method(obj({ session: SessionId, location: union([Location, nul()]) }), nul()),
+		/**
+		 * Refuses one with more changed files than `confirmedDirtyCount` or more attached sessions than
+		 * `confirmedAttachedCount` (left out: none), unless `force`. With `soleSession`, refuses one that isn't attached to
+		 * that session and no other. The branch stays, and so does the record while a session is attached.
+		 */
+		remove: method(
+			obj({
+				worktreeId: str(),
+				force: opt(bool()),
+				confirmedDirtyCount: opt(int({ min: 0 })),
+				confirmedAttachedCount: opt(int({ min: 0 })),
+				soleSession: opt(SessionId),
+			}),
+			obj({ removed: bool(), branch: str() }),
+		),
 		/** Makes a missing worktree again at its path. */
 		restore: method(obj({ worktreeId: str() }), obj({ restored: bool(), error: opt(str()) })),
 		/** Runs the cleanup rules now; `dryRun` only says what they would do. */
@@ -213,12 +241,12 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["settings", "worktrees", "lastSweepAt", "branches", "list"],
+			gives: ["settings", "worktrees", "lastSweepAt", "revision", "branches", "list"],
 			atLeast: viewer,
 		},
 		use: {
 			label: messages.message("tickUse"),
-			gives: ["read", "create", "attachSession", "restore", "markRenamed"],
+			gives: ["read", "create", "attachSession", "syncSession", "restore", "markRenamed"],
 			atLeast: participant,
 		},
 		edit: {

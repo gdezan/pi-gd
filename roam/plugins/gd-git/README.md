@@ -73,23 +73,14 @@ In a session's scripts, under `gdezan__git__commits__`:
 | `config` | Reads Settings → Commits |
 | `configure` | Changes them |
 
-Under `gdezan__git__worktrees__`:
-
-| Tool | What a person does instead |
-| --- | --- |
-| `list` | Reads the managed worktrees: folder, branch, sessions, changes, pull request |
-| `branches` | Opens the branch picker |
-| `create` | Starts a session in a new worktree |
-| `restore` | Presses Recreate worktree |
-| `remove` | Removes a worktree; its branch stays |
-| `cleanup` | Runs the cleanup rules now, or previews them with `dryRun` |
-| `config` | Reads the worktree settings |
-| `configure` | Changes the project's, or Pi's defaults with `global` |
+The tools for git worktrees are under [Managed worktrees](#managed-worktrees).
 
 The commit tools act in the repository the calling conversation works in, so a subagent in a worktree commits there. A
 session's own agents can already run `git`; anyone who may write to a session may commit in it.
 
 ## Managed worktrees
+
+A session can work in a git worktree of its own, so that sessions in one repository don't change each other's files.
 
 Pi makes each one in `~/.pi/worktrees/<repository>/` on a temporary `pi/…` branch, with the main checkout's ignored
 `.env` files linked into it. After a session's first message the text generator's model names the branch; when it takes
@@ -97,8 +88,62 @@ longer than 15 seconds or fails, the temporary name stays. A missing folder is m
 request.
 
 Every hour, cleanup removes worktrees by the rules in settings; it never removes one with uncommitted changes, one a
-session is working in or one several sessions share. When a session is removed for good, its clean worktree that no other
-session has goes too, whatever the rules. A branch is never deleted.
+session is working in, one several sessions are attached to (archived ones too) or one it can't check, such as on a
+machine that is off. When a session is removed for good, its clean worktree that no other session has goes too, whatever
+the rules. A branch is never deleted.
+
+A session is attached to the worktree it works in, and moving it elsewhere detaches it. A removed worktree stays listed
+as missing while a session is attached, so that the session's next request makes it again.
+
+### Where they show
+
+- **The start screen** (with `gd-ui`): after the machine, a phrase says where the session works: **in checkout**, **in new
+  worktree from origin/main** or **in** an existing worktree's branch. Outside a git repository there is no phrase.
+  - The first word opens a menu: the current checkout (its folder, branch and whether it has changes), **New worktree**,
+    and the repository's existing worktrees (missing or uncommitted or clean, a merged pull request, when last used).
+  - **from** opens the base branch: a search over the branches (which is the default, and how each stands to origin)
+    and **Start from remote**, which fetches the branch first.
+  - Send makes the worktree, then sends. **Cancel** stops it. When it fails, the message stays in the box, with git's
+    words, **Retry**, **Work locally** and × back to the choices.
+- **The sidebar** (with `gd-ui`): a session in a worktree has a badge with its branch.
+- **The session's card** (with `gd-ui`): the **Worktree** section has the branch, base, folder and state, with **New
+  session in this worktree** and **Remove worktree**.
+- **Over the message box**, when the worktree's folder is gone: **Recreate worktree** or **Move to main checkout**.
+- **Worktrees…** in the project's menu (on a phone, in its sheet), or **Worktrees of {project}** in the command menu: each
+  worktree's branch, state, pull request, last use, folder, base and sessions, with **New session** and **Remove**. Below,
+  **New worktree** makes one with a session in it, and **Clean up now** runs the rules and says what it removed.
+- **Delete session and worktree…** in a session's ⋯ menu, while the session is the worktree's only one. It says what
+  would be lost, and removes both.
+- **Settings → Worktrees**, for Pi and for each project: **Default workspace mode**, the cleanup rules (**PR merged**,
+  **Inactive for some days** with the number of days, **No active sessions**), in a project whether it follows Global,
+  turns cleanup off or has its own rules, **Last cleanup** and **Clean up now**. gd-ui's **Common** page has **Default
+  workspace mode** too, with its reset.
+
+Removing a worktree first says what would be lost: uncommitted changes, and how many sessions are attached to it. When
+there is more by the time you confirm, it asks again. A worktree that can't be checked stays.
+
+### Agent tools
+
+In a session's scripts, under `gdezan__git__worktrees__`, for the worktrees of the project the session works in:
+
+| Tool | What it does for an agent | What a person sees or does instead |
+| --- | --- | --- |
+| `list` | Each worktree's branch, base, folder, last use, sessions, changes, pull request, and whether it is missing or couldn't be checked | The sidebar badge, the card, Worktrees…, the existing worktrees in the start menu |
+| `branches` | The repository, its current and default branch, changes, and the branches with how each stands to origin | The start menu's current checkout and the base branch picker |
+| `create` | Makes a worktree; `baseBranch`, `startFromOrigin` | New worktree on the start screen and in Worktrees…, the base branch and Start from remote |
+| `restore` | Makes a missing worktree again | Recreate worktree |
+| `remove` | Removes a worktree; `force` with changes or attached sessions. Its branch stays | Remove, Remove worktree, the worktree half of Delete session and worktree… |
+| `cleanup` | Runs the rules now, or previews them with `dryRun`; `global` for the worktrees of no project | Clean up now and its result |
+| `config` | The project's and Pi's settings, what applies, and when cleanup last ran | Settings → Worktrees, the Common page |
+| `configure` | Changes the project's settings, or Pi's with `global`; `defaultMode: null` resets it | Changing them, and the Common page's reset |
+
+The rest of what a person does here is Pi Roam's own session tools:
+
+- A new session in a worktree (New session, or picking an existing one on the start screen):
+  `pi__sessions__session__make` with the worktree's `path` as its folder. The session is recorded in the worktree at its
+  first request.
+- Move to main checkout, or Work locally: `pi__sessions__session__configure` with the main checkout's folder.
+- Delete session and worktree…: `remove`, then `pi__things__workspace__remove` for the session.
 
 ## Limits
 
@@ -112,6 +157,11 @@ session has goes too, whatever the rules. A branch is never deleted.
 - The model sees at most 16,000 characters of a file, and about 60,000 in all for one commit or 160,000 for a split, and only the names of lock files, generated
   files and binaries. The model calls are not counted in the session's cost.
 - A run belongs to the session's worker: if Pi restarts during one, it stops where it was.
+- The start screen's choice, the sidebar badge and the card's section need `gd-ui`. Without it, a new session starts in
+  its folder.
+- Pi Roam's own **Delete…** takes no checkbox from a plugin. Deleting a session with it still removes a worktree no other
+  session has, unless it has uncommitted changes. To delete those too, use **Delete session and worktree…**, or
+  **Worktrees…**.
 
 ## Work on it
 

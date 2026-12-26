@@ -1,7 +1,15 @@
 // The machine a new session takes without being asked: the one in use. The start screen's message box decides it, and
 // holds a message sent before that. It takes the first machine that is online and has a folder of the project, of the
 // open session's and the project's most recently active session's; a read that fails or is refused gives none.
-import { awaitWithContext, Pi, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	awaitWithContext,
+	type Context,
+	Pi,
+	type SessionId,
+	sessionOf,
+	type WorkspaceId,
+	withAbortSignal,
+} from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { type LocationChoice, type LocationChoiceOrNull, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -18,8 +26,9 @@ import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useConversationLocation, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { Composer, type ComposerProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { cell } from "./cell.ts";
+import { cell, put } from "./cell.ts";
 import { RecentSessions } from "./contract.ts";
+import type { BeforeSend, StartWorkspaceHook, StartWorkspacePhase } from "./contract.web.ts";
 import { chosenByPage, starts } from "./folders/clone-notice.tsx";
 import { useFolderReads } from "./folders/use-folders.tsx";
 import { useShows } from "./look.tsx";
@@ -27,6 +36,7 @@ import { messages } from "./messages.ts";
 import { START } from "./session-acts.ts";
 import { choiceKey, keyOf, useMachineList } from "./session-feeds.tsx";
 import { useSessionPlace } from "./session-name.tsx";
+import { ManagedAt, startRuns, useStartHooks } from "./start-hooks.tsx";
 
 /** The session on screen; on a start screen, the one it was asked for from. */
 const openSession = cell<SessionId | undefined>(undefined);
@@ -79,6 +89,10 @@ export function HeldComposer(props: ComposerProps) {
 function StartBox({ Own, ...props }: ComposerProps & { readonly Own: ComponentType<ComposerProps> }) {
 	const { t } = useMessages(messages);
 	const { workspace } = props.where;
+	const hooks = useStartHooks();
+	const befores = useRef(new Map<string, BeforeSend>());
+	/** A send the hooks are still preparing. */
+	const preparing = useRef(false);
 	// The place whose machine is decided: the screen may be moved to another one.
 	const [decided, setDecided] = useState<WorkspaceId>();
 	const now = useRef({ props, decided, left: false });
@@ -91,12 +105,14 @@ function StartBox({ Own, ...props }: ComposerProps & { readonly Own: ComponentTy
 		() => () => {
 			now.current.left = true;
 			for (const wake of waiting.current) wake();
+			put(startRuns, workspace, undefined);
 		},
-		[],
+		[workspace],
 	);
-	const send: ComposerProps["send"] = async (parts, how, context, handOver) => {
-		const stays = () => !now.current.left && now.current.props.where.workspace === workspace;
-		while (stays() && now.current.decided !== workspace) {
+	const stays = () => !now.current.left && now.current.props.where.workspace === workspace;
+	/** Waits for a render that `met` what it asks, or for the screen to go. */
+	const until = async (met: () => boolean, context: Context) => {
+		while (stays() && !met()) {
 			const { promise, resolve } = Promise.withResolvers<void>();
 			waiting.current.add(resolve);
 			try {
@@ -107,11 +123,54 @@ function StartBox({ Own, ...props }: ComposerProps & { readonly Own: ComponentTy
 		}
 		// Refused, the message goes back into the box.
 		if (!stays()) throw new Error(t("startChanged"));
-		return now.current.props.send(parts, how, context, handOver);
+	};
+	/** Lets each hook prepare where the session works, and waits for the screen to show the folder it moved to. */
+	const prepare = async (context: Context, onPhase: (phase: StartWorkspacePhase) => void, signal: AbortSignal) => {
+		// A copy: a render while a hook is awaited puts its entry back, which a live walk would visit again.
+		for (const before of [...befores.current.values()]) {
+			const start = starts.now().get(workspace);
+			if (start === undefined) return;
+			const moved = await before({
+				location: start.value,
+				context: withAbortSignal(signal, context),
+				onLocationChange: start.onChange,
+				onPhase,
+			});
+			signal.throwIfAborted();
+			if (moved === undefined) continue;
+			const shown = () => choiceKey(starts.now().get(workspace)?.value ?? null) === choiceKey(moved.location);
+			await until(shown, context);
+		}
+	};
+	const send: ComposerProps["send"] = async (parts, how, context, handOver) => {
+		await until(() => now.current.decided === workspace, context);
+		if (befores.current.size === 0) return now.current.props.send(parts, how, context, handOver);
+		if (preparing.current) throw new Error(t("startBusy"));
+		preparing.current = true;
+		const abort = new AbortController();
+		const cancel = () => abort.abort();
+		const show = (phase: StartWorkspacePhase) =>
+			put(startRuns, workspace, phase.kind === "idle" ? undefined : { phase, cancel });
+		const failed = () => startRuns.now().get(workspace)?.phase.kind === "error";
+		show({ kind: "idle" });
+		try {
+			await prepare(context, show, abort.signal).catch((error: unknown) => {
+				if (abort.signal.aborted) throw new Error(t("startCancelled"));
+				// The start line says why, with what to do about it.
+				throw failed() ? new Error(t("startNotSent")) : error;
+			});
+			return await now.current.props.send(parts, how, context, handOver);
+		} finally {
+			preparing.current = false;
+			if (!failed()) show({ kind: "idle" });
+		}
 	};
 	return (
 		<>
 			<Own {...props} send={send} />
+			{hooks.map((hook) => (
+				<HookSend hook={hook} into={befores.current} key={hook.id} place={workspace} />
+			))}
 			{decided === workspace ? null : (
 				<>
 					<span data-gd-deciding="" hidden />
@@ -120,6 +179,27 @@ function StartBox({ Own, ...props }: ComposerProps & { readonly Own: ComponentTy
 			)}
 		</>
 	);
+}
+
+/** One component for each hook, which keeps what it does before a send. */
+function HookSend({
+	hook,
+	place,
+	into,
+}: {
+	readonly hook: StartWorkspaceHook;
+	readonly place: WorkspaceId;
+	readonly into: Map<string, BeforeSend>;
+}) {
+	const before = hook.useBeforeSend(place);
+	useLayoutEffect(() => {
+		if (before === undefined) return;
+		into.set(hook.id, before);
+		return () => {
+			into.delete(hook.id);
+		};
+	});
+	return null;
 }
 
 /** Puts the machine in use on the start screen of `place`, unless the person chose for themselves, then is done. */
@@ -210,7 +290,19 @@ function Candidate(candidacy: Candidacy) {
 	if (where.kind === "loading") return null;
 	const at = where.kind === "ready" ? where.chosen : null;
 	if (at === null || !online.has(at.machine)) return next;
-	if (project) return <InProject {...candidacy} at={at} />;
+	// A new session doesn't start in another's worktree, but in the checkout it was made from.
+	if (project)
+		return (
+			<ManagedAt at={at}>
+				{(managed) =>
+					managed === null ? null : managed ? (
+						<InProject {...candidacy} at={{ machine: at.machine, folder: managed.repoRoot }} very={false} />
+					) : (
+						<InProject {...candidacy} at={at} />
+					)
+				}
+			</ManagedAt>
+		);
 	// A folder chosen as the default stays: only a scratch folder can be on another machine.
 	const moves = preset?.kind !== "folder" && at.machine !== (preset?.machine ?? here);
 	return <Answer choice={moves ? { kind: "scratch", machine: at.machine } : undefined} onFound={onFound} />;
@@ -260,7 +352,19 @@ function AmongSessions({
 	const found = sessions
 		.map((session) => seen.get(session))
 		.find((at) => at && at.machine === machine && !removed.has(keyOf(at)));
-	if (found) return <Answer choice={folderChoice(found)} onFound={onFound} />;
+	if (found)
+		return (
+			<ManagedAt at={found}>
+				{(managed) =>
+					managed === null ? null : (
+						<Answer
+							choice={folderChoice(managed ? { machine: found.machine, folder: managed.repoRoot } : found)}
+							onFound={onFound}
+						/>
+					)
+				}
+			</ManagedAt>
+		);
 	if (sessions.every((session) => seen.has(session))) return next;
 	return sessions.map((session) => (
 		<Tell key={session} onTell={(at) => setSeen((before) => new Map(before).set(session, at))} session={session} />

@@ -1,9 +1,9 @@
-// A real server and a real repository with a remote beside it, for the tests of managed worktrees. `gh` and `ln` are
-// stand-ins on the PATH, and the text generator one that answers by what it is told.
+// A real server and a real repository with a remote beside it, for the tests of managed worktrees. `gh` is a stand-in
+// on the PATH, and the text generator one that answers by what it is told.
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
@@ -32,6 +32,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { type WorktreeInfo, WorktreesKind } from "../contract.ts";
+import { standInGh } from "./world.ts";
 
 const GIT_PLUGIN = join(import.meta.dirname, "..");
 
@@ -49,16 +50,17 @@ export default defineFacet((host) => {
 	}));
 });`;
 
-const GH = `#!/bin/sh
-file="$FAKE_GH_DIR/$(printf %s "$3" | tr / _).json"
-[ -f "$file" ] && exec cat "$file"
-exit 1
-`;
-
-const LN = `#!/bin/sh
-if [ -f "$FAKE_LN_REFUSES" ]; then echo "ln: Operation not permitted" >&2; exit 1; fi
-exec /bin/ln "$@"
-`;
+const GH = `
+const fs = require("node:fs");
+const [kind, verb, branch] = [basename(process.argv[1]), ...process.argv.slice(2)];
+const file = require("node:path").join(process.env.FAKE_GH_DIR, branch.replaceAll("/", "_") + ".json");
+if (fs.existsSync(file + ".hold")) {
+	fs.writeFileSync(file + ".asked", "");
+	while (fs.existsSync(file + ".hold")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+}
+if (kind !== "pr" || verb !== "view" || !fs.existsSync(file)) process.exit(1);
+process.stdout.write(fs.readFileSync(file));
+process.exit(0);`;
 
 export type World = Awaited<ReturnType<typeof world>>;
 
@@ -66,26 +68,16 @@ export async function world() {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "pi-worktrees-test-")));
 	const repo = join(base, "plants");
 	const remote = join(base, "remote.git");
-	const bin = join(base, "bin");
 	const pulls = join(base, "pulls");
-	const refuseLinks = join(base, "refuse-links");
-	for (const folder of [repo, bin, pulls]) mkdirSync(folder);
-	for (const [name, script] of [
-		["gh", GH],
-		["ln", LN],
-	] as const) {
-		writeFileSync(join(bin, name), script);
-		chmodSync(join(bin, name), 0o755);
-	}
+	for (const folder of [repo, pulls]) mkdirSync(folder);
 	const config = join(base, "gitconfig");
 	writeFileSync(config, "[user]\n\tname = Ann\n\temail = ann@example.com\n[init]\n\tdefaultBranch = main\n");
 	const before = { ...process.env };
+	standInGh(base, GH);
 	Object.assign(process.env, {
-		PATH: `${bin}${delimiter}${before["PATH"]}`,
 		GIT_CONFIG_GLOBAL: config,
 		GIT_CONFIG_NOSYSTEM: "1",
 		FAKE_GH_DIR: pulls,
-		FAKE_LN_REFUSES: refuseLinks,
 	});
 
 	const gitIn = (cwd: string, ...args: string[]) =>
@@ -219,7 +211,12 @@ export async function world() {
 		branches: () => git("for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n"),
 		pull: (branch: string, pull: Record<string, unknown>) =>
 			writeFileSync(join(pulls, `${branch.replaceAll("/", "_")}.json`), JSON.stringify(pull)),
-		refuseLinks: () => writeFileSync(refuseLinks, ""),
+		/** Keeps `gh` from answering about `branch` until `give`. */
+		holdPull: (branch: string) => {
+			const file = join(pulls, `${branch.replaceAll("/", "_")}.json`);
+			writeFileSync(`${file}.hold`, "");
+			return { asked: () => existsSync(`${file}.asked`), give: () => rmSync(`${file}.hold`) };
+		},
 		exists: (path: string) => existsSync(path),
 		close: async () => {
 			await server.close(context);

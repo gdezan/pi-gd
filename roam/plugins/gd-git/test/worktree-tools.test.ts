@@ -20,6 +20,7 @@ type Settings = {
 	readonly project: ProjectWorktreeOverrides;
 	readonly global: ProjectWorktreeOverrides;
 	readonly effective: WorktreeSettings;
+	readonly lastSweepAt: { readonly project: number | null; readonly global: number | null };
 };
 
 let w: World;
@@ -126,12 +127,20 @@ it("lets an agent make, list, restore, remove and clean up worktrees and change 
 	assert.deepEqual([after.restored, after.branch], [{ restored: true }, worktree.branch]);
 	assert.equal(after.row.pull?.merged, true);
 
-	const swept = await script<{ dry: CleanupResult; still: number; done: CleanupResult; left: WorktreeInfo[] }>(`
+	const swept = await script<{
+		dry: CleanupResult;
+		still: number;
+		done: CleanupResult;
+		left: WorktreeInfo[];
+		lastSweepAt: Settings["lastSweepAt"];
+		global: CleanupResult;
+	}>(`
 		const t = tools.gdezan.git.worktrees;
 		const dry = await t.cleanup({ dryRun: true });
 		const still = (await t.list({})).worktrees.length;
 		const done = await t.cleanup({});
-		return { dry, still, done, left: (await t.list({})).worktrees };
+		const global = await t.cleanup({ dryRun: true, global: true });
+		return { dry, still, done, global, left: (await t.list({})).worktrees, lastSweepAt: (await t.config({})).lastSweepAt };
 	`);
 	assert.deepEqual(
 		swept.dry.removed.map((each) => each.reason),
@@ -141,4 +150,6 @@ it("lets an agent make, list, restore, remove and clean up worktrees and change 
 	assert.deepEqual([swept.done.removed.map((each) => each.id), swept.left], [[worktree.id], []]);
 	assert.equal(w.exists(worktree.path), false);
 	assert.ok(w.branches().includes(worktree.branch));
+	assert.equal(typeof swept.lastSweepAt.project, "number");
+	assert.deepEqual(swept.global, { removed: [], skipped: [] });
 });

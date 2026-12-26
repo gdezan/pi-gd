@@ -5,14 +5,17 @@ import {
 	arr,
 	bool,
 	type Ctx,
+	EpochMs,
 	forbidden,
 	idOf,
 	invalid,
+	nul,
 	obj,
 	opt,
 	type PiRoamPrincipal,
 	str,
 	ThingsList,
+	union,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
@@ -67,7 +70,7 @@ function list(here: Here) {
 		name: "list",
 		description:
 			"Lists the managed worktrees as they are now: each one's folder, branch, sessions, uncommitted changes and pull request. " +
-			"With `machine`, only those on that machine.",
+			"`unavailable` says why one couldn't be checked, so that its changes are unknown. With `machine`, only those on that machine.",
 		parameters: obj({ machine: opt(MachineId) }),
 		structuredOutputSchema: obj({ worktrees: arr(WorktreeInfo) }),
 		replay: "safe",
@@ -86,7 +89,7 @@ function branches(here: Here) {
 		name: "branches",
 		description:
 			"Reads the repository of a folder and the branches a new worktree can start from, with what each is ahead of or " +
-			`behind its remote one. \`isGitRepo\` is false outside a repository. ${PLACE}`,
+			`behind its remote one. \`hasLocal\` false: only on origin. \`isGitRepo\` is false outside a repository. ${PLACE}`,
 		parameters: obj({ location: Location }),
 		structuredOutputSchema: RepoBranches,
 		replay: "safe",
@@ -125,8 +128,9 @@ function remove(here: Here) {
 	return defineTool({
 		name: "remove",
 		description:
-			`Removes a managed worktree's folder; its branch stays. ${ID} One with uncommitted changes, or that sessions work ` +
-			"in, is refused without `force`, which loses those changes.",
+			`Removes a managed worktree's folder; its branch stays. ${ID} One with uncommitted changes, or with sessions ` +
+			"attached, is refused without `force`, which loses those changes. While a session is attached the worktree stays " +
+			"listed, and that session's next request makes the folder again.",
 		parameters: obj({ worktreeId: str(), force: opt(bool()) }),
 		structuredOutputSchema: obj({ removed: bool(), branch: str() }),
 		execute: async (args, _api, context) =>
@@ -139,18 +143,21 @@ function cleanup(here: Here) {
 		name: "cleanup",
 		description:
 			"Runs the cleanup rules in effect on the managed worktrees now, as Pi does every hour. Never removes one with " +
-			"changes, at work or shared by sessions. `dryRun`: only say what would be removed and why.",
-		parameters: obj({ dryRun: opt(bool()) }),
+			"changes, at work, shared by sessions or that can't be checked. `dryRun`: only say what would be removed and " +
+			"why. `global`: the worktrees of no project.",
+		parameters: obj({ dryRun: opt(bool()), global: opt(bool()) }),
 		structuredOutputSchema: CleanupResult,
-		execute: async (args, _api, context) =>
-			answered(await chord(async (ctx) => (await opened(here, "edit", ctx)).cleanup(args, ctx), context)),
+		execute: async ({ global, ...args }, _api, context) =>
+			answered(await chord(async (ctx) => (await opened(here, "edit", ctx, global)).cleanup(args, ctx), context)),
 	});
 }
 
+const LastSweep = union([EpochMs, nul()]);
 const Settings = obj({
 	project: ProjectWorktreeOverrides,
 	global: ProjectWorktreeOverrides,
 	effective: WorktreeSettings,
+	lastSweepAt: obj({ project: LastSweep, global: LastSweep }),
 });
 
 const RULES =
@@ -162,8 +169,9 @@ function config(here: Here) {
 	return defineTool({
 		name: "config",
 		description:
-			"Reads the worktree settings: your project's own (`project`), Pi's defaults (`global`) and what applies " +
-			`(\`effective\`). In no project, \`project\` is Global's too. ${RULES}`,
+			"Reads the worktree settings: your project's own (`project`), Pi's defaults (`global`), what applies " +
+			"(`effective`) and when cleanup last ran on each (`lastSweepAt`, `null`: never). " +
+			`In no project, \`project\` is Global's too. ${RULES}`,
 		parameters: obj({}),
 		structuredOutputSchema: Settings,
 		replay: "safe",
@@ -195,7 +203,8 @@ async function settings(here: Here, ctx: Ctx<PiRoamPrincipal>) {
 	const [own, pi] = await Promise.all([opened(here, "read", ctx), opened(here, "read", ctx, true)]);
 	const project = own.settings.value;
 	const global = pi.settings.value;
-	return { project, global, effective: worktreeSettings(global, project) };
+	const lastSweepAt = { project: own.lastSweepAt.value, global: pi.lastSweepAt.value };
+	return { project, global, effective: worktreeSettings(global, project), lastSweepAt };
 }
 
 /** `global`: Pi's own, the farthest of those listed; else the one in effect where the session works. */

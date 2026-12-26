@@ -30,16 +30,15 @@ export async function sessionsOf(things: ThingsRef, sessions: readonly SessionId
 	return { activeSessions, archivedSessions, running: facts.some(({ attention }) => attention === "working") };
 }
 
-/** `problem`: why nothing is known of its folder. */
 export async function lookAt(things: ThingsRef, reach: ReachRecord, record: WorktreeRecord, context: Context) {
 	const [sessions, found] = await Promise.all([
 		sessionsOf(things, record.sessions, context),
 		reach(record)
-			.then(async (at) => ({ problem: undefined, at, ...(await inspectWorktree(at, record, context)) }))
+			.then(async (at) => ({ unavailable: null, at, ...(await inspectWorktree(at, record, context)) }))
 			.catch((error: unknown) => {
 				context.abortSignal?.throwIfAborted();
-				const problem = error instanceof CommandFailed ? error.said : "its machine can't be reached";
-				return { problem, at: undefined, ...GONE, exists: true };
+				const unavailable = error instanceof CommandFailed ? error.said : "its machine can't be reached";
+				return { unavailable, at: undefined, ...GONE, exists: true };
 			}),
 	]);
 	return { ...sessions, ...found };
@@ -51,7 +50,7 @@ export async function worktreeInfo(
 	record: WorktreeRecord,
 	context: Context,
 ): Promise<WorktreeInfo> {
-	const { problem: _, at: __, headMerged: ___, ...info } = await lookAt(things, reach, record, context);
+	const { at: _, headMerged: __, ...info } = await lookAt(things, reach, record, context);
 	return { record, ...info };
 }
 
@@ -70,12 +69,28 @@ function ruleFor(
 	return undefined;
 }
 
+/** Why a worktree the rules would remove stays. */
+function blockerOf({
+	dirty,
+	running,
+	activeSessions,
+	archivedSessions,
+}: Pick<WorktreeInfo, "dirty" | "running"> &
+	Readonly<Record<"activeSessions" | "archivedSessions", readonly SessionId[]>>): string | undefined {
+	if (dirty) return "it has uncommitted changes";
+	if (running) return "a session is working in it";
+	if (activeSessions.length + archivedSessions.length > 1) return "several sessions share it";
+	return undefined;
+}
+
 export type Sweep = {
 	readonly things: ThingsRef;
 	readonly records: readonly WorktreeRecord[];
-	readonly rules: CleanupRules;
+	/** The record as it is stored now; `undefined` once it is forgotten. */
+	readonly current: (record: WorktreeRecord) => Promise<WorktreeRecord | undefined>;
+	readonly rules: () => Promise<CleanupRules>;
 	readonly reach: ReachRecord;
-	/** Forgets a worktree. */
+	/** Forgets a worktree when it has no sessions left, and otherwise marks that its folder changed. */
 	readonly drop: (record: WorktreeRecord) => Promise<unknown>;
 	readonly dryRun: boolean;
 };
@@ -85,48 +100,71 @@ export type Sweep = {
  * sessions share. A removed one stays known while it has sessions, so their next message makes it again.
  */
 export async function sweep(
-	{ things, records, rules, reach, drop, dryRun }: Sweep,
+	{ things, records, current, rules, reach, drop, dryRun }: Sweep,
 	context: Context,
 ): Promise<CleanupResult> {
 	const result: CleanupResult = { removed: [], skipped: [] };
-	if (!rules.onPrMerged && rules.inactiveDays === null && !rules.onNoActiveSessions) return result;
+	const initial = await rules();
+	if (!initial.onPrMerged && initial.inactiveDays === null && !initial.onNoActiveSessions) return result;
 	for (const record of records) {
 		context.abortSignal?.throwIfAborted();
 		const { id, path, branch } = record;
 		const skip = (reason: string) => result.skipped.push({ id, path, branch, reason });
 		const found = await lookAt(things, reach, record, context);
-		if (found.problem !== undefined) {
-			skip(found.problem);
+		if (found.unavailable !== null) {
+			skip(found.unavailable);
 			continue;
 		}
-		const reason = ruleFor(rules, record, found);
-		const claimed = found.activeSessions.length + found.archivedSessions.length > 0;
+		let reason = ruleFor(await rules(), record, found);
+		const attached = found.activeSessions.length + found.archivedSessions.length;
 		// A folder already gone is only forgotten, once nothing would make it again.
-		if (reason === undefined || (!found.exists && claimed)) continue;
-		const blocked = found.dirty
-			? "it has uncommitted changes"
-			: found.running
-				? "a session is working in it"
-				: found.activeSessions.length > 1
-					? "several sessions share it"
-					: undefined;
+		if (reason === undefined || (!found.exists && attached > 0)) continue;
+		const blocked = blockerOf(found);
 		if (blocked !== undefined) {
 			skip(blocked);
 			continue;
 		}
 		if (!dryRun) {
+			// Looking takes a while, and settings or sessions may have changed meanwhile.
+			const now = await current(record);
+			if (now === undefined) continue;
+			const fresh = { ...found, ...(await sessionsOf(things, now.sessions, context)) };
+			reason = ruleFor(await rules(), now, fresh);
+			if (reason === undefined) continue;
+			const late = blockerOf(fresh);
+			if (late !== undefined) {
+				skip(late);
+				continue;
+			}
 			try {
-				await removeWorktree(found.at!, record, { force: false }, context);
+				await removeWorktree(found.at!, now, { force: false }, context);
 			} catch (error) {
 				if (!(error instanceof CommandFailed)) throw error;
 				skip(error.said);
 				continue;
 			}
-			if (!claimed) await drop(record);
+			await drop(record);
 		}
 		result.removed.push({ id, path, branch, reason });
 	}
 	return result;
+}
+
+/** A worktree no session is in any more and whose folder is already gone is only forgotten. */
+export async function forgetIfGone(
+	{ reach, drop }: Pick<Sweep, "reach" | "drop">,
+	record: WorktreeRecord,
+	context: Context,
+): Promise<void> {
+	try {
+		const at = await reach(record);
+		if (await isCheckedOut(at.env, record.path, context)) return;
+		await removeWorktree(at, record, { force: false }, context);
+		await drop(record);
+	} catch (error) {
+		// Kept: a later cleanup finds it.
+		reportError(`git: the worktree ${record.path} stays known`, error, BACKGROUND_CONTEXT);
+	}
 }
 
 /**
