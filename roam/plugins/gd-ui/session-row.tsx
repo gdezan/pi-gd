@@ -16,7 +16,6 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ComponentProps, createContext, memo, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { AlarmIcon, AlarmOffIcon, HelpIcon, SnoozeIcon } from "./icons.tsx";
 import { snoozing } from "./look.tsx";
@@ -63,7 +62,14 @@ export function StandingSign({ row, standing }: { readonly row: SessionRowOf; re
 		case "working":
 			return machine?.off === true
 				? sign(t("paused", machine.name), "off", <CloudOffIcon />)
-				: sign(t("working"), standing, <WorkingMark working />);
+				: sign(
+						t("working"),
+						standing,
+						<span className={styles.pulse}>
+							<span className={styles.pulseRing} />
+							<span className={styles.pulseCore} />
+						</span>,
+					);
 		case "unread":
 			return sign(t("unread"), standing, <span className={styles.dot} />);
 		default:

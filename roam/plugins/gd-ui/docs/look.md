@@ -26,6 +26,8 @@ for a Pi without gd-ui:
 | --- | --- | --- |
 | Text | `--gd-text` | `text-primary` |
 | Facts beside it: counts, times, hints | `--gd-text-quiet` | `text-secondary` |
+| Subordinate metadata at rest: project labels, row details | `--gd-text-dim` | `text-secondary` |
+| In-flight working pulse core and halo | `--gd-work`, `--gd-work-ring` | `icon-secondary` |
 | A line inside a surface | `--gd-line` | `border-secondary` |
 | An edge or an outlined control | `--gd-line-strong` | `border-secondary` |
 | A panel | `--gd-panel` | `background-canvas` |

@@ -301,6 +301,7 @@
 :root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-rail-scroll] {
 	display: flex;
 	flex-direction: column;
+	scroll-padding-block-start: calc(52px + 34 * var(--gd-u) + 8px);
 }
 
 :root[data-gd-ui~="sidebar"]

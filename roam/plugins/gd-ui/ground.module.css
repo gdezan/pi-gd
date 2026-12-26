@@ -8,6 +8,9 @@
 	--gd-line-strong: light-dark(oklch(0% 0 0 / 0.15), oklch(100% 0 0 / 0.13));
 	--gd-text: color-mix(in oklab, var(--semantic-color-text-primary) 92%, var(--semantic-color-background-canvas));
 	--gd-text-quiet: light-dark(oklch(52% 0 0), oklch(66% 0 0));
+	--gd-text-dim: light-dark(oklch(58% 0 0), oklch(54% 0 0));
+	--gd-work: light-dark(oklch(44% 0 0), oklch(72% 0 0));
+	--gd-work-ring: light-dark(oklch(30% 0 0 / 0.24), oklch(86% 0 0 / 0.34));
 	--gd-panel: light-dark(oklch(100% 0 0), oklch(24.5% 0 0));
 	--gd-panel-hover: light-dark(oklch(0% 0 0 / 0.04), oklch(100% 0 0 / 0.05));
 	--gd-panel-active: light-dark(oklch(0% 0 0 / 0.065), oklch(100% 0 0 / 0.085));
@@ -47,6 +50,7 @@
 		--gd-line: var(--semantic-color-border-primary);
 		--gd-line-strong: var(--semantic-color-border-primary);
 		--gd-text-quiet: var(--semantic-color-text-secondary);
+		--gd-text-dim: var(--semantic-color-text-secondary);
 	}
 }
 
