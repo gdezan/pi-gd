@@ -2,7 +2,7 @@
 // step that fails, and what is committed by then stays.
 import { type Context, invalid } from "@earendil-works/pi-roam/v1";
 import type { Repository, Run, RunInput, Step } from "./contract.ts";
-import { CommandFailed, LONG_MS, type Machine } from "./git.ts";
+import { CommandFailed, LONG_S, type Machine } from "./git.ts";
 import { messages } from "./messages.ts";
 import { branchName, resolved } from "./plan.ts";
 import { needsBranch, refusalOf } from "./reach.ts";
@@ -78,7 +78,7 @@ export async function prepare(
 					await git.withFile(
 						`${message}\n`,
 						(path) =>
-							git.must(["git", "commit", "--cleanup=whitespace", "--file", path], ctx, { timeout: LONG_MS }),
+							git.must(["git", "commit", "--cleanup=whitespace", "--file", path], ctx, { timeout: LONG_S }),
 						ctx,
 					);
 				} catch (error) {
@@ -91,7 +91,7 @@ export async function prepare(
 		if (upTo === "commit") return;
 		await step(commits.length, async () => {
 			const to = `HEAD:refs/heads/${fresh ? branch : repository.target}`;
-			await git.must(["git", "push", "--set-upstream", repository.remote, to], ctx, { timeout: LONG_MS });
+			await git.must(["git", "push", "--set-upstream", repository.remote, to], ctx, { timeout: LONG_S });
 			return {};
 		});
 		if (upTo === "push") return;

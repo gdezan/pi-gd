@@ -3,7 +3,7 @@ import type { Context } from "@earendil-works/pi-roam/v1";
 import type { Repository } from "./contract.ts";
 import { CommandFailed, type Machine } from "./git.ts";
 
-const GH_MS = 15_000;
+const GH_S = 15;
 
 /** The repository holding the folder `at` runs in; `undefined` outside any. */
 export async function rootOf(at: Machine, context: Context): Promise<string | undefined> {
@@ -101,7 +101,7 @@ export async function pullState(
 	const head = target === "" || onBase ? "~none" : target;
 	try {
 		const argv = ["gh", "pr", "list", "--head", head, "--state", "open", "--limit", "1", "--json", "number,url"];
-		const { exitCode, stdout, stderr } = await git.run(argv, context, { timeout: GH_MS });
+		const { exitCode, stdout, stderr } = await git.run(argv, context, { timeout: GH_S });
 		if (exitCode === 0) {
 			const [pull] = JSON.parse(stdout) as { number: number; url: string }[];
 			return { pulls: "ready", pull: pull === undefined ? null : { number: pull.number, url: pull.url } };

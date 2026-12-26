@@ -6,9 +6,9 @@ import { messages } from "./messages.ts";
 export type Output = { readonly exitCode: number; readonly stdout: string; readonly stderr: string };
 type Options = { readonly env?: Readonly<Record<string, string>>; readonly timeout?: number };
 
-const READ_MS = 60_000;
+const READ_S = 60;
 /** Commit hooks run test suites, and pushes send large histories. */
-export const LONG_MS = 15 * 60_000;
+export const LONG_S = 15 * 60;
 const PROBLEM_LINES = 40;
 
 /** Nothing waits on a prompt or an editor nobody sees. */
@@ -51,7 +51,7 @@ export class Machine {
 		return this.#env;
 	}
 
-	async run(argv: readonly string[], context: Context, { env, timeout = READ_MS }: Options = {}): Promise<Output> {
+	async run(argv: readonly string[], context: Context, { env, timeout = READ_S }: Options = {}): Promise<Output> {
 		let stdout = "";
 		let stderr = "";
 		const result = await this.#env.exec(
