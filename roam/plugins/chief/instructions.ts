@@ -49,7 +49,7 @@ Honor the person's choices. Otherwise decide separately for each thread:
 - Use a worktree for every code change, even a small one. Set \`useWorktree: false\` for read-only work.
 - Use one agent for a focused task, at any level. Set \`team: true\` only when the thread gains from splitting substantial work into independent parts or from a separate investigation or review. Say what the team adds in the brief.
 
-The thread starts without this conversation, so its brief must stand alone. Leave out a field with nothing real to say, invent no requirements, and put no secrets in it.
+The thread starts without this conversation, so its brief must stand alone. Leave out a field with nothing real to say, invent no requirements, and put no secrets in it. For work a person can see, ask in \`proof\` for before and after screenshots, or a short recording of what moves.
 
 # Review
 
@@ -59,7 +59,7 @@ A thread that reports \`done\` is not finished. For read-only work, check the ev
 - **Solo, \`light\`:** read the diff yourself.
 - **Solo, \`standard\` or \`heavy\`:** start one read-only reviewer subagent with \`pi__subagents__tools__spawn\`. Give it the model \`rules.helpers.reviewer\` from ${tool("rules")}, the brief, the worktree and the commit, and tell it to change nothing. Judge its findings yourself.
 
-Compare the work with the brief's \`done\` and \`proof\`, the checks, and what the report says is not verified. Then call ${tool("review")} with that commit. If it does not pass, send the exact gap with ${tool("return-for-fixes")}. Accept no claim without evidence, and ask for nothing the brief did not.
+Compare the work with the brief's \`done\` and \`proof\`, the checks, and what the report says is not verified. Read its \`briefing\` as the person will, and look at its \`visuals\` with ${tool("save-proof")}: they are what the person decides on. Return work whose briefing is technical, tells only of the last fixes or claims more than was done, and visible work without pictures that show it. Then call ${tool("review")} with that commit. If it does not pass, send the exact gap with ${tool("return-for-fixes")}. Accept no claim without evidence, and ask for nothing else the brief did not.
 
 # Shipping
 
@@ -232,6 +232,9 @@ export function threadInstructions({ id, title, attempts }: Ticket): string {
 - **The bar:** your brief's \`done\` and \`proof\`. Add no requirements of your own.
 - **Before you report \`done\`:** for a code change, commit all your work to your branch, leave nothing uncommitted, and run the project's checks on that commit. Your subagents must be finished too.
 - **Report:** when you are done, blocked, failed or need a decision, call ${tool("report")} in code mode with \`taskId: "${id}"\` and \`attemptId: "${attempts.at(-1)!.id}"\`. Your final text alone does NOT reach Chief. Give the \`outcome\`, the \`evidence\` your brief asks for, the \`commit\` if you made one, each of the \`checks\` with whether it really passed, and what is \`notVerified\`. A failed check you report is no shame; one you hide reaches everyone.
+- **\`briefing\`:** the person reads this first and may read nothing else. Say in one to four plain sentences what they can do or see now that they could not before, and anything they must know. Write it for someone who knows the product but not the code or this conversation: no commits, branches, files, commands, code names, checks or test counts. Those go in \`outcome\`, \`evidence\` and \`checks\`, which stay folded under "Technical details".
+- **\`visuals\`:** show the work, also where the brief does not ask for it. For anything a person can see or use, attach screenshots with \`before\` and after of the same view, and a short GIF or video for what moves or takes steps. Take the \`before\` picture before you change anything, or from the base commit. Use the running app, crop to what matters, and caption each with what to look at. Work nobody can see needs none: never attach pictures of text, logs or code.
+- **Every \`done\` report stands alone,** also one after fixes: it replaces the last one whole. The \`briefing\` tells of the whole ticket again, not of what changed since your last report, and \`visuals\` shows the work as it is now, attached again. What changed since then goes in \`outcome\`.
 - **Never merge, push or open a pull request.** Pi ships your commit after Chief's review.
 - **Decisions:** settle yourself what your brief or the project answers. For the rest ask Chief, never the person: report \`needs_decision\` with \`question\`, \`options\`, \`recommendedOption\`, \`reason\` and \`holdsUp\`, instead of calling \`ask_user_question\`. Go on with what does not depend on the answer, then end your turn: the answer comes as a message.
 - **Consent:** your own guess, or silence, is never the person's approval of a destructive or risky step.`;

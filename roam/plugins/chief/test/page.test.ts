@@ -1,7 +1,7 @@
 // Chief's page in an untidy project, on a real server: threads run, and the test reports in their place.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { copyFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import {
@@ -166,11 +166,20 @@ async function sendFirst(answer = SPLIT): Promise<void> {
 const git = (cwd: string, ...args: readonly string[]) =>
 	execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
 
+const MEDIA = join(PLUGIN, "test", "media");
+/** What a thread took of its work, put in the folder it works in. */
+const takePictures = (folder: string) => {
+	for (const name of readdirSync(MEDIA)) copyFileSync(join(MEDIA, name), join(folder, name));
+};
+
+type Said = Omit<Parameters<typeof report>[1], "status" | "outcome">;
+
 /** Commits as the ticket's thread, reports that, and passes it as Chief. */
-async function finish({ id }: Ticket, outcome: string): Promise<void> {
+async function finish({ id }: Ticket, outcome: string, said: Said = {}): Promise<void> {
 	const { tasks, chief } = await boardWhen((now) => now.tasks[id]!.workState === "working");
 	const folder = tasks[id]!.worktreePath!;
 	writeFileSync(join(folder, "offline.ts"), `${outcome}\n`);
+	takePictures(folder);
 	git(folder, "add", ".");
 	git(folder, "commit", "-qm", outcome);
 	const commit = git(folder, "rev-parse", "HEAD");
@@ -181,6 +190,7 @@ async function finish({ id }: Ticket, outcome: string): Promise<void> {
 		testsPassed: 38,
 		commit,
 		checks: [{ command: "npm test", passed: true }],
+		...said,
 	});
 	await says(rowOf(tasks[id]!), "Chief reviews it");
 	await asAgent(chief.session!, (held, ctx) => held.review({ taskId: id, commit, pass: true }, ctx));
@@ -429,11 +439,17 @@ it("answers, reviews, edits until a thread starts, and overrides a rule", { skip
 	);
 
 	await click(`${rowOf(does)} [data-chief-unfold]`);
+	await says(`[data-chief-ask="${does.id}"]`, "Not everything was checked");
+	await middle(`[data-chief-ask="${does.id}"] [data-chief-details] > summary`);
+	await click(`[data-chief-ask="${does.id}"] [data-chief-details] > summary`);
 	await says(`[data-chief-ask="${does.id}"]`, "Not tried on a slow connection.");
+	await middle(`[data-chief-ask="${does.id}"] [data-chief-return]`);
 	await click(`[data-chief-ask="${does.id}"] [data-chief-return]`);
 	await browser.type(`[data-chief-ask="${does.id}"] [data-chief-words]`, "Try it on a slow connection.");
+	await middle(`[data-chief-ask="${does.id}"] [data-chief-return-send]`);
 	await click(`[data-chief-ask="${does.id}"] [data-chief-return-send]`);
 	await finish(does, "Readings stay available on a slow connection too.");
+	await middle(`[data-chief-ask="${does.id}"] [data-chief-accept]`);
 	await click(`[data-chief-ask="${does.id}"] [data-chief-accept]`);
 	const receipt = `${SIDE} [data-chief-shipped="${does.id}"]`;
 	await says(receipt, "Merged");
@@ -644,3 +660,317 @@ it(
 		assertNoErrors();
 	},
 );
+
+const BRIEFING =
+	"The station page now shows when a station slept.\nThe chart draws a dashed line, and the table says so, where it showed zeros before.";
+const EVIDENCE = "Replayed the outage of 12 May against the new gap rule.";
+const LONG_COMMAND = `npm test -- --test-name-pattern="${"keeps-readings-while-the-station-is-offline-".repeat(3)}"`;
+const PAIR = "The station page after an outage";
+const PROOF: Said = {
+	briefing: BRIEFING,
+	evidence: EVIDENCE,
+	notVerified: "Not tried on a slow connection.",
+	followUps: ["Draw gaps in the weekly export too."],
+	checks: [
+		{ command: "npm test", passed: true },
+		{ command: LONG_COMMAND, passed: true, detail: "38 tests" },
+	],
+	diffAdded: 120,
+	diffRemoved: 14,
+	visuals: [
+		{ caption: PAIR, path: "after.png", before: "before.png" },
+		{ caption: "Readings sync back when the station wakes", path: "sync.gif" },
+		{ caption: "A walk through the outage", path: "scroll.mp4" },
+		{ caption: "The table says why a reading is missing", path: "after.png" },
+		{ caption: "What it looked like before", path: "before.png" },
+	],
+};
+
+const loaded = (within: string) =>
+	waits(`(() => {
+		const media = [...document.querySelectorAll(${js(`${within} [data-chief-visuals] :is(img, video)`)})];
+		return media.length > 0 && media.every((each) => (each.naturalWidth ?? each.videoWidth) > 0)
+			&& document.querySelector(${js(`${within} [data-chief-media]`)}) === null;
+	})()`);
+const seen = (selector: string) =>
+	shop.page.browser.evaluate<boolean>(
+		`document.querySelector(${js(selector)})?.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }) === true`,
+	);
+/** The transcript's own button back to its end floats over its last lines. */
+const middle = async (selector: string) => {
+	await shows(selector);
+	await shop.page.browser.evaluate(
+		`document.querySelector(${js(selector)}).scrollIntoView({ block: "center", behavior: "instant" })`,
+	);
+};
+const holdsFocus = (selector: string) => waits(`document.activeElement === document.querySelector(${js(selector)})`);
+const pressKey = async (key: string, windowsVirtualKeyCode: number) => {
+	for (const type of ["keyDown", "keyUp"])
+		await shop.page.browser.call("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode });
+};
+const bothThemes = async (name: string) => {
+	await shot(`${name}-dark`);
+	await shop.page.browser.colorScheme("light");
+	await shot(`${name}-light`);
+	await shop.page.browser.colorScheme("dark");
+};
+
+/** A ticket whose thread works in a worktree of its own, at work. */
+async function atWork(viewport: Viewport): Promise<Ticket> {
+	await openFirst(viewport);
+	git(git(shop.folder, "remote", "get-url", "origin"), "config", "receive.denyCurrentBranch", "ignore");
+	await sendFirst();
+	await asOwner((chief, ctx) => chief.add({ tickets: [{ title: DOES, goal: DOES, useWorktree: true }] }, ctx));
+	const board = await boardWhen(
+		(now) => titled(now, DOES)?.workState === "working" && titled(now, DOES)!.childSession !== null,
+	);
+	return titled(board, DOES)!;
+}
+
+it("briefs the person on finished work, with pictures to open large", { skip: BROWSER_SKIP }, async () => {
+	const ticket = await atWork(DESKTOP);
+	const { browser } = shop.page;
+	await finish(ticket, "Added a gap rule to the series reader.", PROOF);
+	const card = `${TALK} [data-chief-ask="${ticket.id}"]`;
+	await says(`${card} [data-chief-briefing]`, "where it showed zeros before.");
+	const closed = `${card} [data-chief-details] > summary`;
+	for (const fact of ["Technical details", "2 of 2 checks passed", "+120", "−14", "Not everything was checked"])
+		await says(closed, fact);
+	assert.equal(await seen(`${card} [data-chief-detail="evidence"]`), false);
+	await loaded(card);
+	const pair = `${card} [data-chief-visual="pair"]`;
+	const after = `${pair} [data-chief-frame="after"] button`;
+	await assertButtonsReached(browser, pair, [
+		`[data-chief-frame="before"] button`,
+		`[data-chief-frame="after"] button`,
+	]);
+	const top = () =>
+		browser.evaluate(`document.querySelector(${js(card)}).scrollIntoView({ block: "start", behavior: "instant" })`);
+	await top();
+	await bothThemes("briefing-card");
+
+	await middle(closed);
+	await click(closed);
+	await says(card, EVIDENCE);
+	await says(card, LONG_COMMAND.slice(0, 40));
+	await assertButtonsReached(browser, `${card} [data-chief-details]`, ["summary"]);
+	await browser.evaluate(
+		`document.querySelector(${js(`${card} [data-chief-details]`)}).scrollIntoView({ block: "start", behavior: "instant" })`,
+	);
+	await bothThemes("briefing-details");
+	await middle(closed);
+	await click(closed);
+
+	const viewer = "[data-chief-viewer]";
+	const at = (place: number) => says(`${viewer} [data-chief-position]`, `${place} of 5`);
+	const off = (side: string) => `${viewer} [data-chief-pane="${side}"][data-off]`;
+	await click(after);
+	await at(1);
+	await waits(
+		`[...document.querySelectorAll(${js(`${viewer} img`)})].filter((each) => each.naturalWidth > 0).length === 2`,
+	);
+	assert.equal(await browser.evaluate(`document.querySelector(${js(`${viewer} [data-off]`)})`), null);
+	await bothThemes("viewer-pair");
+	await click(`${viewer} [data-chief-sides="before"]`);
+	await shows(off("after"));
+	assert.equal(await seen(`${viewer} [data-chief-pane="after"] img`), false);
+	await shot("viewer-before-dark");
+	await click(`${viewer} [data-chief-sides="after"]`);
+	await shows(off("before"));
+	await click(`${viewer} [data-chief-next]`);
+	await at(2);
+	await pressKey("ArrowRight", 39);
+	await at(3);
+	await waits(`document.querySelector(${js(`${viewer} video`)})?.currentTime > 0.3`);
+	await shot("viewer-video-dark");
+	await click(`${viewer} [data-chief-next]`);
+	await at(4);
+	await pressKey("ArrowLeft", 37);
+	await at(3);
+	await pressEscape();
+	await gone(viewer);
+	await holdsFocus(after);
+	await shows(card);
+
+	await click(`${card} [data-chief-all]`);
+	await at(5);
+	await click(`${viewer} button[aria-label="Close"]`);
+	await gone(viewer);
+	await holdsFocus(`${card} [data-chief-all]`);
+
+	// Without the conversation's card, the ticket opens in the column.
+	await asOwner((chief, ctx) => chief.startFresh({}, ctx));
+	await gone(card);
+	const side = `${SIDE} [data-chief-ask="${ticket.id}"]`;
+	const sidePair = `${side} [data-chief-visual="pair"]`;
+	await unfold(rowOf(ticket));
+	await loaded(side);
+	await bothThemes("briefing-column");
+	await browser.evaluate(`document.querySelector(${js(DIVIDER)}).focus()`);
+	await pressKey("End", 35);
+	await click(`${side} [data-chief-details] > summary`);
+	await says(side, EVIDENCE);
+	assert.equal(
+		await browser.evaluate(
+			`(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(document.querySelector(${js(SIDE)}))`,
+		),
+		true,
+		"a long command wraps inside the column",
+	);
+	await shot("briefing-column-wide-dark");
+
+	// An address that no longer answers says so, and is asked for again.
+	await click(`${rowOf(ticket)} [data-chief-unfold]`);
+	await gone(`${side} [data-chief-visuals]`);
+	await browser.call("Network.enable");
+	await browser.call("Network.setCacheDisabled", { cacheDisabled: true });
+	await browser.call("Network.setBlockedURLs", { urls: ["*gdezan.chief/proof*"] });
+	await unfold(rowOf(ticket));
+	await says(`${sidePair} [data-chief-media="failed"]`, "This picture could not load.");
+	await says(side, "This video could not load.");
+	await shot("briefing-broken-dark");
+	await browser.call("Network.setBlockedURLs", { urls: [] });
+	await click(`${sidePair} [data-chief-proof-retry]`);
+	await loaded(side);
+	// The browser says each blocked address in its console.
+	browser.errors.length = 0;
+
+	await click(`${side} [data-chief-accept]`);
+	const receipt = `${SIDE} [data-chief-shipped="${ticket.id}"]`;
+	await says(receipt, "Merged");
+	await click(`${receipt} button`);
+	const popup = '[data-chief-popup="receipt"]';
+	await says(popup, "Accepted by");
+	await loaded(popup);
+	await bothThemes("briefing-receipt");
+	await click(`${popup} [data-chief-frame="after"] button`);
+	await says(`${viewer} [data-chief-position]`, "1 of 5");
+	await click(`${viewer} [data-chief-next]`);
+	await pressEscape();
+	await gone(viewer);
+	await shows(popup);
+	await holdsFocus(`${popup} [data-chief-frame="after"] button`);
+	await pressEscape();
+	await gone(popup);
+	assertNoErrors();
+});
+
+it("briefs the person on a phone", { skip: BROWSER_SKIP }, async () => {
+	const ticket = await atWork(PHONE);
+	const { browser } = shop.page;
+	await finish(ticket, "Added a gap rule to the series reader.", PROOF);
+	const card = `${TALK} [data-chief-ask="${ticket.id}"]`;
+	await loaded(card);
+	await browser.evaluate(
+		`document.querySelector(${js(card)}).scrollIntoView({ block: "start", behavior: "instant" })`,
+	);
+	await bothThemes("briefing-card-phone");
+	await middle(`${card} [data-chief-details] > summary`);
+	await tap(browser, `${card} [data-chief-details] > summary`);
+	await says(card, EVIDENCE);
+	await browser.evaluate(`document.querySelector(${js(`${card} [data-chief-details]`)}).scrollIntoView()`);
+	await bothThemes("briefing-details-phone");
+
+	const viewer = "[data-chief-viewer]";
+	const before = `${card} [data-chief-visual="pair"] [data-chief-frame="before"] button`;
+	await middle(before);
+	await tap(browser, before);
+	await shows(`${viewer} [data-chief-pane="after"][data-off]`);
+	await waits(`document.querySelector(${js(`${viewer} [data-chief-pane="before"] img`)})?.naturalWidth > 0`);
+	await shot("viewer-phone-before-dark");
+	const box = (side: string) =>
+		browser.evaluate<readonly number[]>(
+			`(({ x, y, width, height }) => [x, y, width, height])(document.querySelector(${js(`${viewer} [data-chief-pane="${side}"] img`)}).getBoundingClientRect())`,
+		);
+	const beforeBox = await box("before");
+	assert.equal(beforeBox[2], PHONE.width, "the picture fills the width");
+	await tap(browser, `${viewer} [data-chief-sides="after"]`);
+	await shows(`${viewer} [data-chief-pane="before"][data-off]`);
+	assert.deepEqual(await box("after"), beforeBox, "after stands where before stood");
+	await bothThemes("viewer-phone-after");
+	await tap(browser, `${viewer} [data-chief-sides="both"]`);
+	await gone(`${viewer} [data-off]`);
+	await shot("viewer-phone-both-dark");
+	await tap(browser, `${viewer} [data-chief-pane="after"] button`);
+	await waits(
+		`(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth)(document.querySelector(${js(`${viewer} [data-chief-pane="after"] button`)}).parentElement)`,
+	);
+	await shot("viewer-phone-full-dark");
+	await tap(browser, `${viewer} [data-chief-pane="after"] button`);
+	assert.deepEqual(
+		await browser.evaluate(
+			`[...document.querySelectorAll(${js(`${viewer} button`)})].filter((each) => each.checkVisibility() && Math.min(each.offsetWidth, each.offsetHeight) < 40).map((each) => each.outerHTML)`,
+		),
+		[],
+		"each button is large enough for a finger",
+	);
+	await tap(browser, `${viewer} [data-chief-next]`);
+	await tap(browser, `${viewer} [data-chief-next]`);
+	await waits(`document.querySelector(${js(`${viewer} video`)})?.currentTime > 0.3`);
+	await shot("viewer-phone-video-dark");
+	await tap(browser, `${viewer} button[aria-label="Close"]`);
+	await gone(viewer);
+
+	await middle(before);
+	await tap(browser, before);
+	await shows(viewer);
+	await browser.back();
+	await gone(viewer);
+	await shows(card);
+	assertNoErrors();
+});
+
+it("shows an old report as words, and pictures beside a question", { skip: BROWSER_SKIP }, async () => {
+	const { asks, does } = await withTickets(DESKTOP);
+	const { browser } = shop.page;
+	await click(`${rowOf(does)} [data-chief-unfold]`);
+	const card = `[data-chief-ask="${does.id}"]`;
+	await says(`${card} [data-chief-briefing]`, "Readings stay available offline for seven days.");
+	await gone(`${card} [data-chief-visuals]`);
+	await says(`${card} [data-chief-details] > summary`, "1 of 1 check passed");
+	await gone(`${card} [data-chief-detail="outcome"]`);
+	await bothThemes("briefing-old");
+
+	await middle(`${card} [data-chief-return]`);
+	await click(`${card} [data-chief-return]`);
+	await browser.type(`${card} [data-chief-words]`, "Say what changed.");
+	await middle(`${card} [data-chief-return-send]`);
+	await click(`${card} [data-chief-return-send]`);
+	const long = Array.from({ length: 12 }, (_, at) => `${at + 1}. The reader keeps one more day of readings.`).join(
+		"\n",
+	);
+	await finish(does, long, { checks: [{ command: "npm test", passed: true }] });
+	await says(`${card} [data-chief-briefing]`, "1. The reader");
+	await still();
+	await middle(`${card} [data-chief-details] > summary`);
+	await click(`${card} [data-chief-details] > summary`);
+	await says(`${card} [data-chief-detail="outcome"]`, "12. The reader");
+	assert.equal(
+		await browser.evaluate(`document.querySelector(${js(`${card} [data-chief-briefing]`)}).offsetHeight < 140`),
+		true,
+		"a long outcome is cut off after six lines",
+	);
+	await shot("briefing-old-long-dark");
+
+	takePictures(shop.folder);
+	await click(`${rowOf(asks)} [data-chief-unfold]`);
+	await report(asks, {
+		status: "needs_decision",
+		outcome: "Two layouts fit.",
+		question: "Which layout should the station page use?",
+		questionDetail: "Both are pictured.",
+		options: [{ label: "Dashed line" }, { label: "Blank" }],
+		visuals: [
+			{ caption: "The dashed line", path: "after.png" },
+			{ caption: "A recording in a format browsers can't play", path: "old-codec.mp4" },
+		],
+	});
+	const question = `[data-chief-ask="${asks.id}"]`;
+	await says(`${question} [data-chief-media="failed"]`, "This browser can't play this video.");
+	await waits(`document.querySelector(${js(`${question} img`)})?.naturalWidth > 0`);
+	await browser.evaluate(
+		`document.querySelector(${js(question)}).scrollIntoView({ block: "start", behavior: "instant" })`,
+	);
+	await bothThemes("briefing-question");
+	assertNoErrors();
+});

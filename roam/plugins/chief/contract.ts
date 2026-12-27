@@ -5,6 +5,7 @@ import {
 	agentTool,
 	arr,
 	bool,
+	bytes,
 	EpochMs,
 	editor,
 	int,
@@ -40,10 +41,44 @@ export type ReportStatus = Static<typeof ReportStatus>;
 export const DecisionOption = obj({ label: str(), detail: opt(str()), recommended: opt(bool()) });
 export type DecisionOption = Static<typeof DecisionOption>;
 
+/** One picture or video of a report, as the server keeps it: a copy of its own, never a path of the thread's machine. */
+export const ProofFile = obj({
+	id: str(),
+	kind: oneOf("picture", "video"),
+	mime: str(),
+	/** In bytes. */
+	size: int(),
+});
+export type ProofFile = Static<typeof ProofFile>;
+
+/** One thing a person can see of the work. */
+export const ReportVisual = obj({
+	caption: str(),
+	/** How it is now. */
+	file: ProofFile,
+	/** The same view before the work. */
+	before: opt(ProofFile),
+});
+export type ReportVisual = Static<typeof ReportVisual>;
+
+/** The longest briefing, in characters: a few plain sentences. */
+export const BRIEFING_MAX = 600;
+export const CAPTION_MAX = 140;
+export const VISUALS_MAX = 12;
+
+/** What a thread attaches: files on its machine, by paths from the folder it works in. */
+export const VisualAsked = obj({
+	caption: str({ min: 1, max: CAPTION_MAX }),
+	path: str({ min: 1 }),
+	before: opt(str({ min: 1 })),
+});
+export type VisualAsked = Static<typeof VisualAsked>;
+
 const REPORT = {
 	/** The attempt it reports on, so a late report of an earlier one is told apart. */
 	attemptId: str(),
 	status: ReportStatus,
+	/** For Chief, as technical as it needs; the person reads it only where there is no `briefing`. */
 	outcome: str(),
 	evidence: opt(str()),
 	notVerified: opt(str()),
@@ -229,7 +264,14 @@ export const RulesChange = obj({
 });
 export type RulesChange = Static<typeof RulesChange>;
 
-export const TicketReport = obj({ ...REPORT, ...SHIPS, at: EpochMs });
+export const TicketReport = obj({
+	...REPORT,
+	...SHIPS,
+	/** For the person: what the whole ticket changed for them, in plain words that need no earlier report. */
+	briefing: opt(str()),
+	visuals: opt(arr(ReportVisual)),
+	at: EpochMs,
+});
 export type TicketReport = Static<typeof TicketReport>;
 
 /** Chief's verdict on the latest report; the next report drops it. */
@@ -430,14 +472,20 @@ export const TicketChange = obj({
 export type TicketChange = Static<typeof TicketChange>;
 
 /** What a thread reports. The server adds the time. */
-export const ReportTask = obj({ taskId: str(), ...REPORT, ...SHIPS });
+export const ReportTask = obj({
+	taskId: str(),
+	...REPORT,
+	...SHIPS,
+	briefing: opt(str({ min: 1, max: BRIEFING_MAX })),
+	visuals: opt(arr(VisualAsked, { max: VISUALS_MAX })),
+});
 export type ReportTask = Static<typeof ReportTask>;
 
 const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 4,
+	version: 5,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -499,7 +547,12 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		 */
 		checkIn: method(obj({ taskId: str(), minutes: num({ min: 0, max: CHECK_MAX }) }), obj({ at: EpochMs })),
 		inspectThread: method(Task, ThreadSnapshot),
+		/** Copies the files of `visuals` from the thread's machine first; refused whole if one can't be kept. */
 		report: method(ReportTask, Ticket),
+		/** Where the browser of the person who asks loads each file of a ticket's report for a day, by the file's id. */
+		proofUrls: method(Task, map(str())),
+		/** One file of a ticket's report, for agents. */
+		proofFile: method(obj({ taskId: str(), file: str() }), obj({ mime: str(), data: bytes() })),
 		answerDecision: method(obj({ taskId: str(), choice: str(), customText: opt(str()) }), Ticket),
 		undoDecision: method(Task, Ticket),
 		/** Lets a reported ticket ship, now or as soon as it passes review. An agent gives the person's `words`. */
@@ -536,7 +589,11 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		detachDoc: method(obj({ thingId: str() })),
 	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["project", "lead"], atLeast: viewer },
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["project", "lead", "proofUrls", "proofFile"],
+			atLeast: viewer,
+		},
 		use: {
 			label: messages.message("tickUse"),
 			gives: [

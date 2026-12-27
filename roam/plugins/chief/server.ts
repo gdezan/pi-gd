@@ -2,6 +2,7 @@
 // threads, `shipping.ts` gets their work out, and `reconcile.ts` does what the board says and follows what happens.
 
 import {
+	BACKGROUND_CONTEXT,
 	type Caller,
 	contribute,
 	defineFacet,
@@ -61,6 +62,7 @@ import {
 	ticketIn,
 	touch,
 } from "./project-board.ts";
+import { COPY_WITHIN, fileOf, idsOf, ProofStore, serveProof, urlsOf } from "./proof.ts";
 import { buildsOnPull, queuedIn, renumber, wouldCycle } from "./queue.ts";
 import { Reconciler, serveReconciler } from "./reconcile.ts";
 import { checkNothingLeft, checkVerdict, inReview, ship, shipIfCleared, takeBack } from "./shipping.ts";
@@ -71,7 +73,11 @@ export default defineFacet((host) => {
 	thingServer(host, ChiefKind, {
 		values: [OldValue, BoardValue],
 		implement: ({ thing, workspace, caller, self }) => boardMembers(self, thing, workspace, caller),
+		deleted: async (thing, ctx) => {
+			await (await ctx.get(ProofStore, {})).clear({ thing }, ctx);
+		},
 	});
+	serveProof(host);
 	serveLimits(host);
 	serveReconciler(host);
 	keepBoards(host);
@@ -123,6 +129,14 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			await direct(ticket.id, ctx, undo);
 			throw error;
 		}
+	};
+	/** Also after a caller that went away: nothing names these files any more. */
+	const dropProof = async (files: string[]) => {
+		if (files.length > 0)
+			await host.root(
+				async (root) => (await root.get(ProofStore, {})).remove({ thing, files }, root),
+				BACKGROUND_CONTEXT,
+			);
 	};
 	/** The reconciler stops and archives the thread. */
 	const close = (taskId: string, workState: "resolved" | "cancelled", reason: string | undefined, ctx: Call) =>
@@ -256,11 +270,16 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			}, ctx);
 		},
 
-		startQueued: ({ taskId, expectedRevision }, ctx) =>
-			direct(taskId, ctx, (ticket, draft) => {
+		startQueued: async ({ taskId, expectedRevision }, ctx) => {
+			let replaced: string[] = [];
+			const ticket = await direct(taskId, ctx, (ticket, draft) => {
 				checkRevision(ticket, expectedRevision);
+				replaced = idsOf(ticket.latestReport?.visuals);
 				take(draft, ticket);
-			}),
+			});
+			await dropProof(replaced);
+			return ticket;
+		},
 		reorderQueue: ({ taskIds }, ctx) =>
 			board.change((draft) => {
 				const queue = queuedIn(draft);
@@ -309,42 +328,73 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			const ticket = ticketIn(board.value.value, taskId);
 			return host.root((root) => snapshotOf(side, ticket, root), within(ASIDE_WITHIN, ctx));
 		},
-		report: async ({ taskId, ...report }, ctx) => {
+		report: async ({ taskId, visuals: asked = [], ...report }, ctx) => {
+			// Before the copy: of two reports at once, the one sent last stays, however long its files take.
+			const at = epochNow();
+			/** Whether a later report or attempt took its place, so that it changes nothing. */
+			const isLate = (ticket: Ticket) => {
+				if (caller.kind === "agent" && caller.session !== ticket.childSession)
+					throw forbidden("chief: a thread reports on its own ticket only");
+				checkOpen(ticket);
+				threadOf(ticket);
+				if (report.attemptId === latestAttempt(ticket).id) return (ticket.latestReport?.at ?? 0) > at;
+				if (ticket.attempts.some(({ id }) => id === report.attemptId)) return true;
+				throw invalid("args", "chief: the ticket has no such attempt");
+			};
 			const now = ticketIn(board.value.value, taskId);
+			if (isLate(now)) return now;
+			if (asked.length > 0 && caller.kind !== "agent")
+				throw forbidden("chief: only the ticket's thread attaches files of its machine");
 			const [rules, branch] = await Promise.all([
 				host.root((root) => rulesAt(side, root), ctx),
 				host
 					.root((root) => branchOf(side, now, root), within(ASIDE_WITHIN, ctx))
 					.catch((error: unknown) => reportError("chief: reading a thread's branch", error, ctx)),
 			]);
-			return board.change((draft) => {
-				const ticket = ticketIn(draft, taskId);
-				if (caller.kind === "agent" && caller.session !== ticket.childSession)
-					throw forbidden("chief: a thread reports on its own ticket only");
-				checkOpen(ticket);
-				threadOf(ticket);
-				const attempt = latestAttempt(ticket);
-				if (report.attemptId !== attempt.id) {
-					if (ticket.attempts.some(({ id }) => id === report.attemptId)) return ticket;
-					throw invalid("args", "chief: the ticket has no such attempt");
-				}
-				const at = epochNow();
-				const { status } = report;
-				ticket.latestReport = plain({ ...report, at });
-				ticket.workState = REPORTED[status];
-				ticket.stalledNudges = 0;
-				ticket.decisionAnswer = null;
-				delete ticket.review;
-				delete ticket.shipProblem;
-				// A merge would bring the open pull request's work along.
-				if (status === "done") ticket.shipAs = buildsOnPull(draft, ticket) ? "pull" : (ticket.ship ?? rules.ship);
-				if (branch) ticket.branch = branch;
-				Object.assign(attempt, { status: status === "failed" ? "failed" : "reported", endedAt: at });
-				tellOf(draft, ticket);
-				touch(ticket);
+			const visuals =
+				asked.length === 0
+					? undefined
+					: await host.root(
+							async (root) =>
+								(await root.get(ProofStore, {})).keep(
+									{ thing, session: threadOf(now), caller, visuals: asked },
+									root,
+								),
+							within(COPY_WITHIN, ctx),
+						);
+			let unused = idsOf(visuals);
+			try {
+				const { ticket, replaced } = await board.change((draft) => {
+					const ticket = ticketIn(draft, taskId);
+					if (isLate(ticket)) return { ticket, replaced: idsOf(visuals) };
+					const replaced = idsOf(ticket.latestReport?.visuals);
+					const { status } = report;
+					ticket.latestReport = plain({ ...report, visuals, at });
+					ticket.workState = REPORTED[status];
+					ticket.stalledNudges = 0;
+					ticket.decisionAnswer = null;
+					delete ticket.review;
+					delete ticket.shipProblem;
+					// A merge would bring the open pull request's work along.
+					if (status === "done")
+						ticket.shipAs = buildsOnPull(draft, ticket) ? "pull" : (ticket.ship ?? rules.ship);
+					if (branch) ticket.branch = branch;
+					Object.assign(latestAttempt(ticket), {
+						status: status === "failed" ? "failed" : "reported",
+						endedAt: at,
+					});
+					tellOf(draft, ticket);
+					touch(ticket);
+					return { ticket, replaced };
+				}, ctx);
+				unused = replaced;
 				return ticket;
-			}, ctx);
+			} finally {
+				await dropProof(unused);
+			}
 		},
+		proofUrls: ({ taskId }, ctx) => urlsOf(ticketIn(board.value.value, taskId), workspace, thing, ctx),
+		proofFile: ({ taskId, file }, ctx) => fileOf(ticketIn(board.value.value, taskId), thing, file, ctx),
 		answerDecision: async ({ taskId, choice, customText }, ctx) => {
 			const words = customText?.trim() ? customText : undefined;
 			if (choice === "" && words === undefined) throw refused("the answer is empty", "errorNoAnswer");

@@ -5,6 +5,7 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import {
 	ArrowDownwardIcon,
 	ArrowUpwardIcon,
+	ChevronRightIcon,
 	ConfirmPopover,
 	DeleteIcon,
 	ErrorLine,
@@ -25,7 +26,7 @@ import {
 } from "react";
 import type { ShipWays } from "../gd-git/worktrees/contract.ts";
 import styles from "./chief.module.css";
-import type { DecisionOption, Rules, Ship, Ticket } from "./contract.ts";
+import type { DecisionOption, Rules, Ship, Ticket, TicketReport } from "./contract.ts";
 import { messages } from "./messages.ts";
 import {
 	groupOf,
@@ -59,6 +60,7 @@ import {
 	Words,
 } from "./parts.tsx";
 import { queuedIn, wouldCycle } from "./queue.ts";
+import { Visuals } from "./visuals.tsx";
 
 type TicketProps = { readonly ticket: Ticket; readonly held: HeldChief };
 
@@ -142,6 +144,7 @@ function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean
 					{report.questionDetail}
 				</p>
 			)}
+			<Visuals held={held} ticket={ticket} />
 			{inWords ? null : (
 				<div className={styles.choices}>
 					{options.map((option, at) => (
@@ -211,44 +214,41 @@ function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean
 	);
 }
 
-/** What a thread says it did, and what shows it. */
-export function Reported({ ticket }: { readonly ticket: Ticket }) {
+/** Whether a text is cut off where it stands. */
+function useClamped() {
+	const [clamped, setClamped] = useState(false);
+	const measure = useCallback((at: HTMLElement | null) => {
+		if (at === null) return undefined;
+		const seen = new ResizeObserver(() => setClamped(at.scrollHeight > at.clientHeight + 1));
+		seen.observe(at);
+		return () => seen.disconnect();
+	}, []);
+	return [clamped, measure] as const;
+}
+
+/** What changed for the person and what shows it, with how that was made and checked folded away. */
+export function Reported({ ticket, held, inPopup }: TicketProps & { readonly inPopup?: boolean }) {
 	const { t } = useMessages(messages);
 	const { latestReport: report, shipProblem } = ticket;
-	const [added, removed] = [report?.diffAdded ?? 0, report?.diffRemoved ?? 0];
-	const checks = report?.checks ?? [];
+	const [clamped, measure] = useClamped();
+	const briefing = report?.briefing;
+	const words = briefing ?? report?.outcome;
 	return (
 		<div className={styles.report} data-selectable="">
-			{report?.outcome === undefined ? null : <p>{report.outcome}</p>}
-			<p className={styles.proof} data-chief-proof="">
-				{report?.commits ? <span>{t("commits", report.commits)}</span> : null}
-				{report?.testsPassed ? <span>{t("testsPassed", report.testsPassed)}</span> : null}
-				{checks.length === 0 ? null : (
-					<span title={checks.map(({ command }) => command).join("\n")}>
-						{t("checksPassed", checks.filter(({ passed }) => passed).length, checks.length)}
-					</span>
-				)}
-				{added + removed === 0 ? null : (
-					<span>
-						<ins>+{added}</ins> <del>−{removed}</del>
-					</span>
-				)}
-			</p>
-			{report?.evidence === undefined ? null : <p className={styles.quiet}>{report.evidence}</p>}
-			{report?.notVerified === undefined ? null : (
-				<p className={styles.quiet} data-chief-not-verified="">
-					<strong>{t("notVerified")}</strong> {report.notVerified}
+			{words === undefined ? null : (
+				<p
+					className={styles.briefing}
+					data-chief-briefing=""
+					data-fallback={briefing === undefined ? "" : undefined}
+					key={report?.at}
+					ref={briefing === undefined ? measure : undefined}
+				>
+					{words}
 				</p>
 			)}
-			{report?.followUps === undefined || report.followUps.length === 0 ? null : (
-				<div className={styles.quiet}>
-					<strong>{t("followUps")}</strong>
-					<ul>
-						{report.followUps.map((each) => (
-							<li key={each}>{each}</li>
-						))}
-					</ul>
-				</div>
+			<Visuals held={held} inPopup={inPopup} ticket={ticket} />
+			{report && (
+				<Technical outcome={briefing !== undefined || clamped ? report.outcome : undefined} report={report} />
 			)}
 			{shipProblem === undefined ? null : (
 				<p data-chief-ship-problem={shipProblem.reason} data-warm="">
@@ -256,6 +256,104 @@ export function Reported({ ticket }: { readonly ticket: Ticket }) {
 				</p>
 			)}
 		</div>
+	);
+}
+
+/** The thread's own account. Bad news shows on the closed line too. */
+function Technical({
+	report,
+	outcome,
+}: {
+	readonly report: NonNullable<TicketReport>;
+	readonly outcome: string | undefined;
+}) {
+	const { t } = useMessages(messages);
+	const { evidence, checks = [], notVerified, followUps = [], commit, commits, testsPassed } = report;
+	const [added, removed] = [report.diffAdded ?? 0, report.diffRemoved ?? 0];
+	const passed = checks.filter((check) => check.passed).length;
+	const counts = [commits ? t("commits", commits) : "", testsPassed ? t("testsPassed", testsPassed) : ""];
+	const lines = added + removed > 0 && (
+		<span>
+			<ins>+{added}</ins> <del>−{removed}</del>
+		</span>
+	);
+	const texts = [
+		["outcome", outcome],
+		["evidence", evidence],
+		["notVerified", notVerified],
+	] as const;
+	const facts = commit !== undefined || counts.some(Boolean) || lines !== false;
+	if (texts.every(([, text]) => !text) && checks.length === 0 && followUps.length === 0 && !facts) return null;
+	return (
+		<details className={styles.details} data-chief-details="">
+			<summary>
+				<ChevronRightIcon />
+				<span className={styles.strong}>{t("technicalDetails")}</span>
+				{checks.length === 0 ? null : (
+					<span data-warm={passed < checks.length ? "" : undefined}>
+						{t("checksPassed", passed, checks.length)}
+					</span>
+				)}
+				{lines}
+				{notVerified ? <span data-chief-unchecked="">{t("notAllChecked")}</span> : null}
+			</summary>
+			<dl>
+				{texts.slice(0, 2).map(([name, text]) =>
+					text ? (
+						<div data-chief-detail={name} key={name}>
+							<dt>{t(name)}</dt>
+							<dd>{text}</dd>
+						</div>
+					) : null,
+				)}
+				{checks.length === 0 ? null : (
+					<div data-chief-detail="checks">
+						<dt>{t("checks")}</dt>
+						{checks.map((check) => (
+							<dd className={styles.check} key={check.command}>
+								<Sign name={check.passed ? "check" : "failed"} warm={!check.passed} />
+								<div>
+									<code>{check.command}</code>{" "}
+									<span data-warm={check.passed ? undefined : ""}>
+										{t(check.passed ? "checkPassed" : "checkFailed")}
+									</span>
+									{check.detail === undefined ? null : <p>{check.detail}</p>}
+								</div>
+							</dd>
+						))}
+					</div>
+				)}
+				{notVerified ? (
+					<div data-chief-not-verified="">
+						<dt>{t("notVerified")}</dt>
+						<dd>{notVerified}</dd>
+					</div>
+				) : null}
+				{followUps.length === 0 ? null : (
+					<div data-chief-detail="follow-ups">
+						<dt>{t("followUps")}</dt>
+						<dd>
+							<ul>
+								{followUps.map((each) => (
+									<li key={each}>{each}</li>
+								))}
+							</ul>
+						</dd>
+					</div>
+				)}
+			</dl>
+			{facts ? (
+				<p className={styles.counts}>
+					{commit === undefined ? null : (
+						<span title={commit}>
+							{t("commit")} <code>{commit.slice(0, 7)}</code>
+						</span>
+					)}
+					{counts.map((count) => (count === "" ? null : <span key={count}>{count}</span>))}
+					{lines}
+				</p>
+			) : null}
+		</details>
 	);
 }
 
@@ -278,7 +376,7 @@ function Review({ ticket, held }: TicketProps) {
 	const how = shipAs === "pull" ? "pull" : "merge";
 	return (
 		<>
-			<Reported ticket={ticket} />
+			<Reported held={held} ticket={ticket} />
 			{returning && use !== undefined ? (
 				<Words
 					focus
@@ -373,6 +471,7 @@ export function Work({ ticket, held, setup }: TicketProps & { readonly setup: Se
 	return (
 		<>
 			<Brief ticket={ticket} />
+			{failed ? <Visuals held={held} ticket={ticket} /> : null}
 			{ticket.reviewNote === undefined ? null : (
 				<p className={styles.quiet} data-selectable="">
 					<strong>{t("whatToFix")}</strong> {ticket.reviewNote}

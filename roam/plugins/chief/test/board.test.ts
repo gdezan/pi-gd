@@ -1,6 +1,8 @@
 // One Chief per project on a real server: its conversation, its tickets' threads, and shipping their work through the
 // real Git plugin to a real remote.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import {
@@ -11,7 +13,8 @@ import {
 	type SessionId,
 	sleep,
 } from "@earendil-works/pi-roam/v1";
-import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { callAnswer, person as newPerson } from "@earendil-works/pi-roam/v1/testing";
 import { ASK_TOOL } from "../../questions/contract.ts";
 import type { NewTicket, Ticket } from "../contract.ts";
 import { EMPTY_OLD_BOARD, type OldChief, type OldTask } from "../migrate.ts";
@@ -328,4 +331,106 @@ it("holds what is done until the hold ends, and nothing a thread asks", async ()
 	assert.ok(!told.some((each) => each.includes("Ready for review")));
 	await w.person((board, ctx) => board.hold({ until: null }, ctx));
 	await w.heard(session, "Ready for review");
+});
+
+it("copies only real pictures and videos of the thread, and serves them to those who may read the board", async () => {
+	const ticket = await started({ useWorktree: false });
+	const { id: taskId, childSession, attempts } = ticket;
+	const at = (name: string) => join(w.repo, name);
+	const PNG = Buffer.from("89504e470d0a1a0a", "hex");
+	const video = Buffer.concat([Buffer.from("000000186674797069736f6d", "hex"), Buffer.alloc(500_000, "frames ")]);
+	writeFileSync(at("after.png"), Buffer.concat([PNG, Buffer.from("after")]));
+	writeFileSync(at("clip.mp4"), video);
+	writeFileSync(at("page.png"), "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>");
+	writeFileSync(at("large.png"), PNG);
+	truncateSync(at("large.png"), 11 * 1024 * 1024);
+	symlinkSync(at("after.png"), at("link.png"));
+	mkdirSync(at("folder.png"));
+	if (process.platform !== "win32") execFileSync("mkfifo", [at("pipe.png")]);
+
+	const report = (...paths: string[]) => ({
+		taskId,
+		attemptId: attempts.at(-1)!.id,
+		status: "done" as const,
+		outcome: "Done.",
+		briefing: "The plants say when they are thirsty.",
+		visuals: paths.map((path) => ({ caption: "A thirsty plant", path })),
+	});
+	const thread = (...paths: string[]) => w.agent(childSession!, (board, ctx) => board.report(report(...paths), ctx));
+	const said = (words: RegExp) => (error: unknown) => isChordError(error, "invalid") && words.test(error.message);
+	await assert.rejects(thread("page.png"), said(/no PNG/));
+	await assert.rejects(thread("after.png", "large.png"), said(/larger than 10 MB/));
+	for (const path of ["link.png", "folder.png", "pipe.png", "/etc/shadow", "gone.png"])
+		await assert.rejects(thread(path), said(/no file|can't be read/), path);
+	await assert.rejects(
+		w.person((board, ctx) => board.report(report("after.png"), ctx)),
+		(error: unknown) => isChordError(error, "forbidden"),
+	);
+	assert.equal((await w.board()).tasks[taskId]!.latestReport, null, "a refused report changes nothing");
+
+	await thread("after.png", "clip.mp4");
+	rmSync(at("clip.mp4"));
+	const { latestReport } = await w.ticket(taskId, isReady);
+	const [picture, clip] = latestReport!.visuals!.map(({ file }) => file);
+	assert.partialDeepStrictEqual(
+		[picture, clip],
+		[
+			{ kind: "picture", mime: "image/png", size: 13 },
+			{ kind: "video", mime: "video/mp4", size: video.length },
+		],
+	);
+
+	const signedIn = (person: typeof w.owner.person) =>
+		w.asServer(async (ctx) => {
+			const args = { person, name: "Ann", provider: "test", subject: person, label: "", kind: "browser" } as const;
+			return (await (await ctx.get(SignIns, {})).issue(args, ctx)).signIn;
+		});
+	const signIn = await signedIn(w.owner.person);
+	const browserUrls = () =>
+		w.as({ ...w.owner, signIn }, async (ctx) => (await w.held(w.project, ctx)).proofUrls({ taskId }, ctx));
+	const urls = await browserUrls();
+	const get = (url: string, headers = {}) => fetch(new URL(url, `http://127.0.0.1:${w.server().port}`), { headers });
+	const whole = await get(urls[picture!.id]!);
+	assert.deepEqual([whole.status, whole.headers.get("content-type")], [200, "image/png"]);
+	assert.equal(whole.headers.get("x-content-type-options"), "nosniff");
+	assert.match(whole.headers.get("content-disposition")!, /^attachment/);
+	assert.equal(
+		Buffer.from(await whole.arrayBuffer())
+			.subarray(8)
+			.toString(),
+		"after",
+	);
+	const range = await get(urls[clip!.id]!, { range: "bytes=196000-400000" });
+	assert.equal(range.status, 206);
+	assert.deepEqual(Buffer.from(await range.arrayBuffer()), video.subarray(196_000, 400_001));
+
+	const path = new URL(urls[picture!.id]!, "http://x").pathname;
+	assert.equal((await get(path)).status, 401, "nobody gets in without a sign-in");
+	const strangers = await w.asServer(async (ctx) => {
+		const { person } = await newPerson(w.server(), { name: "Sam" }, context);
+		const args = { signIn: await signedIn(person), path, lasts: "day" } as const;
+		return (await (await ctx.get(SignIns, {})).urlToken(args, ctx)).url;
+	});
+	assert.equal((await get(strangers)).status, 403);
+
+	await w.person((board, ctx) => board.returnForFixes({ taskId, note: "Show it again." }, ctx));
+	await w.ticket(taskId, isAtWork);
+	await thread("after.png");
+	assert.equal((await get(urls[picture!.id]!)).status, 404, "a report takes the files of the last one away");
+	const now = (await w.ticket(taskId, isReady)).latestReport!.visuals!;
+	assert.equal(now.length, 1);
+
+	writeFileSync(at("long.mp4"), Buffer.concat([video, Buffer.alloc(20 * 1024 * 1024)]));
+	const slow = thread("long.mp4");
+	await sleep(50, context);
+	await thread("after.png");
+	assert.equal((await slow).latestReport!.visuals![0]!.file.kind, "picture", "the report sent last stays");
+
+	await w.agent(childSession!, (board, ctx) => board.report({ ...report("after.png"), status: "failed" }, ctx));
+	const failed = (await w.ticket(taskId, ({ workState }) => workState === "failed")).latestReport!.visuals!;
+	const old = (await browserUrls())[failed[0]!.file.id]!;
+	assert.equal((await get(old)).status, 200);
+	await w.person((board, ctx) => board.startQueued({ taskId }, ctx));
+	assert.equal((await get(old)).status, 404, "trying again takes the failed report's files away");
+	assert.deepEqual(w.errors(), []);
 });

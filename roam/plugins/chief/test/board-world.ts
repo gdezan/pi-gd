@@ -204,6 +204,11 @@ export async function world() {
 				return (await ctx.get(OldBoardStore, { thing: idOf(ChiefKind, rows[0]!)! })).tickets({}, ctx);
 			}),
 		errors: () => server.errors,
+		as,
+		asServer,
+		held,
+		owner,
+		server: () => server,
 		close: async () => {
 			try {
 				await server.close(context);

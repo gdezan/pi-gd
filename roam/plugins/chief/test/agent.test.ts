@@ -1,7 +1,7 @@
 // What Chief gives agents, called as they do: the scripts of the project's Chief, of the threads it starts and of any
 // other session, each a real session on a model that follows a script.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, sleep, until, withTicks } from "@earendil-works/pi-roam/v1";
@@ -33,9 +33,16 @@ const reports = (report: object) =>
 const commits = (file: string, passed = true) =>
 	runs(`const { ticket } = await board.status({});
 		const { output } = await tools.bash({ command: "echo ${file} > ${file} && git add . && git commit -qm Work && git rev-parse HEAD" });
-		return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, status: "done", outcome: "${file} is there.",
+		return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, status: "done",
+			outcome: "${file} is there.", briefing: "There is a new file.",
 			commit: output.trim(), checks: [{ command: "npm test", passed: ${passed} }] });`);
-const DONE = { status: "done", outcome: "Notes export as CSV.", evidence: "npm test", notVerified: "Not on Windows." };
+const DONE = {
+	status: "done",
+	outcome: "Notes export as CSV.",
+	briefing: "You can save your notes as a spreadsheet.",
+	evidence: "npm test",
+	notVerified: "Not on Windows.",
+};
 const ASKS = {
 	status: "needs_decision",
 	outcome: "Two formats fit.",
@@ -45,6 +52,11 @@ const ASKS = {
 	reason: "It opens everywhere.",
 	holdsUp: "The export button",
 };
+/** One pixel. */
+const PICTURE = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+	"base64",
+);
 type Asked = Partial<NewTicket> & { readonly title: string };
 /** In a script: the tickets it adds, in the project's own folder where they don't say. */
 const adding = (...tickets: readonly Asked[]) =>
@@ -365,6 +377,7 @@ it("tells a thread what the project knows, and takes a request sent twice once",
 	const model = await w.model("Doer", [
 		runs(`const { ticket: { taskId } } = await board.status({}); return [
 			await failed(board.report({ taskId: "none", attemptId: "none", status: "done", outcome: "" })),
+			await failed(board.report({ taskId: "none", attemptId: "none", status: "done", outcome: "", briefing: "Done." })),
 			await failed(board.accept({ taskId, words: "Yes." })),
 			await failed(board.take_back({ taskId })),
 			await failed(board.set_ticket({ taskId, goal: "Less." })),
@@ -386,13 +399,18 @@ it("tells a thread what the project knows, and takes a request sent twice once",
 	assert.partialDeepStrictEqual(latestReport, DONE);
 	const { inputs, sections, results } = await w.heard(childSession!);
 	assert.match(inputs[0]!, /Goal: Export notes, please\.\n\nContext: Notes are JSON\.\n\nDone: Tests pass\./);
+	assert.match(results[0]!, /`done` needs a `briefing`/);
 	assert.match(results[0]!, /no such ticket/);
+	assert.match(sections["chief-thread"]!, /Every `done` report stands alone/);
 	assert.equal(results[0]!.match(/a thread can't direct or review its own ticket/g)?.length, 3);
 	const knows = sections["chief-context"]!;
 	assert.match(knows, /Where do notes live\? → SQLite/);
 	const heard = (await told(1)).join("\n");
 	assert.match(heard, /Which notes\?/, "a thread may tell Chief something beside its report");
-	assert.match(heard, /Ready for review: "Export notes".*Not verified: Not on Windows\./s);
+	assert.match(
+		heard,
+		/Ready for review: "Export notes".*Briefing for the person: You can save.*Not verified: Not on Windows\./s,
+	);
 });
 
 it("answers a thread and takes the answer back, then opens work without a commit again", async () => {
@@ -639,4 +657,47 @@ it("asks once after a thread that stopped without a report, then tells Chief", a
 	assert.equal(workState, "working");
 	assert.equal(inputs.length, 2);
 	assert.match(inputs[1]!, /you stopped without a report on this task/);
+});
+
+it("keeps the pictures a thread shows its work with, and gives any session a copy of them", async () => {
+	await w.lead();
+	writeFileSync(join(w.folder, "before.png"), PICTURE);
+	writeFileSync(join(w.folder, "after.png"), Buffer.concat([PICTURE, Buffer.from("after")]));
+	const visuals = [{ caption: "The export button", path: "after.png", before: "before.png" }];
+	const model = await w.model("Doer", [
+		runs(`const { ticket: { taskId, attemptId } } = await board.status({});
+			const report = { taskId, attemptId, ...${js(DONE)} };
+			const missing = await failed(board.report({ ...report, visuals: [{ caption: "None", path: "none.png" }] }));
+			const { workState } = await board.report({ ...report, visuals: ${js(visuals)} });
+			return { missing, workState };`),
+		"Reported.",
+	]);
+	const [{ id } = { id: "" }] = await w.script<Ticket[]>(`return ${adding({ title: "Export notes", model })};`);
+	const { childSession } = await w.ticket(id, ({ workState }) => workState === "ready");
+	const { results } = await w.heard(childSession!);
+	assert.match(results[0]!, /none\.png is no file on the thread's machine/);
+	rmSync(join(w.folder, "after.png"));
+
+	const { shown, saved, wrong } = await w.script<{
+		shown: Ticket["latestReport"];
+		saved: { path: string; mime: string }[];
+		wrong: string;
+	}>(`
+		const { tickets: [{ latestReport }] } = await board.overview({ taskId: ${js(id)} });
+		const [{ file, before }] = latestReport.visuals;
+		const saved = [];
+		for (const each of [before, file]) saved.push(await board.save_proof({ taskId: ${js(id)}, file: each.id }));
+		return { shown: latestReport, saved, wrong: await failed(board.save_proof({ taskId: ${js(id)}, file: "none" })) };`);
+	assert.equal(shown!.briefing, DONE.briefing);
+	assert.equal(js(shown).includes("after.png"), false, "nobody is given a path of the thread's machine");
+	assert.deepEqual(
+		saved.map(({ path, mime }) => [mime, readFileSync(path).length]),
+		[
+			["image/png", PICTURE.length],
+			["image/png", PICTURE.length + 5],
+		],
+	);
+	for (const { path } of saved) rmSync(path);
+	assert.match(wrong, /there is no such proof/);
+	assert.match((await told(1)).join("\n"), /Visual proof: The export button \(picture, with before\)/);
 });

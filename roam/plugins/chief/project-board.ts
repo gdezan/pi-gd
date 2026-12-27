@@ -40,9 +40,11 @@ export const ProjectValue = union([Board, nul()]);
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 1,
+	version: 2,
 	schema: ProjectValue,
 	empty: null,
+	// Version 1 lacks only a report's optional `briefing` and `visuals`.
+	migrate: (old) => old as Board | null,
 });
 
 const { rules: _rules, revision: _revision, ...NOTHING_KEPT } = fromOld(EMPTY_OLD_BOARD);

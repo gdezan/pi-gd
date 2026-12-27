@@ -79,10 +79,34 @@ on it. If Chief itself is waiting for a reset, reports stay on the board until i
 3. **Work.** The thread has the brief and what the project knows. It asks Chief, not you. Chief answers what the brief or
    the project settles, and brings you the rest. If a thread rests for two minutes without a report, it gets one reminder.
    After that Chief is told.
-4. **Report.** For a code change the thread commits, runs the checks on that commit and reports both. Its own "done" ships nothing.
+4. **Report.** For a code change the thread commits, runs the checks on that commit and reports both. It also writes a
+   briefing for you and attaches pictures of the work. See "A report". Its own "done" ships nothing.
 5. **Review.** Chief reviews the exact commit that was reported. The server refuses a pass on another commit, or with a
    check that failed or is missing.
 6. **Ship.** See "Shipping". Then the thread is archived, which also happens when a ticket is closed or stopped.
+
+### A report
+
+A finished ticket shows its report in this order:
+
+1. **The briefing**: what the whole ticket changed for you, in a few plain sentences. A thread must write one for every
+   finished report, also after fixes, and it never needs an earlier report to make sense.
+2. **The proof**: screenshots, before and after pairs, GIFs and videos. Press one to see it large. Left and Right step
+   through them, and a pair shows **Before**, **After** or **Both**.
+3. **Technical details**: closed at first. It has the outcome in the thread's words, the evidence, each check, the commit,
+   what was not verified and the follow-ups. The closed line still says when a check failed or not everything was checked.
+
+A report from before this has no briefing. Its outcome stands in that place, and the rest is under **Technical details**.
+
+The thread attaches files of its machine by path, and Pi keeps a copy of its own when the report comes in. So the proof stays
+when the worktree or a temporary folder goes. The next report of the ticket replaces it.
+
+- Up to 12 entries, each with a caption and maybe the same view before the work.
+- PNG, JPEG, GIF, WebP and AVIF up to 10 MB, MP4 and WebM up to 25 MB, and 60 MB in one report. Pi goes by what the file
+  is, not by its name. SVG and HTML are refused, as they can hold code.
+- Only the ticket's own thread can attach files, and only from a machine it may use. A link to a file is refused.
+- If one file can't be kept, the whole report is refused and says why.
+- Whoever may read the board sees the proof. Its address works for one person and a day, and it says nothing of the machine.
 
 ### Check-ins
 
@@ -159,6 +183,9 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
 
 - `project`: the board. It has Chief's conversation and the earlier ones, the rules of the project, tickets, decisions
   and documents.
+  Version 2 added a report's briefing and proof. A version 1 board upgrades when Pi reads it, and keeps every word.
+- `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report. They go with the
+  next report or with the project's Chief.
 - `board-data`: the board of the old Chief. It keeps old notes and proposals private, even on an otherwise
   empty board. The first change writes `project` and leaves the old board intact.
 - The shared models of a team's helpers are Orchestrate's own setting.
@@ -189,6 +216,8 @@ that directs its own ticket.
 | **Start fresh** | `start_fresh` | All |
 | **Read the earlier conversation** | `status` for its id, then `pi__things__workspace__open` | All |
 | The four sections and their order, and all that a ticket or its receipt shows | `overview` | All |
+| The briefing, the captions of the proof and all of **Technical details** | `overview`, in `latestReport` | All |
+| A picture or video of the proof | `save_proof` puts a copy on the agent's machine | All |
 | Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | All |
 | Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | All |
 | The shared **Helpers in a team** | `rules` with `for: "every"`, or `gdezan__orchestrate__mode__configure` | All |
@@ -222,7 +251,7 @@ These have no control on the page:
 | `check_in`, `all_well` | See "Check-ins" | Chief |
 | `inspect_thread` | What a thread and its subagents do now. A person opens the thread | Chief |
 | `hold_updates` with `minutes` | Collects finished tickets into one message. A question or a failure still comes at once | Chief |
-| `report` | A thread reports on its own ticket | A ticket's thread |
+| `report` | A thread reports on its own ticket, with a `briefing` for the person and `visuals` | A ticket's thread |
 
 The tabs, the drawers, **Back**, **Show more** and an open ticket are the person's own view, so they have no tool.
 
@@ -230,7 +259,8 @@ The tabs, the drawers, **Back**, **Show more** and an open ticket are the person
 
 - The server can't check that a person said yes when an agent accepts for them, or that they asked for a start. The
   receipt shows the words the agent gave.
-- A thread's checks are its own claim. Chief's review and **Take it back** make a false one less costly.
+- The proof of closed tickets stays in Pi's own data, and in its backup.
+- A thread's checks and pictures are its own claim. Chief's review and **Take it back** make a false one less costly.
 - Two tickets can merge without a conflict and still break each other. The checks don't run again after a merge.
 - After a check-in woke Chief, the next one is Chief's to set. If it sets none, only a thread that rests is still noticed.
 - Only a person can answer Pi Roam's own requests, such as a sign-in or a permission. A thread that meets one waits, and its

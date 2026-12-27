@@ -286,6 +286,10 @@ export function ReceiptPop({
 		<Pop className={className} label={ticket.title} name="receipt" trigger={children}>
 			<div className={styles.receipt} data-selectable="">
 				<h3>{ticket.title}</h3>
+				{resolvedReason === undefined || resolvedReason === ticket.latestReport?.outcome ? null : (
+					<p>{resolvedReason}</p>
+				)}
+				<Reported held={held} inPopup ticket={ticket} />
 				{shipped?.how === "merge" ? (
 					<p className={styles.quiet}>
 						{t("mergedTo", shipped.base)} <code title={shipped.commit}>{shipped.commit.slice(0, 7)}</code>
@@ -302,10 +306,6 @@ export function ReceiptPop({
 						{t("takenBackBy")} <code title={takenBack.commit}>{takenBack.commit.slice(0, 7)}</code>
 					</p>
 				)}
-				{resolvedReason === undefined || resolvedReason === ticket.latestReport?.outcome ? null : (
-					<p>{resolvedReason}</p>
-				)}
-				<Reported ticket={ticket} />
 				<ul>
 					{review?.pass === true ? (
 						<li className={styles.proven}>

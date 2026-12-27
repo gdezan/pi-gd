@@ -528,6 +528,16 @@ function newsOf(task: Ticket): string {
 	return labelled(
 		[
 			[heads[report?.status ?? "failed"], named],
+			["Briefing for the person", report?.briefing],
+			[
+				"Visual proof",
+				report?.visuals
+					?.map(
+						({ caption, file, before }) =>
+							`${caption} (${file.kind}${before === undefined ? "" : ", with before"})`,
+					)
+					.join("; "),
+			],
 			["Outcome", report?.outcome],
 			["Commit", report?.commit],
 			[

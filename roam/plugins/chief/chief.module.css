@@ -731,9 +731,15 @@
 	font: var(--body);
 }
 
+/* A receipt with something to look at needs room for two frames side by side. */
+.pop.pop:has([data-chief-visuals]) {
+	inline-size: 520px;
+}
+
 .receipt,
 .fresh {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	justify-items: start;
 	gap: 6px;
 	padding: 6px 8px 4px;
@@ -953,29 +959,130 @@
 .report {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	gap: 6px;
+	justify-self: stretch;
+	gap: 10px;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
 	text-wrap: pretty;
 }
 
-.proof {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 2px 14px;
-	color: var(--quiet);
-	font-size: calc(12 * var(--u));
-	font-variant-numeric: tabular-nums;
+.briefing {
+	font-size: calc(14 * var(--u));
+	line-height: calc(21 * var(--u));
+	white-space: pre-wrap;
 }
 
-.proof:empty {
+.briefing[data-fallback] {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 6;
+}
+
+.details {
+	min-inline-size: 0;
+	border-block-start: 1px solid var(--line);
+	padding-block-start: 4px;
+}
+
+.details > summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 10px;
+	min-block-size: max(28px, calc(28 * var(--u)));
+	margin-inline: -6px;
+	padding-inline: 6px;
+	border-radius: 7px;
+	color: var(--quiet);
+	font-size: calc(12 * var(--u));
+	line-height: calc(18 * var(--u));
+	font-variant-numeric: tabular-nums;
+	list-style: none;
+	user-select: none;
+	cursor: pointer;
+}
+
+.details > summary::-webkit-details-marker {
 	display: none;
 }
 
-.proof :is(ins, del) {
+.details > summary:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+.details > summary > svg {
+	flex: none;
+	inline-size: 14px;
+	block-size: 14px;
+	margin-inline-end: -6px;
+	transition: rotate 120ms ease;
+}
+
+.details[open] > summary > svg {
+	rotate: 90deg;
+}
+
+.details > dl {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px;
+	padding-block-start: 6px;
+}
+
+.details dt,
+.details > .counts {
+	color: var(--quiet);
+	font-size: calc(12 * var(--u));
+	line-height: calc(18 * var(--u));
+}
+
+.details dd,
+.check p {
+	white-space: pre-wrap;
+}
+
+.details code {
+	font: 400 calc(11.5 * var(--u)) / calc(18 * var(--u)) var(--semantic-font-family-code, monospace);
+}
+
+.check {
+	display: grid;
+	grid-template-columns: 16px minmax(0, 1fr);
+	gap: 8px;
+	padding-block: 2px;
+}
+
+.check > .icon {
+	margin-block-start: 2px;
+}
+
+.check span,
+.check p {
+	color: var(--quiet);
+	font-size: calc(12 * var(--u));
+	line-height: calc(18 * var(--u));
+}
+
+.check span[data-warm] {
+	color: var(--warm);
+}
+
+.details > .counts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 14px;
+	padding-block: 10px 2px;
+	font-variant-numeric: tabular-nums;
+}
+
+.details :is(ins, del) {
 	color: var(--semantic-color-text-positive);
 	text-decoration: none;
 }
 
-.proof del {
+.details del {
 	color: var(--semantic-color-text-negative);
 }
 
@@ -1405,6 +1512,10 @@
 }
 
 @media (hover: hover) {
+	.details > summary:hover {
+		background: var(--hover);
+	}
+
 	:is(.ticketMain, .shipped, .radio, .choice, .first li button, .lineMain, .ticketChip, .iconButton, .tool, .act):not(
 			:disabled,
 			[aria-disabled="true"]
@@ -1518,6 +1629,10 @@
 		min-block-size: 38px;
 	}
 
+	.details > summary {
+		min-block-size: 40px;
+	}
+
 	.shipped,
 	.first li button {
 		min-block-size: 44px;
@@ -1563,7 +1678,8 @@
 	.spin,
 	.beat circle,
 	.undo,
-	.drawer {
+	.drawer,
+	.details > summary > svg {
 		transition: none;
 		animation: none;
 	}

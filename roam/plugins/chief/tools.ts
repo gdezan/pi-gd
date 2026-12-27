@@ -43,6 +43,7 @@ import {
 import { ShipHow, ShipRefusal, WorktreesKind } from "../gd-git/worktrees/contract.ts";
 import { checkOffered, defaultRoles, setDefaultRoles } from "../orchestrate/contract.worker.ts";
 import {
+	BRIEFING_MAX,
 	CHECK_MAX,
 	ChiefKind,
 	ExecutionState,
@@ -62,6 +63,7 @@ import {
 	Ticket,
 	TicketChange,
 	TicketState,
+	VISUALS_MAX,
 } from "./contract.ts";
 import { isClosed, type Role, roleOf, ticketOf } from "./instructions.ts";
 import { queuedIn } from "./queue.ts";
@@ -121,6 +123,7 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 	tools: ({ here }) => [
 		status(here),
 		overview(here),
+		saveProof(here),
 		startFresh(here),
 		rules(here),
 		queue(here),
@@ -246,15 +249,27 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 								name: "report",
 								description:
 									"Reports to Chief on the ticket your session works on, which wakes it. `taskId` and `attemptId` are in " +
-									`your instructions and in ${named("status")}. \`done\`: give \`outcome\`, \`evidence\`, \`notVerified\`, ` +
+									`your instructions and in ${named("status")}. \`done\`: give \`briefing\`, \`visuals\`, \`outcome\`, ` +
+									"`evidence`, `notVerified`, " +
 									"the `commit` that holds all the work (left out only if you changed no files), and `checks`: each command " +
 									"you ran on that commit, and whether it passed. `needs_decision`: also `question`, `options`, " +
 									"`recommendedOption` (an option's `label`), `reason` and `holdsUp`. `blocked` or `failed`: say in " +
-									"`outcome` what you tried and what you need.",
+									`\`outcome\` what you tried and what you need. \`briefing\` is for the person, at most ${BRIEFING_MAX} ` +
+									"characters: what the whole ticket changed for them, in plain words. It stands alone: no commits, " +
+									`files, commands or test counts, and nothing about an earlier report. \`visuals\`, up to ${VISUALS_MAX}: ` +
+									"each a `caption`, the `path` of a PNG, JPEG, GIF, WebP, AVIF (10 MB), MP4 or WebM (25 MB) that shows " +
+									"the work as it is now, and in `before` the path of the same view before it. Paths start from your " +
+									"folder. The files are copied, 60 MB at most in one report. Each report replaces the last one whole, " +
+									"so give both again.",
 								parameters: ReportTask,
 								act: (board, args, ctx) => {
 									if (args.status === "needs_decision" && args.question === undefined)
 										throw invalid("args", "chief: `needs_decision` needs a `question`");
+									if (args.status === "done" && args.briefing === undefined)
+										throw invalid(
+											"args",
+											"chief: `done` needs a `briefing`: what the whole ticket changed for the person, in plain words",
+										);
 									return board.report(args, ctx);
 								},
 							}),
@@ -346,7 +361,9 @@ function overview(here: Here) {
 		name: "overview",
 		description:
 			"Reads the project's tickets, each with its brief, level, thread, attempts, latest report, review and how it shipped, " +
-			"and the project's decisions and linked documents. `closed: false` leaves out resolved and cancelled " +
+			"and the project's decisions and linked documents. " +
+			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets. ` +
+			"`closed: false` leaves out resolved and cancelled " +
 			"tickets, `workStates` keeps those in these states, `taskId` only that one. Return only what you need of it.",
 		parameters: obj({ closed: opt(bool()), workStates: opt(arr(TicketState)), taskId: opt(str()) }),
 		structuredOutputSchema: Overview,
@@ -560,6 +577,30 @@ async function changeQueue(here: Here, change: (board: Board) => Promise<unknown
 	await change(board);
 	const now = await until(board.project, (each) => each.revision > revision, ctx);
 	return { taskIds: queuedIn(now).map(({ id }) => id) };
+}
+
+function saveProof(here: Here) {
+	return defineTool({
+		name: "save-proof",
+		description:
+			"Saves a copy of a picture or video from a ticket's latest report on your machine, and answers its `path`. Look at " +
+			`a picture with \`read\`, and at a video by its frames. ${TICKET} \`file\`: the \`id\` of a \`file\` or \`before\` in its ` +
+			"`latestReport.visuals`.",
+		parameters: obj({ taskId: str(), file: str() }),
+		structuredOutputSchema: obj({ path: str(), mime: str() }),
+		execute: async (args, { env }, context) => {
+			if (env === undefined) throw invalid("args", "chief: your conversation works on no machine");
+			const { mime, data } = await chord(
+				async (ctx) => (await opened(here, "read", "any", ctx)).proofFile(args, ctx),
+				context,
+			);
+			const made = await env.createTempFile({ prefix: "proof-", suffix: `.${mime.split("/")[1]}` }, context);
+			if (!made.ok) throw made.error;
+			const written = await env.writeFile(made.value, data, context);
+			if (!written.ok) throw written.error;
+			return answered({ path: made.value, mime });
+		},
+	});
 }
 
 /** A tool that changes one ticket and answers it as it is then. */
