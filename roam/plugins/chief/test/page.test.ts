@@ -50,6 +50,7 @@ const PAGE = "[data-chief-page]";
 const FIRST = `${PAGE} [data-chief-first]`;
 const TALK = `${PAGE} main`;
 const SIDE = `${PAGE} [data-chief-side]`;
+const DIVIDER = `${PAGE} [role="separator"][aria-label="Resize tickets"]`;
 
 type Call = Ctx<PiRoamPrincipal>;
 
@@ -482,6 +483,7 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 	const { browser } = shop.page;
 	const hidden = (selector: string) => browser.evaluate(`document.querySelector(${js(selector)}).offsetHeight === 0`);
 	assert.equal(await hidden(SIDE), true);
+	await gone(DIVIDER);
 	await assertButtonsReached(browser, `${PAGE} header`, [
 		'[data-chief-tab="tickets"]',
 		"[data-chief-knows]",
@@ -535,3 +537,110 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 	await gone(PAGE);
 	assertNoErrors();
 });
+
+it(
+	"resizes the ticket column with the pointer and keyboard and keeps it behind a side view",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		await openFirst(DESKTOP);
+		const { browser } = shop.page;
+		writeFileSync(join(shop.folder, "PLAN.md"), "# The plan\n");
+		await sendFirst();
+		const row = `${SIDE} [data-chief-ticket]`;
+		await asOwner(async (chief, ctx) => {
+			await chief.setRules({ start: "hand" }, ctx);
+			await chief.add(
+				{
+					tickets: ["Keep readings while the weather station is offline", LATER, LAST].map((title) => ({
+						title,
+						goal: `${title}, for every station.`,
+					})),
+				},
+				ctx,
+			);
+		});
+		await unfold(row);
+		const handle = `document.querySelector(${js(DIVIDER)})`;
+		const read = () =>
+			browser.evaluate<{ min: number; max: number; width: number; talk: number }>(`(() => {
+				const grip = ${handle};
+				const side = document.querySelector(${js(SIDE)});
+				const talk = document.querySelector(${js(TALK)});
+				if (grip.getAttribute('aria-controls') !== side.id || grip.ariaOrientation !== 'vertical' || grip.tabIndex !== 0 ||
+					Number(grip.ariaValueNow) !== side.offsetWidth || grip.ariaValueText !== side.offsetWidth + ' pixels' ||
+					side.offsetWidth + talk.offsetWidth !== side.parentElement.clientWidth) throw Error('Wrong ticket size or separator semantics');
+				return { min: Number(grip.ariaValueMin), max: Number(grip.ariaValueMax), width: side.offsetWidth, talk: talk.offsetWidth };
+			})()`);
+		const key = async (key: string, windowsVirtualKeyCode: number) => {
+			for (const type of ["keyDown", "keyUp"])
+				await browser.call("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode });
+			return (await read()).width;
+		};
+		const drag = async (dx: number) => {
+			const { x, y } = await browser.evaluate<{ x: number; y: number }>(
+				`(({x,y,width,height})=>({x:x+width/2,y:y+height/2}))(${handle}.getBoundingClientRect())`,
+			);
+			await browser.call("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1 });
+			await browser.call("Input.dispatchMouseEvent", {
+				type: "mouseMoved",
+				x: x + dx,
+				y,
+				button: "left",
+				buttons: 1,
+			});
+			const live = await read();
+			await browser.call("Input.dispatchMouseEvent", { type: "mouseReleased", x: x + dx, y, button: "left" });
+			assert.deepEqual(await read(), live);
+			return live.width;
+		};
+
+		const { width, min, max } = await read();
+		assert.ok(min < width && width <= 348 && max > 348);
+		assert.equal(await drag(-16), width + 16);
+		assert.equal(await drag(16), width);
+		await browser.evaluate(`${handle}.focus()`);
+		assert.equal(await key("ArrowLeft", 37), width + 16);
+		assert.equal(await key("ArrowRight", 39), width);
+		assert.equal(await key("Home", 36), min);
+		assert.equal(
+			await browser.evaluate(
+				`${handle}.matches(':focus-visible') && getComputedStyle(${handle}).outlineStyle !== 'none'`,
+			),
+			true,
+		);
+		await shot("split-narrow-dark");
+		await assertButtonsReached(browser, row, [
+			"[data-chief-start]",
+			"[data-chief-write]",
+			"[data-chief-down]",
+			"[data-chief-delete-ticket]",
+		]);
+		assert.equal(await key("End", 35), max);
+		assert.equal(await drag(max), min);
+		assert.equal(await drag(-max), max);
+		await browser.colorScheme("light");
+		await shot("split-wide-light");
+		await click(`${TALK} [data-mention-open="pi.files.file"]`);
+		await says('[data-chief-drawer="view"]', "The plan");
+		await shot("split-file-light");
+		await pressEscape();
+		await gone("[data-chief-drawer]");
+		assert.equal((await read()).width, max);
+		await browser.size({ ...DESKTOP, width: 940 });
+		await waits(`Number(${handle}.ariaValueMax) < ${max}`);
+		const smaller = await read();
+		assert.equal(smaller.width, smaller.max);
+		assert.ok(smaller.talk >= 256 && smaller.width >= min);
+		await shot("split-resized-light");
+		await browser.size(PHONE);
+		await gone(DIVIDER);
+		await tap(browser, '[data-chief-tab="tickets"]');
+		await waits(`document.querySelector(${js(SIDE)})?.offsetWidth === ${PHONE.width}`);
+		await tap(browser, '[data-chief-tab="talk"]');
+		await waits(`document.querySelector(${js(TALK)})?.offsetWidth === ${PHONE.width}`);
+		await browser.size(DESKTOP);
+		await shows(DIVIDER);
+		await waits(`Number(${handle}.ariaValueNow) === ${max}`);
+		assertNoErrors();
+	},
+);

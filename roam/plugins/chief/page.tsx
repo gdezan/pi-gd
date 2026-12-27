@@ -35,6 +35,7 @@ import {
 import { Act, Drawer, Main, Pop, SHIP_WORDS, Sign, type SignName, useOpenThread } from "./parts.tsx";
 import { ownCount, RulesSheet } from "./rules-sheet.tsx";
 import { SideContent, type SideView, useSide, useSideTitle } from "./side-view.tsx";
+import { TicketColumn, useSplitWidth } from "./ticket-column.tsx";
 import { Tickets } from "./tickets.tsx";
 
 const SLOTS = ["controls", "suggestions", "attach"] as const;
@@ -54,6 +55,7 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 	const beside = sheet.isOpen("beside") ? last : undefined;
 	const [opened, setOpened] = useOpened(workspace);
 	const root = useRef<HTMLDivElement>(null);
+	const room = useSplitWidth(root);
 	const talk = useRef<HTMLDivElement>(null);
 	const opener = useRef<HTMLElement>(null);
 	const back = useBack(workspace, lead.session);
@@ -99,7 +101,13 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 		? lead.waiting
 		: Object.values(board.tasks).filter(({ workState }) => OPEN.has(workState)).length;
 	return (
-		<div className={styles.page} data-chief-page={thing} data-orchestrate-none="" data-tab={tab} ref={root}>
+		<div
+			className={styles.page}
+			data-chief-page={thing}
+			data-orchestrate-none=""
+			data-tab={room === undefined ? tab : undefined}
+			ref={root}
+		>
 			<header className={styles.head}>
 				<div className={styles.crumb}>
 					<ChiefIcon />
@@ -158,9 +166,9 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 						</SessionSideProvider>
 					)}
 				</main>
-				<aside aria-label={t("tickets")} className={styles.side} data-chief-side="">
+				<TicketColumn room={room} workspace={workspace}>
 					<Tickets held={held} opened={opened} setOpened={setOpened} setup={setup} toCard={toCard} />
-				</aside>
+				</TicketColumn>
 			</div>
 			{beside === undefined ? null : typeof beside === "object" ? (
 				lead.session === null ? null : (

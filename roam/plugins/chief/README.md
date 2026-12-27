@@ -11,8 +11,12 @@ can't decide itself.
 
 ## The page
 
-The conversation is on the left and the tickets on the right. On a phone they are two tabs, **Conversation** and
-**Tickets**. The number on **Tickets** says how many wait for you, else how many are open.
+The conversation is on the left and the tickets on the right. Drag the divider or focus it and press Left or Right to
+move it by 16 pixels. Home makes the tickets as narrow as possible and End makes them as wide as possible. Chief remembers
+the width for this project on this device.
+
+On a phone, or when both columns cannot fit, use the **Conversation** and **Tickets** tabs. The number on **Tickets**
+says how many wait for you, else how many are open.
 
 The header has:
 

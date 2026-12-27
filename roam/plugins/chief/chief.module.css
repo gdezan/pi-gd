@@ -196,10 +196,41 @@
 	min-block-size: 0;
 }
 
+.divider {
+	position: relative;
+	z-index: 1;
+	flex: none;
+	inline-size: 10px;
+	margin-inline: -5px;
+	cursor: col-resize;
+	touch-action: none;
+	user-select: none;
+}
+
+.divider::before {
+	position: absolute;
+	inset: 50% auto auto 50%;
+	inline-size: 3px;
+	block-size: 36px;
+	border-radius: 2px;
+	background: var(--line-strong);
+	transform: translate(-50%, -50%);
+	content: "";
+}
+
+.divider:hover::before,
+.divider:active::before {
+	background: var(--quiet);
+}
+
+.divider:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
 .side {
 	box-sizing: border-box;
 	flex: none;
-	inline-size: clamp(260px, 30cqi, 348px);
 	padding: 4px 8px 12px;
 	overflow: hidden auto;
 	border-inline-start: 1px solid var(--line);
@@ -1396,7 +1427,7 @@
 	}
 }
 
-@media (width < 48rem) {
+.page[data-tab] {
 	.head {
 		block-size: auto;
 		padding: 6px 4px 6px 8px;
@@ -1439,11 +1470,13 @@
 		border: 0;
 	}
 
-	.page[data-tab="talk"] .side,
-	.page[data-tab="tickets"] .talk {
+	&[data-tab="talk"] .side,
+	&[data-tab="tickets"] .talk {
 		display: none;
 	}
+}
 
+@media (width < 48rem) {
 	.ticketMain {
 		min-block-size: 57px;
 	}
