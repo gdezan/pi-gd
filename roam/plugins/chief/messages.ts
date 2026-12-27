@@ -10,10 +10,10 @@ const ordinal = (place: number) => `${place}${ENDS[ORDINALS.select(place)] ?? "t
 export const messages = chiefPlugin.messages({
 	en: {
 		kindTitle: "Chief",
-		tickRead: "See the project's threads, decisions and memory",
+		tickRead: "See the project's threads, decisions and documents",
 		tickStart: "Choose what your next session starts with",
 		tickUse: "Start threads, answer them and review their work",
-		tickEdit: "Choose the default child lead, and curate memory and decisions",
+		tickEdit: "Choose the default child lead, replace decisions and detach documents",
 		settingsNote:
 			"The model a new thread starts with. Chief itself is switched on in the menu of a session's message box, which can also choose another model for that session's threads.",
 
@@ -99,7 +99,6 @@ export const messages = chiefPlugin.messages({
 		childOf: (chief: string) => `Child of ${chief}`,
 		countDone: (count: number) => `${count} done`,
 		showMoreAtWork: (count: number) => `Show ${count} more at work`,
-		proposed: (count: number) => `${count} proposed`,
 		chiefsReason: (reason: string) => `Chief's reason: ${reason}`,
 		cancel: "Cancel",
 		noTasks: "No threads yet",
@@ -212,17 +211,6 @@ export const messages = chiefPlugin.messages({
 		waitOnThis: (titles: string) => `Waiting on this: ${titles}`,
 		claimFor: "Claim for another Chief",
 
-		knowledge: "Knowledge",
-		memory: "Memory",
-		noMemory: "Nothing remembered yet",
-		addMemory: "Add to memory",
-		topic: "Topic",
-		deleteMemory: "Delete memory",
-		memoryText: "What to remember",
-		proposedBy: (source: string) => `Proposed by ${source}`,
-		learnedIn: (source: string) => `Learned in ${source}`,
-		promote: "Promote",
-		dismiss: "Dismiss",
 		delete: "Delete",
 		decisions: "Decisions",
 		noDecisions: "No decisions yet",
@@ -240,7 +228,6 @@ export const messages = chiefPlugin.messages({
 		note: "Note",
 
 		errorNoTask: "That thread is not on this project's board.",
-		errorNoMemory: "That memory is no longer there.",
 		errorNoDecision: "That decision is no longer there.",
 		errorNotWaiting: "This thread asks for no decision now.",
 		errorNotReady: "This thread has nothing to review now.",

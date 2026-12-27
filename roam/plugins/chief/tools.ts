@@ -1,5 +1,5 @@
 // The agents' side of everything Chief shows: the mode in the message box's menu, the project's board with its tasks,
-// and the memory, decisions and documents its threads share.
+// and the decisions and documents its threads share.
 import {
 	agentTool,
 	arr,
@@ -47,10 +47,8 @@ import {
 	ChiefTask,
 	ExecutionState,
 	LaunchTask,
-	MemoryStatus,
 	ProjectDecision,
 	ProjectDocLink,
-	ProjectMemory,
 	QueuedTicket,
 	QueueOptions,
 	QueueTask,
@@ -130,7 +128,7 @@ type Dispatched = (taskIds: string[], context: Context) => Promise<void>;
 
 export const chiefTools = (dispatched: Dispatched): KindToolsDeclaration => ({
 	description:
-		"Chief: the project's child threads and their tasks, reports and decisions, and the memory and documents they share; start, answer and review them.",
+		"Chief: start, answer and review child threads. Read their tasks and reports, record decisions and link documents for the project.",
 	tools: ({ here }) => [
 		status(here),
 		configure(here),
@@ -260,7 +258,6 @@ export const chiefTools = (dispatched: Dispatched): KindToolsDeclaration => ({
 			},
 		}),
 		holdUpdates(here),
-		memory(here),
 		decisions(here),
 		docs(here),
 	],
@@ -383,7 +380,6 @@ const Overview = obj({
 		}),
 	),
 	decisions: described(arr(ProjectDecision), "One with `supersededBy` is no longer in force"),
-	memories: obj({ curated: arr(ProjectMemory), proposed: arr(ProjectMemory) }),
 	docs: arr(ProjectDocLink),
 });
 
@@ -403,7 +399,7 @@ function overview(here: Here) {
 		name: "overview",
 		description:
 			"Reads the project's whole board: every Chief's tasks with their brief, thread, state, subagents, attempts and " +
-			"latest report; the queue and whether auto-pull is on; the counts; the Chiefs and their holds; the decisions, memory and linked documents. `closed: false` leaves out resolved and " +
+			"latest report; the queue and whether auto-pull is on; the counts; the Chiefs and their holds; the decisions and linked documents. `closed: false` leaves out resolved and " +
 			"cancelled tasks, `workStates` keeps those in these states, `taskId` only that one; the counts stay the board's.",
 		parameters: obj({ closed: opt(bool()), workStates: opt(arr(WorkState)), taskId: opt(str()) }),
 		structuredOutputSchema: Overview,
@@ -449,10 +445,6 @@ function overview(here: Here) {
 							lastWakeAt,
 						})),
 						decisions: board.decisions,
-						memories: {
-							curated: board.memories.filter((each) => each.status === "curated"),
-							proposed: board.memories.filter((each) => each.status === "proposed"),
-						},
 						docs: board.docs,
 					};
 				}, context),
@@ -673,46 +665,6 @@ function holdUpdates(here: Here) {
 			);
 			return answered({ holdUntil: until });
 		},
-	});
-}
-
-function memory(here: Here) {
-	return defineTool({
-		name: "memory",
-		description:
-			"The project's memory, which every thread is given. `list` (when left out) answers all of it: `curated`, and " +
-			"`proposed` by threads. `save` takes `topic` and `text`, and with `memoryId` changes that one; `promote` makes a " +
-			"proposed one curated, `dismiss` drops a proposed one, `delete` any. A change answers the memory as it is then, " +
-			"none once it is gone. Save only lasting facts that a fresh thread would have to ask the person for.",
-		parameters: obj({
-			action: opt(oneOf("list", "save", "promote", "dismiss", "delete")),
-			memoryId: opt(described(str(), "The `id` of a listed one")),
-			topic: opt(str({ min: 1 })),
-			text: opt(str({ min: 1 })),
-			sourceTaskId: opt(described(str(), "For `save`: the task it was learned in")),
-			status: opt(described(MemoryStatus, "For `save`; `curated` when left out")),
-		}),
-		structuredOutputSchema: obj({ memories: arr(ProjectMemory) }),
-		execute: async ({ action = "list", memoryId, topic, text, ...source }, _api, context) =>
-			answered(
-				await chord(async (ctx) => {
-					if (action === "list") return { memories: (await opened(here, "read", ctx)).board.value.memories };
-					if (action === "save") {
-						const what = { topic: needed({ topic }), text: needed({ text }), ...source };
-						const board = await opened(here, "use", ctx);
-						return {
-							memories: [
-								await board.saveMemory({ ...what, ...(memoryId === undefined ? {} : { memoryId }) }, ctx),
-							],
-						};
-					}
-					const which = { memoryId: needed({ memoryId }) };
-					const board = await opened(here, "edit", ctx);
-					if (action === "promote") return { memories: [await board.promoteMemory(which, ctx)] };
-					await (action === "dismiss" ? board.dismissMemory(which, ctx) : board.deleteMemory(which, ctx));
-					return { memories: [] };
-				}, context),
-			),
 	});
 }
 

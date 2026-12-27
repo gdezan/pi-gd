@@ -57,14 +57,13 @@ export const isEmptyBoard = (board: ChiefBoardData): boolean =>
 	Object.values(board.chiefs).every(({ on }) => !on) &&
 	Object.keys(board.tasks).length === 0 &&
 	board.decisions.length === 0 &&
-	board.memories.length === 0 &&
 	board.docs.length === 0 &&
 	board.childLeadModel === null &&
 	board.autoPull !== false;
 
 /** Removes a project's board that holds nothing, which would stand in the sidebar for no reason. Pi's own stays. */
 export async function pruneBoard({ thing, board }: BoardSide, root: Call): Promise<void> {
-	if (!isEmptyBoard(board.value.value) || (await isPis(thing, root))) return;
+	if (board.hasLegacyData || !isEmptyBoard(board.value.value) || (await isPis(thing, root))) return;
 	const things = await root.get(Things, {});
 	const pi = await things.pi({}, root);
 	const listed = await root.get(ThingsList, { workspace: pi, kind: ChiefKind.name, from: "here" });

@@ -151,11 +151,11 @@ it("gives a project a board of its own only once Chief is used there", async () 
 	const off = await w.script(`
 		await board.configure({ on: false });
 		return {
-			memory: await failed(board.memory({ action: "save", topic: "Units", text: "Metres." })),
+			decision: await failed(board.decisions({ action: "record", question: "Units?", choice: "Metres." })),
 			pull: await failed(board.set_auto_pull({ on: false })),
 			tasks: (await board.overview({})).tasks,
 		};`);
-	for (const refusal of [off.memory, off.pull]) assert.match(String(refusal), /this project has no Chief yet/);
+	for (const refusal of [off.decision, off.pull]) assert.match(String(refusal), /this project has no Chief yet/);
 	assert.deepEqual(off.tasks, []);
 	await assert.rejects(
 		w.person((board, ctx) =>
@@ -172,7 +172,7 @@ it("gives a project a board of its own only once Chief is used there", async () 
 	assert.equal(await w.hasBoard(), true);
 	assert.equal(chiefOf(await w.board())!.on, true);
 	const pis = await w.piBoard();
-	assert.deepEqual([pis.chiefs, pis.memories], [{}, []], "Pi's own keeps nothing of the project");
+	assert.deepEqual([pis.chiefs, pis.decisions], [{}, []], "Pi's own keeps nothing of the project");
 });
 
 const boardGoes = async () => {
@@ -212,7 +212,6 @@ it("removes the empty boards of an earlier version when the server starts, and n
 			task: (board, ownerChief, ctx) =>
 				board.queue({ ownerChief, tasks: [{ title: "Export", goal: "Do it." }] }, ctx),
 			decision: (board, _session, ctx) => board.recordDecision({ question: "Where?", choice: "JSON" }, ctx),
-			memory: (board, _session, ctx) => board.saveMemory({ topic: "Units", text: "Metres." }, ctx),
 			document: (board, _session, ctx) => board.attachDoc({ thingId: "plan", title: "Plan" }, ctx),
 			pull: (board, _session, ctx) => board.setAutoPull({ on: false }, ctx),
 			lead: (board, _session, ctx) =>
@@ -577,7 +576,7 @@ it("starts a thread once per request, tells it what the project knows, and hears
 		runs(
 			`return { launch: await failed(board.launch({ tasks: [{ title: "More", goal: "More." }] })), other: await failed(board.report({ taskId: "none", attemptId: "none", status: "done", outcome: "" })) };`,
 		),
-		reports({ ...DONE, proposedLearnings: [{ topic: "Dates", text: "Dates are in UTC." }] }),
+		reports(DONE),
 		runs(
 			`return { accept: await failed(board.accept({ taskId: task.taskId })), answer: await failed(board.answer_decision({ taskId: task.taskId, choice: "CSV" })), send: await failed(board.send_to_child({ taskId: task.taskId, text: "Go." })) };`,
 		),
@@ -591,9 +590,8 @@ it("starts a thread once per request, tells it what the project knows, and hears
 	};
 	const { first, again } = await w.script<{ first: Started; again: Started }>(`
 		await board.configure({ on: true });
-		await board.memory({ action: "save", topic: "Units", text: "Levels are in metres." });
-		await board.memory({ action: "save", topic: "Guess", text: "Never confirmed.", status: "proposed" });
 		await board.decisions({ action: "record", question: "Where do notes live?", choice: "SQLite" });
+		await board.docs({ action: "attach", thingId: "plan", title: "Export plan" });
 		const first = ${launching("Export notes", { ...brief, model, requestId: "export", orchestrate: true })};
 		return { first, again: ${launching("Export notes", { requestId: "export" })} };`);
 	const [task] = first.tasks;
@@ -603,15 +601,6 @@ it("starts a thread once per request, tells it what the project knows, and hears
 	assert.equal(childSession, task!.childSession, "a request sent again starts nothing");
 	assert.deepEqual([ready.attempts.length, ready.attempts[0]!.status], [1, "reported"]);
 	assert.partialDeepStrictEqual(latestReport, DONE);
-	const { memories } = await w.board();
-	assert.partialDeepStrictEqual(
-		memories.find(({ topic }) => topic === "Dates"),
-		{
-			status: "proposed",
-			sourceTaskId: task!.id,
-			sourceTitle: "Export notes",
-		},
-	);
 
 	await w.task(task!.id, ({ execution }) => execution === "idle");
 	const child = await w.heard(childSession!);
@@ -626,11 +615,11 @@ it("starts a thread once per request, tells it what the project knows, and hears
 	const rules = child.sections["chief-child"]!;
 	const knows = child.sections["chief-context"]!;
 	for (const id of [task!.id, ready.attempts[0]!.id]) assert.ok(rules.includes(id), id);
-	for (const words of ["Units: Levels are in metres.", "Where do notes live? → SQLite"]) {
+	for (const words of ["Export plan (`plan`)", "Where do notes live? → SQLite"]) {
 		assert.ok(knows.includes(words), words);
 		assert.ok(!rules.includes(words), "the rules stay the same when the board changes");
 	}
-	assert.doesNotMatch(knows, /Never confirmed/, "only curated memory is given");
+	assert.doesNotMatch(rules + knows, /memor(y|ies)|proposedLearnings/i);
 	assert.equal(child.sections.chief, undefined);
 	const [refused, , own] = child.results;
 	assert.match(refused!, /Chief mode is off in your session/);
@@ -647,6 +636,7 @@ it("starts a thread once per request, tells it what the project knows, and hears
 	const before = w.h.sections().get("chief");
 	await w.script("return {};");
 	assert.equal(w.h.sections().get("chief"), before);
+	assert.doesNotMatch(before! + w.h.sections().get("chief-context"), /memor(y|ies)|learnings/i);
 	assert.match(
 		w.h.sections().get("chief-context")!,
 		new RegExp(`ready:\n- \`${task!.id}\` Export notes \\| yours \\| ready \\| no branch\n`),
@@ -855,19 +845,9 @@ it("hands a held report to the Chief that claims it, and keeps nothing for a rem
 	assert.equal((await w.board()).chiefs[other], undefined, "a report does not bring it back");
 });
 
-it("keeps the project's memory, decisions and documents, and answers the whole board", async () => {
+it("keeps the project's decisions and documents, and answers the whole board", async () => {
 	const kept = await w.script<Record<string, unknown>>(`
 		await board.configure({ on: true });
-		const memory = async (args) => (await board.memory(args)).memories;
-		const save = async (topic, more) => (await memory({ action: "save", topic, text: "Once.", ...more }))[0];
-		const [units, dates, guess] = [await save("Units"), await save("Dates", { status: "proposed" }), await save("Guess", { status: "proposed" })];
-		const at = ({ id }) => ({ memoryId: id });
-		await save("Units", { ...at(units), text: "In metres." });
-		const refused = await failed(memory({ action: "dismiss", ...at(units) }));
-		const promoted = await memory({ action: "promote", ...at(dates) });
-		const dismissed = await memory({ action: "dismiss", ...at(guess) });
-		const listed = await memory({});
-		await memory({ action: "delete", ...at(dates) });
 		const { decisions: [first] } = await board.decisions({ action: "record", question: "Where?", choice: "JSON", reason: "Simple." });
 		const { decisions: [next] } = await board.decisions({ action: "supersede", decisionId: first.id, choice: "SQLite" });
 		const twice = await failed(board.decisions({ action: "supersede", decisionId: first.id, choice: "Files" }));
@@ -876,15 +856,11 @@ it("keeps the project's memory, decisions and documents, and answers the whole b
 		await board.docs({ action: "attach", thingId: "plan", title: "The plan", note: "Read it first." });
 		await board.docs({ action: "attach", thingId: "old", title: "Old plan" });
 		const detached = await board.docs({ action: "detach", thingId: "old" });
-		await save("Later", { status: "proposed" });
-		return { refused, promoted, dismissed, listed, first, next, twice, missing, detached, docs: await board.docs({}), overview: await board.overview({}) };`);
-	assert.match(String(kept.refused), /only a proposed memory is dismissed/);
-	assert.partialDeepStrictEqual(kept.promoted, [{ topic: "Dates", status: "curated" }]);
-	assert.deepEqual(kept.dismissed, []);
-	assert.partialDeepStrictEqual(kept.listed, [
-		{ topic: "Units", text: "In metres." },
-		{ topic: "Dates", status: "curated" },
-	]);
+		return { first, next, twice, missing, detached, docs: await board.docs({}), overview: await board.overview({}),
+			api: await api("gdezan__chief__board", "gdezan__chief__board__report") };`);
+	assert.match(String(kept.api), /attemptId/);
+	assert.doesNotMatch(String(kept.api), /memor(y|ies)|proposedLearnings/i);
+	assert.ok(!Object.hasOwn(kept.overview as object, "memories"));
 	assert.match(String(kept.twice), /replaced already/);
 	assert.match(String(kept.missing), /this action needs `choice`/);
 	assert.deepEqual(kept.detached, { docs: [] });
@@ -898,7 +874,6 @@ it("keeps the project's memory, decisions and documents, and answers the whole b
 			{ question: "Where?", choice: "JSON", reason: "Simple.", supersededBy: next.id },
 			{ question: "Where?", choice: "SQLite", by: "Chief" },
 		],
-		memories: { curated: [{ topic: "Units" }], proposed: [{ topic: "Later" }] },
 		docs: [{ title: "The plan" }],
 	});
 

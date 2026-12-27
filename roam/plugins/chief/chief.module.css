@@ -140,8 +140,7 @@
 .quiet strong,
 .names strong,
 .cardMain strong,
-.launchedMain strong,
-.entry strong {
+.launchedMain strong {
 	font-weight: 500;
 }
 
@@ -238,7 +237,8 @@
 	color: var(--text);
 }
 
-.act:disabled {
+.act:disabled,
+:is(.act, .lineMain)[aria-disabled="true"] {
 	opacity: 0.6;
 	cursor: default;
 }
@@ -909,11 +909,6 @@
 	opacity: 0.7;
 }
 
-.entry .dot {
-	margin-inline-end: 7px;
-	vertical-align: 2px;
-}
-
 /* Where it came from gives way, so its buttons stay on one line. */
 .entry .acts {
 	flex-wrap: nowrap;
@@ -1383,10 +1378,6 @@
 	background: var(--active);
 }
 
-.slim {
-	display: none;
-}
-
 .addWords {
 	display: inline-flex;
 	align-items: center;
@@ -1759,6 +1750,14 @@
 	border-block: 1px solid var(--line);
 }
 
+.drawerBody > .segments {
+	inline-size: 100%;
+}
+
+.drawerBody > .segments button {
+	flex: 1;
+}
+
 .knowledge {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -2005,13 +2004,13 @@
 @media (hover: hover) {
 	.trigger[data-chief-mode="off"]:hover,
 	.headerButton:hover,
-	.act:not(:disabled):hover,
+	.act:not(:disabled, [aria-disabled="true"]):hover,
 	.agent:not(:disabled):hover,
 	.rowMain:hover,
 	.cardMain:hover,
 	.launchedMain:hover,
 	.digestMain:hover,
-	.lineMain:not(:disabled):hover,
+	.lineMain:not(:disabled, [aria-disabled="true"]):hover,
 	.option:not(:has(:checked)):hover,
 	.choice:not(:disabled):hover,
 	.toggle:not(:disabled):hover,
@@ -2095,10 +2094,6 @@
 @container (width < 860px) {
 	.wide {
 		display: none;
-	}
-
-	.slim {
-		display: inline;
 	}
 }
 

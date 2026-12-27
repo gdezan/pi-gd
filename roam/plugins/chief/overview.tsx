@@ -31,7 +31,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import styles from "./chief.module.css";
-import type { ChiefTask, ProjectDecision, ProjectDocLink, ProjectMemory } from "./contract.ts";
+import type { ChiefTask, ProjectDecision, ProjectDocLink } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import {
@@ -692,6 +692,8 @@ function Queue({
 	);
 }
 
+const passFormFocus = passesFocus("[data-chief-form]");
+
 type Asked = { readonly name: string; readonly label: string; readonly needed?: boolean; readonly value?: string };
 
 /** A few words written in place; it closes once they are saved. */
@@ -726,7 +728,7 @@ function Form({
 		else setError(failed);
 	};
 	return (
-		<Fieldset.Root className={styles.form} data-chief-form={name}>
+		<Fieldset.Root className={styles.form} data-chief-form={name} ref={passFormFocus}>
 			<Fieldset.Legend className={styles.legend}>{title}</Fieldset.Legend>
 			{fields.map((field, at) => (
 				<Field.Root className={styles.field} key={field.name}>
@@ -771,9 +773,9 @@ function Shelf({
 	onToggle,
 	children,
 }: {
-	readonly name: "memory" | "decision" | "document";
+	readonly name: "decision" | "document";
 	readonly title: string;
-	readonly count: ReactNode;
+	readonly count: number;
 	readonly open: boolean;
 	readonly onToggle: () => void;
 	readonly children: ReactNode;
@@ -792,7 +794,7 @@ function Shelf({
 				<span className={styles.names}>
 					<strong>{title}</strong>
 				</span>
-				<span className={styles.time}>{count}</span>
+				<span className={styles.time}>{count || null}</span>
 				<KeyboardArrowDownIcon />
 			</button>
 			<Fold open={open}>
@@ -802,134 +804,20 @@ function Shelf({
 	);
 }
 
-/** The thread something was learned or decided in, opened by its name. */
-function Source({
-	held,
-	task,
-	title,
-	words,
-}: {
-	readonly held: HeldBoard;
-	readonly task: string | undefined;
-	readonly title: string | undefined;
-	readonly words: (source: string) => string;
-}) {
+function DecisionSource({ decision, held }: { readonly decision: ProjectDecision; readonly held: HeldBoard }) {
+	const { t } = useMessages(messages);
 	const open = useOpenThread();
-	const from = task === undefined ? undefined : held.data.board.tasks[task];
-	const name = title ?? from?.title;
+	const { sourceTaskId, sourceTitle } = decision;
+	const from = sourceTaskId === undefined ? undefined : held.data.board.tasks[sourceTaskId];
+	const name = sourceTitle ?? from?.title;
 	if (name === undefined) return null;
 	const session = from?.childSession ?? null;
 	return session === null ? (
-		<span className={styles.fact}>{words(name)}</span>
+		<span className={styles.fact}>{t("decidedIn", name)}</span>
 	) : (
 		<button className={styles.link} data-chief-source="" onClick={() => open(session)} type="button">
-			{words(name)}
+			{t("decidedIn", name)}
 		</button>
-	);
-}
-
-const passMemoryFocus = passesFocus("[data-chief-memory]");
-
-function MemoryRow({ memory, held }: { readonly memory: ProjectMemory; readonly held: HeldBoard }) {
-	const { t } = useMessages(messages);
-	const action = useAction(held);
-	const { edit } = held.can;
-	const call = { memoryId: memory.id };
-	const proposed = memory.status === "proposed";
-	return (
-		<div
-			className={styles.entry}
-			data-chief-memory={memory.id}
-			data-proposed={proposed ? "" : undefined}
-			ref={passMemoryFocus}
-		>
-			<p>
-				{proposed ? <i className={styles.dot} data-state="needs" /> : null}
-				<strong>{memory.topic}</strong>
-			</p>
-			<p>{memory.text}</p>
-			<div className={styles.acts}>
-				<Source
-					held={held}
-					task={memory.sourceTaskId}
-					title={memory.sourceTitle}
-					words={(source) => t(proposed ? "proposedBy" : "learnedIn", source)}
-				/>
-				{edit === undefined ? null : proposed ? (
-					<>
-						<Act
-							data-chief-promote=""
-							disabled={action.pending}
-							look="line"
-							onClick={() => void action.run((ctx) => edit.promoteMemory(call, ctx))}
-						>
-							{t("promote")}
-						</Act>
-						<Act
-							data-chief-dismiss=""
-							disabled={action.pending}
-							onClick={() => void action.run((ctx) => edit.dismissMemory(call, ctx))}
-						>
-							{t("dismiss")}
-						</Act>
-					</>
-				) : (
-					<ConfirmPopover
-						act={t("deleteMemory")}
-						data={{ "data-chief-delete-memory-confirm": "" }}
-						onConfirm={async (ctx) => {
-							await edit.deleteMemory(call, ctx);
-						}}
-						text={memory.topic}
-						title={t("deleteMemory")}
-						trigger={
-							<button className={styles.act} data-chief-delete="" data-look="plain" type="button">
-								{t("delete")}
-							</button>
-						}
-					/>
-				)}
-			</div>
-			<ErrorLine text={action.error} />
-		</div>
-	);
-}
-
-export function Memories({ held }: { readonly held: HeldBoard }) {
-	const { t } = useMessages(messages);
-	const [adding, setAdding] = useState(false);
-	const save = useSave(held);
-	const { memories } = held.data.board;
-	const { use } = held.can;
-	const sorted = [
-		...memories.filter(({ status }) => status === "proposed"),
-		...memories.filter(({ status }) => status === "curated"),
-	];
-	return (
-		<>
-			{sorted.length === 0 ? <p className={styles.quiet}>{t("noMemory")}</p> : null}
-			{sorted.map((memory) => (
-				<MemoryRow held={held} key={memory.id} memory={memory} />
-			))}
-			{use === undefined ? null : adding ? (
-				<Form
-					fields={[
-						{ name: "topic", label: t("topic"), needed: true },
-						{ name: "text", label: t("memoryText"), needed: true },
-					]}
-					name="memory"
-					onClose={() => setAdding(false)}
-					save={({ topic = "", text = "" }) => save((ctx) => use.saveMemory({ topic, text }, ctx))}
-					title={t("addMemory")}
-				/>
-			) : (
-				<div className={styles.acts}>
-					<Act data-chief-add="memory" look="line" onClick={() => setAdding(true)}>
-						{t("addMemory")}
-					</Act>
-				</div>
-			)}
-		</>
 	);
 }
 
@@ -961,12 +849,7 @@ function DecisionRow({ decision, held }: { readonly decision: ProjectDecision; r
 				/>
 			) : (
 				<div className={styles.acts}>
-					<Source
-						held={held}
-						task={decision.sourceTaskId}
-						title={decision.sourceTitle}
-						words={(source) => t("decidedIn", source)}
-					/>
+					<DecisionSource decision={decision} held={held} />
 					{old || edit === undefined ? null : (
 						<Act data-chief-replace="" onClick={() => setReplacing(true)}>
 							{t("supersede")}
@@ -1037,6 +920,9 @@ function useOpenDocument(thing: ThingId): (() => void) | undefined {
 	return workspace === "" ? undefined : () => links.open({ kind: "thing", workspace, thing });
 }
 
+// A native disabled button loses focus before its row can pass it on. Keep pending document actions focusable.
+const passDocumentFocus = passesFocus("[data-chief-document]");
+
 function DocumentRow({ link, held }: { readonly link: ProjectDocLink; readonly held: HeldBoard }) {
 	const { t } = useMessages(messages);
 	const open = useOpenDocument(link.thingId as ThingId);
@@ -1044,7 +930,7 @@ function DocumentRow({ link, held }: { readonly link: ProjectDocLink; readonly h
 	const { edit } = held.can;
 	return (
 		<>
-			<div className={styles.line} data-chief-document={link.thingId}>
+			<div className={styles.line} data-chief-document={link.thingId} ref={passDocumentFocus}>
 				<button
 					className={styles.lineMain}
 					data-chief-document-open=""
@@ -1058,9 +944,11 @@ function DocumentRow({ link, held }: { readonly link: ProjectDocLink; readonly h
 				</button>
 				{edit === undefined ? null : (
 					<Act
+						aria-disabled={action.pending}
 						data-chief-detach=""
-						disabled={action.pending}
-						onClick={() => void action.run((ctx) => edit.detachDoc({ thingId: link.thingId }, ctx))}
+						onClick={() => {
+							if (!action.pending) void action.run((ctx) => edit.detachDoc({ thingId: link.thingId }, ctx));
+						}}
 					>
 						{t("detach")}
 					</Act>
@@ -1069,6 +957,11 @@ function DocumentRow({ link, held }: { readonly link: ProjectDocLink; readonly h
 			<ErrorLine text={action.error} />
 		</>
 	);
+}
+
+function focusPicker(form: HTMLElement | null) {
+	form?.focus();
+	return passFormFocus(form);
 }
 
 function AttachDocument({
@@ -1084,20 +977,28 @@ function AttachDocument({
 	const rows =
 		listed.kind === "ready" ? listed.rows.filter((row) => !attached.has(idOf(DocumentKind, row) ?? "")) : [];
 	return (
-		<div className={styles.form} data-chief-form="document">
+		<Fieldset.Root
+			aria-label={t("attachDocument")}
+			className={styles.form}
+			data-chief-form="document"
+			ref={focusPicker}
+			tabIndex={-1}
+		>
 			{listed.kind === "ready" && rows.length === 0 ? <p className={styles.quiet}>{t("noDocuments")}</p> : null}
 			{rows.map((row) => (
 				<button
+					aria-disabled={action.pending}
 					className={styles.lineMain}
 					data-chief-attach-pick={row.name}
-					disabled={action.pending}
 					key={row.thing}
 					onClick={async () => {
+						if (action.pending) return;
 						const result = await action.run((ctx) =>
 							use!.attachDoc({ thingId: row.thing, title: row.name || t("documents") }, ctx),
 						);
 						if (result.kind === "done") onClose();
 					}}
+					ref={passFormFocus}
 					type="button"
 				>
 					<Sign name="document" />
@@ -1110,7 +1011,7 @@ function AttachDocument({
 					{t("cancel")}
 				</Act>
 			</div>
-		</div>
+		</Fieldset.Root>
 	);
 }
 
@@ -1209,12 +1110,11 @@ function Overview({ held, session, project }: Pick<ChiefBoard, "held" | "project
 	const groups = groupsOf(board);
 	const waiting = waitingIn(groups);
 	const place: Place = { held, workspace, session, unfolded, unfold, saveTicket };
-	const shelf = (name: "memory" | "decision" | "document") => ({
+	const shelf = (name: "decision" | "document") => ({
 		name,
 		open: unfolded === name,
 		onToggle: () => unfold(unfolded === name ? "" : name),
 	});
-	const proposed = board.memories.filter(({ status }) => status === "proposed").length;
 	return (
 		<div className={styles.pane} data-chief-overview="">
 			<header className={styles.head}>
@@ -1269,22 +1169,13 @@ function Overview({ held, session, project }: Pick<ChiefBoard, "held" | "project
 				)}
 				<div className={styles.shelves}>
 					<Shelf
-						{...shelf("memory")}
-						count={
-							proposed > 0 ? <span data-warm="">{t("proposed", proposed)}</span> : board.memories.length || null
-						}
-						title={t("memory")}
-					>
-						<Memories held={held} />
-					</Shelf>
-					<Shelf
 						{...shelf("decision")}
-						count={board.decisions.filter(({ supersededBy }) => supersededBy === undefined).length || null}
+						count={board.decisions.filter(({ supersededBy }) => supersededBy === undefined).length}
 						title={t("decisions")}
 					>
 						<Decisions held={held} />
 					</Shelf>
-					<Shelf {...shelf("document")} count={board.docs.length || null} title={t("documents")}>
+					<Shelf {...shelf("document")} count={board.docs.length} title={t("documents")}>
 						<Documents held={held} workspace={workspace} />
 					</Shelf>
 				</div>

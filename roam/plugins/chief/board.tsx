@@ -1,6 +1,7 @@
 // The board, a pane beside a chat: four columns that work flows through, from the queue to resolved, side by side or as
 // tabs by the pane's own width, and a drawer over them that a card, a new ticket or what the project's Chiefs know
 // opens in.
+import { SegmentedControl } from "@earendil-works/elanor-react";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
@@ -36,7 +37,7 @@ import styles from "./chief.module.css";
 import type { ChiefTask } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
-import { Decisions, Documents, HoldLine, Memories, pickByNumber, TaskBody, UndoAct, UndoBar } from "./overview.tsx";
+import { Decisions, Documents, HoldLine, pickByNumber, TaskBody, UndoAct, UndoBar } from "./overview.tsx";
 import {
 	BoardPane,
 	chiefsOn,
@@ -112,7 +113,6 @@ const TITLES = {
 } as const satisfies Readonly<Record<Column, string>>;
 
 const SHELVES = [
-	["memory", "memory"],
 	["decision", "decisions"],
 	["document", "docs"],
 ] as const;
@@ -251,9 +251,7 @@ function Head({ canAdd, inert }: { readonly canAdd: boolean; readonly inert: boo
 	const on = autoPulls(board);
 	const nextId = nextAutoPullId(board);
 	const next = nextId === undefined ? undefined : board.tasks[nextId]?.title;
-	const proposed = board.memories.filter(({ status }) => status === "proposed").length;
 	const counts: Readonly<Record<ShelfName, number>> = {
-		memory: board.memories.length,
 		decision: board.decisions.filter(({ supersededBy }) => supersededBy === undefined).length,
 		document: board.docs.length,
 	};
@@ -275,34 +273,21 @@ function Head({ canAdd, inert }: { readonly canAdd: boolean; readonly inert: boo
 			</span>
 			<ErrorLine text={action.error} />
 			<span className={styles.shelfButtons}>
-				{SHELVES.map(([shelf, title]) => {
-					const asks = shelf === "memory" && proposed > 0;
-					const count = asks ? t("proposed", proposed) : String(counts[shelf]);
-					return (
-						<button
-							aria-expanded={shown?.kind === "shelf" && shown.shelf === shelf}
-							aria-label={`${t(title)}, ${count}`}
-							data-chief-shelf-open={shelf}
-							key={shelf}
-							onClick={() => show({ kind: "shelf", shelf })}
-							title={t(title)}
-							type="button"
-						>
-							<Sign name={shelf} />
-							<span className={styles.wide}>{t(title)}</span>
-							<span className={styles.fact} data-warm={asks ? "" : undefined}>
-								{asks ? (
-									<>
-										<span className={styles.wide}>{count}</span>
-										<span className={styles.slim}>{proposed}</span>
-									</>
-								) : (
-									count
-								)}
-							</span>
-						</button>
-					);
-				})}
+				{SHELVES.map(([shelf, title]) => (
+					<button
+						aria-expanded={shown?.kind === "shelf" && shown.shelf === shelf}
+						aria-label={`${t(title)}, ${counts[shelf]}`}
+						data-chief-shelf-open={shelf}
+						key={shelf}
+						onClick={() => show({ kind: "shelf", shelf })}
+						title={t(title)}
+						type="button"
+					>
+						<Sign name={shelf} />
+						<span className={styles.wide}>{t(title)}</span>
+						<span className={styles.fact}>{counts[shelf]}</span>
+					</button>
+				))}
 			</span>
 			{canAdd ? (
 				<span title={keys === null ? t("addToQueue") : `${t("addToQueue")} (${keys})`}>
@@ -925,35 +910,28 @@ function Knowledge({ shelf, workspace }: { readonly shelf: ShelfName; readonly w
 	const { held, show } = useBoard();
 	return (
 		<>
-			<div
+			<SegmentedControl.Root<ShelfName>
 				aria-label={t("whatChiefKnows")}
-				className={styles.switch}
-				data-at={SHELVES.findIndex(([name]) => name === shelf)}
-				role="radiogroup"
+				className={styles.segments}
+				density="compact"
+				onValueChange={([next]) => {
+					if (next !== undefined) show({ kind: "shelf", shelf: next });
+				}}
+				value={[shelf]}
 			>
 				{SHELVES.map(([name, title]) => (
-					// biome-ignore lint/a11y/useSemanticElements: a segment is drawn as a button, as Pi Roam's own are.
-					<button
-						aria-checked={name === shelf}
+					<SegmentedControl.Item
 						data-chief-head={name === shelf ? "" : undefined}
 						data-chief-shelf-tab={name}
 						key={name}
-						onClick={() => show({ kind: "shelf", shelf: name })}
-						role="radio"
-						type="button"
+						value={name}
 					>
 						{t(title)}
-					</button>
+					</SegmentedControl.Item>
 				))}
-			</div>
+			</SegmentedControl.Root>
 			<div className={styles.knowledge} data-chief-shelf={shelf} key={shelf}>
-				{shelf === "memory" ? (
-					<Memories held={held} />
-				) : shelf === "decision" ? (
-					<Decisions held={held} />
-				) : (
-					<Documents held={held} workspace={workspace} />
-				)}
+				{shelf === "decision" ? <Decisions held={held} /> : <Documents held={held} workspace={workspace} />}
 			</div>
 		</>
 	);
