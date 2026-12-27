@@ -666,12 +666,10 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 	const { asks, does } = await withTickets(PHONE);
 	const { browser } = shop.page;
 	const touch = (selector: string) => tap(browser, selector);
-	const later = titled(await boardWhen(() => true), LATER)!;
-	const last = titled(await boardWhen(() => true), LAST)!;
 	await touch("[data-coding-rail-open]");
 	await shows(outlined(asks));
 	await listShown();
-	assert.deepEqual(await outlineTitles(), [ASKS, DOES, "2 next"]);
+	assert.deepEqual(await outlineTitles(), [ASKS, DOES]);
 	await shot("11-outline-dark");
 	// The pill counts the tickets too, and opens them one after another.
 	const pill = "[data-coding-drawer] [data-gd-need-you]";
@@ -711,7 +709,7 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 	const heading = `[data-coding-drawer] [data-gd-project="${shop.shop}"] [data-gd-sticks]`;
 	await assertButtonsReached(browser, heading, ["[data-gd-fold]", "[data-gd-new-in]"]);
 
-	// One is open at a time: a question, then what waits in the queue.
+	// One is open at a time: a question, then a review.
 	await touch(`${outlined(asks)} [data-chief-unfold]`);
 	await shows(`${outlined(asks)}[data-open]`);
 	await still();
@@ -744,35 +742,14 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 	);
 	await touch(`${outlined(does)} [data-chief-return-cancel]`);
 
-	await touch(`${OUTLINE} [data-chief-shelf="next"]`);
-	await touch(`${outlined(later)} [data-chief-unfold]`);
-	await shows(`${outlined(later)} [data-chief-setup]`);
-	await still();
-	await assertButtonsReached(browser, outlined(later), [
-		"[data-chief-start]",
-		"[data-chief-hold]",
-		"[data-chief-write]",
-		"[data-chief-down]",
-		"[data-chief-delete-ticket]",
-	]);
-	await shot("14-outline-queued");
-	await touch(`${outlined(later)} [data-chief-write]`);
-	await browser.type(`${outlined(later)} [data-chief-edit="goal"]`, " With their heights.");
-	await touch(`${outlined(later)} [data-chief-hold="off"]`);
-	await boardWhen(
-		({ tasks }) => tasks[later.id]!.holdQueue === true && tasks[later.id]!.goal.includes("With their heights."),
-	);
-	await touch(`${outlined(later)} [data-chief-down]`);
-	await boardWhen(({ tasks }) => tasks[later.id]!.queueOrder! > tasks[last.id]!.queueOrder!);
-
 	// A ticket that folds with no motion leaves the page as well.
 	const foldsAway = async (how: string) => {
-		await shows(`${outlined(later)}[data-open] [data-chief-setup]`);
-		await touch(`${outlined(later)} [data-chief-unfold]`);
-		await shows(`${outlined(later)}:not([data-open])`);
+		await shows(`${outlined(does)}[data-open] [data-chief-accept]`);
+		await touch(`${outlined(does)} [data-chief-unfold]`);
+		await shows(`${outlined(does)}:not([data-open])`);
 		await still();
 		assert.equal(
-			await browser.evaluate(`document.querySelector(${js(`${outlined(later)} [data-chief-setup]`)}) === null`),
+			await browser.evaluate(`document.querySelector(${js(`${outlined(does)} [data-chief-accept]`)}) === null`),
 			true,
 			how,
 		);
@@ -785,7 +762,7 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 	const pieces = await browser.evaluate<string>("document.documentElement.dataset.gdUi");
 	const wear = (names: string) => browser.evaluate(`document.documentElement.dataset.gdUi = ${js(names)}`);
 	await wear(pieces.replace(/\bmotion\b/, ""));
-	await touch(`${outlined(later)} [data-chief-unfold]`);
+	await touch(`${outlined(does)} [data-chief-unfold]`);
 	await foldsAway("with the motion piece off");
 	await wear(pieces);
 
@@ -806,33 +783,26 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 	await touch(`${outlined(does)} [data-chief-unfold]`);
 	await touch(`${outlined(does)} [data-chief-accept]`);
 	await boardWhen(({ tasks }) => tasks[does.id]!.workState === "resolved");
-	await touch(`${OUTLINE} [data-chief-shelf="shipped"]`);
-	await touch(`${OUTLINE} [data-chief-shipped] button`);
-	await says('[data-chief-popup="receipt"]', "Readings stay available offline");
-	await shows('[data-chief-popup="receipt"] [data-chief-take-back]');
+	await gone(outlined(does));
+	assert.deepEqual(await outlineTitles(), []);
 	await still();
-	await shot("16-outline-receipt");
-	await browser.escape();
-	await gone('[data-chief-popup="receipt"]');
+	await shot("16-outline-running");
 
-	// What was open is still open after a thread and after Chief's page.
-	await touch(`${outlined(last)} [data-chief-unfold]`);
-	await shows(`${outlined(last)}[data-open]`);
-	await still();
-	const scroller = 'document.querySelector("[data-coding-drawer] [data-coding-rail-scroll]")';
 	await touch(`${branch} [data-coding-row]`);
 	await listGone();
 	await waits(`location.pathname.includes(${js(asks.childSession)})`);
 	await browser.back();
 	await listShown();
-	await shows(`${outlined(last)}[data-open]`);
-	await browser.evaluate(`${scroller}.scrollTop = 60`);
+	await shows(branch);
 	await touch(`${heading} [data-coding-row]`);
 	await listGone();
 	await shows(PAGE);
-	await browser.back();
+	await turnTickets();
+	await says(SIDE, LATER);
+	await shows(`${SIDE} [data-chief-shipped="${does.id}"]`);
+	await touch("[data-coding-rail-open]");
 	await listShown();
-	await shows(`${outlined(last)}[data-open]`);
+	await shows(branch);
 	await browser.colorScheme("light");
 	await shot("17-outline-light");
 	assertNoErrors();

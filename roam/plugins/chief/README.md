@@ -46,12 +46,12 @@ place on a phone. It has no **Back**: the list is beside it, or one press away.
 With [gd-ui](../gd-ui/README.md), press the project's name to open Chief's conversation. The arrow folds the project.
 
 - Running threads branch from the project as on a computer. Press a thread to open it, including when it asks a question.
-- Any other ticket unfolds in place, one at a time, with all that the board has for it: the choices of a question,
-  **Accept** and **Return for fixes**, what to do about a failure, or the sentence and buttons of a queued ticket.
+- Tickets that need you unfold in place, one at a time. Answer a question, **Accept** or **Return for fixes**, or
+  handle a failure.
 - The sidebar of a wide touch screen has the same, beside the page. What you write in a ticket stays when the phone folds.
 - "2 need you" at the list's head counts these tickets, and opens them one after another.
 - **Undo** stands there for eight seconds after an answer, as on the board.
-- A shipped ticket opens its receipt, with **Take it back**.
+- For **Next** and **Shipped**, open the project and choose **⋯ → Show tickets**.
 
 These are the board's own controls, so the agent tools for the board cover them.
 

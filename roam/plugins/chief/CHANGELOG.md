@@ -2,9 +2,8 @@
 
 ## [Unreleased]
 
-- On phones, the project opens Chief and its running threads branch from it. Answer a question, accept or
-  return finished work, and change or start what is next, without leaving the list. A ticket at work opens its thread.
-  On a tablet or an unfolded phone they stand in the sidebar too, and folding the phone keeps what you write in a ticket.
+- On touch screens, the project opens Chief. Running threads and tickets that need you appear under the project.
+  **Next** and **Shipped** stay on the board, out of the sessions list. Folding the phone keeps what you write in a ticket.
 - On touch screens with gd-ui, Chief's page has one bar, as a chat has. **Show tickets**, **What it knows**, **Rules**
   and **Start fresh** are in its ⋯. It opens on the conversation where there is no room for both.
 - A ticket that folds no longer drops its last part at once.

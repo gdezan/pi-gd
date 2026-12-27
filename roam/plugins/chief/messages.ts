@@ -68,8 +68,6 @@ export const messages = chiefPlugin.messages({
 		ticketsAppear: "Tickets appear here once you send Chief something.",
 		nothingAtWork: "Nothing at work",
 		queueEmpty: "Nothing waits. Tell Chief what is next.",
-		nextCount: (count: number) => `${count} next`,
-		shippedCount: (count: number) => `${count} shipped`,
 		showMore: (count: number) => `Show ${count} more`,
 		showFewer: "Show fewer",
 		checksAt: (time: string) => `Checks at ${time}`,

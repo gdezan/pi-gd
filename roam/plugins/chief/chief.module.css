@@ -1808,7 +1808,7 @@
 		touch-action: manipulation;
 	}
 
-	& :is(.ticketMain, .shipped, .outlineShelf, .more):active {
+	& .ticketMain:active {
 		background: var(--active);
 	}
 
@@ -1820,8 +1820,7 @@
 		background: none;
 	}
 
-	& .ticket::after,
-	& .shipped::after {
+	& .ticket::after {
 		position: absolute;
 		inset: auto 0 0 var(--words);
 		block-size: 1px;
@@ -1849,7 +1848,7 @@
 		border-radius: 0;
 	}
 
-	& :is(.ticketMain, .shipped) > :is(.icon, .outlineDot) {
+	& .ticketMain > :is(.icon, .outlineDot) {
 		margin-inline-start: var(--sign);
 	}
 
@@ -1859,7 +1858,7 @@
 		color: var(--gd-text-dim, var(--quiet));
 	}
 
-	& :is(.ticketMain, .shipped) > .icon {
+	& .ticketMain > .icon {
 		block-size: calc(22 * var(--u));
 	}
 
@@ -1919,48 +1918,12 @@
 		gap: 8px;
 	}
 
-	& .shipped {
-		position: relative;
-		display: grid;
-		grid-template-columns: var(--words) minmax(0, 1fr) auto;
-		align-content: center;
-		gap: 0;
-		min-block-size: 58px;
-		padding: 8px var(--edge) 9px 0;
-		border-radius: 0;
-	}
-
-	& .shipped > .time {
-		grid-row: 1;
-		grid-column: 3;
-		margin-inline-start: 10px;
-	}
-
-	& .shipped > em {
-		grid-row: 2;
-		grid-column: 2 / -1;
-		font-size: calc(13.5 * var(--u));
-		line-height: calc(19 * var(--u));
-	}
-
 	& .undo {
 		margin: 4px var(--edge) 4px calc(var(--sign) - 8px);
 	}
-
-	& .more {
-		display: block;
-		inline-size: 100%;
-		min-block-size: 44px;
-		margin: 0;
-		padding-inline: var(--words) var(--edge);
-		font-size: calc(14 * var(--u));
-		text-align: start;
-		text-decoration: none;
-	}
 }
 
-.outlineEnd,
-.outline .shipped > .time {
+.outlineEnd {
 	color: var(--quiet);
 	font-size: calc(13 * var(--u));
 	line-height: calc(22 * var(--u));
@@ -2006,42 +1969,13 @@
 	content: "";
 }
 
-.outlineShelf:focus-visible {
-	outline: 2px solid var(--semantic-color-focus-ring);
-	outline-offset: -2px;
-}
-
-.outlineShelf {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	inline-size: 100%;
-	min-block-size: max(44px, calc(44 * var(--u)));
-	padding-inline: calc(var(--sign) - 2px) var(--edge);
-	border: 0;
-	background: none;
-	color: var(--quiet);
-	font: 400 calc(14 * var(--u)) / calc(20 * var(--u)) var(--ui);
-	text-align: start;
-}
-
-.outlineShelf > svg {
-	inline-size: 18px;
-	block-size: 18px;
-	transition: transform 160ms var(--out);
-}
-
-.outlineShelf[aria-expanded="false"] > svg {
-	transform: rotate(-90deg);
-}
-
 /* Beside the chat each row is a button of its own, and one is the page's. */
 [data-coding-sidebar] .outline {
-	& :is(.ticketMain, .shipped, .outlineShelf, .more) {
+	& .ticketMain {
 		border-radius: 12px;
 	}
 
-	& :is(.ticket, .shipped)::after {
+	& .ticket::after {
 		display: none;
 	}
 
@@ -2052,13 +1986,12 @@
 
 :root[data-gd-ui]:not([data-gd-ui~="motion"])
 	.outline
-	:is(.fold, .undo, .outlineShelf > svg, .spin, .beat circle, .details > summary > svg) {
+	:is(.fold, .undo, .spin, .beat circle, .details > summary > svg) {
 	transition: none;
 	animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.outlineShelf > svg,
 	.fold,
 	.spin,
 	.beat circle,

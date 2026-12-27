@@ -1,31 +1,16 @@
 // The project's running threads and tickets under its heading in the touch list.
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { KeyboardArrowDownIcon, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
+import { useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import type { HTMLAttributes, ReactNode } from "react";
 import type { LeadOutlineProps } from "../gd-ui/contract.web.ts";
 import styles from "./chief.module.css";
 import { ChiefKind, type Ticket } from "./contract.ts";
 import { messages } from "./messages.ts";
-import {
-	type Group,
-	groupsOf,
-	type HeldChief,
-	openThreadOf,
-	READ,
-	standingOf,
-	useOpened,
-	useRules,
-	useThingInEffect,
-	useUnfolded,
-} from "./page-state.ts";
+import { type Group, groupsOf, type HeldChief, openThreadOf, READ, useOpened, useThingInEffect } from "./page-state.ts";
 import { useOpenThread } from "./parts.tsx";
 import { useSetup, useTicketExit } from "./ticket.tsx";
-import { Answer, FEW, isAnswered, MoreButton, Receipt, Row, Todo, UndoBar } from "./tickets.tsx";
-
-/** An element's name in gd-ui's list, which moves it with the rows around it, and whether it waits for the person there. */
-const slides = (name: string, waits = false) =>
-	({ "data-gd-slides": name, "data-gd-waits": waits ? "" : undefined }) as HTMLAttributes<HTMLElement>;
+import { Answer, isAnswered, Row, Todo, UndoBar } from "./tickets.tsx";
 
 const FOLD_MS = 250;
 
@@ -61,9 +46,7 @@ function Tickets({ held, project, Machine, threads }: ListProps) {
 	const [opened, setOpened] = useOpened(project);
 	const [saveRef, leave] = useTicketExit(setOpened);
 	const { project: board, lead } = held.data;
-	const { needs, asks, ready, working, queued, closed } = groupsOf(board, lead);
-	const rules = useRules(board.rules);
-	const [all, setAll] = useUnfolded(`all ${project}`);
+	const { needs, asks, ready, working } = groupsOf(board, lead);
 	const route = useRoute();
 	const shown = route.kind === "target" && route.target.kind === "workspace" ? route.target.workspace : undefined;
 	const rowOf = (group: Group) => (ticket: Ticket) => {
@@ -79,9 +62,12 @@ function Tickets({ held, project, Machine, threads }: ListProps) {
 					{waits ? <b data-warm={failed ? "" : undefined}>{t(word)}</b> : null}
 				</span>
 			),
-			marks: slides(`ticket ${ticket.id}`, waits),
+			marks: {
+				"data-gd-slides": `ticket ${ticket.id}`,
+				"data-gd-waits": waits ? "" : undefined,
+			} as HTMLAttributes<HTMLElement>,
 			sign: waits && !failed ? <span className={styles.outlineDot} /> : undefined,
-			standing: group === "queued" ? standingOf(board, ticket, rules?.start ?? "self") : undefined,
+			standing: undefined,
 			ticket,
 		};
 		if ((group === "asks" || group === "working") && thread !== null) {
@@ -114,7 +100,7 @@ function Tickets({ held, project, Machine, threads }: ListProps) {
 			</Row>
 		);
 	};
-	if (Object.keys(board.tasks).length === 0) return null;
+	if (!needs.length && !asks.length && !ready.length && !working.length) return null;
 	const branched = new Map<string, boolean>();
 	const tickets: ReactNode[] = [];
 	for (const group of ["asks", "working"] as const) {
@@ -138,21 +124,6 @@ function Tickets({ held, project, Machine, threads }: ListProps) {
 			{tickets}
 			{ready.map(rowOf("ready"))}
 			<UndoBar held={held} />
-			{queued.length === 0 ? null : (
-				<Shelf name={`next ${project}`} title={t("nextCount", queued.length)}>
-					{queued.map(rowOf("queued"))}
-				</Shelf>
-			)}
-			{closed.length === 0 ? null : (
-				<Shelf name={`shipped ${project}`} title={t("shippedCount", closed.length)}>
-					{closed.slice(0, all ? undefined : FEW).map((ticket) => (
-						<div key={ticket.id} {...slides(`ticket ${ticket.id}`)}>
-							<Receipt held={held} ticket={ticket} />
-						</div>
-					))}
-					<MoreButton all={all} count={closed.length} setAll={setAll} />
-				</Shelf>
-			)}
 		</div>
 	);
 }
@@ -160,32 +131,4 @@ function Tickets({ held, project, Machine, threads }: ListProps) {
 /** Reads the models and the ways to ship, only while its ticket is open. */
 function Planned({ project, ...props }: Omit<Parameters<typeof Todo>[0], "setup"> & { readonly project: WorkspaceId }) {
 	return <Todo {...props} setup={useSetup(props.held, project)} />;
-}
-
-function Shelf({
-	name,
-	title,
-	children,
-}: {
-	readonly name: string;
-	readonly title: string;
-	readonly children: ReactNode;
-}) {
-	const [open, setOpen] = useUnfolded(name);
-	return (
-		<>
-			<button
-				aria-expanded={open}
-				className={styles.outlineShelf}
-				data-chief-shelf={name.split(" ")[0]}
-				onClick={() => setOpen(!open)}
-				type="button"
-				{...slides(name)}
-			>
-				<KeyboardArrowDownIcon />
-				{title}
-			</button>
-			{open ? children : null}
-		</>
-	);
 }
