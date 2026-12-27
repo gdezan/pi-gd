@@ -32,7 +32,18 @@ import { GdUiKind, LookChange, LookConfig } from "./contract.ts";
 import { favoriteModelsWorker } from "./favorite-models/worker.ts";
 import { foldersWorker } from "./folders/worker.ts";
 import { iconPng } from "./icon-png.ts";
-import { ICONS, Identity, IdentityKind, IMAGE_SIZE, PNG_MAX_BASE64, ProjectIcon } from "./identity.ts";
+import {
+	ICONS,
+	IdentityKind,
+	IMAGE_SIZE,
+	ImageFile,
+	ImageList,
+	ImageQuery,
+	PNG_MAX_BASE64,
+	ProjectIcon,
+	ToolIconChoice,
+	ToolPreview,
+} from "./identity.ts";
 import { PIECES_FOR_AGENTS, SIZES_FOR_AGENTS } from "./piece-words.ts";
 import type { Look } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
@@ -60,6 +71,14 @@ export default defineFacet((host, self) => {
 });
 
 function identityTools(self: FacetSelf, images: ImageProcessor) {
+	const decode = async (bytes: Buffer, mime: string) => {
+		const result = await images.prepare(bytes, mime, {
+			maxWidth: IMAGE_SIZE,
+			maxHeight: IMAGE_SIZE,
+			maxBytes: PNG_MAX_BASE64,
+		});
+		if (!result) throw invalid("args", "Cannot decode this project image.");
+	};
 	thingTools(self, IdentityKind, {
 		description: "The sidebar icon of this session's project. Read, set or reset it for everyone on the project.",
 		tools: ({ here }) => [
@@ -78,20 +97,50 @@ function identityTools(self: FacetSelf, images: ImageProcessor) {
 					),
 			}),
 			defineTool({
+				name: "images",
+				description:
+					"Search this project's own folder for icon images by name or relative path. Up to 200 matches. Omit query to browse.",
+				parameters: ImageQuery,
+				structuredOutputSchema: ImageList,
+				replay: "safe",
+				execute: async (args, _api, context) =>
+					answered(await chord(async (ctx) => (await identity(here, "edit", ctx)).images(args, ctx), context)),
+			}),
+			defineTool({
+				name: "preview",
+				description:
+					"Read an icon candidate from images: its project-relative path, MIME type, base64 image data (up to 256 KiB before encoding) and revision for set.",
+				parameters: ImageFile,
+				structuredOutputSchema: ToolPreview,
+				replay: "safe",
+				execute: async (args, _api, context) =>
+					answered(
+						await chord(async (ctx) => {
+							const edit = await identity(here, "edit", ctx);
+							const { picture, revision } = await edit.preview(args, ctx);
+							return { ...picture, revision };
+						}, context),
+					),
+			}),
+			defineTool({
 				name: "set",
-				description: `Change this project's sidebar icon. Give a built-in name or {png: base64} for a ${IMAGE_SIZE} × ${IMAGE_SIZE} PNG (no URL prefix, up to 24 KiB).`,
-				parameters: obj({ icon: Identity }),
+				description: `Change this project's sidebar icon. Give {path: "assets/logo.png"} from images to share a copy of a project file (include revision from preview alongside path to refuse changes), a built-in name or {png: base64} for a ${IMAGE_SIZE} × ${IMAGE_SIZE} PNG (no URL prefix, up to 24 KiB).`,
+				parameters: obj({ icon: ToolIconChoice }),
 				structuredOutputSchema: obj({}),
 				execute: async (args, _api, context) => {
-					if (typeof args.icon !== "string") {
-						const png = iconPng(args.icon.png);
-						const decoded = await images.prepare(png, "image/png", {
-							maxWidth: IMAGE_SIZE,
-							maxHeight: IMAGE_SIZE,
-							maxBytes: PNG_MAX_BASE64,
-						});
-						if (!decoded) throw invalid("args", "Cannot decode the project icon as a PNG.");
+					const icon = args.icon;
+					if (typeof icon !== "string" && "path" in icon) {
+						await chord(async (ctx) => {
+							const edit = await identity(here, "edit", ctx);
+							const file = { path: icon.path };
+							const { picture, revision } = await edit.preview(file, ctx);
+							if (picture.mime !== "image/svg+xml" && picture.mime !== "image/x-icon")
+								await decode(Buffer.from(picture.data, "base64"), picture.mime);
+							await edit.set({ icon: file, revision: icon.revision ?? revision }, ctx);
+						}, context);
+						return answered({});
 					}
+					if (typeof icon !== "string") await decode(iconPng(icon.png), "image/png");
 					await chord(async (ctx) => (await identity(here, "edit", ctx)).set(args, ctx), context);
 					return answered({});
 				},

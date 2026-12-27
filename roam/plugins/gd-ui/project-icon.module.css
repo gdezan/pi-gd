@@ -16,6 +16,7 @@
 
 .icon img {
 	border-radius: 4px;
+	object-fit: contain;
 }
 
 [data-gd-icon-dialog][role="dialog"] {
@@ -43,7 +44,9 @@
 	block-size: 24px;
 }
 
-.preview span[dir] {
+.label,
+.label > * {
+	display: block;
 	min-inline-size: 0;
 	overflow: hidden;
 	white-space: nowrap;
@@ -83,14 +86,101 @@
 }
 
 .footer {
+	flex-wrap: wrap;
 	justify-content: flex-end;
 	padding: 10px 4px 0;
 	border-block-start: 1px solid var(--line);
+}
+
+.files > button {
+	flex: 1 0 auto;
+	justify-content: center;
+}
+
+.copy {
+	margin: 0 6px 10px;
+	color: var(--quiet);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--ui);
+}
+
+.footer [data-gd-icon-reset] {
+	margin-inline-end: auto;
+}
+
+.browse {
+	margin: 4px;
+}
+
+.results {
+	block-size: min(280px, 42dvh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	padding: 4px 0;
+}
+
+.results > div {
+	padding: 10px 6px;
+}
+
+.result {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	inline-size: 100%;
+	padding: 6px 8px;
+	border: none;
+	border-radius: 8px;
+	cursor: pointer;
+	background: none;
+	color: var(--text);
+	font: inherit;
+	text-align: start;
+}
+
+.result:disabled {
+	color: var(--quiet);
+	cursor: default;
+}
+
+.result[data-active],
+.result:focus-visible {
+	background: var(--active);
+}
+
+.result:focus-visible {
+	outline: 1px solid var(--line-strong);
+	outline-offset: -1px;
+}
+
+.result img,
+.result svg {
+	inline-size: 32px;
+	block-size: 32px;
+	flex: none;
+	object-fit: contain;
+	border-radius: 4px;
+}
+
+.path {
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--mono);
+	color: var(--quiet);
 }
 
 @media (width < 48rem) {
 	[data-gd-icon-dialog][role="dialog"] {
 		max-inline-size: none;
 		padding-block-end: env(safe-area-inset-bottom);
+	}
+	.result {
+		font-size: calc(15 * var(--gd-u));
+		line-height: calc(22 * var(--gd-u));
+	}
+	.path {
+		font-size: calc(13 * var(--gd-u));
+		line-height: calc(20 * var(--gd-u));
+	}
+	.browse input {
+		font-size: max(16px, calc(16 * var(--gd-u)));
 	}
 }

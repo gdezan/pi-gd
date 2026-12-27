@@ -4,6 +4,9 @@
 
 - Choose **Project icon…** in a project's ⋯ menu to put an icon or picture beside its name in the sidebar. The default
   is a folder. The project name still opens Chief.
+- **From project…** searches the project folder for images, including on another machine. The icon stays visible
+  when that machine is offline. Agents can search with `identity.images`, preview with `identity.preview` and save
+  with `identity.set` by relative path.
 
 - Agents choosing a subagent model prefer an available favorite when you leave the choice open or name a model family.
 

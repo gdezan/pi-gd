@@ -1,5 +1,7 @@
 // The agents' tools through a real session worker, as a script calls them, by an agent with a new session's own role.
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import {
@@ -134,7 +136,7 @@ it("snoozes a session, lists it and wakes it", async () => {
 	assert.match(refusal, /future/);
 });
 
-it("reads, changes and resets the current project's sidebar icon through code mode", async () => {
+async function moveIntoProject(folder: string) {
 	const me = await owner(t, context);
 	const project = await t.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
@@ -145,7 +147,7 @@ it("reads, changes and resets the current project's sidebar icon through code mo
 				workspace: await things.pi({}, ctx),
 				name: "store",
 				by: { kind: "person", person: me.person },
-				input: { folder: ids.folder(PLUGIN) },
+				input: { folder: ids.folder(folder) },
 			},
 			ctx,
 		);
@@ -157,9 +159,14 @@ it("reads, changes and resets the current project's sidebar icon through code mo
 		const pi = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
 		await withTicks(pi, "move")!.moveWorkspace({ workspace: h.workspace, to: project }, ctx);
 	}, context);
-	const missingPixels = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAAAAAAAAAAAAAAAAAElFTkSuQmCC";
-	const yellow =
-		"iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAQMAAACQp+OdAAAAA1BMVEX//wCKxvRFAAAAD0lEQVQoz2NgGAWjgHwAAAJAAAGMxat3AAAAAElFTkSuQmCC";
+}
+
+const missingPixels = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAAAAAAAAAAAAAAAAAElFTkSuQmCC";
+const yellow =
+	"iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAQMAAACQp+OdAAAAA1BMVEX//wCKxvRFAAAAD0lEQVQoz2NgGAWjgHwAAAJAAAGMxat3AAAAAElFTkSuQmCC";
+
+it("reads, changes and resets the current project's sidebar icon through code mode", async () => {
+	await moveIntoProject(PLUGIN);
 	const result = await script(`
 		const icons = tools.gdezan.gd_ui.identity;
 		const before = await icons.read({});
@@ -185,4 +192,150 @@ it("reads, changes and resets the current project's sidebar icon through code mo
 		image: { png: yellow },
 		after: null,
 	});
+});
+
+it("searches and previews only project image files and refuses unsafe replacements", async (test) => {
+	const root = await mkdtemp(join(tmpdir(), "project-icons-"));
+	test.after(() => rm(root, { recursive: true, force: true }));
+	const folder = join(root, "project");
+	const png = Buffer.from(yellow, "base64");
+	await mkdir(join(folder, "assets"), { recursive: true });
+	await writeFile(join(folder, "assets/Logo.PNG"), png);
+	await writeFile(join(folder, "notes.txt"), png);
+	await writeFile(join(root, "outside.png"), png);
+	await symlink(root, join(folder, "link"), "junction");
+	if (process.platform !== "win32") await symlink(join(root, "outside.png"), join(folder, "alias.png"));
+	await moveIntoProject(folder);
+	const use = await script(`
+		const icons = tools.gdezan.gd_ui.identity;
+		const list = await icons.images({});
+		const search = await icons.images({ query: "assets/logo" });
+		const icon = { path: "assets/Logo.PNG" };
+		const preview = await icons.preview(icon);
+		await icons.set({ icon });
+		return { list, search, preview: { path: preview.path, mime: preview.mime, data: preview.data },
+			icon: (await icons.read({})).icon };
+	`);
+	const list = { paths: ["assets/Logo.PNG"], truncated: false };
+	const preview = { path: list.paths[0], mime: "image/png", data: yellow };
+	assert.deepEqual(use, { list, search: list, preview, icon: preview });
+	await writeFile(join(folder, "huge.png"), Buffer.concat([png, Buffer.alloc(1024 * 1024)]));
+	await writeFile(join(folder, "fake.png"), "not an image");
+	const large = Buffer.from(png);
+	large.writeUInt32BE(1000000, 16);
+	await writeFile(join(folder, "oversized.png"), large);
+	await writeFile(join(folder, "bad.png"), Buffer.from(missingPixels, "base64"));
+	await writeFile(
+		join(folder, "unsafe.svg"),
+		'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+	);
+	const paths = [
+		"../outside.png",
+		"link/outside.png",
+		"alias.png",
+		"notes.txt",
+		"assets/../assets/Logo.PNG",
+		"/outside.png",
+		"C:/outside.png",
+		"huge.png",
+		"oversized.png",
+		"fake.png",
+		"bad.png",
+		"unsafe.svg",
+	];
+	const result = await script(`
+		const icons = tools.gdezan.gd_ui.identity;
+		const allowed = [];
+		for (const path of ${JSON.stringify(paths)}) {
+			try { await icons.preview({ path }); allowed.push("preview: " + path); } catch {}
+			try { await icons.set({ icon: { path } }); allowed.push("set: " + path); } catch {}
+		}
+		return { allowed, icon: (await icons.read({})).icon };
+	`);
+	assert.deepEqual(result, { allowed: [], icon: preview });
+});
+
+it("protects an agent's project icon preview from changes before save", async (test) => {
+	const folder = await mkdtemp(join(tmpdir(), "icon-revision-"));
+	test.after(() => rm(folder, { recursive: true, force: true }));
+	const source = join(folder, "logo.svg");
+	const logo = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="g"><stop offset="0" stop-color="blue"/></linearGradient></defs><path d="M0 0h32v32H0z" fill="url(#g)" style="stroke:white;stroke-width:2"/></svg>`;
+	await writeFile(source, logo);
+	await moveIntoProject(folder);
+	const { revision } = await script<{ revision: string }>(`
+		const icons = tools.gdezan.gd_ui.identity;
+		await icons.set({ icon: "globe" });
+		return await icons.preview({ path: "logo.svg" });
+	`);
+	assert.ok(revision);
+	await writeFile(source, logo.replace("blue", "red"));
+	const result = await script(`
+		const icons = tools.gdezan.gd_ui.identity;
+		const path = "logo.svg";
+		const error = await icons.set({ icon: { path, revision: ${JSON.stringify(revision)} } }).then(() => "none", String);
+		const saved = (await icons.read({})).icon;
+		const fresh = await icons.preview({ path });
+		await icons.set({ icon: { path, revision: fresh.revision } });
+		return { stale: error.includes("changed"), saved, latest: (await icons.read({})).icon.data === fresh.data };
+	`);
+	assert.deepEqual(result, { stale: true, saved: "globe", latest: true });
+});
+
+it("rejects active SVG and malformed ICO and GIF in both preview and save", async (test) => {
+	const folder = await mkdtemp(join(tmpdir(), "icon-files-"));
+	test.after(() => rm(folder, { recursive: true, force: true }));
+	await moveIntoProject(folder);
+	const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+	const gif = Buffer.from("R0lGODlhAQABAPAAAAAAAAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==", "base64");
+	const dib = Buffer.from(
+		"AAABAAEAAQEAAAEAIAAwAAAAFgAAACgAAAABAAAAAgAAAAEAIAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AAAAAA==",
+		"base64",
+	);
+	const png = Buffer.from(yellow, "base64");
+	const ico = Buffer.concat([Buffer.from("00000100010040400000010020000000000016000000", "hex"), png]);
+	ico.writeUInt32LE(png.length, 14);
+	for (const [name, data] of [
+		["valid.ico", ico],
+		["bitmap.ico", dib],
+		["valid.gif", gif],
+	] as const)
+		await writeFile(join(folder, name), data);
+	const two = Buffer.concat([
+		Buffer.from("000001000200", "hex"),
+		dib.subarray(6, 22),
+		ico.subarray(6, 22),
+		dib.subarray(22),
+	]);
+	two.writeUInt32LE(38, 18);
+	two.writeUInt32LE(10000, 34);
+	const bad: Record<string, string | Buffer> = {
+		"prefixed.svg": svg('<svg.x:script xmlns:svg.x="http://www.w3.org/2000/svg">alert(1)</svg.x:script>'),
+		"escaped.svg": svg(String.raw`<path style="fill:u\72l(https://example.org/logo)"/>`),
+		"css.svg": svg(String.raw`<style>path {fill: u\72l(https://example.org/logo)}</style>`),
+		"animation.svg": svg('<animate attributeName="x"/>'),
+		"handler.svg": svg('<g onclick="run()"/>'),
+		"style.svg": svg('<path style="fill:url(#gradient)"/>'),
+		"xlink.svg": svg('<use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="https://example.org/"/>'),
+		"link.svg": svg('<use href="&#104;ttps://example.org/logo"/>'),
+		"nest.svg": svg("<g><path></g></path>"),
+		"second.ico": two,
+		"junk.ico": Buffer.concat([dib.subarray(0, 22), Buffer.alloc(48)]),
+		"tiny.ico": Buffer.concat([dib.subarray(0, 14), Buffer.from([40, 0, 0, 0]), dib.subarray(18, 62)]),
+		"broken.ico": Buffer.concat([ico.subarray(0, 22), Buffer.alloc(png.length, 255)]),
+		"noframe.gif": Buffer.concat([gif.subarray(0, 19), Buffer.from([0x3b])]),
+		"short.gif": gif.subarray(0, -1),
+		"block.gif": Buffer.concat([gif.subarray(0, -5), Buffer.from([10, 0, 0x3b])]),
+	};
+	for (const [name, data] of Object.entries(bad)) await writeFile(join(folder, name), data);
+	const allowed = await script(`
+		const icons = tools.gdezan.gd_ui.identity;
+		for (const path of ["valid.gif", "valid.ico", "bitmap.ico"]) await icons.set({ icon: { path } });
+		const allowed = [];
+		for (const path of ${JSON.stringify(Object.keys(bad))}) {
+			try { await icons.preview({ path }); allowed.push("preview: " + path); } catch {}
+			try { await icons.set({ icon: { path } }); allowed.push("set: " + path); } catch {}
+		}
+		return allowed;
+	`);
+	assert.deepEqual(allowed, []);
 });

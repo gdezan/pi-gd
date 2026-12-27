@@ -1,9 +1,12 @@
 import {
+	arr,
+	bool,
 	editor,
 	method,
 	nul,
 	obj,
 	oneOf,
+	opt,
 	participant,
 	type Static,
 	str,
@@ -35,18 +38,35 @@ export const ICONS = [
 ] as const;
 export const IMAGE_SIZE = 64;
 export const PNG_MAX_BASE64 = 32768;
-export const Identity = union([
+const DirectIcon = union([
 	oneOf(...ICONS),
 	obj({ png: str({ max: PNG_MAX_BASE64, pattern: "^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$" }) }),
 ]);
-export type Identity = Static<typeof Identity>;
-export const ProjectIcon = union([Identity, nul()]);
+const Path = str({ min: 1, max: 4096 });
+export const ImageFile = obj({ path: Path });
+export const IconChoice = union([DirectIcon, ImageFile]);
+export const IMAGE_MAX = 256 * 1024;
+const pictureFields = {
+	path: Path,
+	mime: oneOf("image/png", "image/jpeg", "image/webp", "image/gif", "image/x-icon", "image/svg+xml"),
+	data: str({ max: 4 * Math.ceil(IMAGE_MAX / 3) }),
+};
+export const Picture = obj(pictureFields);
+export const ToolPreview = obj({ ...pictureFields, revision: str() });
+export const ToolIconChoice = union([DirectIcon, obj({ path: Path, revision: opt(str()) })]);
+export type Picture = Static<typeof Picture>;
+export const ProjectIcon = union([DirectIcon, Picture, nul()]);
+export type Identity = NonNullable<Static<typeof ProjectIcon>>;
+export const ImageQuery = obj({ query: opt(str({ max: 4096 })) });
+export const ImageList = obj({ paths: arr(Path), truncated: bool() });
+export const Preview = obj({ picture: Picture, revision: str() });
 
-export const IdentityKind = gdUiPlugin.thing("identity", {
+export const OldProjectIcon = union([DirectIcon, nul()]);
+export const IdentityV1 = gdUiPlugin.thing("identity", {
 	version: 1,
 	override: true,
-	state: { icon: ProjectIcon },
-	methods: { set: method(obj({ icon: Identity })), reset: method(obj({})) },
+	state: { icon: OldProjectIcon },
+	methods: { set: method(obj({ icon: DirectIcon })), reset: method(obj({})) },
 	ticks: {
 		read: { label: messages.message("tickRead"), gives: ["icon"], atLeast: viewer },
 		edit: {
@@ -56,3 +76,12 @@ export const IdentityKind = gdUiPlugin.thing("identity", {
 		},
 	},
 });
+
+export const IdentityKind = IdentityV1.evolve((e) =>
+	e
+		.state("icon", ProjectIcon)
+		.args("set", obj({ icon: IconChoice, revision: opt(str()) }))
+		.addMethod("images", ImageQuery, ImageList)
+		.addMethod("preview", ImageFile, Preview)
+		.changeTick("edit", { gives: ["read", "set", "reset", "images", "preview"] }),
+);

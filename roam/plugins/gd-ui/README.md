@@ -7,9 +7,18 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
   ground. Drag the gap between two sheets to resize them.
 - **Sidebar as a list**: New session, then projects as labels with their sessions under them, and you, the Inbox and
   Settings at the foot.
-- **Project icons**: open ⋯ beside a project and choose **Project icon…**. Pick an icon or choose a PNG, JPEG or WebP
-  image. Check the preview and press **Save icon**. The project keeps only a square thumbnail from the center of the
-  image. To clear the choice, select **Use folder** and save. Cancel or Close discards the preview.
+- **Project icons**: open ⋯ beside a project and choose **Project icon…**. Pick a built-in icon, **From project…**
+  or **Choose image…**. Check the preview and press **Save icon**. Select **Use folder** and save to clear the choice.
+  Cancel or Close discards the preview.
+  - **From project…** searches the project's own folder on its machine, not the current session's worktree. Search by
+    file name or relative path. Select a row or use the arrow keys and Enter. **Back to icons** keeps the previous
+    choice. If the machine is offline, reconnect it and press **Retry**.
+  - The project keeps a copy of the chosen file, including its relative path and any embedded metadata. Everyone who
+    can see the icon can read that copy, even offline. To refresh it after a file change, choose and save it again.
+    Use a PNG, JPEG, WebP, GIF, ICO or self-contained static SVG up to 256 KiB. PNG, JPEG, WebP and GIF
+    images can have up to 16 million pixels. Symbolic links are not followed.
+  - **Choose image…** uploads from this device instead. The project keeps only a square thumbnail from the center
+    of the PNG, JPEG or WebP image.
 - **Sessions by activity**: in each project, what needs you comes first, then what is working, unread and recent. Sessions
   untouched for a day fold into "2 quiet". A sign and time tell you how a session stands. Its question, failure or number
   of working subagents appears below its name. "2 need you" at the top opens those one after another. A press on a
@@ -232,8 +241,16 @@ A project's icon is shared by its members. Its tools under `gdezan__gd_ui__ident
 | Tool | What a person does instead |
 | --- | --- |
 | `read` | Sees the current icon and the choices in Project icon. No choice (`null`) shows a folder |
-| `set` | Saves a built-in icon by name or a picture (`icon: { png: … }`, a base64-encoded 64 × 64 PNG, at most 24 KiB) |
+| `images` | Opens **From project…**, retries or filters with `query`. Returns up to 200 relative `paths` and `truncated` if the scan or results were cut short |
+| `preview` | Reads a candidate from `images` by `path`. Returns `path`, `mime`, base64 `data` and a `revision` for Save. `read` returns the first three fields for a saved file |
+| `set` | Saves a project file (`icon: { path: "assets/logo.svg" }`), a built-in icon by name or an upload (`icon: { png: … }`, a base64-encoded 64 × 64 PNG, at most 24 KiB) |
 | `reset` | Saves **Use folder** |
+
+Browsing, previewing and saving a project file need permission to edit the icon and use the project's machine
+(Use for a person, Work for an agent). Only a file inside the project can be chosen. Preview does not change the icon.
+Pass the preview's revision to `set({ icon: { path, revision } })` to refuse a file that changed since you saw it.
+Omit `revision` to save the current file. SVG logos must use static shapes and local references, without scripts,
+stylesheets, external resources or animation.
 
 A project's folders and clones have their own, under `gdezan__gd_ui__folders__`:
 

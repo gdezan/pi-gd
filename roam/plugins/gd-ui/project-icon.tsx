@@ -39,6 +39,7 @@ import { ICONS, type Identity, IdentityKind, IMAGE_SIZE } from "./identity.ts";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import styles from "./project-icon.module.css";
+import { ProjectImages, pictureURL } from "./project-images.tsx";
 
 const glyphs = {
 	globe: PublicIcon,
@@ -96,20 +97,21 @@ export const projectRow: CodingRailRow = {
 
 function Icon({ value }: { readonly value: Identity | null }) {
 	const [broken, setBroken] = useState<string>();
-	const png = typeof value === "object" ? value?.png : undefined;
+	const src =
+		value && typeof value === "object"
+			? "png" in value
+				? `data:image/png;base64,${value.png}`
+				: pictureURL(value)
+			: undefined;
 	const Glyph = typeof value === "string" ? glyphs[value] : FolderIcon;
-	const image = png !== undefined && png !== broken;
+	const image = src !== undefined && src !== broken;
 	return (
 		<span
 			aria-hidden="true"
 			className={styles.icon}
 			data-gd-project-icon={image ? "image" : typeof value === "string" ? value : "folder"}
 		>
-			{image ? (
-				<img alt="" draggable={false} onError={() => setBroken(png)} src={`data:image/png;base64,${png}`} />
-			) : (
-				<Glyph />
-			)}
+			{image ? <img alt="" draggable={false} onError={() => setBroken(src)} src={src} /> : <Glyph />}
 		</span>
 	);
 }
@@ -145,7 +147,11 @@ function Picker({
 	const edit = hold.kind === "ready" ? hold.held.can.edit : undefined;
 	const action = useAction(edit);
 	const [draft, choose] = useState<Identity | null>();
+	const [browsing, browse] = useState(false);
+	const [revision, setRevision] = useState<string>();
+	const project = useRef<HTMLButtonElement>(null);
 	const [reading, setReading] = useState(false);
+	const [error, setError] = useState<string>();
 	const [invalid, setInvalid] = useState(false);
 	const input = useRef<HTMLInputElement>(null);
 	if (hold.kind === "loading")
@@ -158,14 +164,23 @@ function Picker({
 	if (hold.kind === "unavailable") return <NotAvailable />;
 	const saved = hold.held.data.icon;
 	const value = draft === undefined ? saved : draft;
+	const file = value && typeof value === "object" && "path" in value ? value : undefined;
 	const busy = reading || action.pending;
 	const save = async () => {
 		if (!edit) return;
-		const result = await action.run((ctx) => (value === null ? edit.reset({}, ctx) : edit.set({ icon: value }, ctx)));
+		const result = await action.run((ctx) =>
+			value === null
+				? edit.reset({}, ctx)
+				: file
+					? edit.set({ icon: { path: file.path }, revision }, ctx)
+					: edit.set({ icon: value }, ctx),
+		);
 		if (result.kind === "done") close();
+		if (result.kind === "failed") setError(result.error);
 	};
 	const select = (next: Identity | null) => {
 		choose(next);
+		setError(undefined);
 		setInvalid(false);
 	};
 	const upload = async (file: File) => {
@@ -178,11 +193,32 @@ function Picker({
 			setReading(false);
 		}
 	};
+	if (browsing && edit)
+		return (
+			<ProjectImages
+				edit={edit}
+				back={(picked) => {
+					if (picked) {
+						select(picked.picture);
+						setRevision(picked.revision);
+					}
+					browse(false);
+					requestAnimationFrame(() => project.current?.focus());
+				}}
+			/>
+		);
 	return (
 		<div className={panel.body}>
 			<div className={styles.preview} data-selectable="">
 				<Icon value={value} />
-				<span dir="auto">{name}</span>
+				<div className={styles.label}>
+					<div dir="auto">{name}</div>
+					{file && (
+						<div className={styles.path} title={file.path}>
+							{file.path}
+						</div>
+					)}
+				</div>
 			</div>
 			{!edit ? (
 				<ErrorLine text={t("iconReadOnly")} />
@@ -221,17 +257,28 @@ function Picker({
 								if (file) void upload(file);
 							}}
 						/>
-						<Act outlined disabled={busy} onClick={() => input.current?.click()}>
+						<Act ref={project} outlined disabled={busy} onClick={() => browse(true)} data-gd-icon-project="">
+							<FolderIcon />
+							{t("iconProject")}
+						</Act>
+						<Act outlined disabled={busy} data-gd-icon-upload="" onClick={() => input.current?.click()}>
 							{reading ? <Spinner /> : <ImageIcon />}
 							{t("iconUpload")}
 						</Act>
+					</div>
+					{file && value !== saved && (
+						<div className={styles.copy} data-selectable="">
+							{t("iconCopy")}
+						</div>
+					)}
+					<ErrorLine text={invalid ? t("iconBadImage") : error} />
+					<footer className={styles.footer}>
 						<Act disabled={busy || value === null} onClick={() => select(null)} data-gd-icon-reset="">
 							{t("iconReset")}
 						</Act>
-					</div>
-					<ErrorLine text={invalid ? t("iconBadImage") : action.error} />
-					<footer className={styles.footer}>
-						<Act onClick={close}>{t("cancel")}</Act>
+						<Act data-gd-icon-cancel="" onClick={close}>
+							{t("cancel")}
+						</Act>
 						<Solid
 							busy={action.pending}
 							disabled={busy || invalid || value === saved}
