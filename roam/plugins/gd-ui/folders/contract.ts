@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { IdentityKind } from "../identity.ts";
 import { messages } from "../messages.ts";
 import { gdUiPlugin } from "../plugin.ts";
 
@@ -215,11 +216,11 @@ export const FoldersKind = gdUiPlugin.thing("folders", {
 });
 
 /**
- * Every project and every folders thing a caller sees, from Pi: a FoldersKind row's `row` is the thing, its `parent`
+ * Every project and its folders and identity things a caller sees, from Pi: a FoldersKind row's `row` is the thing, its `parent`
  * the project.
  */
 export const ProjectFolderThings = gdUiPlugin.selection("project-folders", {
-	kinds: [Project, FoldersKind],
+	kinds: [Project, FoldersKind, IdentityKind],
 	depth: "below",
 	sort: [{ by: "touchedAt", dir: "desc" }],
 });

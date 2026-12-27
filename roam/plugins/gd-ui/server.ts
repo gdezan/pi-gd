@@ -4,6 +4,8 @@ import { serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server"
 import { GdUiKind, PinnedSessions, RecentSessions, Snooze } from "./contract.ts";
 import { favoriteModelsServer } from "./favorite-models/server.ts";
 import { foldersServer } from "./folders/server.ts";
+import { iconPng } from "./icon-png.ts";
+import { IdentityKind, ProjectIcon } from "./identity.ts";
 import { lookOf } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { resized, sizesOf } from "./sizes.ts";
@@ -24,9 +26,25 @@ const Snoozes = gdUiPlugin.thingValue(GdUiKind, "snoozes", { version: 1, schema:
 /** How long an ended snooze nobody looked at is kept: its session may be gone. */
 const KEPT_MS = 30 * 86_400_000;
 
+const Icon = gdUiPlugin.thingValue(IdentityKind, "icon", { version: 1, schema: ProjectIcon, empty: null });
+
 export default defineFacet((host) => {
 	serveSelections(host, [RecentSessions, PinnedSessions]);
 	favoriteModelsServer(host);
+	thingServer(host, IdentityKind, {
+		values: [Icon],
+		implement: ({ thing, self }) => {
+			const stored = Icon.at(self, thing);
+			return {
+				icon: () => stored.value,
+				set: ({ icon }, ctx) => {
+					if (typeof icon !== "string") iconPng(icon.png);
+					return stored.update(() => icon, ctx);
+				},
+				reset: (_, ctx) => stored.update(() => null, ctx),
+			};
+		},
+	});
 	foldersServer(host);
 	thingServer(host, GdUiKind, {
 		values: [Stored, Sizes, Snoozes],

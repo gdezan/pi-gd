@@ -1,0 +1,96 @@
+.icon {
+	display: inline-flex;
+	flex: none;
+	inline-size: 18px;
+	block-size: 18px;
+	align-items: center;
+	justify-content: center;
+	pointer-events: none;
+}
+
+.icon img,
+.icon svg {
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+.icon img {
+	border-radius: 4px;
+}
+
+[data-gd-icon-dialog][role="dialog"] {
+	max-inline-size: 380px;
+}
+
+.preview,
+.files,
+.footer {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.preview {
+	margin: 8px 6px;
+	padding: 10px;
+	border-radius: 9px;
+	background: var(--active);
+	font-weight: 500;
+}
+
+.preview .icon {
+	inline-size: 24px;
+	block-size: 24px;
+}
+
+.preview span[dir] {
+	min-inline-size: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.grid {
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: 4px;
+	justify-items: center;
+	margin: 12px 2px;
+}
+
+.pick.pick {
+	inline-size: min(42px, 100%);
+	block-size: 40px;
+	border-radius: 8px;
+	color: var(--quiet);
+}
+
+.pick.pick[aria-pressed="true"] {
+	background: var(--active);
+	box-shadow: inset 0 0 0 1px var(--line-strong);
+	color: var(--text);
+}
+
+.files {
+	flex-wrap: wrap;
+	justify-content: space-between;
+	margin: 8px 6px 14px;
+}
+
+.files svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.footer {
+	justify-content: flex-end;
+	padding: 10px 4px 0;
+	border-block-start: 1px solid var(--line);
+}
+
+@media (width < 48rem) {
+	[data-gd-icon-dialog][role="dialog"] {
+		max-inline-size: none;
+		padding-block-end: env(safe-area-inset-bottom);
+	}
+}

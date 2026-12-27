@@ -3,6 +3,7 @@ import { Components, componentOf, LayersIcon, pageHold, Settings, thingPage } fr
 import { TitleBarView } from "@earendil-works/pi-roam/v1/web/chrome";
 import {
 	CodingRailActions,
+	CodingRailRows,
 	type CodingRailSection,
 	CodingRailSections,
 	CodingScreenTitle,
@@ -40,6 +41,7 @@ import { messages } from "./messages.ts";
 import { PhoneHead } from "./phone-head.tsx";
 import { type Look, shows } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
+import { ProjectIconDialog, projectRow } from "./project-icon.tsx";
 import { ProjectLeadsHold } from "./project-lead.tsx";
 import "./rail.module.css";
 import { CloneCards } from "./folders/clone-card.tsx";
@@ -70,6 +72,7 @@ export default defineFacet((host, self) => {
 	pageHold(self, OpenSessionHold);
 	pageHold(self, CloneCards);
 	pageHold(self, FolderDialogs);
+	pageHold(self, ProjectIconDialog);
 	pageHold(self, FoldersCommandHold);
 	pageHold(self, ProjectLeadsHold);
 	self.contribute(Translations, messages.translations);
@@ -85,6 +88,7 @@ export default defineFacet((host, self) => {
 	contribute(host, gdUiPlugin.id("parts"), (parts) => {
 		const replaced = parts.writable(replacements(lookNow()));
 		const sections = parts.writable(railSections(lookNow()));
+		const rows = parts.writable(lookNow().sidebar ? [projectRow] : []);
 		const tray = parts.writable(trayParts(lookNow()));
 		const commands = parts.writable(projectCommands());
 		parts.open(
@@ -92,6 +96,7 @@ export default defineFacet((host, self) => {
 				const follow = () => {
 					replaced.set(replacements(lookNow()));
 					sections.set(railSections(lookNow()));
+					rows.set(lookNow().sidebar ? [projectRow] : []);
 					tray.set(trayParts(lookNow()));
 					commands.set(projectCommands());
 				};
@@ -110,6 +115,7 @@ export default defineFacet((host, self) => {
 		);
 		parts.contribute(Components, replaced);
 		parts.contribute(CodingRailSections, sections);
+		parts.contribute(CodingRailRows, rows);
 		parts.contribute(ComposerParts, tray);
 		parts.contribute(CodingRailActions, [foldersAction]);
 		parts.contribute(Commands, commands);

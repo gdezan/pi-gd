@@ -19,6 +19,7 @@ import { cx, Tool } from "./parts.tsx";
 
 type FrameProps = {
 	readonly title: string;
+	readonly data?: Readonly<Record<`data-${string}`, string>>;
 	/** Out of sight, with what it holds kept: the folder page is over it. */
 	readonly hidden: boolean;
 	/** The focus goes back to it. */
@@ -27,7 +28,7 @@ type FrameProps = {
 	readonly children: (close: () => void) => ReactNode;
 };
 
-export function Frame({ title, hidden, opener, onClose, children }: FrameProps) {
+export function Frame({ title, data, hidden, opener, onClose, children }: FrameProps) {
 	const [open, setOpen] = useState(true);
 	const close = () => setOpen(false);
 	const { t } = useMessages(messages);
@@ -52,7 +53,7 @@ export function Frame({ title, hidden, opener, onClose, children }: FrameProps) 
 				<Modal.Viewport className={cx(panel.viewport, styles.sheet)}>
 					<Modal.Popup
 						className={cx(panel.dialog, styles.dialog)}
-						data-gd-folders-dialog=""
+						{...(data ?? { "data-gd-folders-dialog": "" })}
 						finalFocus={() => (hidden ? false : opener?.isConnected ? opener : true)}
 						// The first field, else the dialog itself: Close would open its tooltip.
 						initialFocus={() => start.current?.querySelector<HTMLElement>("[data-first]") ?? start.current}

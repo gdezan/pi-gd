@@ -3,9 +3,11 @@ import {
 	arr,
 	bool,
 	type Ctx,
+	contribute,
 	defineFacet,
 	described,
 	type EpochMs,
+	type FacetSelf,
 	forbidden,
 	int,
 	invalid,
@@ -16,7 +18,7 @@ import {
 	str,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { chord } from "@earendil-works/pi-roam/v1/worker";
+import { chord, type ImageProcessor, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	defineTool,
@@ -29,8 +31,11 @@ import { citationsWorker } from "./citations/worker.ts";
 import { GdUiKind, LookChange, LookConfig } from "./contract.ts";
 import { favoriteModelsWorker } from "./favorite-models/worker.ts";
 import { foldersWorker } from "./folders/worker.ts";
+import { iconPng } from "./icon-png.ts";
+import { ICONS, Identity, IdentityKind, IMAGE_SIZE, PNG_MAX_BASE64, ProjectIcon } from "./identity.ts";
 import { PIECES_FOR_AGENTS, SIZES_FOR_AGENTS } from "./piece-words.ts";
 import type { Look } from "./pieces.ts";
+import { gdUiPlugin } from "./plugin.ts";
 import type { Sizes } from "./sizes.ts";
 
 type Here = SessionObjects["here"];
@@ -40,16 +45,70 @@ const configOf = (thing: { readonly look: { readonly value: Look }; readonly siz
 	sizes: thing.sizes.value,
 });
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
 	thingTools(self, GdUiKind, {
 		description:
 			"gd-ui, the look of Pi Roam's Coding app: read and turn on or off each of its pieces, set its text sizes, and snooze sessions in its sidebar.",
 		tools: ({ here }) => [config(here), configure(here), snoozed(here), snooze(here), wake(here)],
 	});
+	contribute(host, gdUiPlugin.id("identity-tools"), (part) =>
+		identityTools(part, part.registry(WorkerRuntime).value.images),
+	);
 	favoriteModelsWorker(self);
 	foldersWorker(self);
 	citationsWorker(self);
 });
+
+function identityTools(self: FacetSelf, images: ImageProcessor) {
+	thingTools(self, IdentityKind, {
+		description: "The sidebar icon of this session's project. Read, set or reset it for everyone on the project.",
+		tools: ({ here }) => [
+			defineTool({
+				name: "read",
+				description: "Read the project icon (null for the default folder) and the built-in icon names.",
+				parameters: obj({}),
+				structuredOutputSchema: obj({ icon: ProjectIcon, choices: arr(str()) }),
+				replay: "safe",
+				execute: async (_, _api, context) =>
+					answered(
+						await chord(
+							async (ctx) => ({ icon: (await identity(here, "read", ctx)).icon.value, choices: [...ICONS] }),
+							context,
+						),
+					),
+			}),
+			defineTool({
+				name: "set",
+				description: `Change this project's sidebar icon. Give a built-in name or {png: base64} for a ${IMAGE_SIZE} × ${IMAGE_SIZE} PNG (no URL prefix, up to 24 KiB).`,
+				parameters: obj({ icon: Identity }),
+				structuredOutputSchema: obj({}),
+				execute: async (args, _api, context) => {
+					if (typeof args.icon !== "string") {
+						const png = iconPng(args.icon.png);
+						const decoded = await images.prepare(png, "image/png", {
+							maxWidth: IMAGE_SIZE,
+							maxHeight: IMAGE_SIZE,
+							maxBytes: PNG_MAX_BASE64,
+						});
+						if (!decoded) throw invalid("args", "Cannot decode the project icon as a PNG.");
+					}
+					await chord(async (ctx) => (await identity(here, "edit", ctx)).set(args, ctx), context);
+					return answered({});
+				},
+			}),
+			defineTool({
+				name: "reset",
+				description: "Restore this project's default folder icon.",
+				parameters: obj({}),
+				structuredOutputSchema: obj({}),
+				execute: async (_, _api, context) => {
+					await chord(async (ctx) => (await identity(here, "edit", ctx)).reset({}, ctx), context);
+					return answered({});
+				},
+			}),
+		],
+	});
+}
 
 function config(here: Here) {
 	return defineTool({
@@ -169,5 +228,13 @@ async function look<T extends "read" | "edit">(here: Here, tick: T, ctx: Ctx<PiR
 	const thing = await inEffectAt(here, undefined, GdUiKind, ctx);
 	const given = thing === undefined ? undefined : withTicks(thing, tick);
 	if (given === undefined) throw forbidden(`gd-ui: you may not ${tick} its look (${ROLE_FIX})`);
+	return given;
+}
+
+async function identity<T extends "read" | "edit">(here: Here, tick: T, ctx: Ctx<PiRoamPrincipal>) {
+	const thing = await inEffectAt(here, undefined, IdentityKind, ctx);
+	if (thing === undefined) throw invalid("args", "No project icon is available in this session.");
+	const given = withTicks(thing, tick);
+	if (given === undefined) throw forbidden(`gd-ui: you may not ${tick} this project's icon (${ROLE_FIX})`);
 	return given;
 }

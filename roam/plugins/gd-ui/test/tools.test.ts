@@ -2,15 +2,28 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import {
+	BACKGROUND_CONTEXT as context,
+	PI_WORKSPACE,
+	ThingsList,
+	until,
+	Workspace,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import {
+	ids,
+	owner,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
 	testHarness,
 	testServer,
+	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { IdentityKind } from "../identity.ts";
 import { type Look, lookOf } from "../pieces.ts";
 import { type Sizes, sizesOf } from "../sizes.ts";
 
@@ -119,4 +132,57 @@ it("snoozes a session, lists it and wakes it", async () => {
 	]);
 	assert.deepEqual(woken.sessions, []);
 	assert.match(refusal, /future/);
+});
+
+it("reads, changes and resets the current project's sidebar icon through code mode", async () => {
+	const me = await owner(t, context);
+	const project = await t.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const { workspace } = await makeWorkspace(
+			things,
+			Project,
+			{
+				workspace: await things.pi({}, ctx),
+				name: "store",
+				by: { kind: "person", person: me.person },
+				input: { folder: ids.folder(PLUGIN) },
+			},
+			ctx,
+		);
+		const icons = await ctx.get(ThingsList, { workspace, kind: IdentityKind.name, from: "here" });
+		await until(icons.list, ({ rows }) => rows.length === 1, within("the project icon", ctx));
+		return workspace;
+	}, context);
+	await (await t.client(me, context)).root(async (ctx) => {
+		const pi = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
+		await withTicks(pi, "move")!.moveWorkspace({ workspace: h.workspace, to: project }, ctx);
+	}, context);
+	const missingPixels = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAAAAAAAAAAAAAAAAAElFTkSuQmCC";
+	const yellow =
+		"iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAQMAAACQp+OdAAAAA1BMVEX//wCKxvRFAAAAD0lEQVQoz2NgGAWjgHwAAAJAAAGMxat3AAAAAElFTkSuQmCC";
+	const result = await script(`
+		const icons = tools.gdezan.gd_ui.identity;
+		const before = await icons.read({});
+		await icons.set({ icon: "globe" });
+		const rejects = png => icons.set({ icon: { png } }).then(() => false, () => true);
+		const truncated = await rejects("iVBORw0KGgoAAA==");
+		const rejected = await rejects("${missingPixels}");
+		const saved = await icons.read({});
+		await icons.set({ icon: { png: "${yellow}" } });
+		const image = await icons.read({});
+		await icons.reset({});
+		return {
+			before: before.icon, offered: before.choices.includes("globe"), truncated, rejected,
+			saved: saved.icon, image: image.icon, after: (await icons.read({})).icon,
+		};
+	`);
+	assert.deepEqual(result, {
+		before: null,
+		offered: true,
+		truncated: true,
+		rejected: true,
+		saved: "globe",
+		image: { png: yellow },
+		after: null,
+	});
 });

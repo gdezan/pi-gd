@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Choose **Project icon…** in a project's ⋯ menu to put an icon or picture beside its name in the sidebar. The default
+  is a folder. The project name still opens Chief.
+
 - Agents choosing a subagent model prefer an available favorite when you leave the choice open or name a model family.
 
 - Only the message box's own model picker offers **Persistent**. A role's picker in the Orchestrate or Chief menu showed

@@ -313,8 +313,6 @@ function SharedIn({ place }: { readonly place: WorkspaceId }) {
 	return <SharedFiles copies={checkoutsAt.use().get(place) ?? []} />;
 }
 
-const LeadIcon = ({ row }: { readonly row: RailRow }) => useLead(row.workspace)?.icon;
-
 /** The name of a project that has a lead, as the way to the lead's page: Pi Roam's own row, for its link and its menu. */
 function LeadHead({
 	row,
@@ -339,7 +337,7 @@ function LeadHead({
 			linkOf: (at) => (target === undefined ? model.linkOf(at) : href(target)),
 			opensIn: () => undefined,
 			press: () => {},
-			look: () => ({ lead: "icon", icon: { kind: "row", component: LeadIcon }, line: undefined, mark: undefined }),
+			look: (row) => ({ ...model.look(row), lead: "icon" }),
 		}),
 		[model, href, target, selected],
 	);

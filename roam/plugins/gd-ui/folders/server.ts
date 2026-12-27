@@ -45,6 +45,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { MachineConnections, type MachineHost } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
+import { IdentityKind } from "../identity.ts";
 import { gdUiPlugin } from "../plugin.ts";
 import { CloneArgs, CloneJob, type CloneResult, type Progress, removeFolder, runClone, temporary } from "./clone.ts";
 import { At, Clone, Folder, FoldersKind, ProjectFolderThings } from "./contract.ts";
@@ -152,7 +153,7 @@ const same = (a: At) => (b: At) => a.machine === b.machine && a.folder === b.fol
 export function foldersServer(host: FacetHost<PiRoamPrincipal>) {
 	serveStore(host);
 	serveKind(host);
-	keepFolders(host);
+	keepProjectThings(host);
 }
 
 function serveStore(host: FacetHost<PiRoamPrincipal>) {
@@ -776,8 +777,8 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 	});
 }
 
-/** One folders thing in every project: made as the project appears, and again if someone removes it. */
-function keepFolders(host: FacetHost<PiRoamPrincipal>) {
+/** One folders thing and one identity per project: made as the project appears, and again if someone removes it. */
+function keepProjectThings(host: FacetHost<PiRoamPrincipal>) {
 	serveSelections(host, [ProjectFolderThings]);
 	contribute(host, gdUiPlugin.id("folders-keeper"), (self) => {
 		const runtime = self.registry(ServerRuntime);
@@ -794,18 +795,25 @@ function keepFolders(host: FacetHost<PiRoamPrincipal>) {
 					});
 					const watched = await list.list.watch(ctx);
 					const keep = async ({ rows, moreAfter }: typeof watched.value) => {
-						const have = new Set(rows.filter((row) => row.kind === FoldersKind.name).map((row) => row.parent));
 						const projects = rows.filter((row) => row.kind === Project.name).map((row) => row.row as WorkspaceId);
 						await store.projects({ workspaces: projects }, ctx);
 						// With rows still to come, a project's thing may be among them.
 						if (moreAfter) return void (await list.more(ctx));
+						const folders = new Set(rows.filter((row) => row.kind === FoldersKind.name).map((row) => row.parent));
+						const identities = new Set(
+							rows.filter((row) => row.kind === IdentityKind.name).map((row) => row.parent),
+						);
 						for (const workspace of projects) {
-							if (have.has(workspace)) continue;
 							const by = { kind: "plugin", plugin: gdUiPlugin.name } as const;
-							const args = { workspace, name: "Folders", input: {}, by, key: workspace };
-							await makeThing(things, FoldersKind, args, ctx).catch((error: unknown) =>
-								reportError("gd-ui: a project's folders", error, ctx),
-							);
+							const args = { workspace, input: {}, by, key: workspace };
+							if (!folders.has(workspace))
+								await makeThing(things, FoldersKind, { ...args, name: "Folders" }, ctx).catch(
+									(error: unknown) => reportError("gd-ui: a project's folders", error, ctx),
+								);
+							if (!identities.has(workspace))
+								await makeThing(things, IdentityKind, { ...args, name: "Project icon" }, ctx).catch(
+									(error: unknown) => reportError("gd-ui: a project's icon", error, ctx),
+								);
 						}
 					};
 					await keep(watched.value);

@@ -7,6 +7,9 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
   ground. Drag the gap between two sheets to resize them.
 - **Sidebar as a list**: New session, then projects as labels with their sessions under them, and you, the Inbox and
   Settings at the foot.
+- **Project icons**: open ⋯ beside a project and choose **Project icon…**. Pick an icon or choose a PNG, JPEG or WebP
+  image. Check the preview and press **Save icon**. The project keeps only a square thumbnail from the center of the
+  image. To clear the choice, select **Use folder** and save. Cancel or Close discards the preview.
 - **Sessions by activity**: in each project, what needs you comes first, then what is working, unread and recent. Sessions
   untouched for a day fold into "2 quiet". A sign says how a session stands; below its name are its machine, how many
   subagents work, its question or failure, and when it last did something. "2 need you" at the top opens those one after another. A press on a project's
@@ -70,8 +73,8 @@ component stays mounted while the card is closed, so that its `attention` reache
 page that leads the project (`ProjectLead`), or answers `undefined` where there is none. The first plugin's entry wins.
 gd-ui asks it once for each project and for the page's life. Return the same object until something in it changes.
 
-- **Heading**: the project's name opens the page, also in a new tab. The lead's icon stands before it and its `note`
-  after it. A new session, the fold and ⋯ take the note's place under the pointer or the keyboard's focus, and stand
+- **Heading**: the project's name opens the page, also in a new tab. The project icon stands before it and the lead's
+  `note` after it. A new session, the fold and ⋯ take the note's place under the pointer or the keyboard's focus, and stand
   beside it on a touch screen.
 - **Header**: over a session of the project, the project's name opens the page and `waiting` is counted beside it. Where
   the session works stays in the session's card.
@@ -217,6 +220,14 @@ The Settings screen draws Pi Roam's own controls in another shape. Agents reach 
 | `pi__things__workspace__set_role`, `unset_role`, `set_private`, `invite`, `invites`, `invite_link`, `revoke_invite`, `groups` | Share, people, groups and invite links |
 | Each kind's own tools, and its `make` | An entry's settings, New here and Override here |
 | `pi__control__plugins__list` and the rest | What the Plugins link opens |
+
+A project's icon is shared by its members. Its tools under `gdezan__gd_ui__identity__` act on the session's project:
+
+| Tool | What a person does instead |
+| --- | --- |
+| `read` | Sees the current icon and the choices in Project icon. No choice (`null`) shows a folder |
+| `set` | Saves a built-in icon by name or a picture (`icon: { png: … }`, a base64-encoded 64 × 64 PNG, at most 24 KiB) |
+| `reset` | Saves **Use folder** |
 
 A project's folders and clones have their own, under `gdezan__gd_ui__folders__`:
 
