@@ -269,7 +269,7 @@ The Settings screen draws Pi Roam's own controls in another shape. Agents reach 
 | Each kind's own tools, and its `make` | An entry's settings, New here and Override here |
 | `pi__control__plugins__list` and the rest | What the Plugins link opens |
 
-A project's icon is shared by its members. Its tools under `gdezan__gd_ui__identity__` act on the session's project:
+A project's icon is shared by its members. Its tools under `gdezan__gd_ui__identity__` act on the session's project by default. Pass `workspace` from `pi__things__workspace__workspaces` to use another project. The agent needs the required role in that project:
 
 | Tool | What a person does instead |
 | --- | --- |

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Project icon tools accept a workspace to act on another project the agent can access.
+
 - On phones, the sessions list is a page that fills the screen, and the chat moves beside it, also under your finger.
   Its head is one line: "Sessions", how many need you, Search and a gear. The gear holds New session, Inbox, Usage,
   Settings, your account and Home, each with its name. The list has no foot.

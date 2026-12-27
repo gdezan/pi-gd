@@ -16,6 +16,7 @@ import {
 	type PiRoamPrincipal,
 	SessionId,
 	str,
+	WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { chord, type ImageProcessor, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
@@ -36,9 +37,7 @@ import {
 	ICONS,
 	IdentityKind,
 	IMAGE_SIZE,
-	ImageFile,
 	ImageList,
-	ImageQuery,
 	PNG_MAX_BASE64,
 	ProjectIcon,
 	ToolIconChoice,
@@ -82,18 +81,22 @@ function identityTools(self: FacetSelf, images: ImageProcessor) {
 		if (!result) throw invalid("args", "Cannot decode this project image.");
 	};
 	thingTools(self, IdentityKind, {
-		description: "The sidebar icon of this session's project. Read, set or reset it for everyone on the project.",
+		description:
+			"Project sidebar icons. Omit workspace for this session’s project, or give a project workspace from pi__things__workspace__workspaces. Access is checked at that project.",
 		tools: ({ here }) => [
 			defineTool({
 				name: "read",
 				description: "Read the project icon (null for the default folder) and the built-in icon names.",
-				parameters: obj({}),
+				parameters: obj({ workspace: opt(WorkspaceId) }),
 				structuredOutputSchema: obj({ icon: ProjectIcon, choices: arr(str()) }),
 				replay: "safe",
-				execute: async (_, _api, context) =>
+				execute: async ({ workspace }, _api, context) =>
 					answered(
 						await chord(
-							async (ctx) => ({ icon: (await identity(here, "read", ctx)).icon.value, choices: [...ICONS] }),
+							async (ctx) => ({
+								icon: (await identity(here, workspace, "read", ctx)).icon.value,
+								choices: [...ICONS],
+							}),
 							context,
 						),
 					),
@@ -101,24 +104,26 @@ function identityTools(self: FacetSelf, images: ImageProcessor) {
 			defineTool({
 				name: "images",
 				description:
-					"Search this project's own folder for icon images by name or relative path. Up to 200 matches. Omit query to browse.",
-				parameters: ImageQuery,
+					"Search the selected project's folder for icon images by name or relative path. Up to 200 matches. Omit query to browse.",
+				parameters: obj({ query: opt(str({ max: 4096 })), workspace: opt(WorkspaceId) }),
 				structuredOutputSchema: ImageList,
 				replay: "safe",
-				execute: async (args, _api, context) =>
-					answered(await chord(async (ctx) => (await identity(here, "edit", ctx)).images(args, ctx), context)),
+				execute: async ({ workspace, ...args }, _api, context) =>
+					answered(
+						await chord(async (ctx) => (await identity(here, workspace, "edit", ctx)).images(args, ctx), context),
+					),
 			}),
 			defineTool({
 				name: "preview",
 				description:
 					"Read an icon candidate from images: its project-relative path, MIME type, base64 image data (up to 256 KiB before encoding) and revision for set.",
-				parameters: ImageFile,
+				parameters: obj({ path: str({ min: 1, max: 4096 }), workspace: opt(WorkspaceId) }),
 				structuredOutputSchema: ToolPreview,
 				replay: "safe",
-				execute: async (args, _api, context) =>
+				execute: async ({ workspace, ...args }, _api, context) =>
 					answered(
 						await chord(async (ctx) => {
-							const edit = await identity(here, "edit", ctx);
+							const edit = await identity(here, workspace, "edit", ctx);
 							const { picture, revision } = await edit.preview(args, ctx);
 							return { ...picture, revision };
 						}, context),
@@ -126,14 +131,14 @@ function identityTools(self: FacetSelf, images: ImageProcessor) {
 			}),
 			defineTool({
 				name: "set",
-				description: `Change this project's sidebar icon. Give {path: "assets/logo.png"} from images to share a copy of a project file (include revision from preview alongside path to refuse changes), a built-in name or {png: base64} for a ${IMAGE_SIZE} × ${IMAGE_SIZE} PNG (no URL prefix, up to 24 KiB).`,
-				parameters: obj({ icon: ToolIconChoice }),
+				description: `Change the selected project's sidebar icon. Give {path: "assets/logo.png"} from images to share a copy of a project file (include revision from preview alongside path to refuse changes), a built-in name or {png: base64} for a ${IMAGE_SIZE} × ${IMAGE_SIZE} PNG (no URL prefix, up to 24 KiB).`,
+				parameters: obj({ icon: ToolIconChoice, workspace: opt(WorkspaceId) }),
 				structuredOutputSchema: obj({}),
 				execute: async (args, _api, context) => {
-					const icon = args.icon;
+					const { workspace, icon } = args;
 					if (typeof icon !== "string" && "path" in icon) {
 						await chord(async (ctx) => {
-							const edit = await identity(here, "edit", ctx);
+							const edit = await identity(here, workspace, "edit", ctx);
 							const file = { path: icon.path };
 							const { picture, revision } = await edit.preview(file, ctx);
 							if (picture.mime !== "image/svg+xml" && picture.mime !== "image/x-icon")
@@ -143,17 +148,17 @@ function identityTools(self: FacetSelf, images: ImageProcessor) {
 						return answered({});
 					}
 					if (typeof icon !== "string") await decode(iconPng(icon.png), "image/png");
-					await chord(async (ctx) => (await identity(here, "edit", ctx)).set(args, ctx), context);
+					await chord(async (ctx) => (await identity(here, workspace, "edit", ctx)).set({ icon }, ctx), context);
 					return answered({});
 				},
 			}),
 			defineTool({
 				name: "reset",
-				description: "Restore this project's default folder icon.",
-				parameters: obj({}),
+				description: "Restore the project’s default folder icon.",
+				parameters: obj({ workspace: opt(WorkspaceId) }),
 				structuredOutputSchema: obj({}),
-				execute: async (_, _api, context) => {
-					await chord(async (ctx) => (await identity(here, "edit", ctx)).reset({}, ctx), context);
+				execute: async ({ workspace }, _api, context) => {
+					await chord(async (ctx) => (await identity(here, workspace, "edit", ctx)).reset({}, ctx), context);
 					return answered({});
 				},
 			}),
@@ -282,9 +287,14 @@ async function look<T extends "read" | "edit">(here: Here, tick: T, ctx: Ctx<PiR
 	return given;
 }
 
-async function identity<T extends "read" | "edit">(here: Here, tick: T, ctx: Ctx<PiRoamPrincipal>) {
-	const thing = await inEffectAt(here, undefined, IdentityKind, ctx);
-	if (thing === undefined) throw invalid("args", "No project icon is available in this session.");
+async function identity<T extends "read" | "edit">(
+	here: Here,
+	workspace: WorkspaceId | undefined,
+	tick: T,
+	ctx: Ctx<PiRoamPrincipal>,
+) {
+	const thing = await inEffectAt(here, workspace, IdentityKind, ctx);
+	if (thing === undefined) throw invalid("args", "No project icon is available at this workspace.");
 	const given = withTicks(thing, tick);
 	if (given === undefined) throw forbidden(`gd-ui: you may not ${tick} this project's icon (${ROLE_FIX})`);
 	return given;

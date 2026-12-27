@@ -161,6 +161,63 @@ async function moveIntoProject(folder: string) {
 	}, context);
 }
 
+it("changes another accessible project's icon without changing the current project", async () => {
+	await moveIntoProject(PLUGIN);
+	const me = await owner(t, context);
+	const other = await t.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const { workspace } = await makeWorkspace(
+			things,
+			Project,
+			{
+				workspace: await things.pi({}, ctx),
+				name: "other",
+				by: { kind: "person", person: me.person },
+				input: { folder: ids.folder(PLUGIN) },
+			},
+			ctx,
+		);
+		const icons = await ctx.get(ThingsList, { workspace, kind: IdentityKind.name, from: "here" });
+		await until(icons.list, ({ rows }) => rows.length === 1, within("the other icon", ctx));
+		return workspace;
+	}, context);
+	await (await t.client(me, context)).root(async (ctx) => {
+		const share = withTicks(await ctx.get(Workspace, { workspace: other }), "share")!;
+		await share.setRole({ party: { kind: "agent", session: h.session }, role: "editor" }, ctx);
+	}, context);
+	const result = await script(`
+		const icons = tools.gdezan.gd_ui.identity;
+		await icons.set({ workspace: "${other}", icon: "globe" });
+		const current = (await icons.read({})).icon;
+		const other = (await icons.read({ workspace: "${other}" })).icon;
+		const files = await icons.images({ workspace: "${other}", query: "chevron.svg" });
+		const image = await icons.preview({ workspace: "${other}", path: "chevron.svg" });
+		await icons.set({ workspace: "${other}", icon: { path: image.path, revision: image.revision } });
+		const savedImage = (await icons.read({ workspace: "${other}" })).icon;
+		await icons.reset({ workspace: "${other}" });
+		return { current, other, files, image: image.path, savedImage: savedImage.path, after: (await icons.read({ workspace: "${other}" })).icon };
+	`);
+	assert.deepEqual(result, {
+		current: null,
+		other: "globe",
+		files: { paths: ["chevron.svg"], truncated: false },
+		image: "chevron.svg",
+		savedImage: "chevron.svg",
+		after: null,
+	});
+	await (await t.client(me, context)).root(async (ctx) => {
+		const share = withTicks(await ctx.get(Workspace, { workspace: other }), "share")!;
+		await share.setRole({ party: { kind: "agent", session: h.session }, role: "viewer" }, ctx);
+	}, context);
+	const refused = await script(`
+		const icons = tools.gdezan.gd_ui.identity;
+		return { read: (await icons.read({ workspace: "${other}" })).icon,
+			write: await icons.set({ workspace: "${other}", icon: "globe" }).then(() => "allowed", String) };
+	`);
+	assert.equal((refused as { read: unknown }).read, null);
+	assert.notEqual((refused as { write: string }).write, "allowed");
+});
+
 const missingPixels = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAAAAAAAAAAAAAAAAAElFTkSuQmCC";
 const yellow =
 	"iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAQMAAACQp+OdAAAAA1BMVEX//wCKxvRFAAAAD0lEQVQoz2NgGAWjgHwAAAJAAAGMxat3AAAAAElFTkSuQmCC";
