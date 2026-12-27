@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import { BROWSER_SKIP, callAnswer, SHOTS } from "@earendil-works/pi-roam/v1/testing";
-import { assertButtonsReached, hover, press, tap } from "../../../test/pointer.ts";
+import { assertButtonsReached, hover, longPress, press, tap } from "../../../test/pointer.ts";
 import {
 	CERTIFICATES,
 	DESK,
@@ -308,40 +308,29 @@ for (const [screen, viewport] of [
 		await browser.wait(`document.querySelectorAll('${LIST} [data-gd-machine]').length === 4`);
 		await browser.wait("document.querySelector('[data-gd-shared]') !== null");
 		await shot(`touch-${viewport.width}`);
-		for (const name of [CERTIFICATES, STORAGE, OUTAGES, EXPORT])
-			await assertButtonsReached(browser, row(name), ["[data-coding-more]"]);
-		await assertButtonsReached(browser, place(shop), [
-			"[data-gd-fold]",
-			"[data-gd-new-in]",
-			"[data-gd-shared]",
-			"[data-coding-more]",
-		]);
-		await assertButtonsReached(browser, place(notes), ["[data-gd-fold]", "[data-gd-new-in]", "[data-coding-more]"]);
+		for (const name of [CERTIFICATES, STORAGE, OUTAGES, EXPORT]) await assertButtonsReached(browser, row(name), []);
+		await assertButtonsReached(browser, place(shop), ["[data-gd-fold]", "[data-gd-new-in]", "[data-gd-shared]"]);
+		await assertButtonsReached(browser, place(notes), ["[data-gd-fold]", "[data-gd-new-in]"]);
 		assert.deepEqual(await unseenTaps(), []);
 		assert.equal(
 			await browser.evaluate(`(() => {
-				const button = [...document.querySelectorAll('${LIST} [data-coding-more]')].at(-1);
+				const button = [...document.querySelectorAll('${LIST} [data-gd-new-in]')].at(-1);
 				const middle = (element) => {
 					const { x, y, width, height } = element.getBoundingClientRect();
 					return [x + width / 2, y + height / 2];
 				};
-				const head = middle(document.querySelector("[data-gd-new]"))[1];
+				const head = middle(document.querySelector("[data-gd-rail-more]"))[1];
 				document.querySelector("[data-coding-rail-scroll]").scrollTop += middle(button)[1] - head;
 				return Math.abs(middle(button)[1] - head) < 2 && button.contains(document.elementFromPoint(...middle(button)));
 			})()`),
 			false,
-			"a row's button scrolled under New session takes no tap there",
+			"a heading's button scrolled under the list's head takes no tap there",
 		);
 
 		for (const project of [shop, notes]) await tap(browser, `${place(project)} [data-gd-fold]`);
 		await browser.wait(`document.querySelector('[data-gd-project="${shop}"] [data-gd-needs="1"]') !== null`);
 		await shot(`touch-${viewport.width}-folded`);
-		await assertButtonsReached(browser, place(shop), [
-			"[data-gd-fold]",
-			"[data-gd-new-in]",
-			"[data-gd-shared]",
-			"[data-coding-more]",
-		]);
+		await assertButtonsReached(browser, place(shop), ["[data-gd-fold]", "[data-gd-new-in]", "[data-gd-shared]"]);
 		const options = [{ label: "Keep" }, { label: "Delete" }];
 		const asking = callAnswer("ask_user_question", {
 			context: "Stuck.",
@@ -350,18 +339,18 @@ for (const [screen, viewport] of [
 		for (let n = 1; n <= 5; n++) await opens.start(notes, `Station ${n}`, "here", [asking, "Done."]);
 		await browser.wait(`document.querySelector('${place(notes)} [data-gd-needs="5"]') !== null`);
 		await shot(`touch-${viewport.width}-five`);
-		await assertButtonsReached(browser, place(notes), ["[data-gd-fold]", "[data-gd-new-in]", "[data-coding-more]"]);
+		await assertButtonsReached(browser, place(notes), ["[data-gd-fold]", "[data-gd-new-in]"]);
 		for (const project of [shop, notes]) await tap(browser, `${place(project)} [data-gd-fold]`);
 
 		for (const each of [`[data-gd-pinned] [data-gd-session="${sessions[CERTIFICATES]}"]`, row(OUTAGES)]) {
-			await tap(browser, `${each} [data-coding-more]`);
+			await longPress(browser, `${each} [data-coding-row]`);
 			await choose("Archive");
 			await browser.wait(`document.querySelector('${each}') === null`);
 			await tap(browser, "[data-gd-undo] button");
 			await browser.wait(`document.querySelector('${each}') !== null`);
 		}
 
-		await tap(browser, `${row(GAPS)} [data-coding-more]`);
+		await longPress(browser, `${row(GAPS)} [data-coding-row]`);
 		await choose("Snooze…");
 		await browser.settled("[data-gd-snooze-sheet]");
 		await browser.evaluate(
@@ -376,8 +365,8 @@ for (const [screen, viewport] of [
 		// The row fades in.
 		await browser.evaluate(`document.querySelector('${row(GAPS)}').scrollIntoView({ block: "center" })`);
 		await browser.settled(row(GAPS));
-		await assertButtonsReached(browser, row(GAPS), ["[data-coding-more]"]);
-		await tap(browser, `${row(GAPS)} [data-coding-more]`);
+		await assertButtonsReached(browser, row(GAPS), []);
+		await longPress(browser, `${row(GAPS)} [data-coding-row]`);
 		await choose("Wake now");
 		await browser.wait(`document.querySelector('${row(GAPS)}')?.dataset.gdStanding === "recent"`);
 

@@ -59,13 +59,7 @@ export function CommitButton({ session }: SessionPartProps) {
 			title={step.kind === "commit" || step.kind === "open" ? t("modelUse") : undefined}
 		>
 			{/* A push runs at once, with no dialog, so it always says so: its words stay where room is short. */}
-			{step.kind === "push" ? (
-				step.words
-			) : (
-				<span className={styles.headerWords} data-gd-next-words="">
-					{step.words}
-				</span>
-			)}
+			{step.kind === "push" ? step.words : <span data-gd-next-words="">{step.words}</span>}
 		</Button>
 	);
 }

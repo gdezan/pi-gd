@@ -303,50 +303,38 @@ it(
 	},
 );
 
-it("says Push in a phone's bar, where Commit is an icon", { skip: BROWSER_SKIP }, async () => {
+it("takes each next step from the card on a phone, whose bar leaves it out", { skip: BROWSER_SKIP }, async () => {
 	await opened(["I'd rather not."], "dark", { ...PHONE, width: 320 });
 	const { browser } = page;
-	const button = '[data-gd-phone-head] [data-commits-button=""]';
-	const looks = () =>
-		browser.evaluate<{ width: number; words: boolean; icon: string | null }>(`(() => {
-			const button = document.querySelector('${button}');
-			const icon = [...button.querySelectorAll("svg")].find((svg) => svg.getClientRects().length > 0);
-			const hidden = button.querySelector("[data-gd-next-words]");
-			return {
-				width: button.getBoundingClientRect().width,
-				words: hidden === null || hidden.getBoundingClientRect().width > 1,
-				icon: icon?.innerHTML ?? null,
-			};
-		})()`);
-	await seen(button);
-	await tap(browser, "[data-gd-views]");
-	await tap(browser, '[data-coding-add-item="pi.files.pane"]');
-	await seen("[data-gd-view-shown]");
-	const commit = await looks();
-	assert.equal(await text(button), "Commit…");
+	const card = "[data-gd-phone-head] [data-gd-card]";
+	const line = '[data-gd-card-body] [data-gd-section="gdezan.git.branch"]';
+	const action = `${line} [data-gd-section-action]`;
+	const offers = async (words: string) => {
+		await seen(card);
+		await tap(browser, card);
+		await browser.wait(`document.querySelector('${action}')?.textContent.startsWith("${words}")`);
+		await settled();
+		await assertButtonsReached(browser, line, ["[data-gd-section-action]"]);
+		assert.ok((await browser.box(action)).height >= 44);
+		assert.equal(
+			await browser.evaluate("document.querySelector('[data-gd-phone-head] [data-gd-next]').checkVisibility()"),
+			false,
+		);
+	};
+	await offers("Commit…");
 	folder.git("add", ".");
 	folder.git("commit", "--quiet", "-m", "Care");
 	await browser.reload();
-	await browser.wait(`document.querySelector('${button}')?.textContent.startsWith("Open")`);
-	const pull = await looks();
+	await offers("Open");
 	await shot("10-open-pull");
-	await tap(browser, button);
+	await tap(browser, action);
 	await tap(browser, "[data-commits-more]");
 	await tap(browser, '[data-commits-up-to="push"]');
 	await browser.escape();
-	await browser.wait(`${CLOSED} && document.querySelector('${button}')?.textContent === "Push"`);
-	const push = await looks();
-	assert.deepEqual([commit.words, pull.words, push.words], [false, false, true]);
-	assert.ok(commit.width <= 42 && push.width >= 40, `Commit is ${commit.width}px wide, Push ${push.width}px`);
-	assert.ok(commit.icon !== null && pull.icon !== null && commit.icon !== pull.icon);
-	assert.equal(push.icon, null);
-	await assertButtonsReached(browser, "[data-gd-phone-head]", [
-		"[data-commits-button]",
-		"[data-gd-card]",
-		"[data-gd-views]",
-	]);
+	await browser.wait(CLOSED);
+	await offers("Push");
 	await shot("11-push");
-	await tap(browser, button);
+	await tap(browser, action);
 	await seen('[data-commits-notice="done"]');
 	await browser.wait(`document.querySelector('[data-gd-phone-head] [data-commits-button]') === null`);
 	assert.equal(

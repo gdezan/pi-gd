@@ -30,12 +30,13 @@ import {
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
 import type { CodingRailRow } from "@earendil-works/pi-roam/v1/web/coding";
-import { useRef, useState } from "react";
+import { type CSSProperties, useRef, useState } from "react";
 import { cell } from "./cell.ts";
 import { Frame } from "./folders/frame.tsx";
 import panel from "./folders/panel.module.css";
 import { Act, Solid, Spinner } from "./folders/parts.tsx";
 import { ICONS, type Identity, IdentityKind, IMAGE_SIZE } from "./identity.ts";
+import { useTouch } from "./layout.ts";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import styles from "./project-icon.module.css";
@@ -75,10 +76,7 @@ function useIcon(place: WorkspaceId) {
 
 export const projectRow: CodingRailRow = {
 	kind: Project.name,
-	icon: ({ row }) => {
-		const hold = useIcon(row.workspace);
-		return <Icon value={hold.kind === "ready" ? hold.held.data.icon : null} />;
-	},
+	icon: ({ row }) => <ProjectTile name={row.name} place={row.workspace} />,
 	actions: [
 		{
 			id: gdUiPlugin.id("project-icon"),
@@ -94,6 +92,27 @@ export const projectRow: CodingRailRow = {
 		},
 	],
 };
+
+const hueOf = (name: string) => [...name].reduce((hue, letter) => (hue * 31 + letter.codePointAt(0)!) % 360, 7);
+
+/** A project's icon; for a finger a tile in the project's own color, with its first letters until an icon is chosen. */
+export function ProjectTile({ place, name }: { readonly place: WorkspaceId; readonly name: string }) {
+	const hold = useIcon(place);
+	const value = hold.kind === "ready" ? hold.held.data.icon : null;
+	const touch = useTouch();
+	if (!touch || (value !== null && typeof value === "object")) return <Icon value={value} />;
+	const Glyph = value === null ? undefined : glyphs[value];
+	return (
+		<span
+			aria-hidden="true"
+			className={styles.tile}
+			data-gd-project-icon={value ?? "folder"}
+			style={{ "--hue": hueOf(name) } as CSSProperties}
+		>
+			{Glyph === undefined ? [...name.toLowerCase()].slice(0, 2).join("") : <Glyph />}
+		</span>
+	);
+}
 
 function Icon({ value }: { readonly value: Identity | null }) {
 	const [broken, setBroken] = useState<string>();

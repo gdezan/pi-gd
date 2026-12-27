@@ -10,7 +10,7 @@
 - The header's button and the branch line follow a move to another folder or machine, also one an agent makes.
 - With gd-ui's Settings screen, what the main button does is on its Common page.
 - Antigravity's models never draft. With no other model, the dialog and the tools say so.
-- The button is in gd-ui's bar on a phone too, and grows with the interface text size. Commit, Open PR and Push have an icon each.
+- On touch screens with gd-ui, Commit, Open PR and Push are in the session's card, on the branch's line. Each has an icon.
 - On a phone, the plugin no longer takes one of the two places for buttons beside Send.
 - Titles follow Conventional Commits, unless your global, project or repository rules say otherwise.
 - A calmer dialog in gd-ui's look: the commits on a trail to their pull request, with the kind of change as a tag, and

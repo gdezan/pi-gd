@@ -1654,20 +1654,52 @@
 	}
 }
 
+/* ⋯ at the end of a finger's header, which gd-ui draws. */
+.menuButton {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 44px;
+	block-size: 44px;
+	padding: 0;
+	border: 0;
+	border-radius: 12px;
+	background: none;
+	color: var(--semantic-color-icon-secondary);
+	cursor: pointer;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+	transition: background-color 120ms ease;
+
+	&:is(:active, [data-popup-open]) {
+		background: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--semantic-color-focus-ring);
+		outline-offset: -2px;
+	}
+
+	& > svg {
+		inline-size: 22px;
+		block-size: 22px;
+	}
+}
+
 @media (width < 48rem), (pointer: coarse) {
 	.ticketMain {
-		min-block-size: 57px;
+		min-block-size: 58px;
 	}
 
 	.ticketMain > strong,
 	.shipped > strong {
-		font-size: calc(15 * var(--u));
+		font-size: calc(16 * var(--u));
 		line-height: calc(22 * var(--u));
 	}
 
 	.ticketFact {
-		font-size: calc(13 * var(--u));
-		line-height: calc(17 * var(--u));
+		font-size: calc(13.5 * var(--u));
+		line-height: calc(19 * var(--u));
 	}
 
 	.sentence.sentence {
@@ -1760,26 +1792,47 @@
 	}
 }
 
-/* Chief under its project's heading, in the list of sessions for a finger */
+/* Chief under its project's heading, in the list of sessions for a finger, whose edges gd-ui sets */
 
 .outline {
-	margin-block-end: 6px;
+	--edge: var(--gd-row-edge, 16px);
+	/* Where a ticket's sign starts, and its words. */
+	--sign: calc(var(--edge) + var(--gd-row-in, 34px));
+	--words: calc(var(--sign) + 29px);
+
 	color: var(--text);
-	font: var(--body);
+	font: 400 calc(15 * var(--u)) / calc(22 * var(--u)) var(--ui);
 	-webkit-tap-highlight-color: transparent;
 
 	& :is(a, button) {
 		touch-action: manipulation;
 	}
 
-	& :is(.ticketMain, .shipped, .outlineChief, .outlineShelf):active {
+	& :is(.ticketMain, .shipped, .outlineChief, .outlineShelf, .more):active {
 		background: var(--active);
 	}
 
-	/* The badge is a button of its own, so it stands in the row's grid, whose columns the line shares: sign, title, badge, time. */
+	/* The badge is a button of its own, so it stands in the row's grid, whose columns the line shares: sign, title, badge, end. */
 	& .ticket {
 		display: grid;
-		grid-template-columns: 36px minmax(0, auto) auto 1fr;
+		grid-template-columns: var(--words) minmax(0, 1fr) auto auto;
+		border-radius: 0;
+		background: none;
+	}
+
+	& .ticket::after,
+	& .shipped::after {
+		position: absolute;
+		inset: auto 0 0 var(--words);
+		block-size: 1px;
+		background: var(--line);
+		content: "";
+		pointer-events: none;
+	}
+
+	/* The sessions below begin with a line of their own. */
+	& .ticket:last-child::after {
+		display: none;
 	}
 
 	& :is(.ticketMain, .fold) {
@@ -1789,80 +1842,190 @@
 	& .ticketMain {
 		grid-row: 1;
 		grid-template-columns: subgrid;
-		align-content: start;
+		align-content: center;
 		align-items: start;
 		gap: 0;
-		padding-block: calc((57px - 39 * var(--u)) / 2);
+		padding: 8px 0 9px;
+		border-radius: 0;
 	}
 
-	/* On the title's first line, however many it takes. */
-	& .ticketMain > .icon {
-		margin-block-start: calc(11 * var(--u) - 8px);
+	& :is(.ticketMain, .shipped) > :is(.icon, .outlineDot) {
+		margin-inline-start: var(--sign);
 	}
 
-	& .ticketMain > .time {
-		grid-column: 4;
-		justify-self: end;
-		margin-inline-start: 10px;
-		line-height: calc(22 * var(--u));
+	& .icon {
+		inline-size: 18px;
+		block-size: 18px;
+		color: var(--gd-text-dim, var(--quiet));
+	}
+
+	& :is(.ticketMain, .shipped) > .icon {
+		block-size: calc(22 * var(--u));
+	}
+
+	& .ticket[data-gd-waits] > .ticketMain > strong {
+		font-weight: 550;
+	}
+
+	& .ticketFact {
+		margin-inline-end: var(--edge);
+		color: var(--quiet);
 	}
 
 	& .ticket > [data-gd-hosts] {
 		grid-row: 1;
 		grid-column: 3;
 		align-self: start;
-		margin-block-start: calc((57px - 39 * var(--u)) / 2 + 11 * var(--u) - 12px);
-		margin-inline-start: 8px;
+		margin-block-start: 7px;
+		margin-inline-start: 10px;
+	}
+
+	/* Its end says so already. */
+	& .ticket[data-open][data-gd-waits]:not([data-calls]) .ticketFact {
+		display: none;
+	}
+
+	& .ticket[data-open][data-gd-waits] > .ticketMain {
+		min-block-size: 0;
+		padding-block-end: 6px;
 	}
 
 	& .body {
-		padding-inline-end: 6px;
+		gap: 12px;
+		padding: 0 var(--edge) 14px var(--words);
 	}
 
-	& .fold {
-		grid-column: 1 / -1;
+	& .ask {
+		gap: 12px;
+		font: inherit;
+	}
+
+	& :is(.sentence, .briefing, .ask > h4) {
+		font: inherit;
+	}
+
+	& :is(.act, .solid.solid) {
+		min-block-size: 44px;
+		padding-inline: 14px;
+		border-radius: 12px;
+		font: 400 calc(14 * var(--u)) / calc(18 * var(--u)) var(--ui);
+	}
+
+	& .solid.solid {
+		font-weight: 500;
+	}
+
+	& .acts {
+		gap: 8px;
+	}
+
+	& .shipped {
+		position: relative;
+		display: grid;
+		grid-template-columns: var(--words) minmax(0, 1fr) auto;
+		align-content: center;
+		gap: 0;
+		min-block-size: 58px;
+		padding: 8px var(--edge) 9px 0;
+		border-radius: 0;
+	}
+
+	& .shipped > .time {
+		grid-row: 1;
+		grid-column: 3;
+		margin-inline-start: 10px;
+	}
+
+	& .shipped > em {
+		grid-row: 2;
+		grid-column: 2 / -1;
+		font-size: calc(13.5 * var(--u));
+		line-height: calc(19 * var(--u));
 	}
 
 	& .undo {
-		margin: 4px 0;
-	}
-
-	& .undo > .act {
-		min-block-size: 40px;
+		margin: 4px var(--edge) 4px calc(var(--sign) - 8px);
 	}
 
 	& .more {
-		min-block-size: 40px;
+		display: block;
+		inline-size: 100%;
+		min-block-size: 44px;
+		margin: 0;
+		padding-inline: var(--words) var(--edge);
+		font-size: calc(14 * var(--u));
+		text-align: start;
+		text-decoration: none;
 	}
+}
+
+.outlineEnd,
+.outline .shipped > .time {
+	color: var(--quiet);
+	font-size: calc(13 * var(--u));
+	line-height: calc(22 * var(--u));
+	white-space: nowrap;
+}
+
+.ticketMain > .outlineEnd {
+	grid-column: 4;
+}
+
+.outlineEnd {
+	display: inline-flex;
+	align-items: center;
+	padding-inline-end: var(--edge);
+}
+
+.outlineEnd:not(:empty) {
+	margin-inline-start: 8px;
+}
+
+.outline .outlineEnd > b {
+	color: var(--semantic-color-icon-information);
+	font-weight: 500;
+
+	&[data-warm] {
+		color: var(--warm);
+	}
+}
+
+/* A person's turn. */
+.outlineDot {
+	display: grid;
+	place-items: center;
+	inline-size: 18px;
+	block-size: calc(22 * var(--u));
+}
+
+.outlineDot::before {
+	inline-size: 9px;
+	block-size: 9px;
+	border-radius: 50%;
+	background: var(--semantic-color-icon-information);
+	content: "";
 }
 
 .outlineChief {
 	display: grid;
-	grid-template-columns: 20px minmax(0, 1fr);
-	align-items: center;
+	grid-template-columns: 18px minmax(0, 1fr) auto;
 	align-content: center;
-	gap: 0 10px;
-	min-block-size: 57px;
-	padding: 4px 10px;
-	border-radius: 9px;
+	column-gap: 11px;
+	min-block-size: 60px;
+	padding: 9px 0 9px var(--edge);
 	color: inherit;
 	text-decoration: none;
 }
 
 .outlineChief > svg {
-	inline-size: 20px;
-	block-size: 20px;
-	color: var(--quiet);
+	grid-row: 1 / 3;
+	inline-size: 18px;
+	block-size: 18px;
+	margin-block-start: calc(11 * var(--u) - 8px);
 }
 
 .outlineChief > strong {
-	font-size: calc(15 * var(--u));
-	line-height: calc(22 * var(--u));
-}
-
-.outlineChief[aria-current],
-[data-coding-sidebar] .outline .ticketMain[aria-current] {
-	background: var(--active);
+	font-size: calc(16 * var(--u));
 }
 
 .outline .outlineChief:focus-visible,
@@ -1874,39 +2037,54 @@
 /* The line starts under Chief's icon and ends beside the last row. */
 .outlineTickets {
 	position: relative;
-	padding-inline-start: 26px;
 }
 
 .outlineTickets::before {
 	position: absolute;
-	inset: -6px auto 20px 20px;
+	inset: 0 auto 22px calc(var(--edge) + 8px);
+	z-index: 1;
 	border-inline-start: 1px solid var(--line-strong);
 	content: "";
+	pointer-events: none;
 }
 
 .outlineShelf {
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 4px;
 	inline-size: 100%;
-	min-block-size: max(40px, calc(40 * var(--u)));
-	padding-inline: 10px;
+	min-block-size: max(44px, calc(44 * var(--u)));
+	padding-inline: calc(var(--sign) - 2px) var(--edge);
 	border: 0;
-	border-radius: 9px;
 	background: none;
 	color: var(--quiet);
-	font: 400 calc(13.5 * var(--u)) / calc(20 * var(--u)) var(--ui);
+	font: 400 calc(14 * var(--u)) / calc(20 * var(--u)) var(--ui);
 	text-align: start;
 }
 
 .outlineShelf > svg {
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: 18px;
+	block-size: 18px;
 	transition: transform 160ms var(--out);
 }
 
 .outlineShelf[aria-expanded="false"] > svg {
 	transform: rotate(-90deg);
+}
+
+/* Beside the chat each row is a button of its own, and one is the page's. */
+[data-coding-sidebar] .outline {
+	& :is(.ticketMain, .shipped, .outlineChief, .outlineShelf, .more) {
+		border-radius: 12px;
+	}
+
+	& :is(.ticket, .shipped)::after {
+		display: none;
+	}
+
+	& :is(.outlineChief, .ticketMain)[aria-current] {
+		background: var(--active);
+	}
 }
 
 :root[data-gd-ui]:not([data-gd-ui~="motion"])

@@ -20,18 +20,27 @@ const step = (by: 1 | -1) => {
 /** Whether the sidebar shows the person, so the title bar needn't. */
 export const useAccountInRail = () => useSyncExternalStore(watch, () => feet > 0);
 
-/** The person signed in, at the sidebar's foot: their name beside their initial, or the initial alone. */
-export function RailAccount({ compact }: { readonly compact: boolean }) {
-	const { t } = useMessages(messages);
+function useName(): string | undefined {
 	const me = useMe();
-	const href = useModalRouteHref();
-	const name = me?.kind === "person" ? me.name : undefined;
-	const shown = name !== undefined;
+	return me?.kind === "person" ? me.name : undefined;
+}
+
+/** Keeps the person out of the title bar while the sidebar has them. */
+export function AccountHold() {
+	const shown = useName() !== undefined;
 	useLayoutEffect(() => {
 		if (!shown) return;
 		step(1);
 		return () => step(-1);
 	}, [shown]);
+	return null;
+}
+
+/** The person signed in: their name beside their initial, or the initial alone. */
+export function RailAccount({ compact }: { readonly compact: boolean }) {
+	const { t } = useMessages(messages);
+	const href = useModalRouteHref();
+	const name = useName();
 	if (name === undefined) return null;
 	const link = (
 		<a aria-label={t("account", name)} className={styles.account} data-account="" href={href(MeModalRoute)}>

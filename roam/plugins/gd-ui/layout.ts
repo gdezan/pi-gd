@@ -11,7 +11,7 @@ const TWO_COLUMNS = "(width >= 600px)";
 
 const matches = (query: string) => matchMedia(query).matches;
 
-function watchScreen(changed: () => void): () => void {
+export function watchScreen(changed: () => void): () => void {
 	const lists = [PHONE, FINGER, TWO_COLUMNS].map((query) => matchMedia(query));
 	for (const list of lists) list.addEventListener("change", changed);
 	const unwatch = watchLook(changed);
@@ -21,7 +21,7 @@ function watchScreen(changed: () => void): () => void {
 	};
 }
 
-const touchNow = () => matches(PHONE) || (matches(FINGER) && shows(lookNow(), "activity"));
+export const touchNow = () => matches(PHONE) || (matches(FINGER) && shows(lookNow(), "activity"));
 
 export const useTouch = (): boolean => useSyncExternalStore(watchScreen, touchNow);
 

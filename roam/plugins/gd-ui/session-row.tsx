@@ -29,7 +29,8 @@ import { RowTouch } from "./row-touch.tsx";
 import { howOf, type Listed, type Move, type SessionActs } from "./session-acts.ts";
 import { asks, LocationFeed, locations, machines, useLimitWaits, useNow } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
-import { DAY, type Facts, presets, type Standing, subagentsAtWork, whenOf } from "./standing.ts";
+import { useSessionWords } from "./session-words.tsx";
+import { DAY, type Facts, hasSign, presets, type Standing, subagentsAtWork, whenOf } from "./standing.ts";
 
 export type SessionRowOf = RailRow & { readonly kind: "workspace" };
 export type Session = Listed & { readonly row: SessionRowOf; readonly facts: Facts; readonly standing: Standing };
@@ -113,23 +114,52 @@ export function StandingSign({ row, standing }: { readonly row: SessionRowOf; re
 	}
 }
 
+/** For a finger, what a session needs in a word or a sign, in place of its time. */
+function TouchStanding({
+	row,
+	standing,
+	time,
+}: {
+	readonly row: SessionRowOf;
+	readonly standing: Standing;
+	readonly time: ReactNode;
+}) {
+	const { t } = useMessages(messages);
+	if (standing === "asks" || standing === "failed")
+		return (
+			<span className={styles.word} data-gd-sign={standing}>
+				{t(standing === "asks" ? "question" : "stopped")}
+			</span>
+		);
+	return hasSign(standing) ? <StandingSign row={row} standing={standing} /> : time;
+}
+
 function RowCorner({ row }: { readonly row: RailRow }) {
 	const corner = useContext(Corner);
+	const touch = useTouch();
 	if (row.kind !== "workspace") return null;
 	const badge = <SessionBadge place={row.path.at(-2)} session={row.workspace} />;
 	if (corner === undefined) return badge;
 	const { standing, touchedAt, when } = corner;
+	const time =
+		when === undefined ? (
+			<TimeAgo at={touchedAt} className={styles.time} data-coding-session-time="" />
+		) : (
+			<span className={styles.time} data-coding-session-time="">
+				{when}
+			</span>
+		);
 	return (
 		<>
 			{badge}
 			<span className={styles.corner}>
-				<StandingSign row={row} standing={standing} />
-				{when === undefined ? (
-					<TimeAgo at={touchedAt} className={styles.time} data-coding-session-time="" />
+				{touch ? (
+					<TouchStanding row={row} standing={standing} time={time} />
 				) : (
-					<span className={styles.time} data-coding-session-time="">
-						{when}
-					</span>
+					<>
+						<StandingSign row={row} standing={standing} />
+						{time}
+					</>
 				)}
 			</span>
 		</>
@@ -185,6 +215,8 @@ export const SessionItem = memo(function SessionItem({
 	const call = standing === "asks" ? ask?.text : standing === "failed" ? reason : resumes;
 	const waitingWarm = standing === "waiting" && limitWait?.longWait === true;
 	const touch = useTouch();
+	const words = useSessionWords(touch ? (id as SessionId) : undefined);
+	const said = call === undefined ? words : undefined;
 	const [picksSnooze, setPicksSnooze] = useState(false);
 	const snooze = () => {
 		if (standing === "snoozed") acts.wake(id);
@@ -226,7 +258,7 @@ export const SessionItem = memo(function SessionItem({
 							{place}
 						</span>
 					)}
-					<Where brief={call !== undefined} session={id} />
+					<Where brief={call !== undefined || said !== undefined} session={id} />
 					{call === undefined ? null : (
 						<span
 							className={`${styles.fact} ${styles.cut}`}
@@ -238,7 +270,12 @@ export const SessionItem = memo(function SessionItem({
 							{call}
 						</span>
 					)}
-					{helpers > 0 && call === undefined ? (
+					{said === undefined ? null : (
+						<span className={`${styles.fact} ${styles.cut}`} data-gd-said="">
+							{said}
+						</span>
+					)}
+					{helpers > 0 && call === undefined && said === undefined ? (
 						<span className={`${styles.fact} ${styles.cut}`} data-gd-subagents={helpers}>
 							{t("subagents", helpers)}
 						</span>

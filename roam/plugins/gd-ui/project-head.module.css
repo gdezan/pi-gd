@@ -1,20 +1,20 @@
 /* A project's heading on a phone. Only gd-ui's own list draws it, so it needs no width of its own. */
 
 .head {
-	/* The list's head over it: its line and the room below, less what that head stands above the list's edge. */
-	--gd-under-top: calc(max(48px, calc(48 * var(--gd-u))) + 2px);
-
 	position: sticky;
-	inset-block-start: var(--gd-under-top);
+	/* Under the list's own head (rail.module.css). */
+	inset-block-start: max(52px, calc(52 * var(--gd-u)));
 	/* Over the rows and their buttons, under the list's head. */
 	z-index: 2;
 	display: flex;
 	align-items: center;
 	min-block-size: max(52px, calc(52 * var(--gd-u)));
-	padding-inline-end: 44px;
+	padding-inline-end: calc(var(--gd-row-edge) - 10px);
 	background: var(--semantic-color-background-canvas);
 	touch-action: manipulation;
 	-webkit-tap-highlight-color: transparent;
+	-webkit-touch-callout: none;
+	user-select: none;
 }
 
 /* The whole line is the name's link, so the row takes no box of its own. */
@@ -22,39 +22,42 @@
 	position: static;
 	display: grid;
 	flex: 1 1 0;
-	grid-template-columns: 20px minmax(0, 1fr);
+	grid-template-columns: 22px minmax(0, 1fr);
 	align-self: stretch;
 	align-content: center;
-	column-gap: 10px;
+	column-gap: 9px;
 	min-inline-size: 0;
 	min-block-size: 0;
-	padding: 0 0 0 10px;
+	padding: 0 0 0 var(--gd-row-edge);
 	background: none;
 }
 
 [data-gd-sessions] .head.head.head.head.head > div:first-child > a {
 	color: var(--gd-text);
-	font: 600 calc(15.5 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 550 calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
 	letter-spacing: normal;
 }
 
-.head > div:first-child > :first-child {
-	color: var(--gd-text-quiet);
+.head [data-gd-project-icon]:is(img),
+.head [data-gd-project-icon] > :is(img, svg) {
+	inline-size: 22px;
+	block-size: 22px;
 }
 
-.head [data-gd-project-icon],
-.head [data-gd-project-icon] > * {
-	inline-size: 20px;
-	block-size: 20px;
-}
-
+/* A long press opens its menu. The button takes a keyboard's focus and is where a computer's menu opens. */
 [data-gd-sessions] .head.head.head [data-coding-more] {
 	position: absolute;
 	inset-block: 0;
-	inset-inline-end: -4px;
-	inline-size: 48px;
+	inset-inline-end: 0;
+	inline-size: 44px;
 	block-size: 44px;
 	margin: auto 0;
+	background: var(--gd-sheet);
+}
+
+[data-gd-sessions] .head.head.head [data-coding-more]:not(:focus-visible) {
+	opacity: 0;
+	pointer-events: none;
 }
 
 .head > :not(:first-child) {
@@ -71,12 +74,12 @@
 
 .needs {
 	box-sizing: border-box;
-	min-inline-size: 22px;
-	padding-inline: 6px;
-	border-radius: 11px;
-	background: color-mix(in oklab, var(--semantic-color-icon-information) 18%, transparent);
-	color: var(--semantic-color-icon-information);
-	font: 600 calc(13 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+	min-inline-size: 18px;
+	padding-inline: 5px;
+	border-radius: 9px;
+	background: var(--semantic-color-icon-information);
+	color: var(--gd-ground);
+	font: 600 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 	font-variant-numeric: tabular-nums;
 	text-align: center;
 }
@@ -84,11 +87,11 @@
 .button {
 	display: grid;
 	place-items: center;
-	inline-size: 40px;
+	inline-size: 44px;
 	block-size: 44px;
 	padding: 0;
 	border: 0;
-	border-radius: 9px;
+	border-radius: 12px;
 	background: none;
 	color: var(--semantic-color-icon-secondary);
 	touch-action: manipulation;
@@ -96,6 +99,16 @@
 }
 
 .button > svg {
+	inline-size: 22px;
+	block-size: 22px;
+}
+
+.button[data-gd-fold] {
+	inline-size: 36px;
+	color: var(--gd-text-dim);
+}
+
+.button[data-gd-fold] > svg {
 	inline-size: 20px;
 	block-size: 20px;
 }

@@ -1,7 +1,14 @@
 // The sidebar's sessions by activity: what waits for you, the pinned ones, then every project with its busiest sessions
 // and one line for the quiet and the snoozed ones. Archive stays Pi Roam's own, after it; so does the whole list while it
 // shows all things.
-import { type Context, Pi, type SelectionRow, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	type Context,
+	type EpochMs,
+	Pi,
+	type SelectionRow,
+	type SessionId,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	ArchiveIcon,
@@ -16,6 +23,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { type HeldLevel, type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
+import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { cell, put } from "./cell.ts";
 import { PINNED, PinnedSessions, RecentSessions } from "./contract.ts";
@@ -47,6 +55,7 @@ import {
 } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
 import { RowButton, type Session, SessionItem, type SessionRowOf, StandingSign, sessionModel } from "./session-row.tsx";
+import { useSessionWords } from "./session-words.tsx";
 import { useSlides } from "./slides.ts";
 import { calls, type Facts, hasSign, RANK, type Standing, standingOf } from "./standing.ts";
 
@@ -753,7 +762,7 @@ function Rows({
 	return (
 		<>
 			{touch ? (
-				<LeadOutline place={place} />
+				<LeadOutline place={place} rows={rows} />
 			) : (
 				<Threads acts={acts} model={drawn} move={move} place={place} rows={rows} />
 			)}
@@ -786,14 +795,29 @@ function Rows({
 	);
 }
 
+function Words({ session, children }: { readonly session: SessionId; readonly children: ReactNode }) {
+	const words = useSessionWords(session);
+	return asks.use().get(session)?.text ?? words ?? children;
+}
+
 /** On a phone, the way to the lead and its work, which the lead draws itself. */
-function LeadOutline({ place }: { readonly place: WorkspaceId }) {
+function LeadOutline({ place, rows }: { readonly place: WorkspaceId; readonly rows: readonly SessionRowOf[] }) {
 	const { Outline } = useLead(place) ?? {};
+	const times = JSON.stringify(
+		rows.map(({ workspace, presence }) => [workspace, presence.kind === "present" ? presence.touchedAt : null]),
+	);
+	const Time = useMemo(() => {
+		const touched = new Map<string, EpochMs | null>(JSON.parse(times));
+		return ({ session }: { readonly session: SessionId }) => {
+			const at = touched.get(session);
+			return at == null ? null : <TimeAgo at={at} />;
+		};
+	}, [times]);
 	const Machine = useCallback(
 		({ session }: { readonly session: SessionId }) => <SessionBadge place={place} session={session} />,
 		[place],
 	);
-	return Outline === undefined ? null : <Outline Machine={Machine} project={place} />;
+	return Outline === undefined ? null : <Outline Machine={Machine} project={place} Time={Time} Words={Words} />;
 }
 
 /** The lead's threads, newest first, outside the ordinary session lists. */

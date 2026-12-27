@@ -23,7 +23,11 @@ import {
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
-import type { ProjectLeadHooks as GdUiLeadHooks, ProjectLead } from "../gd-ui/contract.web.ts";
+import type {
+	LeadHeads as GdUiLeadHeads,
+	ProjectLeadHooks as GdUiLeadHooks,
+	ProjectLead,
+} from "../gd-ui/contract.web.ts";
 import { ChiefKind, type Lead } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
@@ -36,6 +40,7 @@ type Words = typeof messages extends Messages<infer Name, infer All> ? Translato
 
 /** gd-ui's, by its name: Chief works without gd-ui, whose code it must not load. */
 export const ProjectLeadHooks: typeof GdUiLeadHooks = plugin("gdezan.gd-ui").registry("project-lead", { version: 1 });
+export const LeadHeads: typeof GdUiLeadHeads = plugin("gdezan.gd-ui").registry("lead-head", { version: 1 });
 
 const LEAD = ["lead"] as const;
 type ChiefAt = {
@@ -132,6 +137,7 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 		return {
 			target: { kind: "thing", workspace: project, thing },
 			icon: <ChiefIcon />,
+			name: t("chief"),
 			label: t("chiefIn", name ?? "", note.text + waits),
 			selected,
 			waiting: now.waiting,

@@ -5,9 +5,8 @@
 - On phones, Chief and its tickets stand in the sessions list, under the project's name. Answer a question, accept or
   return finished work, and change or start what is next, without leaving the list. A ticket at work opens its thread.
   On a tablet or an unfolded phone they stand in the sidebar too, and folding the phone keeps what you write in a ticket.
-- On phones, **What it knows**, **Rules** and **Start fresh** are in the page's ⋯, so the tabs have more room.
-- Beside the sidebar on a touch screen, Chief's page opens on the conversation, and its controls are as large as on a
-  phone. The panel button shows the tickets.
+- On touch screens with gd-ui, Chief's page has one bar, as a chat has. **Show tickets**, **What it knows**, **Rules**
+  and **Start fresh** are in its ⋯. It opens on the conversation where there is no room for both.
 - A ticket that folds no longer drops its last part at once.
 - The panel button at the top right hides the tickets so the conversation and composer have more room. Press it again
   to bring the tickets back at their previous width.

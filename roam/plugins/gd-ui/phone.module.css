@@ -17,7 +17,7 @@
 	flex: 1 1 0;
 	order: 1;
 	min-inline-size: 0;
-	margin-inline-end: 2px;
+	margin-inline: 2px;
 }
 
 /* Its em is a phone's 16px at the chosen text size, so what gives way follows how much text fits. */
@@ -42,20 +42,99 @@
 	font: inherit;
 }
 
-.name > button {
+/* A session's name as one button of two lines: the phone's bar, and for a finger the head of the chat beside the list. */
+.lines {
+	display: grid;
 	flex: 1;
-	justify-content: flex-start;
-	block-size: auto;
-	min-block-size: max(40px, calc(32 * var(--gd-u)));
-	padding-inline: 6px 2px;
-	font-size: 1em;
-	line-height: 1.375;
+	grid-template-columns: minmax(0, 1fr);
+	align-content: center;
+	justify-items: start;
+	min-inline-size: 0;
+	min-block-size: 44px;
+	padding: 0 4px;
+	border: 0;
+	border-radius: 10px;
+	background: none;
+	color: var(--gd-text);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.lines:is(:active, [data-popup-open]) {
+	background: var(--gd-panel-active);
+}
+
+.lines:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+}
+
+.first,
+.second {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+}
+
+.first {
+	font: 500 calc(16 * var(--gd-u)) / calc(21 * var(--gd-u)) var(--semantic-font-family-ui);
+}
+
+.second {
+	--tile: 15px;
+	color: var(--gd-text-quiet);
+	font: 400 calc(13 * var(--gd-u)) / calc(17 * var(--gd-u)) var(--semantic-font-family-ui);
+}
+
+.lines :is(.first, .second) > span:not(.mark, [data-gd-project-icon]) {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.second > svg {
+	flex: none;
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+/* A project's own picture. */
+.second > [data-gd-project-icon]:has(img) {
+	inline-size: 15px;
+	block-size: 15px;
+}
+
+.second > [data-gd-project-icon] img {
+	border-radius: 4px;
+}
+
+.tools {
+	display: flex;
+	flex: none;
+}
+
+/* Beside the list, as high as the head of the chat there. */
+.leadHead {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 2px;
+	min-block-size: max(52px, calc(44 * var(--gd-u)));
+	padding-inline: 10px 6px;
 }
 
 .mark {
 	display: inline-flex;
 	flex: none;
-	margin-inline-start: 4px;
+}
+
+.mark:empty {
+	display: none;
 }
 
 .mark svg {
@@ -66,18 +145,47 @@
 /* A name cut to a word needs the room more than its signs. */
 @container (inline-size < 8em) {
 	.mark,
-	.name > button > svg {
+	.second > :is(svg, [data-gd-project-icon]) {
 		display: none;
 	}
+}
 
-	.name [data-gd-view-shown] {
-		flex-shrink: 1;
-		max-inline-size: none;
-	}
+/* The chat beside the list: one surface to the top of the screen, under a head like the phone's bar. */
+:root[data-gd-touch][data-gd-ui~="sheets"] [data-coding-app="desktop"] > main:not(:has([data-pane-divider])) {
+	margin: 0;
+	border-radius: 0;
+	border-inline-start: 1px solid var(--gd-line);
+	box-shadow: none;
+}
 
-	.name [data-gd-view-shown]::after,
-	.name [data-gd-view-shown] + [data-pane-title] {
-		display: none;
+:root[data-gd-touch][data-gd-ui~="sheets"]
+	[data-coding-app="desktop"]
+	> main:not(:has([data-pane-divider]))
+	[data-coding-area]
+	[data-pane-group] {
+	border-radius: 0;
+	box-shadow: none;
+}
+
+:root[data-gd-touch] [data-coding-app="desktop"] [data-gd-band]:has([data-gd-title-lines]) {
+	gap: 2px;
+	min-block-size: max(52px, calc(44 * var(--gd-u)));
+	padding-inline: 10px 6px;
+	border: 0;
+}
+
+:root[data-gd-touch]
+	[data-coding-app="desktop"]
+	[data-gd-band]:has([data-gd-title-lines])
+	[data-coding-add][data-coding-add] {
+	inline-size: 44px;
+	block-size: 44px;
+	border-radius: 12px;
+	color: var(--semantic-color-icon-secondary);
+
+	& svg {
+		inline-size: 22px;
+		block-size: 22px;
 	}
 }
 
@@ -93,19 +201,48 @@
 		--gd-inset-right: calc(var(--gd-host-right) + (1 - sign(var(--gd-host-right))) * env(safe-area-inset-right, 0px));
 	}
 
+	header[data-title-bar] [data-gd-waiting][data-gd-waiting] {
+		align-items: flex-start;
+		justify-content: flex-start;
+		min-inline-size: 36px;
+		block-size: 44px;
+		padding-block-start: 5px;
+		border-radius: 12px;
+	}
+
+	header[data-title-bar] [data-gd-waiting][data-gd-waiting] > span {
+		min-inline-size: calc(17 * var(--gd-u));
+		padding-inline: 4px;
+		border-radius: 9px;
+		background: var(--semantic-color-icon-information);
+		color: var(--gd-ground);
+		font: 600 calc(11 * var(--gd-u)) / calc(17 * var(--gd-u)) var(--semantic-font-family-ui);
+	}
+
+	header[data-title-bar] [data-gd-lead-back] > svg:first-child {
+		display: none;
+	}
+
+	header[data-title-bar] :is([data-gd-lead-back], [data-gd-lead-button]) {
+		justify-content: center;
+		min-inline-size: 44px;
+		min-block-size: 44px;
+		color: var(--semantic-color-icon-secondary);
+	}
+
 	/* One line for every screen of Coding, so that it doesn't move from one to the next. */
 	:root[data-gd-ui~="header"]:has([data-coding-app="phone"]) header[data-standalone-phone-bar] {
-		block-size: max(44px, calc(34 * var(--gd-u)));
+		block-size: max(52px, calc(44 * var(--gd-u)));
 		min-block-size: 0;
 		margin-block-start: max(var(--titlebar-area-y, 0px), var(--gd-inset-top));
 		padding-right: max(
-			var(--bar-padding),
+			4px,
 			100% -
 			var(--titlebar-area-x, 0px) -
 			var(--titlebar-area-width, 100%),
 			var(--gd-inset-right)
 		);
-		padding-left: max(var(--bar-padding), var(--titlebar-area-x, 0px), var(--gd-inset-left));
+		padding-left: max(6px, var(--titlebar-area-x, 0px), var(--gd-inset-left));
 	}
 
 	:root[data-gd-ui~="header"]:has([data-coding-app="phone"])
@@ -115,24 +252,46 @@
 		block-size: 44px;
 		/* Centred over the bar's edge line, it would reach half a pixel into the inset above. */
 		margin-block-end: calc(-1 * var(--semantic-dimension-border-width-default));
+		border-radius: 12px;
+		color: var(--semantic-color-icon-secondary);
+
+		&::before {
+			inline-size: 44px;
+			block-size: 44px;
+		}
+
+		/* A back arrow to the list, in place of the ☰. */
+		& > svg {
+			display: none;
+		}
+
+		&::after {
+			inline-size: 22px;
+			block-size: 22px;
+			background: currentcolor;
+			mask: url("./back.svg") center / contain no-repeat;
+			content: "";
+		}
+
+		&:dir(rtl)::after {
+			scale: -1 1;
+		}
 	}
 
 	/* The host sets the height of a bar it shares, so text in it grows no further than our own bar of that height. */
 	header[data-shared-phone-bar] {
-		--gd-u: min(calc(0.0625rem * var(--gd-interface)), calc(var(--titlebar-area-height, 48px) / 34));
+		--gd-u: min(calc(0.0625rem * var(--gd-interface)), calc(var(--titlebar-area-height, 48px) / 40));
 	}
 
 	:root[data-gd-ui~="sheets"] [data-coding-app="phone"],
 	:root[data-gd-ui~="sheets"]:has([data-coding-app="phone"]) :is([data-frame], header[data-title-bar]) {
 		border-color: transparent;
-		background: var(--gd-ground);
+		background: var(--semantic-color-background-canvas);
 	}
 
 	:root[data-gd-ui~="sheets"] [data-coding-app="phone"] > main {
 		overflow: clip;
-		border-radius: 14px 14px 0 0;
 		background: var(--semantic-color-background-canvas);
-		box-shadow: 0 0 0 1px var(--gd-line);
 	}
 
 	:root[data-gd-ui~="sheets"] [data-coding-drawer-kept] {
@@ -222,6 +381,13 @@
 	--rail-width: 320px;
 }
 
+/* Pi Roam's room over the rail, which the list's head has in it. */
+:root[data-gd-touch][data-gd-ui~="sidebar"]
+	[data-coding-sidebar]:not([data-collapsed])
+	> :has([data-coding-rail-scroll]) {
+	padding-block-start: 0;
+}
+
 :root[data-gd-touch][data-gd-ui~="sidebar"]
 	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-item-of="place"]
@@ -253,6 +419,30 @@
 	min-block-size: calc(40 * var(--gd-u));
 }
 
+/* The list's head and headings stand at the scroller's very edges. */
+:root[data-gd-touch][data-gd-ui~="sidebar"] [data-coding-drawer-kept]:has([data-gd-sessions]) {
+	--rail-inset: 0px;
+	gap: 0;
+	padding-block: max(var(--gd-inset-top, 0px), var(--titlebar-area-y, 0px) + var(--titlebar-area-height, 0px)) 0;
+}
+
+:root[data-gd-touch][data-gd-ui~="sidebar"] [data-coding-drawer-kept] [data-coding-rail]:has([data-gd-sessions]) {
+	padding-block-end: calc(24px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+}
+
+:root[data-gd-touch][data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-rail-actions] {
+	inset-block-start: 0;
+	padding-block-end: 0;
+}
+
+:root[data-gd-touch][data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-browse]:has([data-gd-sessions]) {
+	gap: 0;
+}
+
 /* Text under 16px would make a phone zoom in on the field. */
 :root[data-gd-touch][data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-message] {
 	--gd-message: calc(16 * var(--gd-u));
@@ -279,10 +469,6 @@
 
 :root[data-gd-touch]:has([data-coding-app="desktop"]) [data-base-ui-portal] [role="menuitem"] {
 	min-block-size: 40px;
-}
-
-:root[data-gd-touch][data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer][data-composer] {
-	--gd-composer-button: 40px;
 }
 
 :root[data-gd-touch]

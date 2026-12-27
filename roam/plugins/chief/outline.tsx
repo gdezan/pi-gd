@@ -20,7 +20,7 @@ import {
 	useRules,
 	useUnfolded,
 } from "./page-state.ts";
-import { useOpenThread, usePausedSessions } from "./parts.tsx";
+import { Sign, useOpenThread, usePausedSessions } from "./parts.tsx";
 import { useSetup, useTicketExit } from "./ticket.tsx";
 import { Answer, FEW, isAnswered, MoreButton, Receipt, Row, Todo, UndoBar } from "./tickets.tsx";
 
@@ -49,14 +49,14 @@ function holdStill(row: HTMLElement) {
 	requestAnimationFrame(step);
 }
 
-export function Outline({ project, Machine }: LeadOutlineProps) {
+export function Outline({ project, ...parts }: LeadOutlineProps) {
 	const chief = useChiefAt(project);
 	const hold = useThing(ChiefKind, project, chief?.thing, READ);
 	if (!chief) return null;
 	return (
 		<div className={styles.outline} data-chief-outline="">
-			<ChiefRow lead={chief.held.data.lead} project={project} thing={chief.thing} />
-			{hold.kind === "ready" ? <Tickets held={hold.held} Machine={Machine} project={project} /> : null}
+			<ChiefRow lead={chief.held.data.lead} project={project} thing={chief.thing} {...parts} />
+			{hold.kind === "ready" ? <Tickets held={hold.held} project={project} {...parts} /> : null}
 		</div>
 	);
 }
@@ -65,17 +65,18 @@ function ChiefRow({
 	lead,
 	project,
 	thing,
-}: {
+	Words,
+	Time,
+}: LeadOutlineProps & {
 	readonly lead: Lead;
-	readonly project: WorkspaceId;
 	readonly thing: NonNullable<ReturnType<typeof useChiefAt>>["thing"];
 }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const { text, tone } = leadNote(lead, usePausedSessions(), t);
 	const here = useAtChief(project, thing);
-	const line =
-		lead.live === "busy" ? [...new Set([t("executionBusy"), lead.waiting + lead.working > 0 ? text : ""])] : [text];
+	const { session, live } = lead;
+	const failed = live === "failed" && tone === "calls";
 	return (
 		<a
 			aria-current={here ? "page" : undefined}
@@ -83,12 +84,23 @@ function ChiefRow({
 			data-chief-head=""
 			data-chief-open-page=""
 			href={links.href({ kind: "thing", workspace: project, thing })}
-			{...slides(`chief ${project}`, lead.live === "asks")}
+			{...slides(`chief ${project}`, live === "asks")}
 		>
 			<ChiefIcon />
 			<strong>{t("chief")}</strong>
-			<span className={styles.ticketFact} data-warm={tone === "calls" ? "" : undefined}>
-				{line.filter(Boolean).join(" · ")}
+			<span className={styles.outlineEnd}>
+				{live === "busy" ? (
+					<Sign name="working" />
+				) : live === "asks" ? (
+					<b>{t("question")}</b>
+				) : failed ? (
+					<b data-warm="">{t("stoppedShort")}</b>
+				) : session === null ? null : (
+					<Time session={session} />
+				)}
+			</span>
+			<span className={styles.ticketFact}>
+				{session === null || failed ? text : <Words session={session}>{text}</Words>}
 			</span>
 		</a>
 	);
@@ -109,10 +121,19 @@ function Tickets({ held, project, Machine }: ListProps) {
 	const shown = route.kind === "target" && route.target.kind === "workspace" ? route.target.workspace : undefined;
 	const rowOf = (group: Group) => (ticket: Ticket) => {
 		const thread = openThreadOf(ticket);
+		const waits = group === "needs" || group === "asks" || group === "ready";
+		const failed = ticket.workState === "failed" || ticket.shipProblem !== undefined;
+		const word = failed ? "stoppedShort" : group === "ready" ? "ready" : "question";
 		const common = {
 			beside: thread === null ? null : <Machine session={thread} />,
 			group,
-			marks: slides(`ticket ${ticket.id}`, group === "needs" || group === "asks" || group === "ready"),
+			end: (
+				<span className={styles.outlineEnd}>
+					{waits ? <b data-warm={failed ? "" : undefined}>{t(word)}</b> : null}
+				</span>
+			),
+			marks: slides(`ticket ${ticket.id}`, waits),
+			sign: waits && !failed ? <span className={styles.outlineDot} /> : undefined,
 			standing: group === "queued" ? standingOf(board, ticket, rules?.start ?? "self") : undefined,
 			ticket,
 		};

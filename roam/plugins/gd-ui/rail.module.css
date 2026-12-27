@@ -108,9 +108,9 @@
 	container-type: inline-size;
 	display: flex;
 	align-items: center;
-	gap: 4px;
-	block-size: max(48px, calc(48 * var(--gd-u)));
-	padding-inline-start: 10px;
+	gap: 2px;
+	block-size: max(52px, calc(52 * var(--gd-u)));
+	padding-inline: 16px 6px;
 }
 
 .title {
@@ -119,31 +119,31 @@
 	overflow: hidden;
 	margin: 0;
 	color: var(--gd-text);
-	font: 500 calc(20 * var(--gd-u)) / calc(28 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 500 calc(22 * var(--gd-u)) / calc(30 * var(--gd-u)) var(--semantic-font-family-ui);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
 .needYou {
 	flex: none;
-	min-block-size: max(36px, calc(32 * var(--gd-u)));
+	min-block-size: max(40px, calc(36 * var(--gd-u)));
 	padding-inline: 12px;
 	border: 0;
 	border-radius: 1000px;
-	background: color-mix(in oklab, var(--semantic-color-icon-information) 18%, transparent);
+	background: var(--gd-ask-tint);
 	color: var(--semantic-color-icon-information);
-	font: 500 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 500 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	touch-action: manipulation;
 	-webkit-tap-highlight-color: transparent;
+	transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 /* Beside the chat there is room for the number alone. */
 @container (width < 330px) {
 	.line > .needYou {
 		min-inline-size: 40px;
-		min-block-size: 40px;
 	}
 
 	.line > .needYou > span {
@@ -151,31 +151,106 @@
 	}
 
 	.line > .needYou::before {
+		font-weight: 600;
 		content: attr(data-gd-need-you);
 	}
 }
 
 .needYou:active {
-	background: color-mix(in oklab, var(--semantic-color-icon-information) 28%, transparent);
+	background: color-mix(in oklab, var(--semantic-color-icon-information) 22%, transparent);
+	transform: scale(0.97);
 }
 
-.line > .new {
-	flex: none;
-	justify-content: center;
-	padding: 0;
+.line > button:not(.needYou) {
+	inline-size: 44px;
+	block-size: 44px;
 }
 
-.line > .new:not([aria-current], :active) {
-	background: none;
+.line > button svg {
+	inline-size: 22px;
+	block-size: 22px;
 }
 
-.line > :is(.new, button:not(.needYou)) {
-	inline-size: 40px;
-	block-size: 40px;
+/* The sidebar's own inset comes first. */
+[data-coding-sidebar] .line {
+	padding-inline: 8px 0;
 }
 
 :root[data-gd-ui~="newMenu"] .line {
 	padding-inline-end: 40px;
+}
+
+/* Behind the gear: each control is as wide as its line, and its name lies over it. */
+.menu {
+	display: grid;
+	min-inline-size: 220px;
+	margin: 0;
+	padding: 4px;
+	list-style: none;
+}
+
+.menu > li {
+	position: relative;
+	display: flex;
+	align-items: center;
+	min-block-size: max(44px, calc(40 * var(--gd-u)));
+}
+
+/* A control that has nothing to show draws nothing. */
+.menu > li:not(:has(a, button)) {
+	display: none;
+}
+
+.menu > li > :is(a, button) {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	inline-size: 100%;
+	block-size: 100%;
+	padding-inline: 12px;
+	border-radius: 8px;
+	background: none;
+}
+
+.menu > li > :is(a, button):active {
+	background: var(--gd-panel-active);
+}
+
+.menu > li > :is(a, button) > :first-child,
+.menu > li > :is(a, button) svg {
+	flex: none;
+	inline-size: 20px;
+	block-size: 20px;
+}
+
+.menu > li > span {
+	position: relative;
+	padding-inline: 44px 12px;
+	color: var(--gd-text);
+	font: 400 calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+	pointer-events: none;
+}
+
+.menu .account {
+	gap: 12px;
+	color: var(--gd-text);
+	font-size: calc(15 * var(--gd-u));
+}
+
+:root:not([data-gd-ui~="motion"]) .needYou {
+	transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.needYou {
+		transition: none;
+	}
+
+	.needYou:active {
+		transform: none;
+	}
 }
 
 .new:is([aria-current], :active) {
@@ -441,19 +516,10 @@
 	display: none;
 }
 
-.foot[data-roomy] {
-	gap: 2px;
-	padding-inline: 16px 8px;
-}
-
-/* Its glyph starts where the names of the rows do. */
-.foot[data-roomy] > .mark {
-	margin-inline-start: -9px;
-}
-
-.foot[data-roomy] > :is(.mark, button) {
-	inline-size: 40px;
-	block-size: 40px;
+/* For a finger its controls are behind the gear at the top; what is left rises over the list. */
+.foot[data-gd-undo-only] {
+	min-block-size: 0;
+	padding: 0;
 }
 
 .account {

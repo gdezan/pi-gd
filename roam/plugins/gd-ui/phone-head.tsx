@@ -44,10 +44,11 @@ function SessionBar({ session, tabs }: { readonly session: SessionId; readonly t
 		<div className={styles.head} data-gd-phone-head="">
 			{lead && isThread ? <LeadBack lead={lead} /> : null}
 			<h1 className={styles.name} data-gd-phone-title="">
-				<Mark session={session} />
 				<SessionMenu
 					branch={repository?.branch}
 					fallback={chat?.title ?? ""}
+					lines
+					mark={<Mark session={session} />}
 					session={session}
 					view={shown?.title}
 					withPlace
@@ -69,9 +70,5 @@ function Mark({ session }: { readonly session: SessionId }) {
 	const hold = useWorkspace(session, ACTIVITY);
 	const facts = hold.kind === "ready" ? { ...hold.held.data.activity, marks: {} } : undefined;
 	if (facts === undefined || markOf(facts) === "idle") return null;
-	return (
-		<span className={styles.mark}>
-			<Status row={facts} session={session} />
-		</span>
-	);
+	return <Status row={facts} session={session} />;
 }

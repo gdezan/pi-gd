@@ -239,26 +239,6 @@
 	white-space: nowrap;
 }
 
-/* The view a phone shows, before its session's name. */
-.view {
-	flex: none;
-	max-inline-size: 70%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.view::after {
-	content: "·";
-	margin-inline-start: 5px;
-	color: var(--gd-text-quiet);
-}
-
-.view + .title {
-	margin-inline-start: 3px;
-	color: var(--gd-text-quiet);
-	font-weight: 400;
-}
-
 .menuBranch {
 	color: var(--gd-text-quiet);
 }

@@ -6,12 +6,15 @@ import {
 	map,
 	marked,
 	method,
+	nul,
 	obj,
 	opt,
 	participant,
+	Server,
 	SessionId,
 	type Static,
 	str,
+	union,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -83,4 +86,17 @@ export const PinnedSessions = gdUiPlugin.selection("pinned-sessions", {
 	depth: "below",
 	where: marked({ name: PINNED }, true),
 	sort: [{ by: "touchedAt", dir: "desc" }],
+});
+
+const Words = union([str({ max: 200 }), nul()]);
+
+/** The last words of a session's main conversation, on one line. They quote it: only those who may read it get them. */
+export const SessionWords = gdUiPlugin.remote("session-words", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { words: Words },
+	methods: { tell: method(obj({ words: Words })) },
+	ticks: { read: { gives: ["words"] }, report: { gives: ["tell"] } },
 });

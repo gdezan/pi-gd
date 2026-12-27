@@ -91,17 +91,19 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
 
 - **Heading**: the project's name opens the page, also in a new tab. The project icon stands before it. How
   the lead stands has no words here: `label` says it to a screen reader. A new session, the fold and ⋯ show at the line's
-  end under the pointer or the keyboard's focus, and always on a touch screen.
+  end under the pointer or the keyboard's focus. On a touch screen the fold and a new session always show.
 - **Header**: over a session of the project, the project's name opens the page and `waiting` is counted beside it. Where
   the session works stays in the session's card.
 - **Phone's list**: the project's name folds it, as in every project. `Outline`, a component of yours, stands under the
   heading in place of `threads`: the way to the page, and the lead's work. It is drawn while the project is unfolded,
   also while the list is closed. Give its rows `data-gd-slides`, so that they move with the list's, and draw `Machine`
-  beside a session for its badge. The heading's + has `noteTitle`, which calls `openNote`. Folded, the heading counts
+  beside a session for its badge, `Words` for what it asks or said last and `Time` for when. The heading's + has `noteTitle`, which calls `openNote`. Folded, the heading counts
   `waiting` and shows whether something is `working`. The list's "2 need you" counts `waiting` too. Mark each row that
   waits with `data-gd-waits`: a press on the count scrolls to it and presses it, or its first button.
 - **Phone's bar**: a button with the count calls `openNote`. Over one of the lead's `threads`, a way back to the page stands
-  before the name instead. The bar over the page itself has the project's name.
+  before the name instead.
+- **The page's own bar**: for a finger, put the page's controls in the component that the registry `LeadHeads` holds. It
+  draws `name` over the project's name, with your controls at the end: on a phone in the window's bar, else over the page.
 - **Sessions**: `hidden` ones have no row and count nowhere. `threads` branch from the heading, one line each, before
   documents and ordinary sessions. Hover for the activity you give. They stay out of the ordinary counts.
   Pi Roam's own lists, such as its search of messages, know neither.
@@ -112,7 +114,11 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
 - **Sessions, a page of its own**: the same list, over the whole screen. The chat moves beside it: swipe right in a chat,
   or press the bar's menu button, and the list comes in as the chat leaves; choose a session, or swipe left beside the
   sessions' rows, and it goes back. Its head is one line: how many sessions and tickets need you, which shows the next
-  one, New session and Search. Home is at its foot, with your name, Inbox and Settings.
+  one, Search and a gear. The gear holds New session, Inbox, Usage, Settings, your name and Home.
+- **A session's row** has its question under its name, or else the first line of the newest text its agent wrote. Only
+  people who may read the session get it. Agents read a session's answers with `pi__agent_to_agent__messages__answer`.
+  At its end stands **Question**, **Stopped**, a sign while it works or is unread, or the time.
+- **A project's tile** has a color made from the project's name, and its first two letters until you choose an icon.
 - **A project's heading** is one line that stays at the top while its sessions scroll by. Press the name or the arrow to
   fold the project. **+** starts a session. With a Chief it first asks: a new session, or a word to Chief. Folded, the
   line says how many sessions and tickets need you, whether something works, and whether something is unread.
@@ -124,24 +130,22 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
   installed app, it shows the start screen first, and the next Back leaves: a page can't close its own app.
 - **Swipe a session** to the right to archive it, or to the left to snooze it until tomorrow at 9, or to wake it. Both
   ways out can be undone.
-- **A row's ⋯**, or a long press on the row, holds everything for that session: Snooze or Wake first, then Pi Roam's own
-  items, with an Archive you can undo. Undo shows at the list's foot, or under the bar once a chat is shown.
+- **A long press** on a row holds everything for that session: Snooze or Wake first, then Pi Roam's own items, with an
+  Archive you can undo. On a project's heading it opens the project's menu. No ⋯ is drawn, but a keyboard's focus shows it. Undo shows at the list's foot, or under the bar once a chat is shown.
 - **One bar** over a session, in place of a bar and a header:
-  - How many other sessions need you, which opens the next one.
-  - The session's name. Its menu starts with the rest of the project: Chief, its threads and sessions but the quiet ones,
+  - A back arrow to the list, and how many other sessions need you, which opens the next one.
+  - The session's name, with its project below it. The menu of both starts with the rest of the project: Chief, its threads and sessions but the quiet ones,
     and a new session there. Then come the project and branch, which open where the session works, Rename, Share,
-    Settings and Archive. Over Chief's page, the project's name has the first part. With another view open, that view's name stands first: "Files · Buffer readings".
-  - The card's button, naming the machine, and the next step as its icon. Push keeps its word: it runs at once. The
-    card shows the lines changed, and opens and closes the diff.
-  - The number of open views, with a dot for something new. It opens the list of views: show one, close one or all, or add
+    Settings and Archive. Over Chief's page, the menu has the first part alone. With another view open, that view's name stands over the session's.
+  - The card's button, an icon that says the machine to a screen reader. The card shows the lines changed, opens and closes
+    the diff, and has the next step on the branch's line: Commit…, Push or Open PR…. A running push shows in the bar.
+  - ⋯, with the number of open views where there is more than one, and a dot for something new. It opens the list of views: show one, close one or all, or add
     one. Other plugins' header actions are here too. A plugin's shortcut to a view shows on its own
     row in **Add** until you open it, then among the open views. **Keep** holds on to a file that the next one you open would replace. Back also returns to the chat.
-  - A long machine name is cut short. Where the bar is narrow or its text large, an icon stands for it. The bar shared with Radius keeps its
-    height, so text in it grows less.
+  - The bar shared with Radius keeps its height, so text in it grows less.
 - **One sheet** under the bar in place of several, and **one message box**, whose text is large enough that a phone
-  doesn't zoom in on it.
-- **The card** has rows for a finger, and scrolls where it is taller than the screen. A narrow window keeps the machine
-  and the next step's icon on the button.
+  doesn't zoom in on it. The model, the thinking level and the cost stand in a line under the box.
+- **The card** has rows for a finger, and scrolls where it is taller than the screen.
 - **Clones and folders**: a clone's notice over the message box, its row under the project in the list and its card.
   "Folders…" in a project's ⋯ and Add to another machine open as sheets from the bottom.
 
@@ -152,7 +156,7 @@ In the bar shared with Radius the same parts stand beside that bar's own menu, w
 - **From 600 px wide**, the projects stand as cards in two columns. Each goes to the shorter column when the list opens,
   and stays there while you fold it or work in it. Pinned sessions go across both. One project keeps one column.
 - **From 48rem wide, under a finger**, the sidebar is the same list in one column beside the chat, 320 px wide until you
-  drag its edge. **Collapse** stands beside Search. The row of the open session, or of Chief's page, is marked.
+  drag its edge. **Collapse** is behind the gear. The row of the open session, or of Chief's page, is marked.
 - What decides is the screen's main pointer, not its size: with a mouse, a window as wide has the computer's sidebar.
 - Folding and unfolding keep the open session, your place in the list, the folds, and the words in the message box and in
   a ticket. From side by side to a narrower screen, the chat shows and the list is one press away.

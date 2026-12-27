@@ -29,9 +29,9 @@ import {
 	type Viewport,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { assertButtonsReached, tap } from "../../../test/pointer.ts";
+import { assertButtonsReached, tap, tapInGear } from "../../../test/pointer.ts";
 import { GAPS, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
-import { GdUiKind } from "../../gd-ui/contract.ts";
+import { GdUiKind, type LookChange } from "../../gd-ui/contract.ts";
 import { type Board, ChiefKind, type Ticket } from "../contract.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -51,6 +51,7 @@ const PAGE = "[data-chief-page]";
 const FIRST = `${PAGE} [data-chief-first]`;
 const TALK = `${PAGE} main`;
 const SIDE = `${PAGE} [data-chief-side]`;
+const BAR = "[data-title-bar]";
 const DIVIDER = `${PAGE} [role="separator"][aria-label="Resize tickets"]`;
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -72,6 +73,14 @@ async function click(selector: string): Promise<void> {
 	await shows(selector);
 	await still();
 	await shop.page.browser.click(selector);
+}
+/** Shows the tickets or the conversation from a finger's ⋯. */
+async function turnTickets(): Promise<void> {
+	const { browser } = shop.page;
+	await tap(browser, "[data-chief-more]");
+	await browser.settled("[data-chief-menu]");
+	await tap(browser, "[data-chief-turn-tickets]");
+	await gone("[data-chief-menu]");
 }
 const pressEscape = () =>
 	shop.page.browser.call("Input.dispatchKeyEvent", {
@@ -160,6 +169,14 @@ async function openFirst(
 	await shows(`${FIRST} [role=textbox]`);
 	return thing;
 }
+
+const turnLook = (change: LookChange) =>
+	shop.page.server.host.root(async (ctx) => {
+		const { list } = await ctx.get(ThingsList, { workspace: shop.pi, kind: GdUiKind.name, from: "" });
+		const [row] = (await until(list, ({ rows }) => rows.length > 0, within("gd-ui", ctx))).rows;
+		const look = await ctx.get(GdUiKind.contract, { workspace: shop.pi, thing: idOf(GdUiKind, row!)! });
+		await withTicks(look, "edit")!.change(change, ctx);
+	}, context);
 
 async function sendFirst(answer = SPLIT): Promise<void> {
 	await shop.page.browser.type(`${FIRST} [role=textbox]`, FIRST_WORDS);
@@ -538,7 +555,7 @@ it("shows Chief only at the project heading alongside project documents", { skip
 	}, context);
 	await tap(browser, "[data-coding-rail-open]");
 	await browser.settled("[data-coding-drawer]");
-	await tap(browser, '[data-coding-things-switch="none"]');
+	await tapInGear(browser, '[data-coding-things-switch="none"]');
 	const project = `[data-gd-project="${shop.shop}"]`;
 	const chief = `${project} [data-chief-open-page]`;
 	await shows(`${chief}[aria-current]`);
@@ -561,11 +578,12 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 	const hidden = (selector: string) => browser.evaluate(`document.querySelector(${js(selector)}).offsetHeight === 0`);
 	assert.equal(await hidden(SIDE), true);
 	await gone(DIVIDER);
-	await assertButtonsReached(browser, `${PAGE} header`, [
-		'[data-chief-tab="tickets"]',
+	await assertButtonsReached(browser, BAR, [
+		"[data-coding-rail-open]",
+		"[data-gd-phone-title] button",
 		"[data-chief-more]",
-		"[data-chief-back]",
 	]);
+	await gone(`${PAGE} > header`);
 	await tap(browser, "[data-chief-more]");
 	await shows("[data-chief-menu]");
 	await still();
@@ -581,7 +599,7 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 	await shot("5-fresh-phone-dark");
 	await browser.back();
 	await gone("[data-chief-fresh-sheet]");
-	await tap(browser, '[data-chief-tab="tickets"]');
+	await turnTickets();
 	await waits(`document.querySelector(${js(TALK)}).offsetHeight === 0`);
 	await shot("5-tickets-phone-dark");
 
@@ -610,7 +628,7 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 	const edges = () =>
 		browser.evaluate<readonly number[]>(`(() => {
 			const box = (selector) => document.querySelector(selector).getBoundingClientRect();
-			return [box(${js(`${PAGE} header`)}).bottom, box(${js(`${TALK} [data-chief-ask="${asks.id}"]`)}).top];
+			return [box(${js(BAR)}).bottom, box(${js(`${TALK} [data-chief-ask="${asks.id}"]`)}).top];
 		})()`);
 	await waits(`document.activeElement.closest(${js(`[data-chief-ask="${asks.id}"]`)}) !== null`);
 	const [head, card] = await edges();
@@ -630,8 +648,8 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 	await browser.back();
 	await gone("[data-chief-drawer]");
 	await shows(PAGE);
-	await tap(browser, "[data-chief-back]");
-	await gone(PAGE);
+	await tap(browser, "[data-coding-rail-open]");
+	await listShown();
 	assertNoErrors();
 });
 
@@ -650,8 +668,6 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 	const touch = (selector: string) => tap(browser, selector);
 	const later = titled(await boardWhen(() => true), LATER)!;
 	const last = titled(await boardWhen(() => true), LAST)!;
-	await touch("[data-chief-back]");
-	await gone(PAGE);
 	await touch("[data-coding-rail-open]");
 	await shows(outlined(asks));
 	await listShown();
@@ -687,13 +703,13 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 			});
 		})()`);
 		assert.ok(title!.right <= badge!.left && badge!.right <= time!.left, js([title, badge, time]));
-		assert.ok(badge!.left - title!.right < 12, "the machine follows the title");
+		assert.ok(time!.left - badge!.right < 12, "the machine stands before the row's end");
 		for (const { middle } of [badge!, time!])
 			assert.ok(Math.abs(middle - title!.middle) <= 1, js([title, badge, time]));
 	};
 	await assertLine(asks);
 	const heading = `[data-coding-drawer] [data-gd-project="${shop.shop}"] [data-gd-sticks]`;
-	await assertButtonsReached(browser, heading, ["[data-gd-fold]", "[data-gd-new-in]", "[data-coding-more]"]);
+	await assertButtonsReached(browser, heading, ["[data-gd-fold]", "[data-gd-new-in]"]);
 
 	// One is open at a time: a question, then what waits in the queue.
 	await touch(`${outlined(asks)} [data-chief-unfold]`);
@@ -831,8 +847,7 @@ it(
 		const size = (width: number, height: number) => browser.size({ ...PHONE, width, height });
 		await size(816, 616);
 		await shows('[data-coding-sidebar] [data-chief-open-page][aria-current="page"]');
-		const tools = ["[data-chief-knows]", '[data-chief-pop="fresh"]', "[data-chief-rules-open]", "[data-chief-back]"];
-		await assertButtonsReached(browser, `${PAGE} header`, [...tools, "[data-chief-toggle-tickets]"]);
+		await assertButtonsReached(browser, `${PAGE} header`, ["[data-gd-phone-title] button", "[data-chief-more]"]);
 		assert.deepEqual(
 			await browser.evaluate(
 				`[...document.querySelectorAll(${js(`${PAGE} header button`)})].filter((each) => each.checkVisibility() && Math.min(each.offsetWidth, each.offsetHeight) < 40).map((each) => each.ariaLabel || each.textContent)`,
@@ -840,7 +855,11 @@ it(
 			[],
 			"a finger's buttons beside the list",
 		);
-		await touch("[data-chief-back]");
+		await turnLook({ activity: false });
+		await shows(`${PAGE} [data-chief-back]`);
+		await turnLook({ activity: true });
+		await shows(`${PAGE} [data-gd-phone-title]`);
+		await touch(`[data-coding-sidebar] [data-gd-session="${shop.sessions[GAPS]}"] [data-coding-row]`);
 		await gone(PAGE);
 		await size(416, 657);
 		const DRAFT = "Keep the units in the header.";
@@ -971,28 +990,26 @@ it("toggles the ticket column without disturbing the conversation", { skip: BROW
 	await shows(open);
 	await browser.size(PHONE);
 	await gone(toggle);
-	await tap(browser, '[data-chief-tab="tickets"]');
+	await turnTickets();
 	await waits(`document.querySelector(${js(SIDE)}).offsetWidth === ${PHONE.width}`);
 	await says(SIDE, LATER);
-	await tap(browser, '[data-chief-tab="talk"]');
+	await turnTickets();
 	await waits(`document.querySelector(${js(TALK)}).offsetWidth === ${PHONE.width}`);
 	await says(TALK, draft);
 	await browser.size({ ...PHONE, width: 816, height: PHONE.width });
-	await shows(open);
 	await gone(DIVIDER);
-	await assertButtonsReached(browser, `${PAGE} header`, header);
-	assert.ok((await width(toggle)) >= 40);
-	await tap(browser, open);
+	await assertButtonsReached(browser, `${PAGE} header`, ["[data-gd-phone-title] button", "[data-chief-more]"]);
+	await turnTickets();
 	await shows(DIVIDER);
 	assert.ok((await width(SIDE)) < tickets + 16);
 	assert.equal(await width(TALK), 256);
 	await shot("tickets-landscape-dark");
-	await tap(browser, close);
+	await turnTickets();
 	await gone(DIVIDER);
 	await says(TALK, draft);
 	await shot("tickets-landscape-hidden-dark");
 	await browser.size({ ...wide, phone: true });
-	await tap(browser, open);
+	await turnTickets();
 	await shows(DIVIDER);
 	assert.equal(await width(SIDE), tickets + 16);
 	await unfold(`${SIDE} [data-chief-ticket]`);
@@ -1096,9 +1113,9 @@ it(
 		await shot("split-resized-light");
 		await browser.size(PHONE);
 		await gone(DIVIDER);
-		await tap(browser, '[data-chief-tab="tickets"]');
+		await turnTickets();
 		await waits(`document.querySelector(${js(SIDE)})?.offsetWidth === ${PHONE.width}`);
-		await tap(browser, '[data-chief-tab="talk"]');
+		await turnTickets();
 		await waits(`document.querySelector(${js(TALK)})?.offsetWidth === ${PHONE.width}`);
 		await browser.size(DESKTOP);
 		await shows(DIVIDER);
@@ -1507,7 +1524,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 		await gone(list);
 		await gone(pill);
 		await waits(`document.activeElement.matches('${TALK} [data-composer-field] [data-message]')`);
-		if (viewport === PHONE) await press('[data-chief-tab="tickets"]');
+		if (viewport === PHONE) await turnTickets();
 		await assertButtonsReached(browser, ticket, ["[data-chief-unfold]"]);
 		assert.equal(titled(await boardWhen(() => true), DOES)?.workState, "working");
 		assertNoErrors();

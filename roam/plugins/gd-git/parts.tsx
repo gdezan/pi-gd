@@ -133,9 +133,7 @@ export function PullLink({ pull, next }: { readonly pull: NonNullable<Run["pull"
 			<span className={styles.headerIcon} data-gd-next-icon="">
 				<PullIcon />
 			</span>
-			<span className={styles.headerWords} data-gd-next-words="">
-				{t("viewPull", pull.number)}
-			</span>
+			<span data-gd-next-words="">{t("viewPull", pull.number)}</span>
 			<OpenInNewIcon />
 		</a>
 	);

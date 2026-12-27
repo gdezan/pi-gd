@@ -49,6 +49,7 @@ export function ProjectHead({
 	};
 	const present = row.presence.kind === "present";
 	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: a long press on it does what its ⋯ does for a keyboard.
 		<div
 			className={styles.head}
 			data-coding-item={place}
@@ -60,6 +61,12 @@ export function ProjectHead({
 				event.preventDefault();
 				event.stopPropagation();
 				fold();
+			}}
+			onContextMenu={(event) => {
+				// Beside the chat Pi Roam's own menu answers.
+				if (head.current!.closest("[data-coding-sidebar]")) return;
+				event.preventDefault();
+				head.current!.querySelector<HTMLElement>("[data-coding-more]")?.click();
 			}}
 			ref={head}
 		>

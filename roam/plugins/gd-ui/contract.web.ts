@@ -124,6 +124,8 @@ export const StartWorkspaceHooks = gdUiPlugin.registry<readonly StartWorkspaceHo
 export type ProjectLead = {
 	readonly target: Target;
 	readonly icon: ReactNode;
+	/** What the lead itself is called, such as "Chief". */
+	readonly name: string;
 	/** What the heading says to a screen reader, such as "Chief in pi-gd: 1 needs you". */
 	readonly label: string;
 	/** Its page is open. */
@@ -153,6 +155,10 @@ export type LeadOutlineProps = {
 	readonly project: WorkspaceId;
 	/** The badge of the machine a session runs on: a button, or nothing where all of the project's run on one. */
 	readonly Machine: ComponentType<{ readonly session: SessionId }>;
+	/** What a session of the project asks, else what it said last, on one line; `children` while neither is known. */
+	readonly Words: ComponentType<{ readonly session: SessionId; readonly children: ReactNode }>;
+	/** How long ago a session of the project last did something. */
+	readonly Time: ComponentType<{ readonly session: SessionId }>;
 };
 
 export type ProjectLeadHook = {
@@ -162,6 +168,16 @@ export type ProjectLeadHook = {
 	 */
 	readonly useLead: (project: WorkspaceId) => ProjectLead | null | undefined;
 };
+
+export type LeadHeadProps = { readonly project: WorkspaceId; readonly children: ReactNode };
+
+type LeadHeadView = ComponentType<LeadHeadProps> | undefined;
+
+/**
+ * The head of a lead's page for a finger, with `children` at its end. On a phone it is the window's own bar. There is
+ * none while gd-ui shows a mouse's layout: the page then draws its own.
+ */
+export const LeadHeads = gdUiPlugin.registry<LeadHeadView, LeadHeadView>("lead-head", { version: 1 });
 
 /** Without one, projects look and work as they do without a lead. */
 export const ProjectLeadHooks = gdUiPlugin.registry<ProjectLeadHook, ProjectLeadHook | undefined>("project-lead", {

@@ -4,7 +4,7 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { BROWSER_SKIP, PHONE, SHOTS, within } from "@earendil-works/pi-roam/v1/testing";
-import { assertButtonsReached, tap } from "../../../test/pointer.ts";
+import { assertButtonsReached, tap, tapInGear } from "../../../test/pointer.ts";
 import { OUTAGES, openShop } from "../../../test/shop.ts";
 import { OrchestrationKind } from "../../orchestrate/contract.ts";
 import { choose, login } from "./login.ts";
@@ -87,7 +87,7 @@ it(
 		await browser.colorScheme("light");
 		await page.open("/?app=pi.coding.app");
 		// A phone opens on the list, and the start screen slides in beside it.
-		await browser.click("[data-coding-drawer] [data-gd-new]");
+		await tapInGear(browser, "[data-gd-new]");
 		await browser.wait(`document.querySelector("[data-coding-drawer-kept]")?.checkVisibility() === false`);
 		await astra();
 		await browser.settled(TRIGGER);

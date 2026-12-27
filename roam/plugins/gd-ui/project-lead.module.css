@@ -126,64 +126,6 @@
 	color: var(--gd-text-quiet);
 }
 
-.title {
-	--app-region: no-drag;
-	position: relative;
-	isolation: isolate;
-	display: inline-flex;
-	align-items: baseline;
-	gap: 2px;
-	max-inline-size: 100%;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: inherit;
-	font: inherit;
-	cursor: pointer;
-	touch-action: manipulation;
-	-webkit-tap-highlight-color: transparent;
-}
-
-/* Pi Roam's title is as high as its words. A finger gets more, which the heading must not cut. */
-.title::before {
-	position: absolute;
-	inset: 50% -6px auto;
-	z-index: -1;
-	block-size: 40px;
-	border-radius: 9px;
-	content: "";
-	transform: translateY(-50%);
-}
-
-:has(> .title) {
-	overflow: visible;
-}
-
-.title > span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.title > svg {
-	flex: none;
-	align-self: center;
-	inline-size: 16px;
-	block-size: 16px;
-	color: var(--gd-text-quiet);
-}
-
-.title:is(:active, [data-popup-open])::before {
-	background: var(--semantic-color-background-fill-ghost-neutral-active);
-}
-
-.title:focus-visible {
-	outline: none;
-}
-
-.title:focus-visible::before {
-	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
-}
-
 :root[data-gd-touch] .menu.menu {
 	inline-size: 300px;
 	overscroll-behavior: contain;

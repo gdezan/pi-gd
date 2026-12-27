@@ -292,7 +292,7 @@
 /* Beside a model's name a narrow phone has room for the ring alone. */
 @media (width < 48rem) {
 	@container (inline-size < 22rem) {
-		.details [data-figure="cost"] {
+		:root:not([data-gd-touch][data-gd-ui~="box"]) .details [data-figure="cost"] {
 			display: none;
 		}
 	}
@@ -301,7 +301,7 @@
 /* Give up the cost, then the thinking chevron, before cutting the model's name. */
 @media (pointer: coarse) {
 	@container (inline-size < 25rem) {
-		.tray:has([data-providers-thinking]) [data-figure="cost"] {
+		:root:not([data-gd-touch][data-gd-ui~="box"]) .tray:has([data-providers-thinking]) [data-figure="cost"] {
 			display: none;
 		}
 	}
@@ -360,6 +360,145 @@
 	.details [role="meter"] > * {
 		display: none;
 	}
+}
+
+/* For a finger: one rounded box holding Attach, the draft and Send, and every other control in a quiet line under it.
+ * Attach and Send are laid over the box, as the line may hold any number of buttons. */
+:root[data-gd-touch][data-gd-ui~="box"] [data-coding-app] [data-composer]:not([data-coding-start-composer] *) {
+	--gd-composer-button: 40px;
+	--gd-line-height: max(40px, calc(36 * var(--gd-u)));
+
+	[data-composer-field] {
+		gap: 0;
+		padding: 0;
+		border-radius: 0;
+		scale: none;
+
+		> :has([data-message]) {
+			--composer-prompt-padding: 10px;
+			box-sizing: border-box;
+			margin: 0;
+			padding: 2px 46px;
+			border: 1px solid var(--gd-line-strong);
+			border-radius: 24px;
+			box-shadow: none;
+		}
+
+		> :has([data-message]):focus-within {
+			border-color: var(--semantic-color-icon-information);
+		}
+
+		[data-message] {
+			padding-inline-start: 2px;
+		}
+
+		[data-message]::before {
+			inset-inline: 2px 4px;
+		}
+
+		[data-next-prompt-accept] {
+			inset-block-start: 7px;
+			inset-inline-end: 49px;
+			block-size: 32px;
+			margin: 0;
+			border-radius: 10px;
+		}
+
+		> :has(> [data-composer-attach]) {
+			--semantic-color-text-secondary: var(--gd-text-quiet);
+			--semantic-color-icon-secondary: var(--gd-text-quiet);
+			position: static;
+			block-size: var(--gd-line-height);
+			margin: 0;
+			padding: 0 4px;
+			overflow-x: auto;
+			scrollbar-width: none;
+			color: var(--gd-text-quiet);
+			font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+
+			:focus-visible {
+				outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
+			}
+		}
+
+		:is([data-composer-attach], [data-composer-send], [data-composer-stop])[class] {
+			position: absolute;
+			inset-block-end: calc(var(--gd-line-height) + 3px);
+			inline-size: 44px;
+			min-inline-size: 44px;
+			block-size: 44px;
+			margin: 0;
+			padding: 0;
+			border: 0;
+		}
+
+		[data-composer-attach] {
+			inset-inline-start: 3px;
+			border-radius: 12px;
+			color: var(--semantic-color-icon-primary);
+
+			&::before {
+				inline-size: 44px;
+				block-size: 44px;
+			}
+
+			&::after {
+				content: none;
+			}
+
+			svg {
+				inline-size: 22px;
+				block-size: 22px;
+			}
+		}
+
+		:is([data-composer-send], [data-composer-stop])[class] {
+			inset-inline-end: 3px;
+			border-radius: 50%;
+			background: transparent;
+			color: var(--semantic-color-background-canvas);
+
+			&::before {
+				position: absolute;
+				z-index: -1;
+				inset: 0;
+				inline-size: 36px;
+				block-size: 36px;
+				margin: auto;
+				border: 0;
+				border-radius: 50%;
+				background: var(--gd-text);
+				content: "";
+			}
+
+			&::after {
+				content: none;
+			}
+
+			svg {
+				inline-size: 20px;
+				block-size: 20px;
+				color: inherit;
+			}
+		}
+
+		[data-composer-send][class]:is([data-disabled], :disabled) {
+			color: var(--gd-text-quiet);
+
+			&::before {
+				background: var(--gd-panel-active);
+			}
+		}
+	}
+}
+
+:root[data-gd-touch][data-gd-ui~="box"][data-gd-ui~="cost"] [data-composer-field] .details [data-figure="cost"] {
+	display: inline-flex;
+}
+
+/* The line under the box is room enough below it. */
+:root[data-gd-touch][data-gd-ui~="box"] [data-coding-app] [data-main-foot] {
+	padding-block-end: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
 }
 
 /* The start screen: the mark, the question, the box, then where it works. */

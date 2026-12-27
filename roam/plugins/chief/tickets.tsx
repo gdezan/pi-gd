@@ -228,6 +228,8 @@ export function Row({
 	current = false,
 	onPress,
 	marks,
+	sign,
+	end,
 	beside,
 	children,
 }: {
@@ -242,6 +244,9 @@ export function Row({
 	readonly onPress: (row: HTMLElement) => void;
 	/** What else its element has. */
 	readonly marks?: HTMLAttributes<HTMLElement> | undefined;
+	/** In place of the sign and the time that every list shows. */
+	readonly sign?: ReactNode;
+	readonly end?: ReactNode;
 	/** A control beside the title. */
 	readonly beside?: ReactNode;
 	/** What unfolds; none where a press leads elsewhere. */
@@ -270,13 +275,14 @@ export function Row({
 				onClick={(event) => onPress(event.currentTarget)}
 				type="button"
 			>
-				{standing === undefined ? (
-					<StateSign group={group} ticket={ticket} />
-				) : (
-					<StandingSign standing={standing} />
-				)}
+				{sign ??
+					(standing === undefined ? (
+						<StateSign group={group} ticket={ticket} />
+					) : (
+						<StandingSign standing={standing} />
+					))}
 				<strong>{ticket.title}</strong>
-				{standing === undefined ? <TicketTime group={group} ticket={ticket} /> : <span />}
+				{end ?? (standing === undefined ? <TicketTime group={group} ticket={ticket} /> : <span />)}
 				{open && ticket.workState === "needs_you" ? null : (
 					<span className={styles.ticketFact} data-warm={calls ? "" : undefined}>
 						{standing === undefined ? line(ticket, group) : standingWords(standing)}

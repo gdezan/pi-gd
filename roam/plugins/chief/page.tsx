@@ -12,6 +12,7 @@ import {
 	useLinks,
 	useMessages,
 	useNarrowViewport,
+	useRegistry,
 	useSheet,
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
@@ -22,6 +23,7 @@ import type { ChiefKind } from "./contract.ts";
 import { Conversation } from "./conversation.tsx";
 import { ChiefIcon } from "./icon.tsx";
 import { Knowledge } from "./knowledge.tsx";
+import { LeadHeads } from "./lead.tsx";
 import { messages } from "./messages.ts";
 import { ChiefHere, type HeldChief, lastShown, type READ, useOpened, useProjectName } from "./page-state.ts";
 import { Act, Drawer, Main, Pop, SHIP_WORDS, Sign, type SignName, useOpenThread } from "./parts.tsx";
@@ -48,6 +50,7 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 	const [opened, setOpened] = useOpened(workspace);
 	const root = useRef<HTMLDivElement>(null);
 	const column = useTicketColumn(root, workspace);
+	const Head = useRegistry(LeadHeads);
 	const talk = useRef<HTMLDivElement>(null);
 	const opener = useRef<HTMLElement>(null);
 	const back = useBack(workspace, lead.session);
@@ -91,6 +94,21 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 	const count = waits
 		? lead.waiting
 		: Object.values(board.tasks).filter(({ workState }) => OPEN.has(workState)).length;
+	const ticketsShown = column.room === undefined ? tab === "tickets" : !column.hidden;
+	const menu = (
+		<PageMenu
+			held={held}
+			show={show}
+			tickets={
+				Head !== undefined
+					? {
+							shown: ticketsShown,
+							turn: column.room === undefined ? () => setTab(ticketsShown ? "talk" : "tickets") : column.toggle,
+						}
+					: undefined
+			}
+		/>
+	);
 	return (
 		<div
 			className={styles.page}
@@ -99,59 +117,63 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 			data-tab={column.room === undefined ? tab : undefined}
 			ref={root}
 		>
-			<header className={styles.head}>
-				<div className={styles.crumb}>
-					<ChiefIcon />
-					<h1>{name}</h1>
-				</div>
-				<SegmentedControl.Root<"talk" | "tickets">
-					aria-label={t("chief")}
-					className={styles.tabs}
-					onValueChange={([next]) => {
-						if (next !== undefined) setTab(next);
-					}}
-					value={[tab]}
-				>
-					<SegmentedControl.Item data-chief-tab="talk" value="talk">
-						{t("conversation")}
-					</SegmentedControl.Item>
-					<SegmentedControl.Item data-chief-tab="tickets" value="tickets">
-						{t("tickets")}
-						{count === 0 ? null : <span data-warm={waits ? "" : undefined}>{count}</span>}
-					</SegmentedControl.Item>
-				</SegmentedControl.Root>
-				<span className={styles.gap} />
-				{column.room === undefined ? (
-					<PageMenu held={held} show={show} />
-				) : (
-					<>
-						{lead.used ? (
+			{Head !== undefined ? (
+				<Head project={workspace}>{menu}</Head>
+			) : (
+				<header className={styles.head}>
+					<div className={styles.crumb}>
+						<ChiefIcon />
+						<h1>{name}</h1>
+					</div>
+					<SegmentedControl.Root<"talk" | "tickets">
+						aria-label={t("chief")}
+						className={styles.tabs}
+						onValueChange={([next]) => {
+							if (next !== undefined) setTab(next);
+						}}
+						value={[tab]}
+					>
+						<SegmentedControl.Item data-chief-tab="talk" value="talk">
+							{t("conversation")}
+						</SegmentedControl.Item>
+						<SegmentedControl.Item data-chief-tab="tickets" value="tickets">
+							{t("tickets")}
+							{count === 0 ? null : <span data-warm={waits ? "" : undefined}>{count}</span>}
+						</SegmentedControl.Item>
+					</SegmentedControl.Root>
+					<span className={styles.gap} />
+					{column.room === undefined ? (
+						menu
+					) : (
+						<>
+							{lead.used ? (
+								<Tool
+									data-chief-knows=""
+									expanded={beside === "knowledge"}
+									name={t("whatItKnows")}
+									onClick={() => show("knowledge")}
+									sign="knowledge"
+								/>
+							) : null}
+							{lead.session === null ? null : <StartFresh held={held} />}
 							<Tool
-								data-chief-knows=""
-								expanded={beside === "knowledge"}
-								name={t("whatItKnows")}
-								onClick={() => show("knowledge")}
-								sign="knowledge"
+								data-chief-rules-open=""
+								expanded={beside === "rules"}
+								fact={!lead.used ? undefined : own === 0 ? t("allShared") : t("onlyHereCount", own)}
+								name={t("rules")}
+								onClick={() => show("rules")}
+								sign="rules"
 							/>
-						) : null}
-						{lead.session === null ? null : <StartFresh held={held} />}
-						<Tool
-							data-chief-rules-open=""
-							expanded={beside === "rules"}
-							fact={!lead.used ? undefined : own === 0 ? t("allShared") : t("onlyHereCount", own)}
-							name={t("rules")}
-							onClick={() => show("rules")}
-							sign="rules"
-						/>
-					</>
-				)}
-				<button aria-label={t("back")} className={styles.tool} data-chief-back="" onClick={back} type="button">
-					<Sign name="back" />
-					<span>{t("back")}</span>
-					<kbd>Esc</kbd>
-				</button>
-				<TicketToggle column={column} />
-			</header>
+						</>
+					)}
+					<button aria-label={t("back")} className={styles.tool} data-chief-back="" onClick={back} type="button">
+						<Sign name="back" />
+						<span>{t("back")}</span>
+						<kbd>Esc</kbd>
+					</button>
+					<TicketToggle column={column} />
+				</header>
+			)}
 			<div className={styles.in}>
 				<main className={styles.talk} ref={talk} tabIndex={-1}>
 					{lead.session === null ? (
@@ -330,8 +352,16 @@ function Fresh({ held, close }: { readonly held: HeldChief; readonly close: () =
 
 const FreshSign = () => <Sign name="fresh" />;
 
-/** The page's controls where its header has room for the tabs alone. */
-function PageMenu({ held, show }: { readonly held: HeldChief; readonly show: (next: "rules" | "knowledge") => void }) {
+/** The page's controls where its header has no room for them, or is a finger's, which has `tickets` here too. */
+function PageMenu({
+	held,
+	show,
+	tickets,
+}: {
+	readonly held: HeldChief;
+	readonly show: (next: "rules" | "knowledge") => void;
+	readonly tickets: { readonly shown: boolean; readonly turn: () => void } | undefined;
+}) {
 	const { t } = useMessages(messages);
 	const [asks, setAsks] = useState(false);
 	const { lead } = held.data;
@@ -340,7 +370,12 @@ function PageMenu({ held, show }: { readonly held: HeldChief; readonly show: (ne
 			<Menu.Root>
 				<Menu.Trigger
 					render={
-						<button aria-label={t("more")} className={styles.tool} data-chief-more="" type="button">
+						<button
+							aria-label={t("more")}
+							className={tickets === undefined ? styles.tool : styles.menuButton}
+							data-chief-more=""
+							type="button"
+						>
 							<MoreHorizIcon />
 						</button>
 					}
@@ -348,6 +383,11 @@ function PageMenu({ held, show }: { readonly held: HeldChief; readonly show: (ne
 				<Menu.Portal>
 					<Menu.Positioner align="end" sideOffset={4}>
 						<Menu.Popup className={styles.menu} data-chief-menu="">
+							{tickets === undefined ? null : (
+								<Menu.Item data-chief-turn-tickets="" icon={<Sign name="document" />} onClick={tickets.turn}>
+									{t(tickets.shown ? "hideTickets" : "showTickets")}
+								</Menu.Item>
+							)}
 							{lead.used ? (
 								<Menu.Item
 									data-chief-knows=""

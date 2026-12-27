@@ -27,7 +27,14 @@ import { CommandMenuHold } from "./command-menu.tsx";
 import "./composer.module.css";
 import { ComposerFooter, ComposerHold, ComposerTray } from "./composer-row.tsx";
 import { GdUiKind } from "./contract.ts";
-import { CardSections, ProjectLeadHooks, StartWorkspaceHooks, ThinkingMode, ViewShortcuts } from "./contract.web.ts";
+import {
+	CardSections,
+	LeadHeads,
+	ProjectLeadHooks,
+	StartWorkspaceHooks,
+	ThinkingMode,
+	ViewShortcuts,
+} from "./contract.web.ts";
 import { PressWatch } from "./entrance.ts";
 import { ModelPickerView } from "./favorite-models/model-picker.tsx";
 import { favoriteModelsWeb } from "./favorite-models/web.tsx";
@@ -35,7 +42,7 @@ import { FolderDialogs } from "./folders/dialogs.tsx";
 import { FoldersCommandHold, foldersAction, foldersCommand, shownProject } from "./folders/entries.tsx";
 import "./ground.module.css";
 import "./text.module.css";
-import { FollowLayout } from "./layout.ts";
+import { FollowLayout, touchNow, watchScreen } from "./layout.ts";
 import { FollowLook, lookNow, watchLook } from "./look.tsx";
 import { HeldComposer, KeepComposer, OpenSessionHold, ownComposer, thinkingMode } from "./machine-in-use.tsx";
 import { messages } from "./messages.ts";
@@ -46,6 +53,7 @@ import { ProjectIconDialog, projectRow } from "./project-icon.tsx";
 import { ProjectLeadsHold } from "./project-lead.tsx";
 import "./rail.module.css";
 import { CloneCards } from "./folders/clone-card.tsx";
+import { LeadHead } from "./project-switcher.tsx";
 import { RailFoot } from "./rail-foot.tsx";
 import { RailTop } from "./rail-top.tsx";
 import { KeepLocationCommand, ownLocationCommand, StartLocationCommand } from "./run-on.tsx";
@@ -83,6 +91,7 @@ export default defineFacet((host, self) => {
 	host.serve(StartWorkspaceHooks, { compose: (table) => table.flatMap(({ value }) => value) });
 	host.serve(ThinkingMode, { compose: (table) => table[0]?.value });
 	host.serve(ProjectLeadHooks, { compose: (table) => table[0]?.value });
+	host.serve(LeadHeads, { compose: (table) => table[0]?.value });
 	favoriteModelsWeb(host, self);
 	citationsWeb(host, self);
 
@@ -93,6 +102,7 @@ export default defineFacet((host, self) => {
 		const rows = parts.writable(lookNow().sidebar ? [projectRow] : []);
 		const tray = parts.writable(trayParts(lookNow()));
 		const commands = parts.writable(projectCommands());
+		const leadHead = parts.writable(touchNow() ? LeadHead : undefined);
 		parts.open(
 			async () => {
 				const follow = () => {
@@ -104,6 +114,7 @@ export default defineFacet((host, self) => {
 				};
 				const stops = [
 					watchLook(follow),
+					watchScreen(() => leadHead.set(touchNow() ? LeadHead : undefined)),
 					ownLocationCommand.watch(follow),
 					ownComposer.watch(follow),
 					thinkingMode.watch(follow),
@@ -121,6 +132,7 @@ export default defineFacet((host, self) => {
 		parts.contribute(ComposerParts, tray);
 		parts.contribute(CodingRailActions, [foldersAction]);
 		parts.contribute(Commands, commands);
+		parts.contribute(LeadHeads, leadHead);
 	});
 });
 

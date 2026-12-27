@@ -47,6 +47,7 @@ import {
 import { PIECES_FOR_AGENTS, SIZES_FOR_AGENTS } from "./piece-words.ts";
 import type { Look } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
+import { sessionWordsWorker } from "./session-words.worker.ts";
 import type { Sizes } from "./sizes.ts";
 
 type Here = SessionObjects["here"];
@@ -68,6 +69,7 @@ export default defineFacet((host, self) => {
 	favoriteModelsWorker(self);
 	foldersWorker(self);
 	citationsWorker(self);
+	contribute(host, gdUiPlugin.id("session-words"), sessionWordsWorker);
 });
 
 function identityTools(self: FacetSelf, images: ImageProcessor) {

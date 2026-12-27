@@ -207,10 +207,15 @@ it("separates uncommitted lines from outgoing and incoming commits", { skip: BRO
 	await reads(`${CARD} [data-gd-ahead]`, "1");
 	await shot("ahead");
 	await browser().size({ width: 320, height: 568, phone: true });
-	await has(`[data-gd-phone-head] ${NEXT}`);
-	await assertButtonsReached(browser(), "[data-gd-phone-head]", [CARD, NEXT, "[data-gd-views]"]);
-	assert.equal(await browser().evaluate(`document.querySelector("${NEXT}").innerText.trim()`), "Push");
+	await has(`[data-gd-phone-head] ${CARD}`);
+	await assertButtonsReached(browser(), "[data-gd-phone-head]", [CARD, "[data-gd-views]"]);
+	await openCard();
+	await reads(action(BRANCH), "Push");
+	await assertButtonsReached(browser(), section(BRANCH), ["[data-gd-section-action]"]);
+	assert.ok((await browser().box(action(BRANCH))).height >= 44);
 	await shot("phone-push");
+	await browser().escape();
+	await gone(BODY);
 	await browser().size(DESKTOP);
 	await reads(`${CARD} [data-gd-ahead]`, "1");
 	await openCard();
@@ -509,24 +514,18 @@ it("is one line in a phone's bar, and a sheet under a finger", { skip: BROWSER_S
 	const { sessions } = await world({ ...PHONE, width: 390 });
 	await open(sessions[OUTAGES]);
 	await reads(CARD, hostname());
-	await has(NEXT);
 	const bar = await browser().evaluate<{
 		readonly name: number;
 		readonly card: string;
-		readonly next: number;
 		readonly height: number;
 	}>(`(() => ({
 		name: document.querySelector("[data-gd-phone-title] [data-pane-title]").getBoundingClientRect().width,
-		card: document.querySelector(${q(CARD)}).innerText,
-		next: document.querySelector(${q(NEXT)}).getBoundingClientRect().width,
+		card: document.querySelector(${q(CARD)}).ariaLabel,
 		height: document.querySelector(${q(CARD)}).getBoundingClientRect().height,
 	}))()`);
 	assert.ok(bar.name >= 100, `the session's name has ${bar.name}px`);
-	assert.equal(bar.card.trim(), hostname());
-	assert.ok(
-		bar.next >= 40 && bar.height >= 40,
-		`the next step is ${bar.next}px wide, the button ${bar.height}px high`,
-	);
+	assert.ok(bar.card.includes(hostname()), bar.card);
+	assert.ok(bar.height >= 44, `the button is ${bar.height}px high`);
 	await shot("9-phone-closed");
 
 	await tap(browser(), CARD);
@@ -539,6 +538,9 @@ it("is one line in a phone's bar, and a sheet under a finger", { skip: BROWSER_S
 	await gone(BODY);
 	await has('[data-coding-strip-body="side:pi.vcs.changes"]');
 	await tap(browser(), CARD);
+	await has(action(BRANCH));
+	await settled();
+	assert.ok((await browser().box(action(BRANCH))).height >= 44);
 	await tap(browser(), action(BRANCH));
 	await gone(BODY);
 	await has(DIALOG);

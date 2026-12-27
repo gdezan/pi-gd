@@ -15,6 +15,7 @@ import {
 	type Viewport,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { tapInGear } from "../../../test/pointer.ts";
 import { GdUiKind, type LookChange } from "../../gd-ui/contract.ts";
 import { answerUsage, signIn, TEST_LOGINS } from "./stand-ins.ts";
 
@@ -128,12 +129,8 @@ it("moves to the title bar while gd-ui's sidebar is off", { skip: BROWSER_SKIP }
 it("opens on a tap in a phone's drawer", { skip: BROWSER_SKIP }, async () => {
 	await opened(PHONE, "dark");
 	const { browser } = page;
-	await browser.wait(shown(BUTTON));
 	await browser.settled("[data-coding-drawer]");
-	const { x, y, width, height } = await browser.box(BUTTON);
-	const touchPoints = [{ x: x + width / 2, y: y + height / 2 }];
-	await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
-	await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+	await tapInGear(browser, "[data-provider-usage]");
 	await browser.wait(shown(CARD));
 	await new Promise((resolve) => setTimeout(resolve, 400));
 	await shot("3-phone");

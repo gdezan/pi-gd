@@ -75,6 +75,8 @@ export const messages = chiefPlugin.messages({
 		checksAt: (time: string) => `Checks at ${time}`,
 
 		needsYou: "Needs you",
+		ready: "Ready",
+		stoppedShort: "Stopped",
 		readyForReview: "Ready for review",
 		chiefReviews: "Chief reviews it",
 		asksInThread: "Asks you something in its thread",

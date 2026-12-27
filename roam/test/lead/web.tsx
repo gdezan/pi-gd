@@ -36,7 +36,7 @@ const openNote = () => {
 	page.notes = (page.notes ?? 0) + 1;
 };
 
-function Outline({ project, Machine }: LeadOutlineProps) {
+function Outline({ project, Machine, Words }: LeadOutlineProps) {
 	const links = useLinks();
 	const things = useThings(project, { kind: Lead });
 	const thing = things.kind === "ready" && things.rows[0] ? idOf(Lead, things.rows[0]) : undefined;
@@ -45,7 +45,7 @@ function Outline({ project, Machine }: LeadOutlineProps) {
 			{thing === undefined ? null : <a href={links.href({ kind: "thing", workspace: project, thing })}>Lead</a>}
 			{Object.entries(page.lead?.[project]?.threads ?? {}).map(([session, line]) => (
 				<p data-gd-slides={session} data-lead-thread={session} key={session}>
-					{line} <Machine session={session as SessionId} />
+					<Words session={session as SessionId}>{line}</Words> <Machine session={session as SessionId} />
 				</p>
 			))}
 		</div>
@@ -85,6 +85,7 @@ export default defineFacet((_host, self) => {
 					...lead,
 					target: { kind: "thing", workspace: project, thing },
 					icon: <ForumIcon />,
+					name: "Lead",
 					selected,
 					hidden: new Set(hidden as readonly SessionId[]),
 					threads: new Map(Object.entries(threads) as [SessionId, string][]),

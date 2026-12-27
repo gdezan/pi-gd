@@ -673,71 +673,210 @@
 	}
 }
 
-/* A phone's drawer: rows for a finger, whose ⋯ holds every act of a session. */
+/* The list for a finger: under a project's heading its rows, edge to edge on one sheet, whose menu a long press opens. */
 :where(:root[data-gd-touch]) {
+	.list {
+		/* Where the words of every row start and end, those of a lead's outline too. */
+		--gd-row-edge: 16px;
+		/* How far a lead's work stands in from there. */
+		--gd-row-in: 34px;
+	}
+
+	:is(.project, .pinned):is(.project, .pinned),
+	.list > .rows {
+		margin: 0;
+		border-block-end: 1px solid var(--gd-line);
+		background: var(--gd-sheet);
+	}
+
+	.places.places {
+		margin: 0;
+	}
+
+	.nested {
+		margin: 0;
+		padding-inline-start: 12px;
+	}
+
+	/* What stands between the heading and the sessions. */
+	.project > [data-gd-sticks] + * ~ .rows:has(> li) {
+		border-block-start: 1px solid var(--gd-line);
+	}
+
 	.item {
+		border-radius: 0;
 		touch-action: pan-y;
 		-webkit-touch-callout: none;
 		user-select: none;
 	}
 
-	.project + .project,
-	.rows + .places {
-		margin-block-start: 6px;
+	.item + .item,
+	.shelf {
+		margin-block-start: 0;
 	}
 
-	.pinned {
-		margin-block-end: 6px;
+	.item:not(:last-child)::after {
+		position: absolute;
+		inset: auto 0 0 var(--gd-row-edge);
+		block-size: 1px;
+		background: var(--gd-line);
+		content: "";
+		pointer-events: none;
 	}
 
-	.label,
-	.shelfFold {
-		font-size: calc(13.5 * var(--gd-u));
-	}
-
-	.label,
-	.shelfFold {
-		block-size: calc(40 * var(--gd-u));
+	.item:active {
+		background: var(--gd-panel-active);
 	}
 
 	.list .item.item.item.item > div:first-child {
-		min-block-size: calc(30 * var(--gd-u));
-		padding-block-start: 8px;
-		padding-inline: 10px 44px;
+		grid-template-columns: minmax(0, 1fr) auto;
+		column-gap: 8px;
+		min-block-size: calc(22 * var(--gd-u) + 9px);
+		padding: 9px var(--gd-row-edge) 0;
 	}
 
-	.facts {
-		min-block-size: calc(16 * var(--gd-u) + 10px);
-		padding: 2px 44px 8px 10px;
-		font-size: calc(13 * var(--gd-u));
+	.list .item.item.item.item > div:first-child > a {
+		flex: 1;
+		justify-self: stretch;
+		color: var(--gd-text);
+		font: 400 calc(16 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
 	}
 
-	.list .item.item.item [data-coding-more] {
-		inset-block-start: calc(8 * var(--gd-u));
-		inset-inline-end: -4px;
+	.item:is([data-gd-standing="unread"], [data-gd-standing="asks"], [data-gd-standing="woke"]) [data-coding-row-name] {
+		font-weight: 550;
 	}
 
-	.list [data-coding-more] {
+	.facts.facts {
+		min-block-size: calc(19 * var(--gd-u) + 12px);
+		padding: 1px var(--gd-row-edge) 11px;
+		color: var(--gd-text-quiet);
+		font-size: calc(13.5 * var(--gd-u));
+		line-height: calc(19 * var(--gd-u));
+	}
+
+	.branch {
+		font-size: calc(12.5 * var(--gd-u));
+		line-height: calc(19 * var(--gd-u));
+	}
+
+	.list .item.item.item.item:has(> .facts:empty) > div:first-child {
+		min-block-size: max(52px, calc(52 * var(--gd-u)));
+		padding-block: 0;
+	}
+
+	.list .item.item.item .time,
+	.word {
+		font: 400 calc(13 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+		color: var(--gd-text-quiet);
+	}
+
+	.word.word {
+		color: var(--semantic-color-icon-information);
+		font-weight: 500;
+	}
+
+	.word[data-gd-sign="failed"] {
+		color: var(--gd-warm);
+	}
+
+	.corner .sign.sign,
+	.corner .sign.sign > svg {
+		inline-size: 16px;
+		block-size: 16px;
+	}
+
+	.corner .sign.sign > .arc {
+		inline-size: 14px;
+		block-size: 14px;
+	}
+
+	.corner .sign.sign > .dot {
+		inline-size: 8px;
+		block-size: 8px;
+		background: var(--gd-text);
+	}
+
+	/* A long press opens its menu. The button takes a keyboard's focus and is where a computer's menu opens. */
+	.list .item.item.item [data-coding-more][data-coding-more] {
+		inset-block-start: 4px;
+		inset-inline-end: calc(var(--gd-row-edge) - 10px);
 		inline-size: 40px;
 		block-size: 40px;
+		background: var(--gd-sheet);
 	}
 
-	.shelf .button {
-		inline-size: 36px;
-		block-size: 36px;
+	.list .item.item.item [data-coding-more]:not(:focus-visible) {
+		opacity: 0;
+		pointer-events: none;
 	}
 
-	.button > svg {
+	.label,
+	.shelfFold {
+		gap: 4px;
+		block-size: max(44px, calc(44 * var(--gd-u)));
+		padding-inline: calc(var(--gd-row-edge) - 2px);
+		border-radius: 0;
+		color: var(--gd-text-quiet);
+		font: 400 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+		letter-spacing: normal;
+	}
+
+	.shelfFold > svg {
+		order: -1;
 		inline-size: 18px;
 		block-size: 18px;
 	}
 
+	.label {
+		justify-content: space-between;
+		block-size: max(52px, calc(52 * var(--gd-u)));
+		padding-inline: var(--gd-row-edge) calc(var(--gd-row-edge) - 2px);
+		background: var(--semantic-color-background-canvas);
+		color: var(--gd-text);
+		font-weight: 550;
+		font-size: calc(15 * var(--gd-u));
+		/* Its ground differs in the columns of an unfolded phone, and must not fade as the phone unfolds. */
+		transition: none;
+	}
+
+	.pinned > .head {
+		margin: 0;
+	}
+
+	.pinned > .head > .signs {
+		inset-inline-end: 44px;
+	}
+
+	.label > svg {
+		inline-size: 20px;
+		block-size: 20px;
+		color: var(--gd-text-dim);
+	}
+
+	.shelf .button {
+		inline-size: 40px;
+		block-size: 40px;
+	}
+
+	.shelf > .acts {
+		inset-inline-end: calc(var(--gd-row-edge) - 10px);
+	}
+
+	.button > svg {
+		inline-size: 20px;
+		block-size: 20px;
+	}
+
 	.shelf:has(> .acts) > .shelfFold {
-		padding-inline-end: 46px;
+		padding-inline-end: 52px;
 	}
 
 	.pick > input {
 		font-size: calc(16 * var(--gd-u));
+	}
+
+	.undo {
+		margin-block-end: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
 	}
 
 	.undo[data-page] {
@@ -745,6 +884,31 @@
 		/* Under the bar and the session's head. */
 		inset-block: calc(var(--titlebar-area-y, 0px) + var(--titlebar-area-height, 52px) + 52px) auto;
 		z-index: 10;
+		margin: 0;
+	}
+
+	/* A phone shows the list alone, where no row is the one beside it. */
+	[data-coding-drawer-kept] .item:has([data-active]):not(:active) {
+		background: none;
+	}
+
+	/* Beside the chat the rows lie on the ground, and each is a button of its own. */
+	[data-coding-sidebar] .list {
+		--gd-row-edge: 10px;
+		--gd-row-in: 32px;
+	}
+
+	[data-coding-sidebar] :is(.project, .pinned, .list > .rows):is(.project, .pinned, .rows) {
+		border: 0;
+		background: none;
+	}
+
+	[data-coding-sidebar] .item {
+		border-radius: 12px;
+	}
+
+	[data-coding-sidebar] .item::after {
+		display: none;
 	}
 }
 
@@ -1278,14 +1442,6 @@
 }
 
 :where(:root[data-gd-touch]) {
-	.list .item.item.item:has(> .facts:empty) > div:first-child {
-		min-block-size: max(44px, calc(44 * var(--gd-u)));
-	}
-
-	.list .item.item.item:has(> .facts:empty) [data-coding-more] {
-		inset-block-start: max(2px, calc(22 * var(--gd-u) - 20px));
-	}
-
 	.head:has(.hosts) [data-coding-fold] {
 		margin-inline: 12px 84px;
 	}
@@ -1380,8 +1536,11 @@
 
 :where(:root[data-gd-touch]) {
 	.hosts {
+		/* As high as a finger's least target, in a line of 22. */
+		margin-block: -1px;
+		font-weight: 400;
 		font-size: calc(12 * var(--gd-u));
-		line-height: calc(19 * var(--gd-u));
+		line-height: calc(18 * var(--gd-u));
 	}
 }
 
@@ -1390,13 +1549,27 @@
 	display: none;
 }
 
+.list:has(> [data-gd-columns]) > :is(.pinned, .rows) {
+	overflow: clip;
+	margin: 0 12px 12px;
+	border: 1px solid var(--gd-line);
+	border-radius: 16px;
+}
+
+.list:has(> [data-gd-columns]) > .pinned {
+	--semantic-color-background-canvas: var(--gd-sheet);
+	--gd-row-edge: 14px;
+}
+
 .places[data-gd-columns] {
-	--gd-card: light-dark(oklch(100% 0 0), oklch(21% 0 0));
+	--gd-row-edge: 14px;
+	--gd-row-in: 22px;
 
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	align-items: start;
 	gap: 12px;
+	padding: 0 12px 12px;
 
 	& > ul {
 		display: grid;
@@ -1404,24 +1577,11 @@
 		gap: 12px;
 	}
 
-	& > ul > .project {
-		--semantic-color-background-canvas: var(--gd-card);
+	& > ul > .project.project.project {
+		--semantic-color-background-canvas: var(--gd-sheet);
 
 		overflow: clip;
-		margin: 0;
-		padding: 0 4px 6px;
 		border: 1px solid var(--gd-line);
-		border-radius: 14px;
-		background: var(--gd-card);
-	}
-
-	& > ul > .project > [data-gd-sticks] {
-		margin-inline: -4px;
-		padding-inline: 4px 48px;
-	}
-
-	/* Over the row menus below it. */
-	& > ul > .project > [data-gd-sticks] [data-coding-more][data-coding-more] {
-		inset-inline-end: 0;
+		border-radius: 16px;
 	}
 }

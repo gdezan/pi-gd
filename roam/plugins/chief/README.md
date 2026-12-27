@@ -37,13 +37,14 @@ You can answer there or beside it: both show the same board.
 see the list, stop work or clear finished subagents. Expand a report in the conversation or press a name to open that
 subagent in a drawer. A ticket's subagents stay in its thread.
 
-On a touch screen the page opens on the conversation where both would be under 640 px wide, and **Show tickets** brings
-them beside it.
+On a touch screen with [gd-ui](../gd-ui/README.md), the page has the bar of a chat, and all its controls are in ⋯. It opens
+on the conversation where both would be under 640 px wide. **Show tickets** in ⋯ brings the tickets beside it, or in its
+place on a phone. It has no **Back**: the list is beside it, or one press away.
 
 ## In a phone's list of sessions
 
 With [gd-ui](../gd-ui/README.md), a phone's list shows a project's Chief under the project's name, once Chief was used
-there. The first line says how Chief stands and opens its page. Below it are the tickets that wait for you, those at work,
+there. The first line has what Chief said last and opens its page. Below it are the tickets that wait for you, those at work,
 and two folded lines: how many are next and how many shipped.
 
 - A ticket at work opens its thread, and so does one whose thread asks you something there.

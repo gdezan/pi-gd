@@ -4,7 +4,7 @@
 	--semantic-dimension-size-max-width-content-medium: 696px;
 }
 
-:root[data-gd-ui~="chat"] [data-coding-app="desktop"] [data-transcript] {
+:root:not([data-gd-touch])[data-gd-ui~="chat"] [data-coding-app="desktop"] [data-transcript] {
 	--semantic-typography-primary: 400 calc(15 * var(--gd-u)) / calc(24 * var(--gd-u)) var(--semantic-font-family-ui);
 	--semantic-typography-primary-font-size: calc(15 * var(--gd-u));
 	--semantic-typography-primary-line-height: calc(24 * var(--gd-u));
@@ -24,6 +24,31 @@
 
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-user] > div:first-child p {
 	font: inherit;
+}
+
+/* Elanor's column for the bubble sets how wide it gets. */
+:root[data-gd-touch][data-gd-ui~="chat"] [data-coding-app] [data-transcript-user][data-align="end"] {
+	grid-template-columns: minmax(0, 1fr) auto fit-content(86%);
+}
+
+/* What a plugin draws itself has no bubble of ours. */
+:root[data-gd-touch][data-gd-ui~="chat"]
+	[data-coding-app]
+	[data-transcript-user]
+	> div:first-child:not(:has(> [data-transcript-drawn])) {
+	max-inline-size: none;
+	padding: 10px 14px;
+	border-radius: 18px;
+	border-end-end-radius: 6px;
+	background: var(--gd-panel-active);
+	font: 400 calc(16 * var(--gd-u)) / calc(24 * var(--gd-u)) var(--semantic-font-family-ui);
+}
+
+/* Pi Roam's container of the conversation, whose name its module hashes. */
+@container (inline-size <= 42rem) {
+	:root[data-gd-touch][data-gd-ui~="chat"] [data-coding-app] [data-transcript-scroller] > [data-selectable] {
+		--transcript-column-padding: 1rem;
+	}
 }
 
 :root[data-gd-ui~="chat"]:not([data-gd-ui~="times"])

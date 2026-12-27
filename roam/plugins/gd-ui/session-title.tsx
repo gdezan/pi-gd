@@ -18,10 +18,12 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useOpenCommandMenu } from "@earendil-works/pi-roam/v1/web/commands";
 import { PlacePage, SessionLocation, usePlaceActs } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { ContinueOn } from "./continue-on.tsx";
 import { useTouch } from "./layout.ts";
 import { messages } from "./messages.ts";
+import phoneStyles from "./phone.module.css";
+import { ProjectTile } from "./project-icon.tsx";
 import leadStyles from "./project-lead.module.css";
 import { LeadCrumb, useLead } from "./project-lead.tsx";
 import { ProjectItems } from "./project-switcher.tsx";
@@ -32,10 +34,14 @@ const SHARE = "share";
 
 type PlaceProps = { readonly session: SessionId; readonly branch: string | undefined };
 
-/** The session's project, opening its lead's page or else where it works, and its name, opening what can be done with it. */
+/**
+ * The session's project, opening its lead's page or else where it works, and its name, opening what can be done with it.
+ * For a finger the two are one button of two lines.
+ */
 export function SessionTitle({ session, branch, fallback }: PlaceProps & { readonly fallback: string }) {
 	const { place } = useSessionName(session);
 	const lead = useLead(useSessionPlace(session));
+	if (useTouch()) return <SessionMenu branch={branch} fallback={fallback} lines session={session} withPlace />;
 	return (
 		<>
 			{place === undefined ? null : (
@@ -96,19 +102,24 @@ function PlaceFacts({ session, branch, children }: PlaceProps & { readonly child
 
 /**
  * The session's name, opening what can be done with it, after the rest of its project for a finger. `view` is said before
- * it; `withPlace` adds the session's project, which opens where it works.
+ * it; `withPlace` adds the session's project, which opens where it works. With `lines` the view or else the name is the
+ * first line, after `mark`, and the name or else the project the second.
  */
 export function SessionMenu({
 	session,
 	fallback,
 	view,
 	branch,
+	mark,
+	lines = false,
 	withPlace = false,
 }: {
 	readonly session: SessionId;
 	readonly fallback: string;
 	readonly view?: string | undefined;
 	readonly branch?: string | undefined;
+	readonly mark?: ReactNode;
+	readonly lines?: boolean;
 	readonly withPlace?: boolean;
 }) {
 	const { t } = useMessages(messages);
@@ -120,6 +131,12 @@ export function SessionMenu({
 	const menu = useOpenCommandMenu();
 	const links = useLinks();
 	const sheet = useSheet();
+	const marked = useId();
+	const title = (
+		<span className={styles.title} data-pane-title="">
+			{name}
+		</span>
+	);
 	const act = (action: "rename" | "archive", title: string) =>
 		menu?.({ title, page: <PlacePage action={action} place={session} /> });
 	return (
@@ -128,19 +145,40 @@ export function SessionMenu({
 				<Menu.Trigger
 					render={
 						<button
+							aria-describedby={mark ? marked : undefined}
 							aria-label={`${view === undefined ? "" : `${view}, `}${name}: ${t("sessionActions")}`}
-							className={styles.crumb}
+							className={lines ? phoneStyles.lines : styles.crumb}
+							data-gd-title-lines={lines ? "" : undefined}
 							type="button"
 						>
-							{view === undefined ? null : (
-								<span className={styles.view} data-gd-view-shown="">
-									{view}
-								</span>
+							{lines ? (
+								<>
+									<span className={phoneStyles.first}>
+										<span className={phoneStyles.mark} id={marked}>
+											{mark}
+										</span>
+										{view === undefined ? title : <span data-gd-view-shown="">{view}</span>}
+									</span>
+									<span className={phoneStyles.second}>
+										{view === undefined ? (
+											<>
+												{project === undefined || place === undefined ? null : (
+													<ProjectTile name={place} place={project} />
+												)}
+												<span>{place ?? t("where")}</span>
+											</>
+										) : (
+											title
+										)}
+										<KeyboardArrowDownIcon />
+									</span>
+								</>
+							) : (
+								<>
+									{title}
+									<KeyboardArrowDownIcon />
+								</>
 							)}
-							<span className={styles.title} data-pane-title="">
-								{name}
-							</span>
-							<KeyboardArrowDownIcon />
 						</button>
 					}
 				/>

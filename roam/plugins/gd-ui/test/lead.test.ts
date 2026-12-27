@@ -8,7 +8,7 @@ import { BROWSER_SKIP, DESKTOP, PHONE, SHOTS, within } from "@earendil-works/pi-
 import { Desk } from "../../../test/desk/contract.ts";
 import type { Leads } from "../../../test/lead/web.tsx";
 import { assertButtonsReached, press, tap } from "../../../test/pointer.ts";
-import { CERTIFICATES, EXPORT, GAPS, OUTAGES, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
+import { CERTIFICATES, EXPORT, GAPS, OUTAGES, openShop, QUESTION, type Shop, STORAGE } from "../../../test/shop.ts";
 
 let opens: Shop;
 afterEach(() => opens?.close());
@@ -227,7 +227,7 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	await browser().settled("[data-gd-lead-title]");
 	await shot("3-page");
 	const menu = "[data-gd-project-menu]";
-	const title = "[data-title-bar-title] button";
+	const title = "[data-gd-phone-title] button";
 	assert.deepEqual(
 		await browser().evaluate(`(() => {
 			const button = document.querySelector('${title}');
@@ -261,13 +261,17 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	await atLead();
 
 	await browser().size({ width: 820, height: 1180, phone: true });
-	const buttons = ["[data-gd-new-in]", "[data-gd-fold]", "[data-coding-more]"];
+	const buttons = ["[data-gd-new-in]", "[data-gd-fold]"];
 	await has(`${head(shop)} [data-gd-shared]`);
 	await assertButtonsReached(browser(), head(shop), [...buttons, "[data-gd-shared]"]);
 	await assertButtonsReached(browser(), head(notes), buttons);
 	assert.equal(await count(`${outline(shop)} [data-lead-thread]`), 2);
-	await assertButtonsReached(browser(), session(OUTAGES), ["[data-coding-more]"]);
+	await assertButtonsReached(browser(), session(OUTAGES), []);
 	await shot("4-tablet");
+
+	await lead({ [shop]: { ...CALLS, threads: { [sessions[STORAGE]!]: "Moving the tables" } }, [notes]: QUIET });
+	const asking = JSON.stringify(`${outline(shop)} [data-lead-thread="${sessions[STORAGE]}"]`);
+	await browser().wait(`document.querySelector(${asking})?.textContent.includes(${JSON.stringify(QUESTION)})`);
 	assert.deepEqual(browser().errors, []);
 });
 
@@ -282,7 +286,7 @@ it("heads each project on a phone with one line that stays, folds and starts", {
 	await has(`${project(shop)} [data-lead-outline]`);
 	await browser().settled("[data-coding-drawer]");
 	await has(`${head(shop)} [data-gd-shared]`);
-	const buttons = ["[data-gd-fold]", "[data-gd-new-in]", "[data-coding-more]"];
+	const buttons = ["[data-gd-fold]", "[data-gd-new-in]"];
 	await assertButtonsReached(browser(), head(shop), [...buttons, "[data-gd-shared]"]);
 	await assertButtonsReached(browser(), head(notes), buttons);
 	for (const id of [shop, notes])
@@ -377,7 +381,7 @@ it("distinguishes similar machine names beside projects and sessions", { skip: B
 			const badge = `${session(STORAGE)} [data-gd-hosts]`;
 			assert.equal(await text(badge), "ae2");
 			assert.equal(await count(`:is(${head(shop)}, ${project(notes)}) [data-gd-hosts]`), 0);
-			await assertButtonsReached(browser(), session(STORAGE), ["[data-gd-hosts]", "[data-coding-more]"]);
+			await assertButtonsReached(browser(), session(STORAGE), ["[data-gd-hosts]"]);
 			await shot("hosts-phone");
 			const url = await browser().evaluate("location.href");
 			await tap(browser(), badge);

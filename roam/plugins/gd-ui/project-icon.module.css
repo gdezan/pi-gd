@@ -19,6 +19,25 @@
 	object-fit: contain;
 }
 
+/* Whoever places it sets --tile, its size. */
+.tile {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	inline-size: var(--tile, 22px);
+	block-size: var(--tile, 22px);
+	border-radius: calc(var(--tile, 22px) * 0.27);
+	background: light-dark(oklch(88% 0.05 var(--hue)), oklch(38% 0.05 var(--hue)));
+	color: light-dark(oklch(35% 0.08 var(--hue)), oklch(88% 0.06 var(--hue)));
+	font: 600 calc(var(--tile, 22px) / 2) / 1 var(--semantic-font-family-ui);
+	pointer-events: none;
+}
+
+.tile > svg {
+	inline-size: 64%;
+	block-size: 64%;
+}
+
 [data-gd-icon-dialog][role="dialog"] {
 	max-inline-size: 380px;
 }

@@ -2,23 +2,32 @@
 
 .button.button {
 	position: relative;
-	inline-size: clamp(40px, calc(30 * var(--gd-u)), 56px);
-	block-size: max(42px, calc(30 * var(--gd-u)));
+	inline-size: 44px;
+	block-size: 44px;
 	flex: none;
+	border-radius: 12px;
 	touch-action: manipulation;
 	color: var(--semantic-color-icon-secondary);
 }
 
+.button.button::before {
+	inline-size: 100%;
+	block-size: 100%;
+}
+
 .count {
-	display: grid;
-	place-items: center;
+	position: absolute;
+	inset-block-start: 4px;
+	inset-inline-end: 3px;
 	box-sizing: border-box;
-	min-inline-size: calc(20 * var(--gd-u));
-	block-size: calc(20 * var(--gd-u));
-	padding-inline: 3px;
-	border: 1.5px solid currentColor;
-	border-radius: 5px;
-	font: 600 calc(12 * var(--gd-u)) / 1 var(--semantic-font-family-ui);
+	min-inline-size: calc(17 * var(--gd-u));
+	block-size: calc(17 * var(--gd-u));
+	padding-inline: 4px;
+	border-radius: 9px;
+	background: var(--semantic-color-icon-information);
+	color: var(--gd-ground);
+	font: 600 calc(11 * var(--gd-u)) / calc(17 * var(--gd-u)) var(--semantic-font-family-ui);
+	text-align: center;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -32,9 +41,9 @@
 
 .dot {
 	position: absolute;
-	inset-block-start: calc(50% - 10 * var(--gd-u) - 3px);
-	inset-inline-end: calc(50% - 10 * var(--gd-u) - 3px);
-	box-shadow: 0 0 0 2px var(--gd-ground);
+	inset-block-start: 9px;
+	inset-inline-start: 7px;
+	box-shadow: 0 0 0 2px var(--semantic-color-background-canvas);
 }
 
 .sheet {
@@ -100,6 +109,11 @@
 	inline-size: var(--semantic-dimension-size-icon);
 	block-size: var(--semantic-dimension-size-icon);
 	color: var(--semantic-color-icon-secondary);
+}
+
+.button.button svg {
+	inline-size: 22px;
+	block-size: 22px;
 }
 
 .title {

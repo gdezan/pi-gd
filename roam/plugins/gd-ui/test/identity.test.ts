@@ -7,7 +7,7 @@ import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import { BROWSER_SKIP, DESKTOP, PHONE, SHOTS } from "@earendil-works/pi-roam/v1/testing";
 import { Desk } from "../../../test/desk/contract.ts";
-import { assertButtonsReached, press, tap } from "../../../test/pointer.ts";
+import { assertButtonsReached, longPress, press, tap } from "../../../test/pointer.ts";
 import { OUTAGES, openShop, type Shop } from "../../../test/shop.ts";
 
 let opens: Shop;
@@ -39,7 +39,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 		const click = (selector: string) => (phone ? tap(browser, selector) : browser.click(selector));
 		const icon = (place: string, value: string) => has(`${head(place)} [data-gd-project-icon="${value}"]`);
 		const open = async (place: string) => {
-			if (phone) await click(`${head(place)} [data-coding-more]`);
+			if (phone) await longPress(browser, `${head(place)} [data-coding-row]`);
 			else await press(browser, head(place), "[data-coding-more]");
 			await click('[data-coding-action$="project-icon"]');
 			await has(`${dialog} [data-gd-icons]`);
@@ -129,7 +129,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 
 		for (const place of [shop, notes])
 			await assertButtonsReached(browser, head(place), [
-				"[data-coding-more]",
+				...(phone ? [] : ["[data-coding-more]"]),
 				"[data-gd-new-in]",
 				fold,
 				...(place === shop ? ["[data-gd-shared]"] : []),

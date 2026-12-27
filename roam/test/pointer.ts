@@ -33,6 +33,35 @@ export async function tap(browser: Browser, selector: string): Promise<void> {
 	await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
+/**
+ * What a long press on `selector` sends on Android, which the browser under test does not make of a touch. It is sent in
+ * the same step that finds the element at rest: rows that slide would put another one there.
+ */
+export async function longPress(browser: Browser, selector: string): Promise<void> {
+	await browser.wait(`(() => {
+		const e = document.querySelector(${JSON.stringify(selector)});
+		if (e === null) return false;
+		e.scrollIntoView({ block: "center" });
+		const { x, y, width, height } = e.getBoundingClientRect();
+		const at = { clientX: x + width / 2, clientY: y + height / 2 };
+		const hit = document.elementFromPoint(at.clientX, at.clientY);
+		const spot = Object.values(at).join();
+		if (!e.contains(hit) || window.pressed?.spot !== spot) window.pressed = { spot, since: performance.now() };
+		if (!e.contains(hit) || performance.now() - window.pressed.since < 60) return false;
+		window.pressed = { kept: hit.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, ...at })) };
+		return true;
+	})()`);
+	const kept = await browser.evaluate<boolean>("window.pressed.kept");
+	assert.equal(kept, false, `the browser's own menu stays away from ${selector}`);
+}
+
+/** Opens the gear at the head of a finger's list, and presses `selector` in it. */
+export async function tapInGear(browser: Browser, selector: string): Promise<void> {
+	await tap(browser, "[data-gd-rail-more]");
+	await browser.settled("[data-gd-rail-menu]");
+	await tap(browser, `[data-gd-rail-menu] ${selector}`);
+}
+
 /** Points at `row`, which shows its buttons, and presses `button`. */
 export async function press(browser: Browser, row: string, button: string): Promise<void> {
 	await hover(browser, row);

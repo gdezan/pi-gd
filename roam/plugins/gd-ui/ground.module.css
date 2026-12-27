@@ -20,6 +20,17 @@
 	--gd-head: 48px;
 }
 
+/* A finger's screens are read at arm's length and outdoors: their quiet words stand out more. */
+:root:root:where([data-gd-touch]) {
+	--gd-text-quiet: light-dark(oklch(48% 0 0), oklch(70% 0 0));
+	--gd-text-dim: light-dark(oklch(54% 0 0), oklch(60% 0 0));
+	--gd-panel: light-dark(oklch(100% 0 0), oklch(26% 0 0));
+	--gd-warm: light-dark(oklch(52% 0.12 70), oklch(80% 0.12 80));
+	--gd-ask-tint: color-mix(in oklab, var(--semantic-color-icon-information) 11%, transparent);
+	/* What the lists' rows lie on, also where the canvas is the ground. */
+	--gd-sheet: var(--semantic-color-background-canvas);
+}
+
 /* A panel's main button in any plugin, neutral as Send is (docs/look.md). */
 :root [data-gd-solid] {
 	--button-fill: var(--gd-text);
@@ -74,6 +85,20 @@
 	box-shadow:
 		0 0 0 1px var(--gd-line),
 		0 1px 3px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.45));
+}
+
+/* For a finger the chat has the screen's height beside the list, with a line between them. */
+:root[data-gd-touch][data-gd-ui~="sheets"] [data-coding-app="desktop"] > main {
+	margin: 0;
+}
+
+:root[data-gd-touch][data-gd-ui~="sheets"] [data-coding-app="desktop"] > main:not(:has([data-coding-area])),
+:root[data-gd-touch][data-gd-ui~="sheets"]
+	[data-coding-app="desktop"]
+	[data-coding-area]
+	[data-pane-group]:not([data-pane-body] [data-pane-group]) {
+	border-radius: 0;
+	box-shadow: -1px 0 0 var(--gd-line);
 }
 
 /* No bar above it to rule off. */
@@ -140,6 +165,10 @@
 /* The chrome's own items, on the sheets' heads instead of the window's edge. */
 :root[data-gd-ui~="sheets"]:has([data-coding-app="desktop"]) header[data-title-bar][data-top-bar="row"] {
 	margin-block-start: calc(var(--gd-gap) + (var(--gd-head) - var(--title-row-block-size, var(--gd-head))) / 2);
+}
+
+:root[data-gd-touch][data-gd-ui~="sheets"]:has([data-coding-app="desktop"]) header[data-title-bar][data-top-bar="row"] {
+	margin-block-start: calc((var(--gd-head) - var(--title-row-block-size, var(--gd-head))) / 2);
 }
 
 /* In the desktop apps the bar is a row of its own above the page: it is ground too, and the sheets start right below. */

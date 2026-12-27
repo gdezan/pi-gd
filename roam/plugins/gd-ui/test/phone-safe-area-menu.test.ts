@@ -21,7 +21,7 @@ it("keeps the Coding bar and drawer inside the phone's safe area", { skip: BROWS
 	await browser.settled(BAR);
 	const bar = await browser.box(BAR);
 	assert.equal(bar.y, 0);
-	assert.equal(bar.height, 44);
+	assert.equal(bar.height, 52);
 	await browser.call("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, bottom: 34 } });
 	assert.equal((await browser.box(BAR)).y, 47);
 	assert.ok((await browser.box(OPEN)).y >= 47);
@@ -32,7 +32,7 @@ it("keeps the Coding bar and drawer inside the phone's safe area", { skip: BROWS
 	const top = `${DRAWER} [data-gd-rail-top]`;
 	await browser.settled(top);
 	assert.ok((await browser.box(top)).y >= 47);
-	await assertButtonsReached(browser, top, ["[data-gd-new]", "[data-command-menu-button]"]);
+	await assertButtonsReached(browser, top, ["[data-command-menu-button]", "[data-gd-rail-more]"]);
 	await browser.screenshot(join(SHOTS, "gd-ui-safe-drawer.png"));
 
 	await browser.call("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, left: 24, right: 30, bottom: 34 } });
@@ -47,9 +47,10 @@ it("keeps the Coding bar and drawer inside the phone's safe area", { skip: BROWS
 		const insets = await browser.evaluate(`(() => {
 			const bar = getComputedStyle(document.querySelector('${BAR}'));
 			const drawer = getComputedStyle(document.querySelector('${DRAWER}'));
-			return [bar.paddingRight, drawer.paddingTop, drawer.paddingLeft, drawer.paddingBottom].map(parseFloat);
+			const rail = getComputedStyle(document.querySelector('${DRAWER} [data-coding-rail]'));
+			return [bar.paddingRight, drawer.paddingTop, drawer.paddingLeft, rail.paddingBottom].map(parseFloat);
 		})()`);
-		assert.deepEqual(insets, [right, y, left, 34]);
+		assert.deepEqual(insets, [right, y, left, 24 + 34]);
 	}
 });
 

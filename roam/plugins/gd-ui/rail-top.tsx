@@ -19,6 +19,7 @@ import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import styles from "./rail.module.css";
 import { Collapse, HomeMark, RailButton } from "./rail-controls.tsx";
+import { RailMore } from "./rail-more.tsx";
 import { START } from "./session-acts.ts";
 import { needYou } from "./session-list.tsx";
 
@@ -34,10 +35,9 @@ export function RailTop({ model }: { readonly model: RailModel }) {
 				{phone ? <PhoneBack /> : null}
 				<h2 className={styles.title}>{t("sessions")}</h2>
 				<NeedYou />
-				<NewSession model={model} />
 				{/* A phone has no Ctrl+K, so Search stays with its switch off. */}
 				<Search />
-				{phone ? null : <Collapse collapsed={false} />}
+				<RailMore phone={phone} start={<NewSession model={model} />} />
 			</div>
 		);
 	return (

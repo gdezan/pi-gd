@@ -60,9 +60,9 @@ export function HomeMark({ side }: { readonly side: Side }) {
 	);
 }
 
-/** The button is at the top of the open sidebar and at the foot of the collapsed one: the focus follows it. */
+/** The button is at the top of the open sidebar, for a finger behind its gear, and at the foot of the collapsed one: the focus follows it. */
 function focusShown() {
-	for (const button of document.querySelectorAll<HTMLElement>("[data-coding-rail-collapse]"))
+	for (const button of document.querySelectorAll<HTMLElement>("[data-coding-rail-collapse], [data-gd-rail-more]"))
 		if (button.checkVisibility()) button.focus({ preventScroll: true });
 }
 

@@ -2,7 +2,8 @@ import { InboxIcon, plugin, SettingsIcon, useComponent, useMessages } from "@ear
 import { useSharedPhoneBar } from "@earendil-works/pi-roam/v1/web/chrome";
 import type { RailFootModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { useEffect, useLayoutEffect } from "react";
-import { RailAccount } from "./account.tsx";
+import { AccountHold, RailAccount } from "./account.tsx";
+import { cell } from "./cell.ts";
 import { drawer } from "./drawer.ts";
 import { useTouch } from "./layout.ts";
 import { useShows } from "./look.tsx";
@@ -13,23 +14,20 @@ import { UndoBar } from "./undo.tsx";
 
 const UsageButton = plugin("gdezan.provider-usage").component<{ readonly side: "top" | "inline-end" }>("usage-button");
 
+/** What the foot holds, for the head of a finger's list, which has it behind its gear (rail-more.tsx). */
+export const footHeld = cell<RailFootModel | undefined>(undefined);
+
 /** The person at the start, then what other plugins add, Inbox, the things switch and Settings; a column in the collapsed sidebar. */
 export function RailFoot({ model }: { readonly model: RailFootModel }) {
-	const { t } = useMessages(messages);
-	const { frame, settings, inbox, things } = model;
-	const inDrawer = frame.kind === "drawer";
-	const close = inDrawer ? frame.close : undefined;
+	const { frame, things } = model;
+	const close = frame.kind === "drawer" ? frame.close : undefined;
 	const nameInMenu = useSharedPhoneBar();
 	const compact = frame.kind === "sidebar" && frame.collapsed;
-	const roomy = useTouch() && !compact;
+	const behindGear = useTouch() && !compact;
 	const side = compact ? "inline-end" : "top";
-	const turn = TURN[things.shown];
-	const account = useShows("account");
-	const home = useShows("home");
-	// A finger has no Ctrl+K, so Inbox stays with its switch off.
-	const inboxShown = useShows("inbox") || roomy;
+	const account = useShows("account") && (compact || !nameInMenu);
+	const inboxShown = useShows("inbox");
 	const thingsShown = useShows("things");
-	const UsageButtonView = useComponent(UsageButton);
 	const { shown, show } = things;
 	useEffect(() => {
 		if (!thingsShown && shown !== "none") show("none");
@@ -38,72 +36,102 @@ export function RailFoot({ model }: { readonly model: RailFootModel }) {
 		drawer.set(close);
 		return () => drawer.set(undefined);
 	}, [close]);
+	useLayoutEffect(() => {
+		footHeld.set(model);
+		return () => footHeld.set(undefined);
+	}, [model]);
 	return (
 		<div
 			className={styles.foot}
 			data-coding-rail-foot=""
 			data-compact={compact ? "" : undefined}
-			data-roomy={roomy ? "" : undefined}
+			data-gd-undo-only={behindGear ? "" : undefined}
 		>
 			{compact ? null : <UndoBar />}
-			{roomy && home ? <HomeMark side="top" /> : null}
-			{account && !compact && !nameInMenu ? <RailAccount compact={false} /> : null}
-			<span className={styles.gap} />
-			{UsageButtonView === undefined ? null : <UsageButtonView side={side} />}
-			{inbox === undefined || !inboxShown ? null : (
-				<RailButton
-					aria-current={inbox.pressed ? "page" : undefined}
-					aria-pressed={inbox.pressed}
-					data-coding-inbox-entry=""
-					label={inbox.label}
-					onClick={inbox.toggle}
-					side={side}
-					tip={inbox.tip}
-				>
-					<span className={styles.inbox}>
-						<InboxIcon />
-						{inbox.waiting ? (
-							<span aria-hidden="true" className={styles.waiting} data-coding-inbox-badge="" />
-						) : null}
-					</span>
-				</RailButton>
-			)}
-			{compact || !thingsShown ? null : (
-				<RailButton
-					data-coding-things-switch={things.shown}
-					label={t(turn.label)}
-					onClick={() => things.show(turn.next)}
-					side={side}
-				>
-					<svg aria-hidden="true" fill="currentColor" height={20} viewBox="0 -960 960 960" width={20}>
-						<path d={turn.icon} />
-					</svg>
-				</RailButton>
-			)}
-			{settings === undefined ? null : (
-				<RailButton
-					aria-pressed={settings.pressed}
-					data-coding-pi-settings={settings.pressed ? "on" : "off"}
-					label={t("settings")}
-					onClick={settings.toggle}
-					side={side}
-				>
-					<SettingsIcon />
-				</RailButton>
-			)}
-			{compact ? (
+			{account ? <AccountHold /> : null}
+			{behindGear ? null : (
 				<>
-					<Collapse collapsed />
-					<HomeMark side={side} />
-					{account ? <RailAccount compact /> : null}
+					{account && !compact ? <RailAccount compact={false} /> : null}
+					<span className={styles.gap} />
+					<Usage side={side} />
+					{inboxShown ? <InboxButton model={model} side={side} /> : null}
+					{compact || !thingsShown ? null : <ThingsSwitch model={model} side={side} />}
+					<SettingsButton model={model} side={side} />
+					{compact ? (
+						<>
+							<Collapse collapsed />
+							<HomeMark side={side} />
+							{account ? <RailAccount compact /> : null}
+						</>
+					) : null}
 				</>
-			) : null}
+			)}
 		</div>
 	);
 }
 
+type Side = "top" | "inline-end";
+type PartProps = { readonly model: RailFootModel; readonly side: Side };
+
+export function Usage({ side }: { readonly side: Side }) {
+	const View = useComponent(UsageButton);
+	return View === undefined ? null : <View side={side} />;
+}
+
+export function InboxButton({ model: { inbox }, side }: PartProps) {
+	if (inbox === undefined) return null;
+	return (
+		<RailButton
+			aria-current={inbox.pressed ? "page" : undefined}
+			aria-pressed={inbox.pressed}
+			data-coding-inbox-entry=""
+			label={inbox.label}
+			onClick={inbox.toggle}
+			side={side}
+			tip={inbox.tip}
+		>
+			<span className={styles.inbox}>
+				<InboxIcon />
+				{inbox.waiting ? <span aria-hidden="true" className={styles.waiting} data-coding-inbox-badge="" /> : null}
+			</span>
+		</RailButton>
+	);
+}
+
+export function ThingsSwitch({ model: { things }, side }: PartProps) {
+	const { t } = useMessages(messages);
+	const turn = TURN[things.shown];
+	return (
+		<RailButton
+			data-coding-things-switch={things.shown}
+			label={t(turn.label)}
+			onClick={() => things.show(turn.next)}
+			side={side}
+		>
+			<svg aria-hidden="true" fill="currentColor" height={20} viewBox="0 -960 960 960" width={20}>
+				<path d={turn.icon} />
+			</svg>
+		</RailButton>
+	);
+}
+
+export function SettingsButton({ model: { settings }, side }: PartProps) {
+	const { t } = useMessages(messages);
+	return settings === undefined ? null : (
+		<RailButton
+			aria-pressed={settings.pressed}
+			data-coding-pi-settings={settings.pressed ? "on" : "off"}
+			label={t("settings")}
+			onClick={settings.toggle}
+			side={side}
+		>
+			<SettingsIcon />
+		</RailButton>
+	);
+}
+
 /** What a press on the things switch shows next, and one, two or three layers for what shows now (Pi Roam's icons). */
-const TURN = {
+export const TURN = {
 	none: {
 		next: "content",
 		label: "showContent",

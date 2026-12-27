@@ -66,7 +66,7 @@ export function SessionCard({
 	}
 	return (
 		<>
-			<span className={styles.joint} data-gd-brief={phone ? "" : undefined} data-gd-joint="">
+			<span className={styles.joint} data-gd-joint="">
 				{conversation === null ? null : (
 					<CardButton conversation={conversation} repository={repository} session={session} />
 				)}

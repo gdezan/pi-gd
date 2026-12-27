@@ -74,31 +74,35 @@ Examples to match: the command menu (`command-menu.module.css`), the Commit dial
 Below 48rem, Pi Roam's phone width, and on a wider screen whose main pointer is a finger. `layout.ts` alone decides:
 TypeScript asks `useTouch`, and styles follow `:root[data-gd-touch]`. Don't write the media query again.
 
-- **Surfaces:** the bar is ground, and one sheet with 14 px top corners fills the rest. The sessions list is a page on
-  the ground from edge to edge, with no dim, edge or corners of its own.
+- **Surfaces:** a chat is one surface, Pi Roam's canvas, up to the top of the screen. The sessions list is a page from edge
+  to edge: its head and headings are ground, its rows are canvas.
+- **Colors:** a finger's screen has its own `--gd-text-quiet`, `--gd-text-dim`, `--gd-panel` and `--gd-warm`, and two more:
+  `--gd-ask-tint` behind what needs you, and `--gd-sheet` for a card of the two columns.
 - **Two pages:** the list and the chat move as one, the chat's left edge on the list's right one, in the time of Pi Roam's
   drawer. A finger moves both. With reduced motion, or Motion off, one replaces the other at once.
-- **The list's head:** one line, 48 px high. Its title is 20 px at weight 500. What needs you is a pill, 36 px high,
-  in the information color on 18% of it.
-- **The bar:** one line, 44 px high, that holds everything over a session. The name takes the room before the machine, its next
-  Git step and the view count. The controls on the right have 40 to 42 px targets.
+- **The list's head:** one line, 52 px high. Its title is 22 px at weight 500. What needs you is a pill, 40 px high,
+  in the information color on `--gd-ask-tint`. What a computer has at the sidebar's foot is behind the gear.
+- **The bar:** one line, 52 px high, that holds everything over a session or a lead's page. The title is two lines, 16 px
+  over 13 px. The buttons are 44 px with 22 px icons and 12 px corners.
+- **The message box:** 24 px corners, with + and Send in it. Every other control is in a quiet line under it.
 - **A project's heading:** 52 px high, on the ground, under the list's head while its project scrolls. Its name is
-  15.5 px at weight 600. The fold and + are 40 by 44 px. Folded, what needs you is a count on the pill's colors.
-- **A project's lead:** its line and its tickets are 57 px high. A line under the lead's icon ties the tickets to it. What
+  15 px at weight 550, after a 22 px tile (`ProjectTile`). The fold and + are 40 by 44 px. Folded, what needs you is a count on the pill's colors.
+- **A project's lead:** its line and its tickets are 58 px high. A line under the lead's icon ties the tickets to it. What
   unfolds takes 200 ms and pushes only what is below it.
-- **Two columns:** from 600 px to 48rem, each project is a card: the card color, a hairline, 14 px corners, 12 px
+- **Two columns:** from 600 px to 48rem, each project is a card: the card color, a hairline, 16 px corners, 12 px
   between cards. Its heading sticks inside it.
 - **Beside the chat:** the list is one column of 320 px on the ground, with no cards. The pill keeps its number alone
   where the sidebar is under 330 px.
 - **A row's swipe** (`row-touch.tsx`): the words follow the finger over a strip in the panel's active color that says what
   letting go does. From 88 px, or with a flick, it acts, and its words turn from quiet to full. It settles in 120 to
   220 ms, at once with reduced motion or Motion off, and can be caught on its way back.
-- **Rows:** 40 px high, a session's two lines 57 px. Names are 15 px, facts 13 px.
-- **Controls:** 34 to 40 px, and never under 24 px. What a pointer reveals stays in sight, or goes in a row's ⋯.
+- **Rows:** a session's two lines are 62 px high. Names are 16 px, facts 13.5 px. A line stands between rows on a phone;
+  beside the chat, rows have 12 px corners and no lines.
+- **Controls:** 34 to 40 px, and never under 24 px. What a pointer reveals stays in sight, or goes in the row's
+  menu, which a long press opens.
 - **Fields:** text of 16 px or more, as a phone zooms in on less. On iOS gd-ui holds that at every chosen size.
-- **A header's button:** gd-ui puts `data-gd-brief` around the card and Git's `data-gd-next` button. Git's icon
-  stands for the `data-gd-next-words` that screen readers still read. Push stays named because it runs at once.
-  Other `SessionParts` header controls go at the top of Views. For a button that opens a view, contribute to
+- **A header's button:** Git's `data-gd-next` button is hidden in the bar, as its step is in the card, and shows only while
+  it runs. Other `SessionParts` header controls go at the top of Views. For a button that opens a view, contribute to
   `ViewShortcuts` in `contract.web.ts` with its button and side part ids and a hint component. The view's row gets
   the hint instead of a second button, both before and after it opens.
 

@@ -16,7 +16,7 @@ under them. If Git can't read the changes, **Retry** reads them again. For the s
   its ⋯. When one commit fits, the dialog says why.
 - **Leave out what is still in flight**: uncheck a commit, or a file in it. It stays in your files, uncommitted, and the
   pull request's text and branch name no longer mention that commit.
-- **On a phone** the button is an icon in the session's bar. **Push** keeps its word there: it runs at once.
+- **On a touch screen** the next step is in the session's card, on the branch's line. The bar shows it only while it runs.
 - **In gd-ui's session card** the branch has a line of its own: uncommitted changes, commits ahead or behind, or the pull request, with
   the same next step as the header's button. A run that failed shows there too, until you close its notice.
 - **How far to go**: the arrow beside the main button chooses between Commit, Commit & push, and Commit & open PR. The

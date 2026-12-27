@@ -21,6 +21,7 @@ import { IdentityKind, ProjectIcon } from "./identity.ts";
 import { lookOf } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { listImages, projectImage } from "./project-images.ts";
+import { sessionWordsServer } from "./session-words.server.ts";
 import { resized, sizesOf } from "./sizes.ts";
 
 /** The switches turned by hand, by piece. A map, as the pieces come and go without another version. */
@@ -49,6 +50,7 @@ export const StoredIcon = gdUiPlugin.thingValue(IdentityKind, "icon", {
 export default defineFacet((host) => {
 	serveSelections(host, [RecentSessions, PinnedSessions]);
 	favoriteModelsServer(host);
+	sessionWordsServer(host);
 	thingServer(host, IdentityKind, {
 		values: [StoredIcon],
 		accepts: {

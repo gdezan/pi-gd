@@ -17,7 +17,7 @@ import {
 	testModelProvider,
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
-import { assertButtonsReached } from "../../../test/pointer.ts";
+import { assertButtonsReached, tapInGear } from "../../../test/pointer.ts";
 import { PIECES, type Piece } from "../pieces.ts";
 import { openGdUi } from "./open-gd-ui.ts";
 
@@ -218,7 +218,7 @@ for (const [width, viewport] of [
 			const { browser } = page;
 			// A phone opens on the list, and the start screen slides in beside it.
 			if (width === "narrow") {
-				await browser.click("[data-coding-drawer] [data-gd-new]");
+				await tapInGear(browser, "[data-gd-new]");
 				await browser.wait(`document.querySelector("[data-coding-drawer-kept]")?.checkVisibility() === false`);
 			}
 			await browser.wait(`document.querySelector('${START}') !== null`);

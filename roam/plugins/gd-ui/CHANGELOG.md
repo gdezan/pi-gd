@@ -3,7 +3,15 @@
 ## [Unreleased]
 
 - On phones, the sessions list is a page that fills the screen, and the chat moves beside it, also under your finger.
-  Its head is one line, "Sessions", with how many need you, New session and Search. Home moved to its foot.
+  Its head is one line: "Sessions", how many need you, Search and a gear. The gear holds New session, Inbox, Usage,
+  Settings, your account and Home, each with its name. The list has no foot.
+- On touch screens, a session in the list has its question or the last thing its agent wrote under its name. **Question**
+  or **Stopped** stands at the end of its row in place of the time.
+- On touch screens, a project has a tile in a color of its own, with its first two letters until you choose an icon.
+- On touch screens, rows and headings have no ⋯. A long press opens the menu, and ⋯ still shows for a keyboard.
+- On touch screens, a chat has a lighter bar with a back arrow and a title of two lines, and a rounded message box with
+  its other controls in a line under it. Commit, Push and Open PR are in the session's card, on the branch line.
+- On touch screens, the page of a project's lead has the same bar, with the page's own ⋯ at its end (`LeadHeads`).
 - On phones, Coding opens on the list, and Back from a new session returns to it. Back on the list leaves Coding instead
   of returning to the chat, and Back over a dialog of the list closes only the dialog.
 - On phones, a project's heading stays at the top of the list while its sessions scroll by. Its name now folds the
@@ -17,7 +25,6 @@
 - On a wide screen that a finger works, such as an unfolded phone on its side or a tablet, the sidebar is the phone's
   list beside the chat, 320 px wide until you drag its edge. The controls around it are as large as on a phone. With a
   mouse the sidebar is as before.
-- On touch screens, ⋯ stands level with the name of a session whose row has one line.
 - On touch screens, swipe a session to the right to archive it, or to the left to snooze it until tomorrow. Both can be
   undone. A long press opens its menu.
 - On touch screens, the menu of a session's name, and of the project's name over Chief's page, goes to Chief and to the

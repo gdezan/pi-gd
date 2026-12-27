@@ -176,63 +176,54 @@
 	}
 }
 
-/* In a phone's bar: one line a thumb can read and hit. */
-.joint.joint[data-gd-brief] > :is(.work, [data-gd-next]) {
-	position: relative;
-	box-shadow: none;
+/* For a finger: one icon, its words in its name. The next step is the action on the branch's line of the card, and
+ * stands beside the icon only while it runs. */
+:root[data-gd-touch] .joint > .work {
 	justify-content: center;
-	min-inline-size: 40px;
-	block-size: max(40px, calc(34 * var(--gd-u)));
-	touch-action: manipulation;
+	inline-size: 44px;
+	block-size: 44px;
+	padding: 0;
+	border-radius: 12px;
+	box-shadow: none;
+	transition:
+		background-color 120ms ease,
+		transform 160ms var(--out);
 }
 
-.joint[data-gd-brief] > .work {
-	--card-radius: 9px;
-	gap: 5px;
-	padding-inline: 10px;
-	font-size: calc(14 * var(--gd-u));
+:root[data-gd-touch][data-gd-ui~="motion"] .joint > .work:active {
+	transform: scale(0.97);
 }
 
-.joint[data-gd-brief] :is(.fact, .down, .sign[data-plain]) {
+:root[data-gd-touch] .joint > .work :is(.who, .fact, .down),
+:root[data-gd-touch] .joint > .work:not([data-offline]) ~ [data-gd-next]:not([data-commits-button="running"]),
+:root[data-gd-touch] .joint > [data-commits-button="running"] [data-gd-next-words] {
 	display: none;
 }
 
-.joint[data-gd-brief] .who {
-	max-inline-size: 76px;
+:root[data-gd-touch] .joint > .work ~ [data-commits-button="running"][class] {
+	inline-size: 44px;
+	min-inline-size: 0;
+	block-size: 44px;
+	padding: 0;
+	box-shadow: none;
 }
 
-.joint.joint[data-gd-brief] > .work ~ [data-gd-next] {
-	border-radius: 0 9px 9px 0;
+:root[data-gd-touch] .action {
+	block-size: max(44px, calc(34 * var(--gd-u)));
 }
 
-/* Push is the one immediate action. Keep its word, not its icon. */
-.joint[data-gd-brief] > [data-gd-next]:not(:has([data-gd-next-words])) > [aria-hidden] {
-	display: none;
+:root[data-gd-touch] .joint > .work .sign svg {
+	inline-size: 22px;
+	block-size: 22px;
 }
 
-/* Keep the outline inside the touch target. */
-.joint[data-gd-brief] > :is(.work, [data-gd-next])::after {
-	position: absolute;
-	inset: 3px 0;
-	border-radius: inherit;
-	box-shadow: inset 0 0 0 1px var(--gd-line-strong);
-	content: "";
-	pointer-events: none;
+:root[data-gd-touch] .joint > .work:not([data-warm]) .sign svg {
+	color: var(--semantic-color-icon-secondary);
 }
 
-.joint[data-gd-brief] > .work ~ [data-gd-next]::after {
-	inset-inline-start: -1px;
-}
-
-/* A bar too narrow for the machine's name keeps its sign, so that the session's name has room: a small phone, large
- * text, or the bar shared with Radius. */
-@container (inline-size < 16em) {
-	.joint[data-gd-brief] .who {
-		display: none;
-	}
-
-	.joint[data-gd-brief] .sign[data-plain] {
-		display: inline-flex;
+@media (prefers-reduced-motion: reduce) {
+	:root[data-gd-touch] .joint > .work {
+		transform: none;
 	}
 }
 

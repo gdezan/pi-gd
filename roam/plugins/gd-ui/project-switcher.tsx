@@ -3,6 +3,7 @@ import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
 	AddIcon,
+	createPortal,
 	homePath,
 	KeyboardArrowDownIcon,
 	Menu,
@@ -10,13 +11,18 @@ import {
 	useLinks,
 	useLocate,
 	useMessages,
+	useNarrowViewport,
 	useSelection,
 } from "@earendil-works/pi-roam/v1/web";
-import { TitleBarTitle } from "@earendil-works/pi-roam/v1/web/chrome";
+import { TitleBarItem, TitleBarTitle } from "@earendil-works/pi-roam/v1/web/chrome";
+import { cell } from "./cell.ts";
 import { RecentSessions } from "./contract.ts";
-import type { ProjectLead } from "./contract.web.ts";
-import { useTouch } from "./layout.ts";
+import type { LeadHeadProps, ProjectLead } from "./contract.web.ts";
+import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
+import phoneStyles from "./phone.module.css";
+import { gdUiPlugin } from "./plugin.ts";
+import { ProjectTile } from "./project-icon.tsx";
 import styles from "./project-lead.module.css";
 import { useLead } from "./project-lead.tsx";
 import { START } from "./session-acts.ts";
@@ -69,39 +75,84 @@ export function ProjectItems({ place, name, shown }: Props & { readonly shown?: 
 	);
 }
 
-/** The window's title over the page of a project's lead: the project's name. */
-export function LeadTitle({ lead, place }: { readonly lead: ProjectLead; readonly place: WorkspaceId }) {
-	const { t } = useMessages(messages);
-	const touch = useTouch();
+type LeadProps = { readonly lead: ProjectLead; readonly place: WorkspaceId };
+
+/** The end of the phone's bar over a lead's page, which holds what the page puts there (`LeadHead`). */
+const tools = cell<HTMLElement | null>(null);
+
+const usePlaceName = (place: WorkspaceId): string => {
 	const located = useLocate({ kind: "workspace", workspace: place });
-	const name = located.kind === "ready" ? located.row.name : "";
-	const words = <span data-gd-lead-title="">{name}</span>;
+	return located.kind === "ready" ? located.row.name : "";
+};
+
+/** A lead's page named as a finger's chat is: one button of two lines, which opens the rest of its project. */
+function LeadLines({ lead, place }: LeadProps) {
+	const { t } = useMessages(messages);
+	const name = usePlaceName(place);
 	return (
+		<h1 className={phoneStyles.name} data-gd-phone-title="">
+			<Menu.Root>
+				<Menu.Trigger
+					render={
+						<button
+							aria-label={`${lead.name}, ${t("othersIn", name)}`}
+							className={phoneStyles.lines}
+							type="button"
+						>
+							<span className={phoneStyles.first}>
+								<span className={phoneStyles.mark}>{lead.icon}</span>
+								<span>{lead.name}</span>
+							</span>
+							<span className={phoneStyles.second}>
+								<ProjectTile name={name} place={place} />
+								<span data-gd-lead-title="">{name}</span>
+								<KeyboardArrowDownIcon />
+							</span>
+						</button>
+					}
+				/>
+				<Menu.Portal>
+					<Menu.Positioner align="start" sideOffset={6}>
+						<Menu.Popup className={styles.menu} data-gd-project-menu="">
+							<ProjectItems name={name} place={place} />
+						</Menu.Popup>
+					</Menu.Positioner>
+				</Menu.Portal>
+			</Menu.Root>
+		</h1>
+	);
+}
+
+/** The page of a project's lead in the window's bar. */
+export function LeadTitle({ lead, place }: LeadProps) {
+	const phone = useNarrowViewport();
+	const name = usePlaceName(place);
+	return phone ? (
+		<TitleBarItem id={gdUiPlugin.id("lead")}>
+			<div className={phoneStyles.head} data-gd-phone-head="">
+				<LeadLines lead={lead} place={place} />
+				<span className={phoneStyles.tools} ref={tools.set} />
+			</div>
+		</TitleBarItem>
+	) : (
 		<TitleBarTitle
 			icon={<span className={styles.titleIcon}>{lead.icon}</span>}
-			title={
-				touch ? (
-					<Menu.Root>
-						<Menu.Trigger
-							render={
-								<button aria-label={t("othersIn", name)} className={styles.title} type="button">
-									{words}
-									<KeyboardArrowDownIcon />
-								</button>
-							}
-						/>
-						<Menu.Portal>
-							<Menu.Positioner align="start" sideOffset={6}>
-								<Menu.Popup className={styles.menu} data-gd-project-menu="">
-									<ProjectItems name={name} place={place} />
-								</Menu.Popup>
-							</Menu.Positioner>
-						</Menu.Portal>
-					</Menu.Root>
-				) : (
-					words
-				)
-			}
+			title={<span data-gd-lead-title="">{name}</span>}
 		/>
+	);
+}
+
+/** `LeadHeads`: the page itself can't put anything in the window's bar, as Coding hosts it. */
+export function LeadHead({ project, children }: LeadHeadProps) {
+	const lead = useLead(project);
+	const header = useShows("header");
+	const phone = useNarrowViewport();
+	const end = tools.use();
+	if (header && phone) return end === null ? null : createPortal(children, end);
+	return (
+		<header className={phoneStyles.leadHead} data-gd-lead-head="">
+			{lead ? <LeadLines lead={lead} place={project} /> : <span className={phoneStyles.name} />}
+			{children}
+		</header>
 	);
 }

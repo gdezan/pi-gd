@@ -10,6 +10,7 @@ import {
 	CloseIcon,
 	DescriptionIcon,
 	ErrorLine,
+	MoreHorizIcon,
 	RowHeading,
 	RowList,
 	RowSheet,
@@ -68,9 +69,12 @@ export function ViewsButton({
 				hierarchy="tertiary"
 				onClick={() => setOpen(true)}
 			>
-				<span aria-hidden="true" className={styles.count}>
-					{views.length}
-				</span>
+				<MoreHorizIcon />
+				{views.length > 1 ? (
+					<span aria-hidden="true" className={styles.count}>
+						{views.length}
+					</span>
+				) : null}
 				{news ? <span aria-hidden="true" className={styles.dot} data-gd-views-new="" /> : null}
 			</IconButton>
 			{open ? (
