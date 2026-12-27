@@ -132,7 +132,6 @@ export const messages = gdUiPlugin.messages({
 		archivedWorking: "Its run is paused.",
 		undo: "Undo",
 		onMachine: (machine: string) => `On ${machine}`,
-		onMachineOff: (machine: string) => `On ${machine}, offline`,
 		nameOffline: (machine: string) => `${machine} offline`,
 		filesChanged: (count: number) => (count === 1 ? "1 file changed" : `${count} files changed`),
 		uncommittedLines: (added: number, removed: number) => `Uncommitted lines: ${added} added, ${removed} removed`,

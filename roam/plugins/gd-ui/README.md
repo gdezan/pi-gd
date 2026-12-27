@@ -11,14 +11,17 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
   image. Check the preview and press **Save icon**. The project keeps only a square thumbnail from the center of the
   image. To clear the choice, select **Use folder** and save. Cancel or Close discards the preview.
 - **Sessions by activity**: in each project, what needs you comes first, then what is working, unread and recent. Sessions
-  untouched for a day fold into "2 quiet". A sign says how a session stands; below its name are its machine, how many
-  subagents work, its question or failure, and when it last did something. "2 need you" at the top opens those one after another. A press on a project's
-  name folds it; its + starts a session there.
+  untouched for a day fold into "2 quiet". A sign and time tell you how a session stands. Its question, failure or number
+  of working subagents appears below its name. "2 need you" at the top opens those one after another. A press on a
+  project's name folds it; its + starts a session there.
 - **Pinned**: the sessions you pin, from every project, in the same rows with their project's name. They never go quiet;
   only a snooze folds one away. Pin and Unpin are in a row's ⋯ menu.
 - **Snooze and archive**: buttons on a session's row, each with Undo for six seconds. A snoozed session comes back at its
   time, or sooner if it asks something or fails; a run that finishes doesn't bring it back. Right click has the rest,
   and Share says who may see it, in place of the lock.
+- **Machine badges**: beside a session or thread name is the machine where it runs. A project's badge includes the machines
+  of its folders and sessions. Matching initials get a number. Press the badge to read the full names, including any
+  behind a + count. This does not change where a session runs.
 - **One project on several machines**: a branch shows where it isn't the main one, a triangle says that two copies changed
   the same file. While a machine is offline its sessions offer to continue on another one; so does the project's name in
   the session's header.
@@ -261,7 +264,8 @@ Every session's agents may use them. What a session needs is in Pi Roam's own to
 `pi__things__workspace__archive` archives one. The other controls are ones Pi Roam already has, with its own tools: a session's
 name, model, thinking level, machine, folder and archiving (`pi__sessions__session`). The machines are
 `pi__things__workspace__things` of kind `pi__environments__machine`; `configure` moves a session to one, and `make` starts
-one there. The command menu lists sessions, which
+one there. The badges use those machine names, the project's `gdezan__gd_ui__folders__list` and its sessions' locations.
+The command menu lists sessions, which
 `pi__things__workspace` finds too, and Pi Roam's own commands. `gdezan__git__commits__changes` reads the branch and the same Git counts:
 `repository.ahead` (↑), `repository.behind` (↓) and each uncommitted file's `added` and `removed` lines (+/−).
 The branch line's action is `gdezan__git__commits__commit`. Opening the card, unfolding a

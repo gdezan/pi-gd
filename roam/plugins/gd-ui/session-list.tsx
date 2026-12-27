@@ -25,6 +25,7 @@ import type { Clone } from "./folders/contract.ts";
 import { useFolders as useProjectFolders } from "./folders/use-folders.tsx";
 import { ArrowForwardIcon } from "./icons.tsx";
 import { snoozing } from "./look.tsx";
+import { ProjectBadge, ProjectMachines } from "./machine-badge.tsx";
 import { SharedFiles } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
@@ -216,6 +217,14 @@ function useWakeOnUse(recent: readonly SelectionRow[], pinned: readonly Selectio
 
 const NOTHING = [] as const;
 
+function ProjectRow({ model, row }: { readonly model: RailModel; readonly row: SessionRowOf }) {
+	const marked = useMemo<RailModel>(
+		() => ({ ...model, look: (row) => ({ ...model.look(row), mark: ProjectBadge }) }),
+		[model],
+	);
+	return <RailRowView model={marked} row={row} />;
+}
+
 function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 	const { model, acts, recent } = shared;
 	const place = row.workspace;
@@ -245,30 +254,32 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 	const signed = <Signs clones={open ? NOTHING : clones} of={signs} />;
 	return (
 		<li className={styles.project} data-gd-led={led ? "" : undefined} data-gd-project={place}>
-			{led ? (
-				<LeadHead acts={acts} model={model} open={open} row={row}>
-					{signed}
-				</LeadHead>
-			) : (
-				<div
-					className={styles.head}
-					data-coding-item={place}
-					data-coding-item-of="place"
-					data-gd-slides={`place ${place}`}
-					onClickCapture={(event) => {
-						const link = (event.target as Element).closest(`a[data-coding-row="${place}"]`);
-						const newTab = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
-						if (link === null || newTab || !present) return;
-						event.preventDefault();
-						event.stopPropagation();
-						fold(place, !open);
-					}}
-				>
-					<RailRowView model={head} row={row} />
-					{signed}
-					{present ? <ProjectEnd acts={acts} name={row.name} place={place} /> : null}
-				</div>
-			)}
+			<ProjectMachines value={folders}>
+				{led ? (
+					<LeadHead acts={acts} model={model} open={open} row={row}>
+						{signed}
+					</LeadHead>
+				) : (
+					<div
+						className={styles.head}
+						data-coding-item={place}
+						data-coding-item-of="place"
+						data-gd-slides={`place ${place}`}
+						onClickCapture={(event) => {
+							const link = (event.target as Element).closest(`a[data-coding-row="${place}"]`);
+							const newTab = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+							if (link === null || newTab || !present) return;
+							event.preventDefault();
+							event.stopPropagation();
+							fold(place, !open);
+						}}
+					>
+						<ProjectRow model={head} row={row} />
+						{signed}
+						{present ? <ProjectEnd acts={acts} name={row.name} place={place} /> : null}
+					</div>
+				)}
+			</ProjectMachines>
 			{open && folders !== undefined ? <CloneRows folders={folders} /> : null}
 			{open ? <Level {...shared} row={row} /> : null}
 		</li>
@@ -354,7 +365,7 @@ function LeadHead({
 			data-gd-slides={`place ${place}`}
 			ref={head}
 		>
-			<RailRowView model={own} row={row} />
+			<ProjectRow model={own} row={row} />
 			{children}
 			<SharedIn place={place} />
 			<span className={styles.note} data-gd-lead-note={note?.tone}>

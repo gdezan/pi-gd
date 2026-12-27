@@ -1,7 +1,6 @@
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { Popover, useMessages, WarningIcon } from "@earendil-works/pi-roam/v1/web";
 import { messages } from "./messages.ts";
-import { Tip } from "./rail-controls.tsx";
 import { type Checkout, checkouts, keyOf, locations, machines, ownBranch, sharedFiles } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
 import { ManagedAt } from "./start-hooks.tsx";
@@ -17,23 +16,17 @@ export function useCheckoutWords() {
 		].join(", ");
 }
 
-/** Where a session works: its machine by name, and its branch unless it is the main one. All of it on hover. */
+/** The offline notice and the session's branch unless it is the main one. */
 export function Where({ session, brief }: { readonly session: string; readonly brief: boolean }) {
 	const { t } = useMessages(messages);
-	const words = useCheckoutWords();
 	const at = locations.use().get(session);
 	const machine = machines.use().get(at?.machine ?? "");
 	const checkout = checkouts.use().get(at === undefined ? "" : keyOf(at));
 	if (machine === undefined) return null;
 	const branch = brief || checkout === undefined ? undefined : ownBranch(checkout);
-	const label = t(machine.off ? "onMachineOff" : "onMachine", machine.name);
 	return (
 		<>
-			<Tip side="top" text={checkout === undefined ? label : `${label}: ${words(checkout)}`}>
-				<span className={styles.fact} data-gd-machine={machine.id} data-off={machine.off ? "" : undefined}>
-					{machine.off ? t("nameOffline", machine.name) : machine.name}
-				</span>
-			</Tip>
+			{machine.off ? <span className={`${styles.fact} ${styles.cut}`}>{t("nameOffline", machine.name)}</span> : null}
 			{at === undefined || brief ? null : (
 				<ManagedAt at={at}>
 					{(managed) =>

@@ -2,7 +2,10 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
-import { BROWSER_SKIP, DESKTOP, PHONE, SHOTS } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, ThingsList, until, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { BROWSER_SKIP, DESKTOP, PHONE, SHOTS, within } from "@earendil-works/pi-roam/v1/testing";
+import { Desk } from "../../../test/desk/contract.ts";
 import type { Leads } from "../../../test/lead/web.tsx";
 import { assertButtonsReached, press, tap } from "../../../test/pointer.ts";
 import { CERTIFICATES, EXPORT, GAPS, OUTAGES, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
@@ -32,6 +35,33 @@ const names = (within: string) =>
 const away = () => browser().call("Input.dispatchMouseEvent", { type: "mouseMoved", x: 900, y: 400 });
 const lead = (leads: Leads) =>
 	browser().evaluate(`window.lead = ${JSON.stringify(leads)}; dispatchEvent(new Event("lead"))`);
+
+/** Aim before hover reveals the actions. Never follow the badge if it moves. */
+async function clickRestingBadge(row: string, capture = false) {
+	const badge = `${row} [data-gd-hosts]`;
+	const popup = "[data-gd-host-names]";
+	await away();
+	await browser().settled(badge);
+	const rest = await browser().box(badge);
+	const at = { x: rest.x + rest.width / 2, y: rest.y + rest.height / 2 };
+	await browser().call("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+	await browser().settled(row);
+	const hover = await browser().box(badge);
+	if (capture) await shot("hosts-hover");
+	const hit = await browser().evaluate(`document.elementFromPoint(${at.x}, ${at.y}).closest("button")?.ariaLabel`);
+	for (const type of ["mousePressed", "mouseReleased"]) {
+		await browser().call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+	}
+	assert.deepEqual(hover, rest, `at ${at.x}, ${at.y} the pointer hit ${hit}`);
+	await browser().settled(popup);
+	if (capture) await shot("hosts-click");
+	assert.equal(await browser().evaluate(`document.querySelector('${popup}').ariaLabel`), hit);
+	assert.equal(await count("[data-gd-undo]"), 0);
+	const host = await text(`${popup} bdi`);
+	await browser().escape();
+	await gone(popup);
+	return host;
+}
 
 async function world(viewport = DESKTOP): Promise<Shop> {
 	const here = import.meta.dirname;
@@ -123,7 +153,8 @@ it("keeps a lead's hidden sessions out of sight, and its threads until they open
 	assert.deepEqual(await names(project(shop)), [OUTAGES, GAPS]);
 	await away();
 	await shot("2-thread");
-	await assertButtonsReached(browser(), session(GAPS), ["[data-gd-archive]", "[data-coding-more]"]);
+	await clickRestingBadge(session(GAPS));
+	await assertButtonsReached(browser(), session(GAPS), ["[data-gd-hosts]", "[data-gd-archive]", "[data-coding-more]"]);
 
 	// The header's way to the lead, from the thread and from any other session of the project.
 	await browser().click("[data-gd-lead-crumb]");
@@ -180,5 +211,81 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	await assertButtonsReached(browser(), head(shop), [...buttons, "[data-gd-shared]"]);
 	await assertButtonsReached(browser(), head(notes), buttons);
 	await shot("4-tablet");
+	assert.deepEqual(browser().errors, []);
+});
+
+it("distinguishes similar machine names beside projects and sessions", { skip: BROWSER_SKIP }, async () => {
+	const { pi, shop, notes, page } = await world();
+	await (await page.server.client(page.as, context)).root(async (ctx) => {
+		const rename = withTicks(await ctx.get(Workspace, { workspace: pi }), "rename")!;
+		for (const [kind, name] of [
+			[ThisDevice.name, "atlas-east"],
+			[Desk.name, "atlas-edge"],
+		] as const) {
+			const { list } = await ctx.get(ThingsList, { workspace: pi, kind, from: "" });
+			const [row] = (await until(list, ({ rows }) => rows.length > 0, within(name, ctx)))!.rows;
+			await rename.renameThing({ thing: row!.thing, name }, ctx);
+		}
+	}, context);
+	await browser().call("Page.addScriptToEvaluateOnNewDocument", {
+		source: `window.lead = ${JSON.stringify({ [shop]: CALLS, [notes]: QUIET })}`,
+	});
+	for (const [screen, size] of [
+		["desktop", DESKTOP],
+		["phone", PHONE],
+	] as const) {
+		await browser().size(size);
+		await opens.page.open(at(OUTAGES));
+		await has("[data-transcript-answer]");
+		if (screen === "phone") {
+			await tap(browser(), "[data-coding-rail-open]");
+			await browser().settled("[data-coding-drawer]");
+		}
+		await has(`${head(shop)} [data-gd-shared]`);
+		await browser().settled(LIST);
+		await away();
+		await shot(`hosts-${screen}`);
+		const badge = "[data-gd-hosts]";
+		const names = "[data-gd-host-names]";
+		const both = `${head(shop)} ${badge}`;
+		const home = `${head(notes)} ${badge}`;
+		assert.equal(await text(home), "ae1");
+		assert.equal(await text(both), "ae1ae2");
+		assert.equal(await text(`${session(EXPORT)} ${badge}`), "ae1");
+		assert.equal(await text(`${session(STORAGE)} ${badge}`), "ae2");
+		assert.equal(
+			await browser().evaluate(`document.querySelector('${both}').ariaLabel`),
+			"On atlas-east, atlas-edge",
+		);
+		const url = await browser().evaluate("location.href");
+		if (screen === "phone") await tap(browser(), both);
+		else {
+			assert.equal(await clickRestingBadge(session(EXPORT), true), "atlas-east");
+			assert.equal(await clickRestingBadge(session(CERTIFICATES)), "atlas-east");
+			assert.equal(await clickRestingBadge(session(STORAGE)), "atlas-edge");
+			assert.equal(await clickRestingBadge(head(notes)), "atlas-east");
+			await browser().evaluate(`document.querySelector('${both}').focus()`);
+			await browser().enter();
+		}
+		await browser().settled(names);
+		assert.match((await text(names))!, /ae1 atlas-east.*ae2 atlas-edge/);
+		await shot(`hosts-${screen}-names`);
+		await browser().escape();
+		await gone(names);
+		assert.equal(await browser().evaluate("location.href"), url);
+		const buttons = [badge, "[data-gd-new-in]", "[data-gd-lead-fold]", "[data-coding-more]"];
+		await assertButtonsReached(browser(), head(shop), [...buttons, "[data-gd-shared]"]);
+		await assertButtonsReached(browser(), head(notes), buttons);
+		await assertButtonsReached(browser(), session(EXPORT), [
+			badge,
+			"[data-coding-more]",
+			...(screen === "phone" ? [] : ["[data-gd-archive]", "[data-gd-snooze]"]),
+		]);
+		await shot(`hosts-${screen}-actions`);
+		const target = `${session(EXPORT)} [data-coding-row]`;
+		if (screen === "phone") await tap(browser(), target);
+		else await browser().click(target);
+		await browser().wait(`location.pathname.includes('${opens.sessions[EXPORT]}')`);
+	}
 	assert.deepEqual(browser().errors, []);
 });

@@ -19,6 +19,7 @@ import { reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/s
 import { type ComponentProps, createContext, memo, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { AlarmIcon, AlarmOffIcon, ClockIcon, HelpIcon, SnoozeIcon } from "./icons.tsx";
 import { snoozing } from "./look.tsx";
+import { SessionBadge } from "./machine-badge.tsx";
 import { Where } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
@@ -87,19 +88,24 @@ export function StandingSign({ row, standing }: { readonly row: SessionRowOf; re
 
 function RowCorner({ row }: { readonly row: RailRow }) {
 	const corner = useContext(Corner);
-	if (row.kind !== "workspace" || corner === undefined) return null;
+	if (row.kind !== "workspace") return null;
+	const badge = <SessionBadge session={row.workspace} />;
+	if (corner === undefined) return badge;
 	const { standing, touchedAt, when } = corner;
 	return (
-		<span className={styles.corner}>
-			<StandingSign row={row} standing={standing} />
-			{when === undefined ? (
-				<TimeAgo at={touchedAt} className={styles.time} data-coding-session-time="" />
-			) : (
-				<span className={styles.time} data-coding-session-time="">
-					{when}
-				</span>
-			)}
-		</span>
+		<>
+			{badge}
+			<span className={styles.corner}>
+				<StandingSign row={row} standing={standing} />
+				{when === undefined ? (
+					<TimeAgo at={touchedAt} className={styles.time} data-coding-session-time="" />
+				) : (
+					<span className={styles.time} data-coding-session-time="">
+						{when}
+					</span>
+				)}
+			</span>
+		</>
 	);
 }
 

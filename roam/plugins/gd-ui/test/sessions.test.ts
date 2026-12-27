@@ -64,7 +64,7 @@ const unseenTaps = () =>
 /** Every row of the list as people read it: how it stands, its name, where it works, what it asks. */
 const rows = () =>
 	opens.page.browser.evaluate<readonly string[]>(
-		`[...document.querySelectorAll('${LIST} [data-gd-session]')].map((row) => [row.dataset.gdStanding, row.querySelector("[data-coding-row-name]").textContent, ...[...row.querySelectorAll("[data-gd-place-of], [data-gd-machine], [data-gd-branch], [data-gd-call]")].map((e) => e.textContent)].join(" | "))`,
+		`[...document.querySelectorAll('${LIST} [data-gd-session]')].map((row) => [row.dataset.gdStanding, row.querySelector("[data-coding-row-name]").textContent, ...[...row.querySelectorAll("[data-gd-place-of], [data-gd-machine], [data-gd-branch], [data-gd-call]")].map((e) => e.ariaLabel ?? e.textContent)].join(" | "))`,
 	);
 
 async function opened(sessions: Shop["sessions"], at = "/?app=pi.coding.app"): Promise<(name: string) => string> {
@@ -80,15 +80,15 @@ it("tells which machine a session is on, and what two copies both changed", { sk
 	await browser.wait(`document.querySelectorAll('${LIST} [data-gd-machine]').length === 5`);
 	await browser.wait(`document.querySelector('${row(STORAGE)} [data-gd-call]') !== null`);
 	await browser.wait("document.querySelector('[data-gd-shared]') !== null");
-	const host = (await rows())[0]!.split(" | ").at(-1)!;
+	const host = (await rows())[0]!.split(" | ")[2]!;
 	assert.deepEqual(await rows(), [
-		`recent | ${CERTIFICATES} | shop | ${host}`,
+		`recent | ${CERTIFICATES} | ${host} | shop`,
 		`recent | ${EXPORT} | ${host}`,
-		`asks | ${STORAGE} | ${DESK} | ${QUESTION}`,
+		`asks | ${STORAGE} | On ${DESK} | ${QUESTION}`,
 		`recent | ${OUTAGES} | ${host}`,
 		`recent | ${GAPS} | ${host}`,
 	]);
-	assert.notEqual(host, "This device");
+	assert.notEqual(host, "On This device");
 	await shot("1-list");
 	await hover(browser, `[data-gd-project="${shop}"] [data-coding-item-of=place]`);
 	await shot("1-project");
@@ -115,7 +115,7 @@ it("tells which machine a session is on, and what two copies both changed", { sk
 	await browser.click("[data-composer-send]");
 	await browser.wait(`document.querySelectorAll('[data-gd-project="${shop}"] [data-gd-session]').length === 4`);
 	await browser.wait(
-		`document.querySelector('${LIST} [data-gd-session]:has([data-active]) [data-gd-machine]')?.textContent === "${DESK}"`,
+		`document.querySelector('${LIST} [data-gd-session]:has([data-active]) [data-gd-machine]')?.ariaLabel === "On ${DESK}"`,
 	);
 	assert.deepEqual(
 		await browser.evaluate<readonly string[]>(
@@ -219,12 +219,12 @@ it("goes on elsewhere while a machine is offline", { skip: BROWSER_SKIP }, async
 	await deskOff();
 	const row = await opened(sessions, `/w/${pi}/${shop}/${sessions[STORAGE]}?app=pi.coding.app`);
 	await browser.wait(
-		`document.querySelector('${row(STORAGE)} [data-gd-machine][data-off]')?.textContent === "${DESK} offline"`,
+		`document.querySelector('${row(STORAGE)} [data-gd-machine]:has([data-off])')?.ariaLabel === "On ${DESK} offline"`,
 	);
 	await browser.wait("document.querySelector('[data-gd-offline] button') !== null");
 	await shot("9-offline");
 	await browser.click("[data-gd-offline] button");
-	await browser.wait(`document.querySelector('${row(STORAGE)} [data-gd-machine]:not([data-off])') !== null`);
+	await browser.wait(`document.querySelector('${row(STORAGE)} [data-gd-machine]:not(:has([data-off]))') !== null`);
 	await browser.wait("document.querySelector('[data-gd-offline]') === null");
 	assert.deepEqual(browser.errors, []);
 });
@@ -279,15 +279,20 @@ it("keeps every row's buttons within reach and clear of its words", { skip: BROW
 	const row = await opened(sessions);
 	await browser.wait(`document.querySelectorAll('${LIST} [data-gd-machine]').length === 5`);
 	await browser.wait("document.querySelector('[data-gd-shared]') !== null");
-	const buttons = ["[data-gd-snooze]", "[data-gd-archive]", "[data-coding-more]"];
+	const buttons = ["[data-gd-hosts]", "[data-gd-snooze]", "[data-gd-archive]", "[data-coding-more]"];
 	for (const name of [CERTIFICATES, STORAGE, OUTAGES, EXPORT]) await assertButtonsReached(browser, row(name), buttons);
-	await assertButtonsReached(browser, place(shop), ["[data-gd-new-in]", "[data-gd-shared]", "[data-coding-more]"]);
-	await assertButtonsReached(browser, place(notes), ["[data-gd-new-in]", "[data-coding-more]"]);
+	await assertButtonsReached(browser, place(shop), [
+		"[data-gd-hosts]",
+		"[data-gd-new-in]",
+		"[data-gd-shared]",
+		"[data-coding-more]",
+	]);
+	await assertButtonsReached(browser, place(notes), ["[data-gd-hosts]", "[data-gd-new-in]", "[data-coding-more]"]);
 	await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: 900, y: 10 });
 	assert.deepEqual(await unseenTaps(), []);
 	await browser.click(`${place(shop)} [data-coding-fold]`);
 	await browser.wait(`document.querySelector('[data-gd-project="${shop}"] [data-gd-sign="asks"]') !== null`);
-	await assertButtonsReached(browser, place(shop), ["[data-gd-new-in]", "[data-coding-more]"]);
+	await assertButtonsReached(browser, place(shop), ["[data-gd-hosts]", "[data-gd-new-in]", "[data-coding-more]"]);
 	assert.deepEqual(browser.errors, []);
 });
 
@@ -305,8 +310,13 @@ for (const [screen, viewport] of [
 		await shot(`touch-${viewport.width}`);
 		for (const name of [CERTIFICATES, STORAGE, OUTAGES, EXPORT])
 			await assertButtonsReached(browser, row(name), ["[data-gd-snooze]", "[data-coding-more]"]);
-		await assertButtonsReached(browser, place(shop), ["[data-gd-new-in]", "[data-gd-shared]", "[data-coding-more]"]);
-		await assertButtonsReached(browser, place(notes), ["[data-gd-new-in]", "[data-coding-more]"]);
+		await assertButtonsReached(browser, place(shop), [
+			"[data-gd-hosts]",
+			"[data-gd-new-in]",
+			"[data-gd-shared]",
+			"[data-coding-more]",
+		]);
+		await assertButtonsReached(browser, place(notes), ["[data-gd-hosts]", "[data-gd-new-in]", "[data-coding-more]"]);
 		assert.deepEqual(await unseenTaps(), []);
 		assert.equal(
 			await browser.evaluate(`(() => {
@@ -326,7 +336,12 @@ for (const [screen, viewport] of [
 		for (const project of [shop, notes]) await tap(browser, `${place(project)} [data-coding-fold]`);
 		await browser.wait(`document.querySelector('[data-gd-project="${shop}"] [data-gd-sign="asks"]') !== null`);
 		await shot(`touch-${viewport.width}-folded`);
-		await assertButtonsReached(browser, place(shop), ["[data-gd-new-in]", "[data-gd-shared]", "[data-coding-more]"]);
+		await assertButtonsReached(browser, place(shop), [
+			"[data-gd-hosts]",
+			"[data-gd-new-in]",
+			"[data-gd-shared]",
+			"[data-coding-more]",
+		]);
 		const options = [{ label: "Keep" }, { label: "Delete" }];
 		const asking = callAnswer("ask_user_question", {
 			context: "Stuck.",
@@ -346,7 +361,7 @@ for (const [screen, viewport] of [
 		})()`);
 		assert.equal(name.under, 0, "no sign covers the name");
 		assert.ok(name.width > 120, `the name keeps ${name.width}px`);
-		await assertButtonsReached(browser, place(notes), ["[data-gd-new-in]", "[data-coding-more]"]);
+		await assertButtonsReached(browser, place(notes), ["[data-gd-hosts]", "[data-gd-new-in]", "[data-coding-more]"]);
 		for (const project of [shop, notes]) await tap(browser, `${place(project)} [data-coding-fold]`);
 
 		for (const each of [`[data-gd-pinned] [data-gd-session="${sessions[CERTIFICATES]}"]`, row(OUTAGES)]) {

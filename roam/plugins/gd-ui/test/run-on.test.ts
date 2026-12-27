@@ -97,7 +97,9 @@ it("moves a session to another machine from its card", { skip: BROWSER_SKIP }, a
 	await pick(DESK);
 	await reads(BUTTON, DESK);
 	await reads("[data-gd-section=machine]", DESK);
-	await reads(`[data-gd-session="${sessions[OUTAGES]}"] [data-gd-machine]`, DESK);
+	await browser.wait(
+		`document.querySelector('[data-gd-session="${sessions[OUTAGES]}"] [data-gd-machine]')?.ariaLabel === "On ${DESK}"`,
+	);
 	assert.deepEqual(browser.errors, []);
 });
 

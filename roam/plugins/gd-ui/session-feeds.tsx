@@ -27,8 +27,10 @@ export type MachineSeen = {
 	/** Pi runs on it. */
 	readonly here: boolean;
 };
+type BadgedMachine = MachineSeen & { readonly badge: string };
+
 /** The machines a session may work on. */
-export const machines = cell<ReadonlyMap<string, MachineSeen>>(new Map());
+export const machines = cell<ReadonlyMap<string, BadgedMachine>>(new Map());
 
 /** Where each session on the page works. */
 export const locations = cell<ReadonlyMap<string, Location>>(new Map());
@@ -133,10 +135,31 @@ export function useMachineList(workspace: WorkspaceId): readonly MachineSeen[] |
 	}, [rows, here, host]);
 }
 
+function initials(name: string) {
+	const [first = name, second] = name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+	if (second === undefined) return Array.from(first).slice(0, 2).join("");
+	return [Array.from(first)[0], Array.from(second)[0]].join("");
+}
+
+/** Number collisions across the whole sidebar, not just the machines of one project. */
+function badges(seen: readonly MachineSeen[]) {
+	const byId = new Map<string, BadgedMachine>();
+	const groups = Map.groupBy(seen, ({ name }) => initials(name));
+	for (const [short, group] of groups) {
+		group.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+		const prefix = Array.from(short).length === 1 ? `${short}·` : short;
+		group.forEach((machine, index) => {
+			const badge = group.length === 1 ? short : `${prefix}${index + 1}`;
+			byId.set(machine.id, { ...machine, badge });
+		});
+	}
+	return byId;
+}
+
 export function MachinesFeed({ root }: { readonly root: WorkspaceId }) {
 	const list = useMachineList(root);
 	useEffect(() => {
-		if (list !== undefined) machines.set(new Map(list.map((machine) => [machine.id, machine])));
+		if (list !== undefined) machines.set(badges(list));
 	}, [list]);
 	return null;
 }

@@ -46,6 +46,8 @@ export type ProjectFolders = {
 	readonly saved: readonly Folder[];
 	/** The default, then the saved ones, then those its sessions work in. */
 	readonly all: readonly ProjectFolder[];
+	/** Sessions of this project, not those of its children. */
+	readonly sessions: readonly SessionId[];
 	/** Taken off the list, the default never among them. */
 	readonly removed: readonly Location[];
 	readonly clones: readonly Clone[];
@@ -137,6 +139,7 @@ export function useFolders(place: WorkspaceId): ProjectFolders | undefined {
 		own,
 		saved: folders,
 		all: [...all.values()],
+		sessions: rows.map(({ row }) => row as SessionId),
 		removed: own === undefined ? removed : removed.filter((each) => keyOf(each) !== keyOf(own)),
 		clones,
 		calls: held.can.edit,

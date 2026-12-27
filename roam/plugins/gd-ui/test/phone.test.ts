@@ -911,7 +911,7 @@ it("runs a session on another machine by touch, and opens its project's folders"
 	await browser.back();
 	await gone(BODY);
 	await openDrawer();
-	await says(`${row(GAPS)} [data-gd-machine]`, DESK);
+	await browser.wait(`document.querySelector('${row(GAPS)} [data-gd-machine]')?.ariaLabel === "On ${DESK}"`);
 
 	await press(`${DRAWER} [data-gd-project="${shop}"] [data-coding-item-of=place] [data-coding-more]`);
 	await choose("Folders…");

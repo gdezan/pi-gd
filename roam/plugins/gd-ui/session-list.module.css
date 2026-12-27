@@ -558,24 +558,31 @@
 }
 
 @media (hover: hover) and (width >= 48rem) {
+	.thread .hosts {
+		margin-inline-end: 50px;
+	}
+
 	.list .item.item.item:is(:hover, :has([data-popup-open], :focus-visible)) .corner {
 		opacity: 0;
 		pointer-events: none;
 		transition: none;
 	}
 
-	.list .item.item.item:is(:hover, :has([data-popup-open], :focus-visible)) > div:first-child > :last-child {
+	/* A badge must stay under the pointer when the actions replace the time. */
+	.list .item.item.item:is(:hover, :has([data-popup-open], :focus-visible)) > div:first-child > :last-child,
+	.list .item:has(.hosts) .corner {
 		min-inline-size: 74px;
+		justify-content: flex-end;
 	}
 
-	.list .item.item.item:is(:hover, :has([data-popup-open], :focus-visible)) > div:first-child > a {
+	.list .item.item.item:not(:has(.hosts)):is(:hover, :has([data-popup-open], :focus-visible)) > div:first-child > a {
 		justify-self: stretch;
 		inline-size: 100%;
 		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
 		mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
 	}
 
-	.list .item.item.item:is(:hover, :has([data-popup-open], :focus-visible)) [data-coding-row-name] {
+	.list .item.item.item:not(:has(.hosts)):is(:hover, :has([data-popup-open], :focus-visible)) [data-coding-row-name] {
 		text-overflow: clip;
 	}
 }
@@ -751,6 +758,7 @@
 }
 
 .led > div:first-child > :first-child {
+	flex: none;
 	color: var(--gd-text-quiet);
 }
 
@@ -831,9 +839,14 @@
 
 /* The buttons take the note's place. */
 @media (hover: hover) and (width >= 48rem) {
+	.led:has(.hosts) > .note,
 	.led:is(:hover, :has(:focus-visible, [data-popup-open])) > .note {
 		box-sizing: border-box;
 		min-inline-size: 84px;
+		text-align: end;
+	}
+
+	.led:is(:hover, :has(:focus-visible, [data-popup-open])) > .note {
 		visibility: hidden;
 	}
 }
@@ -1216,5 +1229,188 @@
 
 	.arcSpin {
 		animation: none;
+	}
+}
+
+/* Use the row's mark slot for the badge, immediately after the link. The name alone can shrink. */
+.list :is(.head, .item) > div:first-child:has(.hosts) {
+	display: flex;
+}
+
+.list :is(.head, .item) > div:first-child:has(.hosts) > a {
+	min-inline-size: 0;
+}
+
+.list :is(.head, .item) > div:first-child:has(.hosts) :is(span:has([data-coding-status]), [data-coding-status]) {
+	display: contents;
+	opacity: 1;
+}
+
+.list .item:has(.hosts) .corner {
+	margin-inline-start: auto;
+}
+
+.facts:empty {
+	display: none;
+}
+
+.list .item.item.item:has(> .facts:empty) > div:first-child {
+	min-block-size: max(36px, calc(36 * var(--gd-u)));
+	padding-block: 0;
+}
+
+.list .item.item.item:has(.hosts) > div:first-child {
+	column-gap: 6px;
+}
+
+.list .item:has(.hosts) span:has(> [data-coding-more]):not(:has([data-coding-status])) {
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-end: 0;
+}
+
+.head:has(.hosts) [data-coding-fold] {
+	margin-inline-end: 50px;
+}
+
+.head:has(.hosts):has([data-gd-shared]) [data-coding-fold] {
+	margin-inline-end: 76px;
+}
+
+.list .head:not(.led) .hosts {
+	margin-inline-start: 5px;
+}
+
+.list .head:not(.led) > div:first-child:has(.hosts) [data-coding-more] {
+	position: absolute;
+	inset-inline-end: 8px;
+	inset-block: 0;
+	margin: auto 0;
+}
+
+.list .led.led.led.led > div:first-child:has(.hosts) {
+	column-gap: 6px;
+}
+
+.list .led.led.led.led > div:first-child:has(.hosts) > a {
+	min-inline-size: 28px;
+}
+
+@media (width < 48rem) {
+	.list .item.item.item:has(> .facts:empty) > div:first-child {
+		min-block-size: max(44px, calc(44 * var(--gd-u)));
+	}
+
+	.head:has(.hosts) [data-coding-fold] {
+		margin-inline: 12px 84px;
+	}
+
+	.head:has(.hosts):has([data-gd-shared]) [data-coding-fold] {
+		margin-inline-end: 122px;
+	}
+
+	.list .head:not(.led) > div:first-child:has(.hosts) [data-coding-more] {
+		inset-inline-end: 2px;
+	}
+}
+
+@media (hover: none), (width < 48rem) {
+	.led:has(.hosts) > .note {
+		flex-basis: 100%;
+		order: 1;
+		padding-inline-start: 36px;
+		margin-inline-end: 0;
+	}
+
+	.list .led.led.led.led > div:first-child:has(.hosts) {
+		min-block-size: 32px;
+	}
+
+	.led:has(.hosts) {
+		padding-inline-end: 80px;
+	}
+}
+
+@media (width < 48rem) {
+	.list .led.led.led.led > div:first-child:has(.hosts) {
+		min-block-size: 40px;
+	}
+
+	.led:has(.hosts) {
+		padding-inline-end: 108px;
+	}
+}
+
+.hosts {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	min-inline-size: 24px;
+	min-block-size: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: 5px;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+	background: none;
+	color: var(--gd-text-quiet);
+	cursor: pointer;
+	font: 500 calc(11 * var(--gd-u)) / calc(17 * var(--gd-u)) var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+}
+
+.hosts > span,
+.hostNames > div > span {
+	padding-inline: 5px;
+	border-radius: 5px;
+	background: var(--gd-panel-active);
+}
+
+.hosts > [data-off] {
+	color: var(--gd-warm);
+}
+
+.hosts:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.hosts:is(:active, [data-popup-open]) {
+	color: var(--gd-text);
+}
+
+.hostNames {
+	display: grid;
+	gap: 6px;
+	max-inline-size: min(280px, 85vw);
+	max-block-size: 50vh;
+	overflow: auto;
+	overflow-wrap: anywhere;
+	padding: 10px 12px;
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+}
+
+.hostNames > div {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.hostNames > div > span {
+	flex: none;
+	color: var(--gd-text-quiet);
+}
+
+@media (hover: hover) {
+	.hosts:hover {
+		color: var(--gd-text);
+	}
+}
+
+@media (width < 48rem) {
+	.hosts {
+		font-size: calc(12 * var(--gd-u));
+		line-height: calc(19 * var(--gd-u));
 	}
 }
