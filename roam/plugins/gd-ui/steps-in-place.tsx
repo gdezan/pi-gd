@@ -5,6 +5,7 @@ import { createPortal, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { type ComposerButtonProps, SessionParts, StepsPane } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { moves } from "./entrance.ts";
+import { ResultFilmstrips } from "./filmstrip.tsx";
 import { useShows } from "./look.tsx";
 import styles from "./transcript.module.css";
 
@@ -67,6 +68,7 @@ export function StepsInPlace({ where }: ComposerButtonProps) {
 									piece={side?.slot === "side" ? side.pieceOf({ conversation, run: each.run }) : []}
 									session={session}
 								/>
+								<ResultFilmstrips host={each.host} session={session} conversation={conversation} />
 							</Placed>,
 							each.host,
 							each.run,

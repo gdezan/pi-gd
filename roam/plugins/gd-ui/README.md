@@ -56,6 +56,8 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 - **One message box**: the model, its thinking level and the context ring sit below the draft, beside Attach.
   While Pi works, the empty draft says “Steer the agent…” and Stop shows its shortcut. Type to bring back Send.
 - **Quieter conversation**: A finished run shows its step and failure totals and duration, with its steps unfolding under it.
+- **Pictures in a step**: scroll sideways through one result in order. Press any picture to inspect it full screen.
+  Previous and Next stay in this result. Close, Escape or Back returns to the strip. Single pictures work as before.
 - **Command menu**: Ctrl+K opens a compact panel with the sessions you last worked in, then the commands in groups.
   Typing searches sessions, projects and commands together.
 - **[Favorite models](docs/favorite-models.md)**: the model picker lists your starred models until you search.
@@ -315,6 +317,18 @@ line, the list of views, its count and new-view dot, and which view is open chan
   documented extension points.
 - Steps in place take the press on a run's line before Pi Roam does, and draw its own steps view there. It needs the
   message box, so someone who may only read a session gets the steps in their own view.
+- The strip is part of **Steps in place**. It covers Pi's standard Images section and Code Mode's Images section.
+  Code Mode records a saved path or a save error immediately before each image. For tools that supply one
+  `details.images` entry per picture, the strip reads `caption`, then `filename` or the last name of `path`, and
+  marks an explicit `error`, `isError: true` or `status: "error"`. A missing entry stays blank. A failed step is not
+  evidence that every image failed. The source is the tool result itself. Scrolling, inspection and Download are
+  view actions, not new agent tools or saved settings.
+- **Pi Roam limitation**: in 1.10 and 1.11, `ToolCard.detail` replaces a named tool's whole output, not the shared
+  image grid. `ImageReference` has only the reference, type, MIME type and dimensions. Pi's grid draws at most four
+  triggers and does not publish its viewer handle. gd-ui matches each open inline grid to its call in
+  `AgentConversation` and uses the same Elanor `ImageViewer` and Pi sheet history. Pictures beyond the mounted cells
+  need another read of their bytes. If the result or its bytes are unavailable, Pi's own grid stays. Separate Steps
+  panes, message attachments and tools with their own picture layout are unchanged.
 - The lines changed are read when a session opens and when its agent starts or stops working. An edit made outside Pi
   Roam shows at the next of those.
 - `menu-groups.ts` names Pi Roam's commands to put them in groups. One it doesn't know, such as another plugin's, is
