@@ -56,7 +56,10 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 		"Quieter conversation",
 		"Softer bubbles and outlined code, and on a computer a narrower column and smaller text.",
 	],
-	worked: ["Worked for…", "A finished run says how long it took; point at it or open it for what it did."],
+	worked: [
+		"Completed step summary",
+		"A finished run shows its step and failure totals and duration; open it to see the steps.",
+	],
 	steps: ["Steps in place", "A run's steps unfold under its line, not in a view of their own."],
 	times: ["Message times", "The time in your own messages."],
 	start: ["Start of conversation", "The line above the first message."],

@@ -87,6 +87,14 @@ it("folds the switches by group, counts them, and remembers which are open", { s
 	await open("look", true);
 	await open("sidebar", true);
 	await open("chat", false);
+	await browser.click(head("chat"));
+	await says(row("worked"), "Completed step summary");
+	await says(
+		row("worked"),
+		"A finished run shows its step and failure totals and duration; open it to see the steps.",
+	);
+	await browser.evaluate(`document.querySelector('${row("worked")}').scrollIntoView({block: "center"})`);
+	await browser.screenshot(join(SHOTS, "gd-ui-settings-completed-summary.png"));
 	await browser.click(head("look"));
 	await open("look", false);
 	await gone(flip("motion"));

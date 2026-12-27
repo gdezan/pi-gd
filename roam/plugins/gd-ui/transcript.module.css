@@ -63,7 +63,7 @@
 	border-radius: 10px;
 }
 
-/* A finished run: "Worked for 1m 36s ›", then what it did while pointed at, unfolded, or where something failed. */
+/* Keep the completed run's own counts in front of its duration. */
 :root[data-gd-ui~="worked"] [data-coding-app] [data-transcript-activity][data-value="done"] {
 	justify-content: flex-start;
 	gap: 8px;
@@ -73,36 +73,40 @@
 	content: none;
 }
 
-:root[data-gd-ui~="worked"] [data-coding-app] [data-transcript-activity][data-value="done"] > :last-child {
-	order: -1;
-	color: inherit;
-	font: inherit;
+:root[data-gd-ui~="worked"] [data-coding-app] [data-transcript-activity][data-value="done"] > :where(:first-child) {
+	flex: 0 1 auto;
+}
+
+:root[data-gd-ui~="worked"] [data-coding-app] [data-transcript-activity][data-value="done"] > :first-child > span {
+	position: relative;
+	/* biome-ignore lint/complexity/noImportantStyles: The ticker sets its track transform inline. */
+	transform: none !important;
 }
 
 :root[data-gd-ui~="worked"]
 	[data-coding-app]
 	[data-transcript-activity][data-value="done"]
-	> :last-child
-	> span::before {
-	content: var(--gd-worked-for);
+	> :first-child
+	> span
+	> :not([data-current]) {
+	display: none;
 }
 
-/* Hidden at rest unless something failed. */
-:root[data-gd-ui~="worked"] [data-coding-app] [data-transcript-activity][data-value="done"] > :not(:last-child) {
-	transition: opacity 140ms ease;
+:root[data-gd-ui~="worked"] [data-coding-app] [data-transcript-activity][data-value="done"] [data-current] {
+	font-size: 0;
+}
+
+:root[data-gd-ui~="worked"] [data-coding-app] [data-transcript-activity][data-value="done"] [data-current] > span {
+	font: var(--semantic-typography-ui-tertiary);
+	line-height: inherit;
 }
 
 :root[data-gd-ui~="worked"]
 	[data-coding-app]
-	[data-transcript-activity][data-value="done"]:not(
-		:hover,
-		:focus-visible,
-		[data-gd-unfolded],
-		[aria-expanded="true"],
-		:has([data-current] [data-semantic="negative"])
-	)
-	> :not(:last-child) {
-	opacity: 0;
+	[data-transcript-activity][data-value="done"]
+	[data-current]
+	> span:first-child::before {
+	content: none;
 }
 
 [data-transcript-activity] > :last-child > svg {

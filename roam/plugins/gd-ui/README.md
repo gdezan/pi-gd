@@ -55,7 +55,7 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
   a session's header.
 - **One message box**: the model, its thinking level and the context ring sit below the draft, beside Attach.
   While Pi works, the empty draft says “Steer the agent…” and Stop shows its shortcut. Type to bring back Send.
-- **Quieter conversation**: "Worked for 1m 36s" for a finished run, its steps unfolding under it.
+- **Quieter conversation**: A finished run shows its step and failure totals and duration, with its steps unfolding under it.
 - **Command menu**: Ctrl+K opens a compact panel with the sessions you last worked in, then the commands in groups.
   Typing searches sessions, projects and commands together.
 - **[Favorite models](docs/favorite-models.md)**: the model picker lists your starred models until you search.

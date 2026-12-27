@@ -149,7 +149,6 @@ export const messages = gdUiPlugin.messages({
 			count === 1
 				? "1 changed file stays there until it is back."
 				: `${count} changed files stay there until it is back.`,
-		workedFor: "Worked for",
 		where: "Where it works",
 		branch: "Branch",
 		sessionActions: "Session actions",

@@ -134,7 +134,6 @@ export function FollowLook() {
 	}, [sidebarOn, setFootShown]);
 	const stopKey = useShortcut("pi.transcript.stop");
 	const attach = JSON.stringify(t("attach"));
-	const workedFor = JSON.stringify(`${t("workedFor")} `);
 	useLayoutEffect(() => {
 		if (next === undefined || nextSizes === undefined) return;
 		setLook(next);
@@ -149,16 +148,14 @@ export function FollowLook() {
 	useEffect(() => {
 		const root = document.documentElement;
 		mark();
-		root.style.setProperty("--gd-worked-for", workedFor);
 		root.style.setProperty("--gd-attach", attach);
 		root.style.setProperty("--gd-stop-key", JSON.stringify(stopKey) ?? "none");
 		return () => {
-			root.style.removeProperty("--gd-worked-for");
 			root.style.removeProperty("--gd-attach");
 			root.style.removeProperty("--gd-stop-key");
 			delete root.dataset.gdUi;
 			markSizes(sizesOf({}));
 		};
-	}, [attach, stopKey, workedFor]);
+	}, [attach, stopKey]);
 	return null;
 }
