@@ -51,6 +51,7 @@ import { grouped } from "./menu-groups.ts";
 import { type FoundItem, useFound } from "./menu-search.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
+import { useHidden, useListed } from "./project-lead.tsx";
 import { useLimitWaits } from "./session-feeds.tsx";
 import { useSessionName } from "./session-name.tsx";
 
@@ -107,9 +108,12 @@ function Handler({ own }: { readonly own: { current: ReturnType<typeof opener> }
 	return null;
 }
 
+const NONE: readonly SelectionRow[] = [];
+
 /** Holds the sessions, so they are there as the menu opens. */
 function KeepRecent({ pi }: { readonly pi: WorkspaceId }) {
-	useSelection(RecentSessions, { workspace: pi });
+	const sessions = useSelection(RecentSessions, { workspace: pi });
+	useListed(sessions.kind === "ready" ? sessions.rows : NONE);
 	return null;
 }
 
@@ -202,7 +206,8 @@ function Recent({ pi }: { readonly pi: WorkspaceId }) {
 	const route = useRoute();
 	const shown = route.kind === "target" ? route.target.workspace : undefined;
 	const sessions = useSelection(RecentSessions, { workspace: pi });
-	const rows = (sessions.kind === "ready" ? sessions.rows : []).filter((row) => row.row !== shown).slice(0, RECENT);
+	const listed = useListed(sessions.kind === "ready" ? sessions.rows : NONE);
+	const rows = listed.filter((row) => row.row !== shown).slice(0, RECENT);
 	if (rows.length === 0) return null;
 	return (
 		<CommandGroup title={messages.message("menuRecent")}>
@@ -235,17 +240,11 @@ function SessionRow({ row }: { readonly row: SelectionRow }) {
 	);
 }
 
-export function Status({
-	row,
-	session,
-}: {
-	readonly row: Parameters<typeof markOf>[0];
-	readonly session?: SessionId | undefined;
-}) {
+export function Status({ row, session }: { readonly row: Parameters<typeof markOf>[0]; readonly session: SessionId }) {
 	const { t } = useMessages(messages);
 	const waits = useLimitWaits();
 	const status = markOf(row);
-	const wait = session === undefined ? undefined : waits[session];
+	const wait = waits[session];
 	if (status === "failed" && wait !== undefined && !wait.blocked) {
 		const label = t(wait.longWait ? "longWait" : "waitingReset");
 		return (
@@ -334,11 +333,10 @@ function Results({
 	const { t } = useMessages(messages);
 	const text = useMessageText();
 	const { sources, items, done } = useFound(query, usePlace());
-	const rows: Row[] = items.map((item) => ({
-		key: item.key,
-		score: item.score,
-		row: <FoundRow item={item} key={item.key} />,
-	}));
+	const hidden = useHidden();
+	const rows: Row[] = items
+		.filter(({ target }) => !hidden(target.workspace))
+		.map((item) => ({ key: item.key, score: item.score, row: <FoundRow item={item} key={item.key} /> }));
 	for (const each of offered) {
 		const score = scoreOf(query, each, text);
 		if (score > 0) {

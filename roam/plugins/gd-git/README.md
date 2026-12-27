@@ -124,6 +124,26 @@ as missing while a session is attached, so that the session's next request makes
 Removing a worktree first says what would be lost: uncommitted changes, and how many sessions are attached to it. When
 there is more by the time you confirm, it asks again. A worktree that can't be checked stays.
 
+### Shipping
+
+Chief ships a finished ticket's worktree with `ship`, `revert`, `canShip` and `hasWork` of the worktrees thing
+(`worktrees/ship.ts`). They run on the machine that holds the repository. They have no control and no agent tool here:
+Chief checks the work first, and its own page and tools are the way in.
+
+- **Merge** puts the work on the base as one commit with one parent, and pushes it without force. No checkout is touched,
+  so your project folder stays where it was. When the base moved, it is merged again, up to 3 more times. Conflicts change
+  nothing and answer the files.
+- **One commit, not a merge commit**: history stays a line, and taking work back is the reverse of one commit. The same
+  branch can also ship again afterwards; after a reverted merge commit, git would take its commits for merged and leave
+  them out. The ticket's own commits stay on its branch.
+- **Without a remote** the merge is local. A checkout of the base without changes is brought along; one with changes to
+  tracked files, or with an untracked file in the way, refuses it.
+- **Pull request** pushes the branch without force and opens one, or answers the one that is open.
+- **Taking back** adds a commit to the base that undoes the merge, unless later work conflicts with it. A pull request
+  isn't taken back here.
+- **Called again**, each finds what it already did. The commit says `Ticket:` and `Ticket-Commit:`, and one that takes it
+  back says `This reverts commit …`, as `git revert` does.
+
 ### Agent tools
 
 In a session's scripts, under `gdezan__git__worktrees__`, for the worktrees of the project the session works in:
@@ -132,7 +152,7 @@ In a session's scripts, under `gdezan__git__worktrees__`, for the worktrees of t
 | --- | --- | --- |
 | `list` | Each worktree's branch, base, folder, last use, sessions, changes, pull request, and whether it is missing or couldn't be checked | The sidebar badge, the card, Worktrees…, the existing worktrees in the start menu |
 | `branches` | The repository, its current and default branch, changes, and the branches with how each stands to origin | The start menu's current checkout and the base branch picker |
-| `create` | Makes a worktree; `baseBranch`, `startFromOrigin` | New worktree on the start screen and in Worktrees…, the base branch and Start from remote |
+| `create` | Makes a worktree; `baseBranch`, `startFromOrigin`, `branch` | New worktree on the start screen and in Worktrees…, the base branch and Start from remote |
 | `restore` | Makes a missing worktree again | Recreate worktree |
 | `remove` | Removes a worktree; `force` with changes or attached sessions. Its branch stays | Remove, Remove worktree, the worktree half of Delete session and worktree… |
 | `cleanup` | Runs the rules now, or previews them with `dryRun`; `worktreeIds` limits cleanup to the listed IDs; `global` for the worktrees of no project | Clean up now, its confirmation and result |
@@ -150,6 +170,8 @@ The rest of what a person does here is Pi Roam's own session tools:
 ## Limits
 
 - Pull requests need a GitHub remote, and `gh` signed in on the session's machine.
+- Merging a ticket and taking it back need git 2.40 or newer on the project's machine. A `pre-push` hook runs, in the
+  ticket's worktree. The commit isn't signed.
 - The header's button needs `gd-ui`'s session header: Pi Roam's own Coding screen has no place for one. Without it, use
   Commit changes in the command menu.
 - The dialog is about the main conversation's repository, not a subagent's.

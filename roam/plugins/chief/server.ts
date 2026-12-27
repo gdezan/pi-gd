@@ -1,9 +1,8 @@
-// Chief on the server: the boards and their methods. `launch.ts` starts the threads, and
-// `reconcile.ts` follows them and tells their Chiefs.
+// Chief on the server: the board's methods and who may call them. `home.ts` keeps the conversation, `launch.ts` starts
+// threads, `shipping.ts` gets their work out, and `reconcile.ts` does what the board says and follows what happens.
+
 import {
-	BACKGROUND_CONTEXT,
 	type Caller,
-	type Ctx,
 	contribute,
 	defineFacet,
 	type EpochMs,
@@ -18,466 +17,431 @@ import {
 	SelectionList,
 	type Self,
 	type SessionId,
+	type Source,
+	until,
 	untilAborted,
 	uuidv7,
+	type WorkspaceId,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { InputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { ServerRuntime, serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
-import { BoardValue } from "./board-store.ts";
+import { OldValue } from "./board-store.ts";
 import {
-	type ChiefBoardData,
+	type Board,
 	ChiefKind,
-	type ChiefTask,
-	NextChiefChoices,
+	type Live,
 	ProjectChiefThings,
 	type ProjectDecision,
-	type WorkState,
+	type Ticket,
+	type TicketState,
 } from "./contract.ts";
+import { conversationOf, startFresh } from "./home.ts";
+import { addTicket, branchOf, checkRevision, checkWaitsOn, isNotStarted, take, takeReady } from "./launch.ts";
+import { ProviderLimits, serveLimits } from "./limits.ts";
+import { chiefPlugin } from "./plugin.ts";
 import {
-	ASIDE_WITHIN,
-	archiveThread,
+	BoardValue,
+	boardOf,
 	boardSide,
-	branchNow,
-	CHIEF,
+	type Call,
 	type ChiefThingId,
-	checkWaitsOn,
-	chiefIn,
-	chiefIsOff,
-	hold,
-	isAtWork,
+	checkOffered,
+	infoOf,
 	isClosed,
 	isUnderWay,
 	latestAttempt,
-	launchTasks,
-	nameOf,
 	plain,
-	queuedTaskIn,
-	queueTasks,
+	projectOf,
+	putToWork,
 	refused,
-	SEND_WITHIN,
-	sendTo,
-	settleThread,
-	startQueued,
-	stopThread,
-	taskIn,
-	within,
-} from "./launch.ts";
-import { chiefPlugin } from "./plugin.ts";
-import { boardFor, pruneBoard } from "./project-board.ts";
-import { placeInQueue, queuedIn, renumber, wouldCycle } from "./queue.ts";
+	rulesAt,
+	tellOf,
+	ticketIn,
+	touch,
+} from "./project-board.ts";
+import { buildsOnPull, queuedIn, renumber, wouldCycle } from "./queue.ts";
 import { Reconciler, serveReconciler } from "./reconcile.ts";
-import { snapshotOf } from "./thread.ts";
-
-type Call = Ctx<PiRoamPrincipal>;
-
-const NextValue = chiefPlugin.thingValue(ChiefKind, "next", { version: 1, schema: NextChiefChoices, empty: {} });
+import { checkNothingLeft, checkVerdict, inReview, ship, shipIfCleared, takeBack } from "./shipping.ts";
+import { leadOf } from "./standing.ts";
+import { ASIDE_WITHIN, agentOf, CHIEF, isArchived, SEND_WITHIN, sendTo, snapshotOf, within } from "./thread.ts";
 
 export default defineFacet((host) => {
 	thingServer(host, ChiefKind, {
-		values: [BoardValue, NextValue],
-		implement: ({ thing, caller, self }) => boardMembers(self, thing, caller),
+		values: [OldValue, BoardValue],
+		implement: ({ thing, workspace, caller, self }) => boardMembers(self, thing, workspace, caller),
 	});
+	serveLimits(host);
 	serveReconciler(host);
 	keepBoards(host);
 });
 
-function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: Caller) {
-	const side = boardSide(self, thing);
+function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspace: WorkspaceId, caller: Caller) {
+	const { isPis, live } = self.get(Reconciler, { thing });
+	const side = boardSide(self, thing, isPis);
 	const { board, host } = side;
-	const next = NextValue.at(self, thing);
 
-	const ownSession = (session: SessionId) => {
-		if (caller.kind === "agent" && caller.session !== session)
-			throw forbidden("chief: an agent does this for its own session only");
+	const isChief = () => caller.kind === "agent" && caller.session === board.value.value.chief.session;
+	/** A person may do these too, but of the agents only Chief. */
+	const checkSteers = () => {
+		if (caller.kind === "agent" && !isChief())
+			throw forbidden("chief: of the agents, only the project's Chief may do this");
 	};
-	// A queued ticket's updatedAt doubles as its revision, even for two edits in the same millisecond.
-	const touch = (task: ChiefTask) => {
-		task.updatedAt = Math.max(epochNow(), task.updatedAt + 1) as EpochMs;
+	const checkNotOwn = ({ childSession }: Ticket) => {
+		if (caller.kind === "agent" && caller.session === childSession)
+			throw forbidden("chief: a thread can't direct or review its own ticket");
 	};
-	/** Changes a task for whoever directs it, which its own thread never does. */
-	const direct = (taskId: string, ctx: Call, edit: (task: ChiefTask, board: ChiefBoardData) => void) =>
+	/** A person's own words reach a session as theirs, and so do another session's. */
+	const authorOf = async (ctx: Call): Promise<InputAuthor> => {
+		const { principal } = ctx;
+		if (principal?.kind === "person") return { kind: "person", person: principal.person, name: principal.name };
+		if (caller.kind !== "agent" || isChief()) return CHIEF;
+		const { session } = caller;
+		return { kind: "agent", session, name: (await host.root((root) => infoOf(session, root), ctx)).name };
+	};
+	/** Changes a ticket for whoever directs it, which its own thread never does. */
+	const direct = (taskId: string, ctx: Call, edit: (ticket: Ticket, board: Board) => void) =>
 		board.change((draft) => {
-			const task = taskIn(draft, taskId);
-			if (caller.kind === "agent" && caller.session === task.childSession)
-				throw forbidden("chief: a thread can't direct or review its own task");
-			edit(task, draft);
-			touch(task);
-			return task;
+			const ticket = ticketIn(draft, taskId);
+			checkNotOwn(ticket);
+			edit(ticket, draft);
+			touch(ticket);
+			return ticket;
 		}, ctx);
-	/** Tells a task's thread, and takes the change back when that fails. */
+	/** Tells a ticket's thread, and takes the change back when that fails. */
 	const relay = async (
-		task: ChiefTask,
+		ticket: Ticket,
 		input: { readonly text: string; readonly author?: InputAuthor },
-		undo: (task: ChiefTask, board: ChiefBoardData) => void,
+		undo: (ticket: Ticket, board: Board) => void,
 		ctx: Call,
 	) => {
 		try {
-			await sendTo(side, threadOf(task), { ...input, requestId: uuidv7() }, ctx);
-			return task;
+			await sendTo(side, threadOf(ticket), { ...input, requestId: uuidv7() }, ctx);
+			return ticket;
 		} catch (error) {
-			await direct(task.id, ctx, undo);
+			await direct(ticket.id, ctx, undo);
 			throw error;
 		}
 	};
-
-	/** The task's own call is done by then, so nothing here fails it. */
-	const pullAfter = (task: ChiefTask) =>
-		host
-			.root(
-				async (root) => (await root.get(Reconciler, { thing })).pull({ after: task.id }, root),
-				within(ASIDE_WITHIN, BACKGROUND_CONTEXT),
-			)
-			.catch((error: unknown) => reportError("chief: pulling queued tasks", error, BACKGROUND_CONTEXT));
-
-	/** The task is closed by then, so a thread that can't be archived does not fail its call. */
-	const archiveAfter = (task: ChiefTask) =>
-		host
-			.root((root) => settleThread(side, task.id, root), within(SEND_WITHIN, BACKGROUND_CONTEXT))
-			.catch((error: unknown) => {
-				reportError("chief: archiving a closed task's thread", error, BACKGROUND_CONTEXT);
-				return task;
-			});
+	/** The reconciler stops and archives the thread. */
+	const close = (taskId: string, workState: "resolved" | "cancelled", reason: string | undefined, ctx: Call) =>
+		direct(taskId, ctx, (ticket) => {
+			checkOpen(ticket);
+			ticket.workState = workState;
+			if (reason !== undefined) ticket.resolvedReason = reason;
+			delete ticket.shipProblem;
+			const attempt = ticket.attempts.at(-1);
+			if (attempt?.endedAt === null)
+				Object.assign(attempt, {
+					status: workState === "cancelled" ? "cancelled" : "stopped",
+					endedAt: epochNow(),
+				});
+		});
 
 	return {
-		board: () => board.value,
-		next: () => next.value,
-		// The session's worker switches Orchestrate off, at once or when it next starts.
-		setMode: async ({ session, on, childLeadModel }, ctx) => {
-			ownSession(session);
-			const home = await boardFor(side, session, on, ctx);
-			if (home !== undefined)
-				return home.setMode({ session, on, ...(childLeadModel === undefined ? {} : { childLeadModel }) }, ctx);
-			const wentOff = await board.change((draft) => {
-				const chief = chiefIn(draft, session);
-				const wasOn = chief.on;
-				Object.assign(chief, { on, updatedAt: epochNow() });
-				if (childLeadModel !== undefined) chief.childLeadModel = childLeadModel;
-				return wasOn && !on;
-			}, ctx);
-			// Not waited for: the caller may lose its hold, and with it this call's answer, once the board is gone.
-			if (wentOff)
-				host
-					.root((root) => pruneBoard(side, root), within(ASIDE_WITHIN, BACKGROUND_CONTEXT))
-					.catch((error: unknown) => reportError("chief: removing an empty board", error, ctx));
-			return null;
-		},
-		setDefaultChildLead: ({ model }, ctx) =>
-			board.change((draft) => {
-				draft.childLeadModel = model;
-				return null;
-			}, ctx),
-		setNext: async (chosen, ctx) => {
-			const { principal } = ctx;
-			if (principal?.kind !== "person") throw forbidden("chief: only a person starts with a choice");
-			return next.update(({ [principal.person]: _before, ...others }) => {
-				return chosen.on || chosen.childLeadModel !== null ? { ...others, [principal.person]: chosen } : others;
-			}, ctx);
-		},
-		takeNext: async ({ person }, ctx) => {
-			const taken = next.value.value[person];
-			if (taken === undefined) return null;
-			await next.update(({ [person]: _taken, ...others }) => others, ctx);
-			return taken;
-		},
-
-		launch: async (asked, ctx) => {
-			const { ownerChief } = asked;
-			ownSession(ownerChief);
-			const isOn = board.value.value.chiefs[ownerChief]?.on === true;
-			const home = await boardFor(side, ownerChief, isOn, ctx);
-			if (home !== undefined) return home.launch(asked, ctx);
-			if (!isOn) throw chiefIsOff();
-			return host.root((root) => launchTasks(side, asked, root), ctx);
-		},
-		queue: async (asked, ctx) => {
-			ownSession(asked.ownerChief);
-			const home = await boardFor(side, asked.ownerChief, true, ctx);
-			if (home !== undefined) return home.queue(asked, ctx);
-			const queued = await host.root((root) => queueTasks(side, asked, root), ctx);
-			// A person's tickets may be rough, and wait until a thread makes room or someone starts them.
-			if (caller.kind !== "agent") return queued;
-			await pullAfter(queued[0]!);
-			return queued.map(({ id }) => taskIn(board.value.value, id));
-		},
-		startQueued: ({ taskId, expectedRevision }, ctx) =>
-			host.root(
-				(root) =>
-					startQueued(side, taskId, expectedRevision, caller.kind === "agent" ? caller.session : undefined, root),
-				ctx,
+		project: () => board.value,
+		lead: () =>
+			self.derive([board.value, live], ([now, states]) =>
+				leadOf(now, new Map(Object.entries(states) as [SessionId, Live][])),
 			),
-		reorderQueue: ({ taskIds }, ctx) =>
-			board.change((draft) => {
-				const queue = queuedIn(draft);
-				// One that started or was deleted since the caller looked has no place any more.
-				const first = [...new Set(taskIds)].flatMap((id) => queue.find((task) => task.id === id) ?? []);
-				renumber([...first, ...queue.filter(({ id }) => !taskIds.includes(id))]);
-				return null;
-			}, ctx),
-		setQueueOptions: ({ taskId, expectedRevision, dependsOn, priority, model, ...fields }, ctx) =>
-			direct(taskId, ctx, (task, draft) => {
-				queuedTaskIn(draft, taskId, expectedRevision);
-				if (dependsOn === null) delete task.dependsOn;
+
+		open: async (_args, ctx) => {
+			const own = await boardOf(side, workspace, ctx);
+			if (own !== undefined) return own.open({}, ctx);
+			return { thing, session: await conversationOf(side, makerOf(ctx)) };
+		},
+		startFresh: (_args, ctx) => startFresh(side, ctx),
+		tell: async ({ text }, ctx) => {
+			const own = await boardOf(side, workspace, ctx);
+			if (own !== undefined) return own.tell({ text }, ctx);
+			if (isChief()) throw forbidden("chief: Chief sends itself no messages");
+			const author = await authorOf(ctx);
+			const session = await conversationOf(side, makerOf(ctx));
+			await sendTo(side, session, { text, author, requestId: uuidv7() }, ctx);
+			return { session };
+		},
+		setRules: async (change, ctx) => {
+			const { chiefModel, levels = {}, helpers = {} } = change;
+			const models = [chiefModel, ...Object.values(levels), ...Object.values(helpers)];
+			await host.root((root) => checkOffered(side, models, root), ctx);
+			await board.setRules(change, ctx);
+			return host.root(async (root) => {
+				const rules = await rulesAt(side, root);
+				const { session } = board.value.value.chief;
+				// An agent may not configure another session, so the board does it for whoever changes the rule.
+				if (chiefModel !== undefined && session !== null && !(await isArchived(session, root))) {
+					const agent = withTicks(await agentOf(session, root), "configure")!;
+					const conversation = (await until(agent.main, (main) => main !== null, root))!;
+					await agent.setModel({ conversation, model: rules.chiefModel }, root);
+				}
+				return rules;
+			}, ctx);
+		},
+		add: async ({ tickets }, ctx) => {
+			const own = await boardOf(side, workspace, ctx);
+			if (own !== undefined) return own.add({ tickets }, ctx);
+			const models = tickets.map(({ model }) => model);
+			const { rules, providers } = await host.root(async (root) => {
+				await projectOf(side, root);
+				await checkOffered(side, models, root);
+				const { limits } = await root.get(ProviderLimits, {});
+				await until(limits, (now) => now !== null, root);
+				return { rules: await rulesAt(side, root), providers: limits.value!.providers };
+			}, ctx);
+			return board.change((draft) => {
+				const added = tickets.map((asked) => addTicket(draft, asked).id);
+				takeReady(draft, rules, providers);
+				return added.map((id) => ticketIn(draft, id));
+			}, ctx);
+		},
+		setTicket: async (
+			{ taskId, expectedRevision, level, levelWhy, team, model, ship, dependsOn, holdQueue, ...brief },
+			ctx,
+		) => {
+			await host.root((root) => checkOffered(side, [model], root), ctx);
+			const plan = plain({ level, levelWhy, team, model, holdQueue });
+			const changesPlan = Object.keys(plan).length > 0 || ship !== undefined || dependsOn !== undefined;
+			return direct(taskId, ctx, (ticket, draft) => {
+				checkRevision(ticket, expectedRevision);
+				if (changesPlan && !isNotStarted(ticket))
+					throw refused("a thread has the ticket, so only its title and brief can change", "errorStarted");
+				Object.assign(ticket, plain(brief), plan);
+				if (ship === null) delete ticket.ship;
+				else if (ship !== undefined) ticket.ship = ship;
+				if (dependsOn === null) delete ticket.dependsOn;
 				else if (dependsOn !== undefined) {
 					checkWaitsOn(draft, dependsOn);
 					if (wouldCycle(draft, taskId, dependsOn))
-						throw refused("the task would wait on itself, at once or through others", "errorCycle");
-					task.dependsOn = dependsOn;
+						throw refused("the ticket would wait on itself, at once or through others", "errorCycle");
+					ticket.dependsOn = dependsOn;
 				}
-				Object.assign(task, plain(fields));
-				if (model !== undefined) task.model = model;
-				if (priority !== undefined && priority !== (task.priority ?? "normal")) {
-					task.priority = priority;
-					placeInQueue(draft, task);
-				}
+			});
+		},
+		review: async ({ taskId, commit, pass, note }, ctx) => {
+			if (!isChief()) throw forbidden("chief: only the project's Chief reviews");
+			const reported = ticketIn(board.value.value, taskId);
+			checkVerdict(reported, commit, pass);
+			if (pass && commit === null)
+				await host.root((root) => checkNothingLeft(side, reported, root), within(SEND_WITHIN, ctx));
+			return direct(taskId, ctx, (ticket) => {
+				checkVerdict(ticket, commit, pass);
+				ticket.review = plain({ commit, pass, note, at: epochNow() });
+				delete ticket.shipProblem;
+				shipIfCleared(ticket);
+			});
+		},
+		shipAs: ({ taskId, how }, ctx) =>
+			direct(taskId, ctx, (ticket, draft) => {
+				inReview(ticket);
+				if (ticket.shipProblem === undefined) throw refused("the ticket has no shipping problem", "errorNotReady");
+				if (how === "merge" && buildsOnPull(draft, ticket))
+					throw refused("it builds on a pull request, so it ships as one too", "errorOnPull");
+				// Under `ask` it merges already.
+				if (how === "pull" || ticket.shipAs === "pull") ticket.shipAs = how;
+				ship(ticket);
 			}),
-		deleteQueued: ({ taskId }, ctx) =>
-			board.change((draft) => {
-				queuedTaskIn(draft, taskId);
-				delete draft.tasks[taskId];
-				for (const task of Object.values(draft.tasks)) {
-					if (task.dependsOn !== taskId) continue;
-					delete task.dependsOn;
-					touch(task);
-				}
-				return null;
-			}, ctx),
-		setAutoPull: ({ on }, ctx) =>
-			board.change((draft) => {
-				draft.autoPull = on;
-				return null;
-			}, ctx),
-		sendToChild: async ({ taskId, text, steer = false }, ctx) => {
-			const check = (task: ChiefTask) => {
-				if (isClosed(task)) throw refused("the task is closed", "errorClosed");
-				return threadOf(task);
-			};
-			const session = check(taskIn(board.value.value, taskId));
-			if (caller.kind === "agent" && caller.session === session)
-				throw forbidden("chief: a thread can't direct or review its own task");
-			const whenBusy = steer ? "steer" : "followUp";
-			await sendTo(side, session, { text, author: authorOf(ctx), requestId: uuidv7(), whenBusy }, ctx);
-			return direct(taskId, ctx, (task) => {
-				if (task.workState === "failed") putToWork(task);
-				Object.assign(task, { execution: "busy", stalledNudges: 0 });
-			});
+		takeBack: async ({ taskId }, ctx) => {
+			checkNotOwn(ticketIn(board.value.value, taskId));
+			return host.root((root) => takeBack(side, taskId, root), ctx);
 		},
-		// Not a change of the task itself: its `updatedAt` stays, by which a thread that stopped is found.
-		checkIn: ({ taskId, minutes }, ctx) =>
-			board.change((draft) => {
-				const task = taskIn(draft, taskId);
-				if (caller.kind === "agent" && caller.session !== task.ownerChief)
-					throw forbidden("chief: only the task's own Chief sets checkpoints on it");
-				if (!isUnderWay(task)) throw refused("the task is not at work", "errorNotAtWork");
-				const now = epochNow();
-				const at = (now + Math.round(minutes * 60_000)) as EpochMs;
-				Object.assign(task, { checkAt: at, checkSetAt: now });
-				return { at };
-			}, ctx),
-		inspectThread: ({ taskId }, ctx) =>
-			host.root((root) => snapshotOf(side, taskIn(board.value.value, taskId), root), within(ASIDE_WITHIN, ctx)),
-		report: async ({ taskId, ...report }, ctx) => {
-			const { worktreeId } = taskIn(board.value.value, taskId);
-			const branch =
-				worktreeId === null
-					? undefined
-					: await host
-							.root((root) => branchNow(side, worktreeId, root), within(ASIDE_WITHIN, ctx))
-							.catch((error: unknown) => reportError("chief: reading a thread's branch", error, ctx));
-			const reported = await board.change((draft) => {
-				const task = taskIn(draft, taskId);
-				if (caller.kind === "agent" && caller.session !== task.childSession)
-					throw forbidden("chief: a thread reports on its own task only");
-				if (isClosed(task)) throw refused("the task is closed", "errorClosed");
-				threadOf(task);
-				const attempt = latestAttempt(task);
-				if (report.attemptId !== attempt.id) {
-					if (task.attempts.some(({ id }) => id === report.attemptId)) return task;
-					throw invalid("args", "chief: the task has no such attempt");
-				}
-				const at = epochNow();
-				const { status } = report;
-				task.latestReport = plain({ ...report, at });
-				task.workState = REPORTED[status];
-				task.updatedAt = at;
-				task.stalledNudges = 0;
-				task.decisionAnswer = null;
-				delete task.previousWorkState;
-				if (branch) task.branch = branch;
-				Object.assign(attempt, { status: status === "failed" ? "failed" : "reported", endedAt: at });
-				hold(draft, task);
-				return task;
-			}, ctx);
-			await pullAfter(reported);
-			return reported;
-		},
-		answerDecision: async ({ taskId, choice, customText }, ctx) => {
-			const words = customText?.trim() ? customText : undefined;
-			if (choice === "" && words === undefined) throw refused("the answer is empty", "errorNoAnswer");
-			const by = actorOf(ctx);
-			const at = epochNow();
-			const answered = await direct(taskId, ctx, (task, draft) => {
-				if (task.workState !== "needs_you") throw refused("the task waits for no decision", "errorNotWaiting");
-				threadOf(task);
-				putToWork(task);
-				task.previousWorkState = "needs_you";
-				task.decisionAnswer = plain({ choice, customText: words, by, at });
-				draft.decisions.push({
-					id: uuidv7(),
-					question: task.latestReport?.question ?? task.latestReport?.outcome ?? task.title,
-					choice: [choice, words].filter(Boolean).join(": "),
-					sourceTaskId: task.id,
-					sourceTitle: task.title,
-					by,
-					at,
-				});
-			});
-			const text = [
-				`Question: ${answered.latestReport?.question ?? answered.latestReport?.outcome ?? answered.title}`,
-				...(choice === "" ? [] : [`Answer: ${choice}`]),
-				...(words === undefined ? [] : [`In their words: ${words}`]),
-				caller.kind === "person"
-					? `Decided by ${by}, a person.`
-					: "Decided by the Chief agent. No person gave this answer.",
-			].join("\n");
-			return relay(answered, { text }, takeBackAnswer, ctx);
-		},
-		undoDecision: async ({ taskId }, ctx) => {
-			const before = taskIn(board.value.value, taskId).decisionAnswer;
-			const task = await direct(taskId, ctx, (now, draft) => {
-				if (now.workState !== "working" || now.previousWorkState !== "needs_you" || now.decisionAnswer === null)
-					throw refused("the answer can't be undone", "errorNoUndo");
-				takeBackAnswer(now, draft);
-			});
-			if (task.childSession !== null && task.execution !== "archived") {
-				const answer = [before?.choice, before?.customText].filter(Boolean).join(": ");
-				const text = `The answer "${answer}" was taken back. Do not act on it, and wait for a new answer.`;
-				await sendTo(side, task.childSession, { text, requestId: uuidv7(), whenBusy: "steer" }, ctx).catch(
-					(error: unknown) => reportError("chief: telling a thread its answer was taken back", error, ctx),
-				);
-			}
-			return task;
-		},
-		accept: async ({ taskId }, ctx) => {
-			const accepted = await direct(taskId, ctx, (task) => {
-				inReview(task);
-				Object.assign(task, { previousWorkState: "ready", workState: "resolved", acceptedAt: epochNow() });
-			});
-			const [archived] = await Promise.all([archiveAfter(accepted), pullAfter(accepted)]);
-			return archived;
-		},
-		undoAccept: async ({ taskId }, ctx) => {
-			const check = (task: ChiefTask) => {
-				if (task.workState !== "resolved" || task.acceptedAt === null)
-					throw refused("the task was not accepted", "errorNoUndo");
-				return task.childSession;
-			};
-			const session = check(taskIn(board.value.value, taskId));
-			// First, so that the reconciler, which follows an open task's thread, finds it there.
-			if (session !== null)
-				await host.root((root) => archiveThread(side, session, false, root), within(SEND_WITHIN, ctx));
-			await direct(taskId, ctx, (task) => {
-				check(task);
-				Object.assign(task, { workState: "ready", acceptedAt: null });
-				delete task.previousWorkState;
-			});
-			return host.root((root) => settleThread(side, taskId, root), within(SEND_WITHIN, ctx));
-		},
-		returnForFixes: async ({ taskId, note }, ctx) => {
-			const returned = await direct(taskId, ctx, (task) => {
-				inReview(task);
-				threadOf(task);
-				putToWork(task);
-				task.reviewNote = note;
-			});
-			const undo = (task: ChiefTask) => {
-				task.workState = "ready";
-				delete task.reviewNote;
-				endAttempt(task, "reported");
-			};
-			return relay(returned, { text: note, author: authorOf(ctx) }, undo, ctx);
-		},
-		resolve: async ({ taskId, reason }, ctx) => {
-			const resolved = await direct(taskId, ctx, (task) => {
-				if (isClosed(task)) throw refused("the task is closed", "errorClosed");
-				Object.assign(task, { workState: "resolved", resolvedReason: reason });
-				delete task.previousWorkState;
-				if (task.attempts.at(-1)?.endedAt === null) endAttempt(task, "stopped");
-			});
-			const [archived] = await Promise.all([archiveAfter(resolved), pullAfter(resolved)]);
-			return archived;
-		},
-		cancel: async ({ taskId, reason }, ctx) => {
-			let started = false;
-			let madeRoom = false;
-			const task = await direct(taskId, ctx, (now) => {
-				if (isClosed(now)) throw refused("the task is closed", "errorClosed");
-				started = isAtWork(now) || now.workState === "launching";
-				madeRoom = isUnderWay(now);
-				now.workState = "cancelled";
-				if (reason !== undefined) now.resolvedReason = reason;
-				delete now.previousWorkState;
-				endAttempt(now, "cancelled");
-			});
-			const session = task.childSession;
-			// Archiving stops the worker too, so one that can't be stopped is archived all the same.
-			if (started && session !== null)
-				await host
-					.root((root) => stopThread(session, root), within(ASIDE_WITHIN, ctx))
-					.catch((error: unknown) => reportError("chief: stopping a cancelled task's thread", error, ctx));
-			const [archived] = await Promise.all([archiveAfter(task), madeRoom ? pullAfter(task) : undefined]);
-			return archived;
-		},
-		claim: async ({ taskId, session }, ctx) => {
-			ownSession(session);
-			const name = await host.root((root) => nameOf(session, root), ctx);
-			return direct(taskId, ctx, (task, draft) => {
-				if (task.childSession === session) throw invalid("args", "chief: a thread can't be its own Chief");
-				const before = draft.chiefs[task.ownerChief];
-				const isHeld = before?.heldTaskIds.includes(taskId) === true;
-				if (before !== undefined) before.heldTaskIds = before.heldTaskIds.filter((id) => id !== taskId);
-				Object.assign(task, { ownerChief: session, ownerChiefName: name });
-				// It did not start from the new Chief's queue.
-				if (task.workState !== "queued") delete task.queueOrder;
-				// Its reports find the new Chief by this, also where its mode was never switched.
-				chiefIn(draft, session);
-				if (isHeld) hold(draft, task);
-			});
-		},
-		holdUpdates: async ({ session, until, reason }, ctx) => {
-			ownSession(session);
-			const home = await boardFor(side, session, false, ctx);
-			if (home !== undefined)
-				return home.holdUpdates({ session, until, ...(reason === undefined ? {} : { reason }) }, ctx);
-			// The reconciler tells of what was held as soon as the hold ends.
-			return board.change((draft) => {
-				const chief = chiefIn(draft, session);
+		// The reconciler tells of what was held as soon as the hold ends.
+		hold: async ({ until, reason }, ctx) => {
+			checkSteers();
+			return board.change(({ chief }) => {
 				chief.holdUntil = until;
 				if (until === null || reason === undefined) delete chief.holdReason;
 				else chief.holdReason = reason;
 				return null;
 			}, ctx);
 		},
-		updateTaskMeta: ({ taskId, ...fields }, ctx) =>
-			direct(taskId, ctx, (task) => {
-				Object.assign(task, plain(fields));
-			}),
 
-		recordDecision: ({ sourceTaskId, ...decided }, ctx) =>
+		startQueued: ({ taskId, expectedRevision }, ctx) =>
+			direct(taskId, ctx, (ticket, draft) => {
+				checkRevision(ticket, expectedRevision);
+				take(draft, ticket);
+			}),
+		reorderQueue: ({ taskIds }, ctx) =>
 			board.change((draft) => {
+				const queue = queuedIn(draft);
+				// One that started or was deleted since the caller looked has no place any more.
+				const first = [...new Set(taskIds)].flatMap((id) => queue.find((ticket) => ticket.id === id) ?? []);
+				renumber([...first, ...queue.filter(({ id }) => !taskIds.includes(id))]);
+				return null;
+			}, ctx),
+		deleteQueued: ({ taskId }, ctx) =>
+			board.change((draft) => {
+				if (ticketIn(draft, taskId).workState !== "queued")
+					throw refused("the ticket is not queued", "errorNotQueued");
+				delete draft.tasks[taskId];
+				for (const ticket of Object.values(draft.tasks)) {
+					if (ticket.dependsOn !== taskId) continue;
+					delete ticket.dependsOn;
+					touch(ticket);
+				}
+				return null;
+			}, ctx),
+		sendToChild: async ({ taskId, text, steer = false }, ctx) => {
+			checkSteers();
+			const ticket = ticketIn(board.value.value, taskId);
+			checkOpen(ticket);
+			const input = { text, author: await authorOf(ctx), requestId: uuidv7() };
+			await sendTo(side, threadOf(ticket), { ...input, whenBusy: steer ? "steer" : "followUp" }, ctx);
+			return direct(taskId, ctx, (now) => {
+				if (now.workState === "failed") putToWork(now);
+				Object.assign(now, { execution: "busy", stalledNudges: 0 });
+			});
+		},
+		// Not a change of the ticket itself: its `updatedAt` stays, by which a thread that stopped is found.
+		checkIn: async ({ taskId, minutes }, ctx) => {
+			checkSteers();
+			return board.change((draft) => {
+				const ticket = ticketIn(draft, taskId);
+				if (!isUnderWay(ticket)) throw refused("the ticket is not at work", "errorNotAtWork");
+				const now = epochNow();
+				const at = (now + Math.round(minutes * 60_000)) as EpochMs;
+				Object.assign(ticket, { checkAt: at, checkSetAt: now });
+				return { at };
+			}, ctx);
+		},
+		inspectThread: async ({ taskId }, ctx) => {
+			checkSteers();
+			const ticket = ticketIn(board.value.value, taskId);
+			return host.root((root) => snapshotOf(side, ticket, root), within(ASIDE_WITHIN, ctx));
+		},
+		report: async ({ taskId, ...report }, ctx) => {
+			const now = ticketIn(board.value.value, taskId);
+			const [rules, branch] = await Promise.all([
+				host.root((root) => rulesAt(side, root), ctx),
+				host
+					.root((root) => branchOf(side, now, root), within(ASIDE_WITHIN, ctx))
+					.catch((error: unknown) => reportError("chief: reading a thread's branch", error, ctx)),
+			]);
+			return board.change((draft) => {
+				const ticket = ticketIn(draft, taskId);
+				if (caller.kind === "agent" && caller.session !== ticket.childSession)
+					throw forbidden("chief: a thread reports on its own ticket only");
+				checkOpen(ticket);
+				threadOf(ticket);
+				const attempt = latestAttempt(ticket);
+				if (report.attemptId !== attempt.id) {
+					if (ticket.attempts.some(({ id }) => id === report.attemptId)) return ticket;
+					throw invalid("args", "chief: the ticket has no such attempt");
+				}
+				const at = epochNow();
+				const { status } = report;
+				ticket.latestReport = plain({ ...report, at });
+				ticket.workState = REPORTED[status];
+				ticket.stalledNudges = 0;
+				ticket.decisionAnswer = null;
+				delete ticket.review;
+				delete ticket.shipProblem;
+				// A merge would bring the open pull request's work along.
+				if (status === "done") ticket.shipAs = buildsOnPull(draft, ticket) ? "pull" : (ticket.ship ?? rules.ship);
+				if (branch) ticket.branch = branch;
+				Object.assign(attempt, { status: status === "failed" ? "failed" : "reported", endedAt: at });
+				tellOf(draft, ticket);
+				touch(ticket);
+				return ticket;
+			}, ctx);
+		},
+		answerDecision: async ({ taskId, choice, customText }, ctx) => {
+			const words = customText?.trim() ? customText : undefined;
+			if (choice === "" && words === undefined) throw refused("the answer is empty", "errorNoAnswer");
+			const by = (await authorOf(ctx)).name;
+			const at = epochNow();
+			const answered = await direct(taskId, ctx, (ticket, draft) => {
+				if (ticket.workState !== "needs_you") throw refused("the ticket waits for no decision", "errorNotWaiting");
+				threadOf(ticket);
+				putToWork(ticket);
+				ticket.decisionAnswer = plain({ choice, customText: words, by, at });
+				draft.decisions.push({
+					id: uuidv7(),
+					question: questionOf(ticket),
+					choice: [choice, words].filter(Boolean).join(": "),
+					sourceTaskId: ticket.id,
+					sourceTitle: ticket.title,
+					by,
+					at,
+				});
+			});
+			const text = [
+				`Question: ${questionOf(answered)}`,
+				...(choice === "" ? [] : [`Answer: ${choice}`]),
+				...(words === undefined ? [] : [`In their words: ${words}`]),
+				caller.kind === "person"
+					? `Decided by ${by}, a person.`
+					: `Decided by ${by}, an agent. No person gave this answer.`,
+			].join("\n");
+			return relay(answered, { text }, takeBackAnswer, ctx);
+		},
+		undoDecision: async ({ taskId }, ctx) => {
+			const before = ticketIn(board.value.value, taskId).decisionAnswer;
+			const ticket = await direct(taskId, ctx, (now, draft) => {
+				if (now.workState !== "working" || now.decisionAnswer === null)
+					throw refused("the answer can't be undone", "errorNoUndo");
+				takeBackAnswer(now, draft);
+			});
+			if (ticket.execution !== "archived") {
+				const answer = [before?.choice, before?.customText].filter(Boolean).join(": ");
+				const text = `The answer "${answer}" was taken back. Do not act on it, and wait for a new answer.`;
+				await sendTo(side, threadOf(ticket), { text, requestId: uuidv7(), whenBusy: "steer" }, ctx).catch(
+					(error: unknown) => reportError("chief: telling a thread its answer was taken back", error, ctx),
+				);
+			}
+			return ticket;
+		},
+		accept: async ({ taskId, words }, ctx) => {
+			if (caller.kind === "agent" && words === undefined)
+				throw refused("an agent accepts only with the words the person said", "errorNoWords");
+			const by = (await authorOf(ctx)).name;
+			return direct(taskId, ctx, (ticket) => {
+				inReview(ticket);
+				ticket.approval = plain({ by, words, at: epochNow() });
+				shipIfCleared(ticket);
+			});
+		},
+		returnForFixes: async ({ taskId, note }, ctx) => {
+			const author = await authorOf(ctx);
+			let before: Partial<Ticket> = {};
+			const returned = await direct(taskId, ctx, (ticket) => {
+				inReview(ticket);
+				threadOf(ticket);
+				const { reviewNote, review, approval, shipProblem } = ticket;
+				before = plain({ reviewNote, review, approval, shipProblem });
+				putToWork(ticket);
+				ticket.reviewNote = note;
+				// They looked again and want something else.
+				if (caller.kind === "person") delete ticket.approval;
+			});
+			const undo = (ticket: Ticket) => {
+				delete ticket.reviewNote;
+				Object.assign(ticket, before);
+				waitAgain(ticket, "ready");
+			};
+			return relay(returned, { text: note, author }, undo, ctx);
+		},
+		resolve: ({ taskId, reason }, ctx) => close(taskId, "resolved", reason, ctx),
+		cancel: ({ taskId, reason }, ctx) => close(taskId, "cancelled", reason, ctx),
+
+		recordDecision: async ({ sourceTaskId, ...decided }, ctx) => {
+			const by = (await authorOf(ctx)).name;
+			return board.change((draft) => {
 				const source = sourceOf(draft, sourceTaskId);
 				const decision: ProjectDecision = plain({
 					id: uuidv7(),
 					...decided,
 					...source,
-					by: actorOf(ctx),
+					by,
 					at: epochNow(),
 				});
 				draft.decisions.push(decision);
 				return decision;
-			}, ctx),
-		supersedeDecision: ({ decisionId, question, sourceTaskId, ...decided }, ctx) =>
-			board.change((draft) => {
+			}, ctx);
+		},
+		supersedeDecision: async ({ decisionId, question, sourceTaskId, ...decided }, ctx) => {
+			const by = (await authorOf(ctx)).name;
+			return board.change((draft) => {
 				const old = draft.decisions.find(({ id }) => id === decisionId);
 				if (old === undefined || old.supersededBy !== undefined)
 					throw refused("there is no such decision, or it is replaced already", "errorNoDecision");
@@ -486,13 +450,14 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, caller: 
 					question: question ?? old.question,
 					...decided,
 					...sourceOf(draft, sourceTaskId),
-					by: actorOf(ctx),
+					by,
 					at: epochNow(),
 				});
 				old.supersededBy = decision.id;
 				draft.decisions.push(decision);
 				return decision;
-			}, ctx),
+			}, ctx);
+		},
 
 		attachDoc: ({ thingId, title, note }, ctx) =>
 			board.change((draft) => {
@@ -517,46 +482,41 @@ const REPORTED = {
 	needs_decision: "needs_you",
 	blocked: "needs_you",
 	failed: "failed",
-} as const satisfies Record<string, WorkState>;
+} as const satisfies Record<string, TicketState>;
 
-function threadOf({ childSession }: ChiefTask): SessionId {
-	if (childSession === null) throw invalid("args", "chief: the task has no thread");
+function threadOf({ childSession }: Ticket): SessionId {
+	if (childSession === null) throw invalid("args", "chief: the ticket has no thread");
 	return childSession;
 }
 
-function inReview({ workState }: ChiefTask) {
-	if (workState !== "ready") throw refused("the task has nothing to review", "errorNotReady");
+function checkOpen(ticket: Ticket) {
+	if (isClosed(ticket)) throw refused("the ticket is closed", "errorClosed");
+	if (ticket.workState === "shipping") throw refused("the ticket is being shipped", "errorShipping");
 }
 
-function putToWork(task: ChiefTask) {
-	Object.assign(task, { workState: "working", execution: "busy", stalledNudges: 0 });
-	delete task.previousWorkState;
-	Object.assign(latestAttempt(task), { status: "running", endedAt: null });
+const questionOf = ({ latestReport, title }: Ticket) => latestReport?.question ?? latestReport?.outcome ?? title;
+
+/** The ticket waits on its last report again. */
+function waitAgain(ticket: Ticket, workState: "ready" | "needs_you") {
+	ticket.workState = workState;
+	Object.assign(latestAttempt(ticket), { status: "reported", endedAt: epochNow() });
 }
 
-function endAttempt(task: ChiefTask, status: "reported" | "stopped" | "cancelled") {
-	// A queued task has none.
-	const attempt = task.attempts.at(-1);
-	if (attempt !== undefined) Object.assign(attempt, { status, endedAt: epochNow() });
+/** The ticket waits for a decision again, and the project's decisions forget the one taken back. */
+function takeBackAnswer(ticket: Ticket, board: Board) {
+	const at = ticket.decisionAnswer?.at;
+	board.decisions = board.decisions.filter((each) => each.sourceTaskId !== ticket.id || each.at !== at);
+	ticket.decisionAnswer = null;
+	waitAgain(ticket, "needs_you");
 }
 
-/** The task waits for a decision again, and the project's decisions forget the one taken back. */
-function takeBackAnswer(task: ChiefTask, board: ChiefBoardData) {
-	const at = task.decisionAnswer?.at;
-	board.decisions = board.decisions.filter((each) => each.sourceTaskId !== task.id || each.at !== at);
-	Object.assign(task, { workState: "needs_you", decisionAnswer: null });
-	delete task.previousWorkState;
-	endAttempt(task, "reported");
-}
+const sourceOf = (board: Board, sourceTaskId: string | undefined) =>
+	sourceTaskId === undefined ? {} : { sourceTaskId, sourceTitle: ticketIn(board, sourceTaskId).title };
 
-const sourceOf = (board: ChiefBoardData, sourceTaskId: string | undefined) =>
-	sourceTaskId === undefined ? {} : { sourceTaskId, sourceTitle: taskIn(board, sourceTaskId).title };
-
-const actorOf = ({ principal }: Call) => (principal?.kind === "person" ? principal.name : "Chief");
-
-/** A person's own words reach the thread as theirs. */
-const authorOf = ({ principal }: Call): InputAuthor =>
-	principal?.kind === "person" ? { kind: "person", person: principal.person, name: principal.name } : CHIEF;
+const makerOf = ({ principal }: Call): Source =>
+	principal?.kind === "person"
+		? { kind: "person", person: principal.person }
+		: { kind: "plugin", plugin: chiefPlugin.name };
 
 /** Each board's reconciler, held for as long as the server runs. */
 function keepBoards(host: FacetHost<PiRoamPrincipal>) {
@@ -578,7 +538,6 @@ function keepBoards(host: FacetHost<PiRoamPrincipal>) {
 						workspace: PI_WORKSPACE,
 					});
 					const watched = await list.list.watch(ctx);
-					let atStart = true;
 					const keep = async ({ rows, moreAfter }: typeof watched.value) => {
 						if (moreAfter) return void (await list.more(ctx));
 						const listed = new Set(rows.map(({ row }) => row as ChiefThingId));
@@ -589,14 +548,6 @@ function keepBoards(host: FacetHost<PiRoamPrincipal>) {
 							}
 						for (const thing of listed)
 							if (!held.has(thing)) held.set(thing, await ctx.get(Reconciler, { thing }));
-						if (!atStart) return;
-						// Only then: a board made since is empty until the call that made it goes on.
-						atStart = false;
-						for (const reconciler of held.values())
-							reconciler.prune({}, ctx).catch((error: unknown) => {
-								if (life.abortSignal?.aborted !== true)
-									reportError("chief: removing an empty board", error, ctx);
-							});
 					};
 					await keep(watched.value);
 					watched.start(async (call) => {

@@ -1,16 +1,134 @@
-// What a task's thread does now: in short for the board, and closer up for its Chief.
-import { type EpochMs, epochNow, reportError, type SessionId, until, withTicks } from "@earendil-works/pi-roam/v1";
-import { inputAuthor } from "@earendil-works/pi-roam/v1/harness";
+// A ticket's thread: what it does now, in short for the board and closer up for Chief, and what the server does to it.
+import {
+	type Context,
+	type EpochMs,
+	epochNow,
+	idOf,
+	invalid,
+	reportError,
+	type SessionId,
+	ThingsList,
+	until,
+	Workspace,
+	withAbortSignal,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { type InputAuthor, inputAuthor, type Location } from "@earendil-works/pi-roam/v1/harness";
+import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	AgentConversation,
+	AgentKind,
 	type ConversationInfo,
 	type RunState,
+	type ServerInput,
+	SessionControl,
 	type SubagentRow,
 } from "@earendil-works/pi-roam/v1/sessions";
 import type { ConversationView, LiveState } from "@earendil-works/pi-roam/v1/worker";
-import type { ChiefTask, ExecutionState, ThreadSnapshot } from "./contract.ts";
-import { short } from "./instructions.ts";
-import { agentOf, type BoardSide, type Call, isArchived, plain, within } from "./launch.ts";
+import type { ExecutionState, ThreadSnapshot, Ticket } from "./contract.ts";
+import { chiefPlugin } from "./plugin.ts";
+import { type BoardSide, type Call, isAtWork, isClosed, plain, projectOf, ticketIn } from "./project-board.ts";
+import { short } from "./short.ts";
+
+/** A session whose worker is down starts it first. */
+export const SEND_WITHIN = 60_000;
+/** How long another session's worker, or another plugin, may take over something this one can do without. */
+export const ASIDE_WITHIN = 15_000;
+export const within = (ms: number, context: Context) => withAbortSignal(AbortSignal.timeout(ms), context);
+
+export const CHIEF: InputAuthor = { kind: "plugin", plugin: chiefPlugin.name, name: "Chief" };
+
+export async function presenceOf(session: SessionId, root: Call): Promise<"here" | "archived" | "removed"> {
+	const things = await root.get(Things, {});
+	// A removed session is left out of the answer.
+	const [place] = await things.archivedOf({ workspaces: [session] }, root);
+	return place === undefined ? "removed" : place.archived ? "archived" : "here";
+}
+
+export const isArchived = async (session: SessionId, root: Call) => (await presenceOf(session, root)) !== "here";
+
+export async function sendTo(
+	{ host }: Pick<BoardSide, "host">,
+	session: SessionId,
+	input: Omit<ServerInput, "author"> & { readonly author?: InputAuthor },
+	context: Context,
+): Promise<void> {
+	await host.root(
+		async (root) => {
+			if (await isArchived(session, root)) throw invalid("args", "chief: that session is archived or removed");
+			const control = await root.get(SessionControl, { session });
+			await control.send({ author: CHIEF, whenBusy: "followUp", ...input }, root);
+		},
+		within(SEND_WITHIN, context),
+	);
+}
+
+export async function agentOf(session: SessionId, root: Call) {
+	const things = await root.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+	const { rows } = await until(things.list, (list) => list.rows.length > 0, root);
+	return root.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0]!)! });
+}
+
+/** Where a live session currently works (its main conversation's location, else its session default). */
+export async function locationOf(session: SessionId, root: Call): Promise<Location | undefined> {
+	if (await isArchived(session, root)) return undefined;
+	const agent = await agentOf(session, root);
+	const [main, settings, fallback] = await Promise.all([
+		until(agent.main, () => true, root),
+		until(agent.settings, () => true, root),
+		until(agent.location, () => true, root),
+	]);
+	const own = main === null ? undefined : settings.rows.find(({ conversation }) => conversation === main)?.location;
+	return own ?? fallback ?? undefined;
+}
+
+/** Stops a session's work: its subagents first, whose ends would start its main conversation again. */
+export async function stopSession(session: SessionId, root: Call): Promise<void> {
+	const subagents = await until((await agentOf(session, root)).subagents!, () => true, root);
+	const control = await root.get(SessionControl, { session });
+	for (const { conversation, run } of subagents.rows)
+		if (run.kind === "busy") await control.stop({ conversation }, root);
+	await control.stop({}, root);
+}
+
+/** Archives a session of the board's project, which stops its worker, or restores it. A removed one stays gone. */
+export async function archiveSession(
+	side: BoardSide,
+	session: SessionId,
+	archived: boolean,
+	root: Call,
+): Promise<void> {
+	if ((await presenceOf(session, root)) !== (archived ? "here" : "archived")) return;
+	const place = withTicks(await root.get(Workspace, { workspace: await projectOf(side, root) }), "move")!;
+	await place.archiveWorkspace({ workspace: session, archived }, root);
+}
+
+/** Whether a closed ticket's thread still has to be put away. */
+export const isLeftOpen = (ticket: Ticket) =>
+	isClosed(ticket) && ticket.childSession !== null && ticket.execution !== "archived";
+
+/** Stops a closed ticket's thread and archives it. */
+export async function putAway(side: BoardSide, ticket: Ticket, root: Call): Promise<void> {
+	const session = ticket.childSession!;
+	// Archiving stops the worker too, so one that can't be stopped is archived all the same.
+	if (isAtWork(ticket))
+		await side.host
+			.root((own) => stopSession(session, own), within(ASIDE_WITHIN, root))
+			.catch((error: unknown) => {
+				root.abortSignal?.throwIfAborted();
+				reportError("chief: stopping a closed ticket's thread", error, root);
+			});
+	await archiveSession(side, session, true, root);
+	const isOpen = await side.board.change((board) => {
+		const now = ticketIn(board, ticket.id);
+		if (!isClosed(now)) return true;
+		Object.assign(now, { execution: "archived", subagentCount: 0 });
+		delete now.activityLine;
+		return false;
+	}, root);
+	// Taken back meanwhile.
+	if (isOpen) await archiveSession(side, session, false, root);
+}
 
 const LINE_MAX = 200;
 /** The most of a call's arguments, and of what a subagent wrote, in a snapshot. */
@@ -23,23 +141,51 @@ export type Thread = {
 	readonly execution: ExecutionState;
 	readonly subagentCount: number;
 	readonly line: string | undefined;
+	/** It waits for a person to answer a question of its own. */
+	readonly asks: boolean;
 	/** The newest activity in any of its conversations. */
 	readonly lastActivityAt: number;
 };
-export const ARCHIVED: Thread = { execution: "archived", subagentCount: 0, line: undefined, lastActivityAt: 0 };
+export const ARCHIVED: Thread = {
+	execution: "archived",
+	subagentCount: 0,
+	line: undefined,
+	asks: false,
+	lastActivityAt: 0,
+};
 
-export function threadOf(lead: ConversationInfo, subagents: readonly SubagentRow[]): Thread {
+/** `question`: what one of its conversations asks a person now, which only the conversation itself tells. */
+export function threadOf(lead: ConversationInfo, subagents: readonly SubagentRow[], question?: string): Thread {
 	const working = subagents.filter(({ run }) => run.kind === "busy");
-	const atRest = lead.run.kind !== "busy";
+	const waitsForThem = lead.run.kind !== "busy" && working.length > 0;
+	const line = question ?? (waitsForThem ? working.map(({ name }) => name).join(", ") : lineOf(lead.run));
 	return {
-		execution: atRest && working.length > 0 ? "subagents_working" : lead.run.kind,
+		execution: waitsForThem ? "subagents_working" : lead.run.kind,
 		subagentCount: working.length,
-		line: (atRest && working.length > 0 ? working.map(({ name }) => name).join(", ") : lineOf(lead.run))?.slice(
-			0,
-			LINE_MAX,
-		),
+		line: line?.slice(0, LINE_MAX),
+		asks: question !== undefined,
 		lastActivityAt: Math.max(lead.lastActivityAt, ...subagents.map((each) => each.lastActivityAt)),
 	};
+}
+
+/** The rounds `conversations` may be held up in by a call, which reads as `working` once it is parked for a person. */
+export const callsOf = (conversations: readonly ConversationInfo[]): string =>
+	conversations
+		.flatMap(({ conversation, run }) => {
+			const work = run.kind === "busy" ? run.work : undefined;
+			return work?.step.kind === "tools" || work?.step.kind === "working" ? [`${conversation}:${work.rounds}`] : [];
+		})
+		.join();
+
+export async function questionIn(
+	{ host }: Pick<BoardSide, "host">,
+	session: SessionId,
+	conversations: readonly ConversationInfo[],
+	root: Call,
+): Promise<string | undefined> {
+	const calling = conversations.filter((each) => callsOf([each]) !== "");
+	const seen = await Promise.all(calling.map((each) => closeUp(host, session, each, root)));
+	return seen.find(({ question }) => question !== undefined)?.question;
 }
 
 function lineOf(run: RunState): string | undefined {
@@ -58,11 +204,7 @@ function lineOf(run: RunState): string | undefined {
 	}
 }
 
-export async function snapshotOf(
-	{ host }: Pick<BoardSide, "host">,
-	task: ChiefTask,
-	root: Call,
-): Promise<ThreadSnapshot> {
+export async function snapshotOf({ host }: Pick<BoardSide, "host">, task: Ticket, root: Call): Promise<ThreadSnapshot> {
 	const { id: taskId, title, workState, branch, checkAt = null, updatedAt, childSession: session } = task;
 	const startedAt = task.attempts.at(-1)?.startedAt ?? task.createdAt;
 	const known = { taskId, title, workState, branch, checkAt, startedAt, updatedAt };

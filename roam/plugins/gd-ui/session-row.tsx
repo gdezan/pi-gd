@@ -7,7 +7,6 @@ import {
 	ChoiceRow,
 	CloudOffIcon,
 	ForumIcon,
-	KeyboardArrowDownIcon,
 	Menu,
 	RowList,
 	RowSheet,
@@ -18,12 +17,12 @@ import {
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComponentProps, createContext, memo, type ReactNode, useContext, useMemo, useRef, useState } from "react";
-import type { TreeChild, TreeParent } from "./contract.web.ts";
 import { AlarmIcon, AlarmOffIcon, ClockIcon, HelpIcon, SnoozeIcon } from "./icons.tsx";
 import { snoozing } from "./look.tsx";
 import { Where } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
+import { ThreadIcon, ThreadLine } from "./project-lead.tsx";
 import { Tip } from "./rail-controls.tsx";
 import { howOf, type Listed, type Move, type SessionActs } from "./session-acts.ts";
 import { asks, LocationFeed, locations, machines, useLimitWaits, useNow } from "./session-feeds.tsx";
@@ -41,13 +40,9 @@ export function RowButton({ label, ...props }: ComponentProps<"button"> & { read
 	);
 }
 
-const Corner = createContext<{
-	readonly standing: Standing;
-	readonly touchedAt: EpochMs;
-	readonly when: string | undefined;
-	/** The row's sign stands before its name. */
-	readonly led: boolean;
-}>({ standing: "recent", touchedAt: 0 as EpochMs, when: undefined, led: false });
+const Corner = createContext<
+	{ readonly standing: Standing; readonly touchedAt: EpochMs; readonly when: string | undefined } | undefined
+>(undefined);
 
 /** What a session needs, as a micro-sign; nothing for one that needs nothing, whose time shows alone. */
 export function StandingSign({ row, standing }: { readonly row: SessionRowOf; readonly standing: Standing }) {
@@ -91,11 +86,12 @@ export function StandingSign({ row, standing }: { readonly row: SessionRowOf; re
 }
 
 function RowCorner({ row }: { readonly row: RailRow }) {
-	const { standing, touchedAt, when, led } = useContext(Corner);
-	if (row.kind !== "workspace") return null;
+	const corner = useContext(Corner);
+	if (row.kind !== "workspace" || corner === undefined) return null;
+	const { standing, touchedAt, when } = corner;
 	return (
 		<span className={styles.corner}>
-			{led ? null : <StandingSign row={row} standing={standing} />}
+			<StandingSign row={row} standing={standing} />
 			{when === undefined ? (
 				<TimeAgo at={touchedAt} className={styles.time} data-coding-session-time="" />
 			) : (
@@ -120,10 +116,7 @@ export const SessionItem = memo(function SessionItem({
 	move,
 	list,
 	place,
-	parent,
-	child,
-	open,
-	onFold,
+	thread = false,
 }: {
 	readonly session: Session;
 	readonly model: RailModel;
@@ -134,12 +127,8 @@ export const SessionItem = memo(function SessionItem({
 	readonly list: "here" | "quiet" | "snoozed";
 	/** Its project's name, where the row stands away from it. */
 	readonly place?: string | undefined;
-	/** What a plugin says of it as the parent of others, or as the child of one. */
-	readonly parent?: TreeParent | undefined;
-	readonly child?: TreeChild | undefined;
-	/** Whether its children show; none, no chevron. */
-	readonly open?: boolean | undefined;
-	readonly onFold?: ((session: string, open: boolean) => void) | undefined;
+	/** Its project's lead says what it does, in place of its sign, its time and where it works. */
+	readonly thread?: boolean;
 }) {
 	const { t, locale } = useMessages(messages);
 	const { id, row, standing } = session;
@@ -149,16 +138,11 @@ export const SessionItem = memo(function SessionItem({
 	const now = useNow();
 	const until = standing === "snoozed" ? snoozes[id]?.until : undefined;
 	const when = until === undefined ? undefined : whenOf(until, now, locale);
-	const led = parent !== undefined || child !== undefined;
 	const corner = useMemo(
-		() => ({ standing, touchedAt: session.facts.touchedAt, when, led }),
-		[standing, session.facts.touchedAt, when, led],
+		() => (thread ? undefined : { standing, touchedAt: session.facts.touchedAt, when }),
+		[thread, standing, session.facts.touchedAt, when],
 	);
-	const foldedFact = open === false ? parent?.foldedFact : undefined;
-	const line = child?.detail ?? foldedFact ?? parent?.subtitle;
-	const warm = child?.warm === true || (foldedFact !== undefined && parent?.warm === true);
-	const snoozable = standing === "snoozed" || (parent?.noSnooze !== true && child?.noSnooze !== true);
-	const blocked = parent?.blockArchive;
+	const snoozable = edit !== undefined && !thread;
 	const reason = row.presence.kind === "present" ? reasonOf(row.presence) : undefined;
 	const helpers = subagentsAtWork(session.facts);
 	const resumes =
@@ -174,88 +158,70 @@ export const SessionItem = memo(function SessionItem({
 		// The menu closes with this call, and would take a sheet opened over it along.
 		else setTimeout(() => setPicksSnooze(true));
 	};
-	const menu = useRowMenu(
-		model,
-		session,
-		acts,
-		move,
-		blocked,
-		narrow && edit !== undefined && snoozable ? snooze : undefined,
-	);
+	const menu = useRowMenu(model, session, acts, move, narrow && snoozable ? snooze : undefined);
 	return (
 		<li
-			className={[styles.item, led && styles.led, open !== undefined && styles.folds].filter(Boolean).join(" ")}
+			className={thread ? `${styles.item} ${styles.thread}` : styles.item}
 			data-coding-item={id}
 			data-coding-item-of="session"
 			data-gd-session={id}
 			data-gd-shelved={list === "here" ? undefined : list}
 			data-gd-slides={id}
 			data-gd-standing={standing}
-			data-gd-tree-child={child?.state}
-			data-gd-tree-parent={parent === undefined && open === undefined ? undefined : id}
+			data-gd-thread={thread ? "" : undefined}
 		>
 			<Corner value={corner}>
 				<RailRowView model={menu} row={row} />
 			</Corner>
-			{led ? (
-				<span className={styles.lead} data-gd-tree-icon="">
-					{parent?.icon ?? child?.icon ?? <StandingSign row={row} standing={standing} />}
+			{thread ? (
+				<span className={styles.lead}>
+					{standing === "waiting" ? (
+						<StandingSign row={row} standing={standing} />
+					) : (
+						<ThreadIcon place={session.place} />
+					)}
 				</span>
 			) : null}
-			{open === undefined ? null : (
-				<RowButton
-					aria-expanded={open}
-					aria-label={t("treeOf", session.name)}
-					className={`${styles.button} ${styles.treeFold}`}
-					data-gd-tree-fold=""
-					label={t(open ? "treeFold" : "treeShow")}
-					onClick={() => onFold?.(id, !open)}
-				>
-					<KeyboardArrowDownIcon />
-				</RowButton>
-			)}
-			{child?.state === "resolved" ? null : (
-				<a className={styles.facts} href={model.linkOf(row)} tabIndex={-1}>
-					{place === undefined ? null : (
-						<span className={`${styles.fact} ${styles.cut} ${styles.from}`} data-gd-place-of="" title={place}>
-							{place}
-						</span>
-					)}
-					{line === undefined ? (
-						<Where brief={call !== undefined} session={id} />
-					) : (
-						<span
-							className={`${styles.fact} ${styles.cut}`}
-							data-gd-tree-line=""
-							data-warm={warm ? "" : undefined}
-							title={typeof line === "string" ? line : undefined}
-						>
-							{line}
-						</span>
-					)}
-					{call === undefined || child?.detail !== undefined ? null : (
-						<span
-							className={`${styles.fact} ${styles.cut}`}
-							data-gd-call=""
-							data-gd-wait={standing === "waiting" && !waitingWarm ? "" : undefined}
-							data-warm={waitingWarm ? "" : undefined}
-							title={call}
-						>
-							{call}
-						</span>
-					)}
-					{helpers > 0 && call === undefined && line === undefined ? (
-						<span className={`${styles.fact} ${styles.cut}`} data-gd-subagents={helpers}>
-							{t("subagents", helpers)}
-						</span>
-					) : null}
-				</a>
-			)}
+			<a className={styles.facts} href={model.linkOf(row)} tabIndex={-1}>
+				{place === undefined ? null : (
+					<span className={`${styles.fact} ${styles.cut} ${styles.from}`} data-gd-place-of="" title={place}>
+						{place}
+					</span>
+				)}
+				{thread ? (
+					<span
+						className={`${styles.fact} ${styles.cut}`}
+						data-gd-thread-line=""
+						data-warm={waitingWarm ? "" : undefined}
+						title={resumes}
+					>
+						{resumes ?? <ThreadLine place={session.place} session={id} />}
+					</span>
+				) : (
+					<Where brief={call !== undefined} session={id} />
+				)}
+				{call === undefined || thread ? null : (
+					<span
+						className={`${styles.fact} ${styles.cut}`}
+						data-gd-call=""
+						data-gd-wait={standing === "waiting" && !waitingWarm ? "" : undefined}
+						data-warm={waitingWarm ? "" : undefined}
+						title={call}
+					>
+						{call}
+					</span>
+				)}
+				{helpers > 0 && call === undefined && !thread ? (
+					<span className={`${styles.fact} ${styles.cut}`} data-gd-subagents={helpers}>
+						{t("subagents", helpers)}
+					</span>
+				) : null}
+			</a>
 			{narrow ? (
 				picksSnooze && <SnoozeSheet acts={acts} onClose={() => setPicksSnooze(false)} session={session} />
 			) : (
 				<span className={styles.acts}>
-					{edit === undefined || !snoozable ? null : standing === "snoozed" ? (
+					{!snoozable ? null : standing === "snoozed" ? (
 						<RowButton data-gd-wake="" label={t("wakeNow")} onClick={() => acts.wake(id)}>
 							<AlarmOffIcon />
 						</RowButton>
@@ -264,12 +230,9 @@ export const SessionItem = memo(function SessionItem({
 					)}
 					{move === undefined ? null : (
 						<RowButton
-							aria-disabled={blocked !== undefined}
 							data-gd-archive=""
-							label={blocked === undefined ? t("archiveNow") : t("archiveBlocked", blocked)}
-							onClick={(event) => {
-								if (blocked === undefined) acts.archive([session], move, standing === "working", howOf(event));
-							}}
+							label={t("archiveNow")}
+							onClick={(event) => acts.archive([session], move, standing === "working", howOf(event))}
 						>
 							<ArchiveIcon />
 						</RowButton>
@@ -285,14 +248,13 @@ const ARCHIVE = "pi.coding.archive";
 
 /**
  * Pi Roam's menu for a row that shows no Archive of its own, with one that can be undone. With `snooze`, that is first:
- * a phone's row has no button for it either. With `blocked`, Archive says why it can't be done, and does nothing.
+ * a phone's row has no button for it either.
  */
 function useRowMenu(
 	model: RailModel,
 	session: Session,
 	acts: SessionActs,
 	move: Move | undefined,
-	blocked: string | undefined,
 	snooze: (() => void) | undefined,
 ): RailModel {
 	const narrow = useNarrowViewport();
@@ -302,7 +264,7 @@ function useRowMenu(
 	const snoozed = session.standing === "snoozed";
 	const snoozes = snooze !== undefined;
 	return useMemo<RailModel>(() => {
-		if (hovers && !narrow && blocked === undefined) return model;
+		if (hovers && !narrow) return model;
 		const first: MenuItem = {
 			id: gdUiPlugin.id("snooze"),
 			title: messages.message(snoozed ? "wakeNow" : "snoozeMenu"),
@@ -326,17 +288,14 @@ function useRowMenu(
 					return {
 						...menu,
 						items: snoozes ? [first, ...menu.items] : menu.items,
-						end: menu.end.map((item) => {
-							if (item.id !== ARCHIVE || item.kind !== "run") return item;
-							return blocked === undefined
-								? { ...item, run: archive }
-								: { ...item, title: messages.message("archiveBlocked", blocked), run: async () => undefined };
-						}),
+						end: menu.end.map((item) =>
+							item.id === ARCHIVE && item.kind === "run" ? { ...item, run: archive } : item,
+						),
 					};
 				},
 			},
 		};
-	}, [hovers, narrow, model, acts, blocked, snoozed, snoozes]);
+	}, [hovers, narrow, model, acts, snoozed, snoozes]);
 }
 
 type MenuItem = Extract<ReturnType<RailModel["menus"]["menu"]>, { kind: "ready" }>["items"][number];

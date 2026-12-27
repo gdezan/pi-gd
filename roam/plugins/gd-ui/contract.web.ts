@@ -2,7 +2,7 @@ import type { Context, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1
 import type { Location, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { LocationChoice, LocationChoiceOrNull } from "@earendil-works/pi-roam/v1/sessions";
-import { plugin } from "@earendil-works/pi-roam/v1/web";
+import { plugin, type Target } from "@earendil-works/pi-roam/v1/web";
 import type { ComponentType, ReactNode } from "react";
 import { gdUiPlugin } from "./plugin.ts";
 
@@ -120,48 +120,35 @@ export const StartWorkspaceHooks = gdUiPlugin.registry<readonly StartWorkspaceHo
 	{ version: 1 },
 );
 
-export type TreeParent = {
-	/** Shown in place of the ordinary status sign, before the session's name. */
+/** The page that leads a project, such as its Chief's, as the project's heading and its sessions' headers show it. */
+export type ProjectLead = {
+	readonly target: Target;
 	readonly icon: ReactNode;
-	/** The line below its name, such as "4 open threads". */
-	readonly subtitle?: ReactNode;
-	/** A child waits for the person: tints `foldedFact`. */
-	readonly warm?: boolean;
-	/** In place of `subtitle` while its children are folded, such as "1 needs you". */
-	readonly foldedFact?: ReactNode;
-	/** The row offers no Snooze. */
-	readonly noSnooze?: boolean;
-	/** Why the row can't be archived now, such as "4 threads still open". */
-	readonly blockArchive?: string;
+	/** What the heading says to a screen reader, such as "Chief in pi-gd: 1 needs you". */
+	readonly label: string;
+	/** Its page is open. */
+	readonly selected: boolean;
+	/** How many things there wait for the person. */
+	readonly waiting: number;
+	/** Said beside the project's name; `calls` in the warm color. */
+	readonly note?: { readonly text: string; readonly tone: "calls" | "quiet" };
+	/** Sessions that never have a row, nor count anywhere. */
+	readonly hidden: ReadonlySet<SessionId>;
+	/** Sessions that have a row only while they are open, each with the line below its name. */
+	readonly threads: ReadonlyMap<SessionId, ReactNode>;
+	/** Opens the box for a quick note, which the phone's button does. */
+	readonly openNote: () => void;
 };
 
-export type TreeChild = {
-	readonly parent: SessionId;
-	/** Its order below its parent, as listed here; the resolved ones fold into one line. */
-	readonly state: "needs" | "ready" | "working" | "resolved";
-	/** In place of the ordinary status sign. */
-	readonly icon?: ReactNode;
-	/** The line below its name, such as "2 subagents at work" or its question. */
-	readonly detail?: ReactNode;
-	/** Tints `detail`. */
-	readonly warm?: boolean;
-	/** The row offers no Snooze. */
-	readonly noSnooze?: boolean;
+export type ProjectLeadHook = {
+	/**
+	 * `undefined` where the project has none, `null` while that isn't known: until then none of its sessions show. Keep
+	 * the answer the same object until something in it changes.
+	 */
+	readonly useLead: (project: WorkspaceId) => ProjectLead | null | undefined;
 };
 
-export type PlaceSessionTree = {
-	readonly parents: ReadonlyMap<SessionId, TreeParent>;
-	readonly children: ReadonlyMap<SessionId, TreeChild>;
-};
-
-export type SessionTreeHook = {
-	readonly id: string;
-	/** The sessions of `place` that stand under others. Keep the answer the same object until something in it changes. */
-	readonly usePlaceTree: (place: WorkspaceId) => PlaceSessionTree | undefined;
-};
-
-/** Which sessions the sidebar nests under another one of their project. */
-export const SessionTreeHooks = gdUiPlugin.registry<readonly SessionTreeHook[], readonly SessionTreeHook[]>(
-	"session-tree-hooks",
-	{ version: 1 },
-);
+/** Without one, projects look and work as they do without a lead. */
+export const ProjectLeadHooks = gdUiPlugin.registry<ProjectLeadHook, ProjectLeadHook | undefined>("project-lead", {
+	version: 1,
+});

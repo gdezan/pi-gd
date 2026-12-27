@@ -1,25 +1,26 @@
-// What Chief's parts of the page are drawn with: a thread's signs, facts and words, and the buttons.
-import { Button, Stack } from "@earendil-works/elanor-react";
+// What Chief's parts of the page are drawn with: a ticket's signs, facts and words, and the controls.
+import { Button, SegmentedControl, Stack } from "@earendil-works/elanor-react";
 import { formatTime, type SessionId } from "@earendil-works/pi-roam/v1";
 import {
-	CheckIcon,
+	CloseIcon,
 	ErrorLine,
-	KeyboardArrowDownIcon,
-	Menu,
 	NotAvailable,
+	Popover,
 	plugin,
 	RowNote,
 	useLinks,
 	useMessages,
 	usePageSlot,
+	usePopup,
 } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
+import type { ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
 import type { PausedSession, UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import styles from "./chief.module.css";
-import type { ChiefTask, TaskPriority } from "./contract.ts";
+import type { Level, Ship, Ticket } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { attemptOf, groupOf, useOutsideProject, useSeconds } from "./page-state.ts";
+import { attemptOf, type Group, openThreadOf, questionOf, type Standing, useSeconds } from "./page-state.ts";
 
 // Named here, not imported from provider-usage's web code: Chief works with provider-usage uninstalled, and the slot
 // then keeps its empty first value.
@@ -33,10 +34,7 @@ export function usePausedSessions(): Readonly<Record<string, PausedSession>> {
 }
 
 /** The active non-blocked wait of a working task whose last turn failed, if any. */
-export function pausedOf(
-	task: ChiefTask,
-	bySession: Readonly<Record<string, PausedSession>>,
-): PausedSession | undefined {
+export function pausedOf(task: Ticket, bySession: Readonly<Record<string, PausedSession>>): PausedSession | undefined {
 	if (task.workState !== "working" || task.execution !== "failed" || task.childSession === null) return undefined;
 	const paused = bySession[task.childSession];
 	return paused !== undefined && !paused.blocked ? paused : undefined;
@@ -113,38 +111,49 @@ const SIGNS = {
 			<path d="M5 5.8v6.4M13 7.8c0 2.6-8 1.4-8 4.4" />
 		</>
 	),
-	commit: (
-		<>
-			<circle cx="9" cy="9" r="2.9" />
-			<path d="M1.8 9h4.3M11.9 9h4.3" />
-		</>
+	knowledge: (
+		<path d="M4 3.2h8.4A1.6 1.6 0 0 1 14 4.8v10H5.4A1.4 1.4 0 0 1 4 13.4zM4 13.4A1.4 1.4 0 0 1 5.4 12H14M7 6.2h4" />
 	),
-	test: <path d="M7 2.5h4M7.8 2.5v4.6L3.6 14a1 1 0 0 0 .9 1.5h9a1 1 0 0 0 .9-1.5l-4.2-6.9V2.5M5.8 11h6.4" />,
 	decision: <path d="m9 2.4 6.6 6.6L9 15.6 2.4 9zM9 6.5v3.2M9 11.8v.01" />,
 	document: <path d="M4.5 2.5h6l3 3v10h-9zM10.5 2.5v3h3M6.8 9h4.4M6.8 11.8h4.4" />,
 	link: (
 		<path d="M7.6 10.4 10.4 7.6M8.2 5.4l1.4-1.4a3 3 0 0 1 4.3 4.3l-1.4 1.4M9.8 12.6 8.4 14a3 3 0 0 1-4.3-4.3l1.4-1.4" />
 	),
-	orchestrate: (
+	check: <path d="m4.5 9.4 3 3 6-6.6" />,
+	edit: (
+		<path d="M9.5 3.5H5A1.8 1.8 0 0 0 3.2 5.3v7.9A1.8 1.8 0 0 0 5 15h7.9a1.8 1.8 0 0 0 1.8-1.8V8.6M7 11.2l.4-2.2L13 3.4l1.8 1.8L9.2 10.8z" />
+	),
+	rules: (
 		<>
-			<circle cx="9" cy="4" r="1.8" />
-			<circle cx="4" cy="14" r="1.8" />
-			<circle cx="14" cy="14" r="1.8" />
-			<path d="M9 5.8V9M4 12.2V11a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.2" />
+			<path d="M3 5.5h5M12 5.5h3M3 12.5h3M10 12.5h5" />
+			<circle cx="10" cy="5.5" r="1.9" />
+			<circle cx="8" cy="12.5" r="1.9" />
 		</>
 	),
-	pane: (
+	fresh: (
 		<>
-			<rect height="11" rx="2" width="13" x="2.5" y="3.5" />
-			<path d="M10.5 3.5v11" />
+			<path d="M14.4 8.2A5.6 5.6 0 1 0 13 12.8" />
+			<path d="M14.8 4.6v3.8H11" />
 		</>
 	),
-	board: (
+	merge: (
 		<>
-			<rect height="11" rx="2" width="13" x="2.5" y="3.5" />
-			<path d="M6 6.5v5M9 6.5v2.5M12 6.5v3.8" />
+			<circle cx="5" cy="4" r="1.8" />
+			<circle cx="5" cy="14" r="1.8" />
+			<circle cx="13" cy="9.5" r="1.8" />
+			<path d="M5 5.8v6.4M5 5.8c.4 2.6 2.6 3.7 6.2 3.7" />
 		</>
 	),
+	pull: (
+		<>
+			<circle cx="5" cy="4" r="1.8" />
+			<circle cx="5" cy="14" r="1.8" />
+			<circle cx="13" cy="14" r="1.8" />
+			<path d="M5 5.8v6.4M13 12.2V7a2 2 0 0 0-2-2H8.6M10.4 3 8.4 5l2 2" />
+		</>
+	),
+	back: <path d="M14 9H4M8 5 4 9l4 4" />,
+	forward: <path d="M4 9h10M10 5l4 4-4 4" />,
 } satisfies Readonly<Record<string, ReactNode>>;
 
 export type SignName = keyof typeof SIGNS;
@@ -170,39 +179,54 @@ const EXECUTION_SIGN = {
 	stopped: "paused",
 	archived: "paused",
 	failed: "failed",
-} as const satisfies Readonly<Record<ChiefTask["execution"], SignName>>;
+} as const satisfies Readonly<Record<Ticket["execution"], SignName>>;
 
-/** Where a thread stands, as a sign: its own work, its subagents', or what it waits for. */
-export function signOf(task: ChiefTask, paused?: PausedSession): SignName {
-	if (paused !== undefined) return "waiting";
-	switch (task.workState) {
-		case "needs_you":
-			return "needs";
-		case "launching":
-			return "queued";
-		case "working":
-			return EXECUTION_SIGN[task.execution];
-		default:
-			return task.workState;
-	}
+/** Where a ticket stands, as a sign: its thread's own work, its subagents', or what it waits for. */
+export function StateSign({ ticket, group }: { readonly ticket: Ticket; readonly group: Group }) {
+	const paused = pausedOf(ticket, usePausedSessions());
+	if (paused) return <Sign name="waiting" warm={paused.longWait} />;
+	const { workState, execution, shipped } = ticket;
+	const name = (): SignName => {
+		switch (group) {
+			case "needs":
+				return workState === "failed" ? "failed" : "needs";
+			case "asks":
+				return "needs";
+			case "ready":
+				return ticket.shipProblem === undefined ? "ready" : "failed";
+			case "queued":
+				return "queued";
+			case "working":
+				return workState === "working" ? EXECUTION_SIGN[execution] : "working";
+			case "closed":
+				if (shipped?.how === "merge" || shipped?.how === "pull") return shipped.how;
+				return workState === "cancelled" ? "cancelled" : "resolved";
+		}
+	};
+	const asks = group === "needs" || group === "asks" || ticket.shipProblem !== undefined;
+	return <Sign name={name()} warm={asks} />;
 }
 
-export const StateSign = ({ task }: { readonly task: ChiefTask }) => {
-	const paused = pausedOf(task, usePausedSessions());
-	return <Sign name={signOf(task, paused)} warm={paused?.longWait === true || groupOf(task) === "needs"} />;
-};
+const STANDING_SIGN = { line: "queued", blocked: "link", held: "paused", manual: "queued" } as const;
+export const StandingSign = ({ standing }: { readonly standing: Standing }) => (
+	<Sign name={STANDING_SIGN[standing.kind]} />
+);
 
-/** What a task's state is called. */
-export const STATE_WORDS = {
-	queued: "stateQueued",
-	launching: "stateLaunching",
-	working: "stateWorking",
-	needs_you: "stateNeedsYou",
-	ready: "stateReady",
-	resolved: "stateResolved",
-	failed: "stateFailed",
-	cancelled: "stateCancelled",
-} as const satisfies Readonly<Record<ChiefTask["workState"], string>>;
+export function useStandingWords(): (standing: Standing) => string {
+	const { t } = useMessages(messages);
+	return (standing) => {
+		switch (standing.kind) {
+			case "line":
+				return standing.place === 1 ? t("upNext") : t("placeInLine", standing.place);
+			case "blocked":
+				return t("waitsOn", standing.by);
+			case "held":
+				return t("ticketOnHold");
+			case "manual":
+				return t("startsByHand");
+		}
+	};
+}
 
 const twoDigits = (value: number) => String(value).padStart(2, "0");
 function Elapsed({ since }: { readonly since: number }) {
@@ -213,74 +237,106 @@ function Elapsed({ since }: { readonly since: number }) {
 		: `${Math.floor(minutes / 60)}h ${twoDigits(minutes % 60)}m`;
 }
 
-/** How long a thread has worked, or when it last changed. */
-export function TaskTime({ task }: { readonly task: ChiefTask }) {
+/** How long a thread has worked, or when its ticket last changed. */
+export function TicketTime({ ticket, group }: { readonly ticket: Ticket; readonly group: Group }) {
 	const { t } = useMessages(messages);
-	const isWorking = groupOf(task) === "working";
-	const checks = isWorking && task.checkAt != null ? t("checksAt", formatTime(task.checkAt)) : undefined;
+	const checks = group === "working" && ticket.checkAt != null ? t("checksAt", formatTime(ticket.checkAt)) : undefined;
 	return (
 		<span className={styles.time} title={checks}>
-			{isWorking ? (
-				<Elapsed since={attemptOf(task)?.startedAt ?? task.createdAt} />
+			{group === "working" && ticket.workState !== "ready" ? (
+				<Elapsed since={attemptOf(ticket)?.startedAt ?? ticket.createdAt} />
 			) : (
-				<TimeAgo at={task.updatedAt} />
+				<TimeAgo at={ticket.shipped?.at ?? ticket.updatedAt} />
 			)}
 		</span>
 	);
 }
 
-/** What a thread does or waits for, in one line. */
-export function useTaskLine(): (task: ChiefTask) => string {
+/** What a ticket's thread does or waits for, in one line. */
+export function useTicketLine(): (ticket: Ticket, group: Group) => string {
 	const { t, locale } = useMessages(messages);
 	const bySession = usePausedSessions();
 	return useCallback(
-		(task) => {
-			const paused = pausedOf(task, bySession);
-			if (paused !== undefined)
+		(ticket, group) => {
+			const paused = pausedOf(ticket, bySession);
+			if (paused)
 				return t(
 					paused.longWait ? "waitingLong" : "waitingReset",
 					resetClock(paused.resetAt, locale, paused.longWait),
 				);
-			const report = task.latestReport;
-			switch (task.workState) {
-				case "needs_you":
-					return report?.question ?? report?.outcome ?? t("stateNeedsYou");
-				case "failed":
-					return report?.outcome ?? t("errorLaunch");
-				case "ready": {
-					const proof = [
-						report?.commits ? t("commits", report.commits) : "",
-						report?.testsPassed ? t("testsPassed", report.testsPassed) : "",
-					].filter(Boolean);
-					return proof.length > 0 ? proof.join(" · ") : (report?.outcome ?? t("stateReady"));
+			const { workState, execution, latestReport, shipProblem, shipAs, activityLine, subagentCount } = ticket;
+			if (group === "asks") return t("asksInThread");
+			switch (workState) {
+				case "needs_you": {
+					const asked = questionOf(ticket);
+					return (asked?.rest ?? asked?.words) || t("needsYou");
 				}
-				case "queued":
-					return t("stateQueued");
+				case "failed":
+					return latestReport?.outcome ?? activityLine ?? t("errorLaunch");
+				case "ready":
+					if (shipProblem !== undefined) return t(REFUSAL_WORDS[shipProblem.reason]);
+					return t(group === "ready" ? "readyForReview" : "chiefReviews");
+				case "shipping":
+					return t(shipAs === "pull" ? "opensPull" : "merges");
 				case "launching":
 					return t("stateLaunching");
-				case "working":
-					switch (task.execution) {
-						case "subagents_working":
-							return t("executionSubagents", task.subagentCount);
-						case "busy":
-							return task.activityLine ?? t("executionBusy");
-						case "failed":
-							return t("executionFailed");
-						case "stopped":
-							return t("executionStopped");
-						case "archived":
-							return t("executionArchived");
-						default:
-							return task.activityLine ?? t("executionIdle");
-					}
-				case "cancelled":
-					return task.resolvedReason ?? t("stateCancelled");
-				case "resolved":
-					return task.resolvedReason ?? report?.outcome ?? t("accepted");
+			}
+			switch (execution) {
+				case "subagents_working":
+					return t("executionSubagents", subagentCount);
+				case "busy":
+					return activityLine ?? t("executionBusy");
+				case "failed":
+					return t("executionFailed");
+				case "stopped":
+					return t("executionStopped");
+				case "archived":
+					return t("executionArchived");
+				default:
+					return activityLine ?? t("executionIdle");
 			}
 		},
 		[t, locale, bySession],
 	);
+}
+
+export const LEVEL_WORDS = {
+	light: ["light", "lightDoes"],
+	standard: ["standard", "standardDoes"],
+	heavy: ["heavy", "heavyDoes"],
+} as const satisfies Readonly<Record<Level, readonly [string, string]>>;
+export const LEVELS = ["light", "standard", "heavy"] as const satisfies readonly Level[];
+
+/** Each way to ship: its name, what it means, and what a ticket's sentence says of it. */
+export const SHIP_WORDS = {
+	ask: ["shipAsk", "shipAskDoes", "saysAsk"],
+	pull: ["shipPull", "shipPullDoes", "saysPull"],
+	merge: ["shipMerge", "shipMergeDoes", "saysMerge"],
+} as const satisfies Readonly<Record<Ship, readonly [string, string, string]>>;
+
+export const REFUSAL_WORDS = {
+	dirty: "refusalDirty",
+	moved: "refusalMoved",
+	protected: "refusalProtected",
+	"no-remote": "refusalNoRemote",
+	"no-github": "refusalNoGithub",
+	"old-git": "refusalOldGit",
+	"base-in-use": "refusalBaseInUse",
+	failed: "refusalFailed",
+} as const satisfies Readonly<Record<ShipRefusal, string>>;
+
+/** The ways to ship, with why one can't work here. */
+export function useShipChoices(ways: ShipWays | undefined): readonly Choice<Ship>[] {
+	const { t } = useMessages(messages);
+	return (["ask", "pull", "merge"] as const).map((id) => {
+		const reason = id === "ask" ? null : (ways?.[id] ?? null);
+		return {
+			id,
+			name: t(SHIP_WORDS[id][0]),
+			does: t(SHIP_WORDS[id][1]),
+			refused: reason === null ? undefined : t(REFUSAL_WORDS[reason]),
+		};
+	});
 }
 
 export function BranchChip({ branch }: { readonly branch: string }) {
@@ -307,29 +363,6 @@ export function Fold({ open, children }: { readonly open: boolean; readonly chil
 		>
 			<div>{drawn ? children : null}</div>
 		</div>
-	);
-}
-
-/** A button of the session's header. */
-export function HeaderButton({
-	label,
-	sign,
-	words,
-	count,
-	...props
-}: {
-	readonly label: string;
-	readonly sign: ReactNode;
-	readonly words: string;
-	readonly count?: ReactNode;
-	readonly onClick: () => void;
-} & { readonly [data: `data-${string}`]: string | undefined }) {
-	return (
-		<button aria-label={label} className={styles.headerButton} title={label} type="button" {...props}>
-			{sign}
-			<span className={styles.headerWords}>{words}</span>
-			{count}
-		</button>
 	);
 }
 
@@ -372,18 +405,18 @@ export function useOpenThread() {
 	return (session: SessionId) => links.open({ kind: "workspace", workspace: session });
 }
 
-export function OpenThread({ task, look }: { readonly task: ChiefTask; readonly look?: "line" | "plain" }) {
+export function OpenThread({ ticket, look }: { readonly ticket: Ticket; readonly look?: "line" }) {
 	const { t } = useMessages(messages);
 	const open = useOpenThread();
-	const session = task.childSession;
+	const session = openThreadOf(ticket);
 	return session === null ? null : (
-		<Act data-chief-open={task.id} look={look ?? "plain"} onClick={() => open(session)}>
+		<Act data-chief-open={ticket.id} look={look ?? "plain"} onClick={() => open(session)}>
 			{t("openThread")}
 		</Act>
 	);
 }
 
-/** A field for words, in the draft a task's question shares wherever it is open. */
+/** A field for words, in the draft a ticket's question shares wherever it is open. */
 export function Words({
 	hint,
 	value,
@@ -420,15 +453,15 @@ export function Words({
 	);
 }
 
-/** What a thread was told to do. `goal: false` where the goal stands beside it. */
-export function Brief({ task, goal = true }: { readonly task: ChiefTask; readonly goal?: boolean }) {
+/** What a thread is told to do. `goal: false` where the goal stands beside it. */
+export function Brief({ ticket, goal = true }: { readonly ticket: Ticket; readonly goal?: boolean }) {
 	const { t } = useMessages(messages);
 	const lines = [
-		["goal", goal ? task.goal : undefined],
-		["context", goal ? undefined : task.context],
-		["constraints", goal ? undefined : task.constraints],
-		["doneWhen", task.done],
-		["proof", task.proof],
+		["goal", goal ? ticket.goal : undefined],
+		["context", ticket.context],
+		["constraints", ticket.constraints],
+		["doneWhen", ticket.done],
+		["proof", ticket.proof],
 	] as const;
 	return lines.every(([, words]) => !words) ? null : (
 		<dl className={styles.brief} data-chief-brief="">
@@ -441,69 +474,6 @@ export function Brief({ task, goal = true }: { readonly task: ChiefTask; readonl
 				) : null,
 			)}
 		</dl>
-	);
-}
-
-const BARS = [
-	[2.5, 5],
-	[7.5, 8.5],
-	[12.5, 12],
-] as const;
-const LEVEL: Readonly<Record<TaskPriority, number>> = { low: 1, normal: 2, high: 3 };
-const PRIORITY_WORDS = { high: "priorityHigh", normal: "priorityNormal", low: "priorityLow" } as const;
-
-export function usePriorityName(): (priority: TaskPriority) => string {
-	const { t } = useMessages(messages);
-	return (priority) => t(PRIORITY_WORDS[priority]);
-}
-
-/** How soon a ticket is wanted, as filled bars. */
-export function PrioritySign({ priority }: { readonly priority: TaskPriority }) {
-	return (
-		<svg aria-hidden="true" className={styles.priority} data-priority={priority} viewBox="0 0 18 18">
-			{BARS.map(([x, height], at) => (
-				<rect
-					height={height}
-					key={x}
-					opacity={at < LEVEL[priority] ? 1 : 0.3}
-					rx="1"
-					width="3.4"
-					x={x}
-					y={15 - height}
-				/>
-			))}
-		</svg>
-	);
-}
-
-/** A switch, its label beside it where `children` say it. */
-export function Toggle({
-	on,
-	label,
-	onChange,
-	children,
-	...data
-}: {
-	readonly on: boolean;
-	readonly label: string;
-	readonly onChange: ((on: boolean) => void) | undefined;
-	readonly children?: ReactNode;
-	readonly title?: string;
-} & { readonly [data: `data-${string}`]: string | undefined }) {
-	return (
-		<button
-			aria-checked={on}
-			aria-label={label}
-			className={styles.toggle}
-			disabled={onChange === undefined}
-			onClick={() => onChange?.(!on)}
-			role="switch"
-			type="button"
-			{...data}
-		>
-			<i />
-			{children}
-		</button>
 	);
 }
 
@@ -522,32 +492,8 @@ export const Refusal = ({ hold }: { readonly hold: Refused }) =>
 		</Stack>
 	);
 
-/** What a pane shows while it has no board. */
-export function NoBoard({ hold }: { readonly hold: Refused | { readonly kind: "loading" } }) {
-	const { t } = useMessages(messages);
-	return (
-		<div className={styles.empty} data-chief-no-board={hold.kind}>
-			{hold.kind === "loading" ? <output className={styles.quiet}>{t("loading")}</output> : <Refusal hold={hold} />}
-		</div>
-	);
-}
-
-/** Says that no thread was started yet, and what it takes to start one from `session`. */
-export function NoTasks({ session }: { readonly session: SessionId }) {
-	const { t } = useMessages(messages);
-	const outside = useOutsideProject(session);
-	return (
-		<div className={styles.empty} data-chief-empty={outside ? "no-project" : ""}>
-			<p className={styles.strong}>{t("noTasks")}</p>
-			<p className={styles.quiet}>{t(outside ? "errorNoProject" : "noTasksNote")}</p>
-		</div>
-	);
-}
-
 const mainButton = (row: Element | null, rows: string) =>
-	row?.matches(rows) === true
-		? (row.querySelector<HTMLElement>("[data-chief-card-open]") ?? row.querySelector<HTMLElement>("button"))
-		: null;
+	row?.matches(rows) === true ? row.querySelector<HTMLElement>("button") : null;
 
 /** Where the focus goes from a row that leaves: the next one like it, the one before, else the nearest heading in sight. */
 export function besideRow(row: HTMLElement, rows: string): HTMLElement | undefined {
@@ -571,62 +517,180 @@ export const passesFocus = (rows: string) => (row: HTMLElement | null) => {
 	};
 };
 
-export type Choice = { readonly id: string; readonly name: ReactNode; readonly sign?: ReactNode };
+export type Choice<Id extends string> = {
+	readonly id: Id;
+	readonly name: ReactNode;
+	readonly does?: string;
+	/** Why it can't be chosen. */
+	readonly refused?: string | undefined;
+};
 
-/** One of a few, in a menu of its own. */
-export function Pick({
+/** One of a few, each with what it means. */
+export function Radios<Id extends string>({
 	name,
 	label,
 	choices,
 	chosen,
 	onChoose,
-	children,
-	framed = false,
 }: {
 	readonly name: string;
 	readonly label: string;
-	readonly choices: readonly Choice[];
-	readonly chosen?: string;
-	readonly onChoose: (id: string) => void;
-	readonly children: ReactNode;
-	readonly framed?: boolean;
+	readonly choices: readonly Choice<Id>[];
+	readonly chosen: Id | undefined;
+	readonly onChoose: ((id: Id) => void) | undefined;
+}) {
+	const group = useId();
+	return (
+		<div aria-label={label} className={styles.radios} data-chief-radios={name} role="radiogroup">
+			{choices.map(({ id, name: title, does, refused }) => (
+				<label className={styles.radio} data-chief-choice={id} key={id}>
+					<input
+						checked={id === chosen}
+						disabled={onChoose === undefined || refused !== undefined}
+						name={group}
+						onChange={() => onChoose?.(id)}
+						type="radio"
+					/>
+					<span>
+						{title}
+						{does === undefined && refused === undefined ? null : <small>{refused ?? does}</small>}
+					</span>
+				</label>
+			))}
+		</div>
+	);
+}
+
+/** One of a few short ones. */
+export function Segments<Id extends string>({
+	name,
+	label,
+	choices,
+	chosen,
+	onChoose,
+}: {
+	readonly name: string;
+	readonly label: string;
+	readonly choices: readonly Choice<Id>[];
+	readonly chosen: Id;
+	readonly onChoose: ((id: Id) => void) | undefined;
 }) {
 	return (
-		<Menu.Root>
-			<Menu.Trigger
+		<SegmentedControl.Root<Id>
+			aria-label={label}
+			className={styles.segments}
+			data-chief-segments={name}
+			density="compact"
+			disabled={onChoose === undefined}
+			onValueChange={([next]) => {
+				if (next !== undefined) onChoose?.(next);
+			}}
+			value={[chosen]}
+		>
+			{choices.map((choice) => (
+				<SegmentedControl.Item data-chief-choice={choice.id} key={choice.id} value={choice.id}>
+					{choice.name}
+				</SegmentedControl.Item>
+			))}
+		</SegmentedControl.Root>
+	);
+}
+
+/** A small panel at its button: a word of a sentence that can change, or a question of the header. */
+export function Pop({
+	name,
+	label,
+	trigger,
+	className,
+	own = false,
+	children,
+}: {
+	readonly name: string;
+	readonly label: string;
+	readonly trigger: ReactNode;
+	readonly className?: string | undefined;
+	/** What it says holds only here. */
+	readonly own?: boolean;
+	readonly children: ReactNode | ((close: () => void) => ReactNode);
+}) {
+	const popup = usePopup();
+	return (
+		<Popover.Root popup={popup}>
+			<Popover.Trigger
 				render={
 					<button
-						aria-label={label}
-						className={styles.pickButton}
-						data-chief-pick={name}
-						data-framed={framed ? "" : undefined}
-						disabled={choices.length === 0}
+						className={className ?? styles.word}
+						data-chief-pop={name}
+						data-own={own ? "" : undefined}
+						title={label}
 						type="button"
 					/>
 				}
 			>
-				{children}
-				<KeyboardArrowDownIcon />
-			</Menu.Trigger>
-			<Menu.Portal>
-				<Menu.Positioner align="end" sideOffset={4}>
-					<Menu.Popup className={styles.menu} data-chief-menu={name}>
-						{choices.map((choice) => (
-							<Menu.Item
-								data-chief-choice={choice.id}
-								endAdornment={choice.id === chosen ? <CheckIcon /> : undefined}
-								key={choice.id}
-								onClick={() => onChoose(choice.id)}
-							>
-								<span className={styles.menuItem}>
-									{choice.sign}
-									<span>{choice.name}</span>
-								</span>
-							</Menu.Item>
-						))}
-					</Menu.Popup>
-				</Menu.Positioner>
-			</Menu.Portal>
-		</Menu.Root>
+				{trigger}
+			</Popover.Trigger>
+			<Popover.Portal>
+				<Popover.Positioner align="start" sideOffset={6}>
+					<Popover.Popup aria-label={label} className={styles.pop} data-chief-popup={name}>
+						{typeof children === "function" ? children(() => popup.onOpenChange(false)) : children}
+					</Popover.Popup>
+				</Popover.Positioner>
+			</Popover.Portal>
+		</Popover.Root>
+	);
+}
+
+/** What opens over the page's end; the page closes it with Escape. The focus goes in, and back to `opener`, or to `main` where that is gone. */
+export function Drawer({
+	name,
+	title,
+	wide = false,
+	opener,
+	main,
+	onClose,
+	children,
+}: {
+	readonly name: string;
+	readonly title: string;
+	/** For what needs more room than a list of settings. */
+	readonly wide?: boolean;
+	readonly opener: RefObject<HTMLElement | null>;
+	readonly main: RefObject<HTMLElement | null>;
+	readonly onClose: () => void;
+	readonly children: ReactNode;
+}) {
+	const { t } = useMessages(messages);
+	const at = useRef<HTMLElement>(null);
+	useEffect(() => {
+		const first = at.current?.querySelector<HTMLElement>('[data-chief-segments="shelf"] button');
+		(first ?? at.current)?.focus({ preventScroll: true });
+		return () => {
+			const back = opener.current?.isConnected === true ? opener.current : main.current;
+			back?.focus({ preventScroll: true });
+		};
+	}, [opener, main]);
+	return (
+		<aside
+			aria-label={title}
+			className={styles.drawer}
+			data-chief-drawer={name}
+			data-wide={wide ? "" : undefined}
+			ref={at}
+			tabIndex={-1}
+		>
+			<header>
+				<h2>{title}</h2>
+				<button
+					aria-label={t("close")}
+					className={styles.iconButton}
+					data-chief-close=""
+					onClick={onClose}
+					type="button"
+				>
+					<CloseIcon />
+				</button>
+			</header>
+			{children}
+		</aside>
 	);
 }

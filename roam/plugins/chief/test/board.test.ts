@@ -1,0 +1,331 @@
+// One Chief per project on a real server: its conversation, its tickets' threads, and shipping their work through the
+// real Git plugin to a real remote.
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { afterEach, beforeEach, it } from "node:test";
+import {
+	BACKGROUND_CONTEXT as context,
+	type EpochMs,
+	epochNow,
+	isChordError,
+	type SessionId,
+	sleep,
+} from "@earendil-works/pi-roam/v1";
+import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { ASK_TOOL } from "../../questions/contract.ts";
+import type { NewTicket, Ticket } from "../contract.ts";
+import { EMPTY_OLD_BOARD, type OldChief, type OldTask } from "../migrate.ts";
+import { type World, world } from "./board-world.ts";
+
+let w: World;
+beforeEach(async () => {
+	w = await world();
+});
+afterEach(() => w.close());
+
+const isAtWork = ({ workState }: Ticket) => workState === "working";
+const isReady = ({ workState }: Ticket) => workState === "ready";
+const refusal = (key: string) => (error: unknown) =>
+	isChordError(error, "invalid") && JSON.stringify(error).includes(key);
+const PASSED = [{ command: "npm test", passed: true }];
+
+/** A ticket with a thread at work on it. */
+async function started(asked: Partial<NewTicket> = {}): Promise<Ticket> {
+	const ticket = { title: "Water the plants", goal: "Say how often.", ...asked };
+	const [made] = await w.person((board, ctx) => board.add({ tickets: [ticket] }, ctx));
+	return w.ticket(made!.id, isAtWork);
+}
+/** Commits `text` as the thread's work and reports it. */
+async function reported({ id }: Ticket, text: string, checks = PASSED): Promise<string> {
+	const { childSession, worktreePath, attempts } = await w.ticket(id, isAtWork);
+	const commit = w.save(worktreePath!, "care.txt", text);
+	const report = {
+		taskId: id,
+		attemptId: attempts.at(-1)!.id,
+		status: "done",
+		outcome: "Done.",
+		commit,
+		checks,
+	} as const;
+	await w.agent(childSession!, (board, ctx) => board.report(report, ctx));
+	return commit;
+}
+const passed = ({ id }: Ticket, commit: string | null) =>
+	w.asChief((board, ctx) => board.review({ taskId: id, commit, pass: true }, ctx));
+const onRemote = (...args: string[]) => w.git(w.remote, ...args);
+
+/** What the plugin before one Chief per project stored. */
+const oldChief = (lastWakeAt: number): OldChief => ({
+	on: true,
+	updatedAt: epochNow(),
+	childLeadModel: null,
+	holdUntil: null,
+	heldTaskIds: [],
+	lastWakeAt: lastWakeAt as EpochMs,
+	lastDigestBatchId: null,
+});
+const oldTask = (id: string, more: Partial<OldTask> & Pick<OldTask, "ownerChief">): OldTask => ({
+	id,
+	title: `Old ${id}`,
+	createdAt: epochNow(),
+	updatedAt: epochNow(),
+	goal: "Do it.",
+	workState: "working",
+	execution: "busy",
+	subagentCount: 0,
+	childSession: null,
+	branch: null,
+	worktreeId: null,
+	worktreePath: null,
+	model: null,
+	orchestrate: false,
+	attempts: [],
+	latestReport: null,
+	decisionAnswer: null,
+	acceptedAt: null,
+	stalledNudges: 0,
+	...more,
+});
+
+it("makes one board and one conversation of two first messages sent at once", async () => {
+	const [one, two] = await Promise.all(
+		["First words", "Second words"].map((text) => w.person((board, ctx) => board.tell({ text }, ctx))),
+	);
+	assert.equal(one!.session, two!.session);
+	assert.equal(await w.chief(), one!.session);
+	await w.heard(one!.session, "First words");
+	await w.heard(one!.session, "Second words");
+});
+
+it("goes on with two old Chiefs and their running thread as one Chief", async () => {
+	const [first, second, thread] = [await w.session("One"), await w.session("Two"), await w.session("Plants")];
+	const attempts = [{ id: "a1", session: thread, startedAt: epochNow(), endedAt: null, status: "running" } as const];
+	await w.oldBoard({
+		...EMPTY_OLD_BOARD,
+		chiefs: { [first]: oldChief(1), [second]: oldChief(2) },
+		tasks: {
+			running: oldTask("running", { ownerChief: first, childSession: thread, attempts }),
+			next: oldTask("next", { workState: "queued", execution: "idle", ownerChief: second }),
+		},
+	});
+	assert.equal(await w.chief(), second);
+	await w.ticket("next", isAtWork);
+	const report = { taskId: "running", attemptId: "a1", status: "done", outcome: "All watered." } as const;
+	await w.agent(thread, (board, ctx) => board.report(report, ctx));
+	await w.heard(second, "All watered.");
+	await passed(await w.ticket("running", isReady), null);
+	await w.ticket("running", ({ workState }) => workState === "resolved");
+});
+
+it("leaves the old tickets of sessions in no project where they are, and shows them in none", async () => {
+	const [chief, thread] = [await w.session("Lead", w.pi), await w.session("Loose", w.pi)];
+	const attempts = [{ id: "a1", session: thread, startedAt: epochNow(), endedAt: null, status: "running" } as const];
+	const mine = { ownerChief: chief, attempts };
+	await w.oldBoard(
+		{
+			...EMPTY_OLD_BOARD,
+			chiefs: { [chief]: oldChief(1) },
+			tasks: {
+				running: oldTask("running", { ...mine, childSession: thread }),
+				next: oldTask("next", { ...mine, workState: "queued", execution: "idle", attempts: [] }),
+				asks: oldTask("asks", { ...mine, workState: "failed", execution: "failed" }),
+			},
+		},
+		w.pi,
+	);
+	const { used, waiting, threads } = await w.lead(() => true);
+	assert.deepEqual([used, waiting, threads], [false, 0, []]);
+	await assert.rejects(
+		w.person((board, ctx) => board.setTicket({ taskId: "next", title: "Changed" }, ctx), w.pi),
+		refusal("errorNoProject"),
+	);
+	const rules = await w.person((board, ctx) => board.setRules({ threads: 2 }, ctx), w.pi);
+	assert.equal(rules.threads, 2);
+	// The reconciler looks at a board as soon as it changed.
+	await sleep(1_000, context);
+	assert.deepEqual(w.errors(), []);
+	assert.deepEqual(await w.storedTickets(w.pi), ["running", "next", "asks"]);
+});
+
+it("never swaps a model it lacks, starts that ticket again, and fills the room its rules leave", async () => {
+	await w.person((board, ctx) => board.setRules({ levels: { light: null } }, ctx), w.pi);
+	await w.person((board, ctx) => board.open({}, ctx));
+	await w.person((board, ctx) => board.setRules({ threads: 1 }, ctx));
+	const goal = "Do it.";
+	const [light] = await w.person((board, ctx) =>
+		board.add({ tickets: [{ title: "Light", goal, level: "light" }] }, ctx),
+	);
+	const failed = await w.ticket(light!.id, ({ workState }) => workState === "failed");
+	assert.deepEqual([failed.childSession, failed.worktreeId], [null, null]);
+
+	const { levels } = await w.person((board, ctx) => board.setRules({}, ctx));
+	await w.person((board, ctx) => board.setTicket({ taskId: light!.id, model: levels.standard }, ctx));
+	await w.person((board, ctx) => board.startQueued({ taskId: light!.id }, ctx));
+	const { childSession } = await w.ticket(light!.id, isAtWork);
+	const [next, now] = await w.person((board, ctx) =>
+		board.add(
+			{
+				tickets: [
+					{ title: "Next", goal },
+					{ title: "Now", goal },
+				],
+			},
+			ctx,
+		),
+	);
+	// Above the limit, because a person asks for it.
+	await w.person((board, ctx) => board.startQueued({ taskId: now!.id }, ctx));
+	await w.ticket(now!.id, isAtWork);
+	assert.equal((await w.ticket(next!.id, () => true)).workState, "queued");
+
+	for (const taskId of [light!.id, now!.id])
+		await w.person((board, ctx) => board.resolve({ taskId, reason: "Enough." }, ctx));
+	await w.ticket(next!.id, isAtWork);
+	await w.ticket(light!.id, ({ execution }) => execution === "archived");
+	assert.equal(await w.isArchived(childSession!), true);
+});
+
+it("tells the conversation started fresh of what a thread reports later", async () => {
+	const { session: before } = await w.person((board, ctx) => board.tell({ text: "Hello" }, ctx));
+	const ticket = await started();
+	await w.person((board, ctx) => board.startFresh({}, ctx));
+	assert.equal((await w.board()).chief.session, null);
+	await reported(ticket, "water daily\n");
+	const after = await w.chief();
+	assert.notEqual(after, before);
+	await w.heard(after, "Ready for review");
+	const { past, used } = await w.lead(({ session }) => session === after);
+	assert.deepEqual([past, used], [[before], true]);
+});
+
+it("ships only what Chief reviewed, and takes it back from the remote", async () => {
+	const ticket = await started({ ship: "merge" });
+	const { id: taskId } = ticket;
+	const own = ticket.childSession!;
+	const from = onRemote("rev-parse", "main");
+	const review = (commit: string | null, pass = true) =>
+		w.asChief((board, ctx) => board.review({ taskId, commit, pass }, ctx));
+	await w.person((board, ctx) => board.open({}, ctx));
+
+	const unchecked = await reported(ticket, "water\nsun daily\nsoil\n", [{ command: "npm test", passed: false }]);
+	await assert.rejects(review(from), refusal("errorOtherCommit"));
+	await assert.rejects(review(unchecked), refusal("errorChecks"));
+	await assert.rejects(
+		w.agent(own, (board, ctx) => board.review({ taskId, commit: unchecked, pass: true }, ctx)),
+		(error) => isChordError(error, "forbidden"),
+	);
+	await assert.rejects(
+		w.agent(own, (board, ctx) => board.accept({ taskId, words: "Yes" }, ctx)),
+		(error) => isChordError(error, "forbidden"),
+	);
+	await assert.rejects(
+		w.asChief((board, ctx) => board.accept({ taskId }, ctx)),
+		refusal("errorNoWords"),
+	);
+	// It says it changed nothing, while its commit is in the worktree.
+	const attemptId = ticket.attempts.at(-1)!.id;
+	const nothing = { taskId, attemptId, status: "done", outcome: "Nothing to do." } as const;
+	await w.agent(own, (board, ctx) => board.report(nothing, ctx));
+	await assert.rejects(review(null), refusal("errorUnreported"));
+	assert.equal(onRemote("rev-parse", "main"), from);
+
+	await w.asChief((board, ctx) => board.returnForFixes({ taskId, note: "Run the checks." }, ctx));
+	await w.heard(own, "Run the checks.");
+	const commit = await reported(ticket, "water\nsun twice a day\nsoil\n");
+	await review(commit);
+	const { shipped } = await w.ticket(taskId, ({ workState }) => workState === "resolved");
+	assert.ok(shipped?.how === "merge");
+	assert.equal(onRemote("rev-parse", "main"), shipped.commit);
+	assert.equal(onRemote("show", "main:care.txt"), "water\nsun twice a day\nsoil");
+
+	const back = await w.person((board, ctx) => board.takeBack({ taskId }, ctx));
+	assert.ok(back.shipped?.how === "merge" && back.shipped.takenBack !== undefined);
+	assert.equal(onRemote("rev-parse", "main"), back.shipped.takenBack.commit);
+	assert.equal(onRemote("show", "main:care.txt"), "water\nsun\nsoil");
+});
+
+it("merges once when Pi stops while it ships", async () => {
+	const ticket = await started({ ship: "merge" });
+	const commit = await reported(ticket, "water daily\n");
+	const asked = join(w.base, "asked");
+	w.beforePush(`echo x >> ${asked}\nsleep 3`);
+	await w.person((board, ctx) => board.open({}, ctx));
+	await passed(ticket, commit);
+	await w.exists(asked);
+	assert.equal((await w.ticket(ticket.id, () => true)).workState, "shipping");
+	await w.restart();
+	const { shipped } = await w.ticket(ticket.id, ({ workState }) => workState !== "shipping");
+	assert.ok(shipped?.how === "merge");
+	assert.equal(onRemote("rev-parse", "main"), shipped.commit);
+	assert.equal(onRemote("rev-list", "--count", "main"), "2");
+});
+
+it("sends a conflict back to its thread and keeps the person's yes", async () => {
+	const ticket = await started({ ship: "ask" });
+	const { id: taskId } = ticket;
+	const commit = await reported(ticket, "water daily\n");
+	await w.person((board, ctx) => board.accept({ taskId }, ctx));
+	w.save(w.other, "care.txt", "never water\n");
+	w.git(w.other, "push", "--quiet", "origin", "main");
+	await w.person((board, ctx) => board.open({}, ctx));
+	await passed(ticket, commit);
+	const { approval, review } = await w.ticket(taskId, isAtWork);
+	assert.ok(approval !== undefined && review === undefined);
+	await w.heard(ticket.childSession as SessionId, "care.txt");
+
+	w.git(ticket.worktreePath!, "fetch", "--quiet");
+	w.git(ticket.worktreePath!, "merge", "--quiet", "-X", "ours", "origin/main");
+	await passed(ticket, await reported(ticket, "water weekly\n"));
+	const { shipped } = await w.ticket(taskId, ({ workState }) => workState === "resolved");
+	assert.equal(shipped?.how, "merge");
+	assert.equal(onRemote("show", "main:care.txt"), "water weekly");
+});
+
+it("checks in on a thread 12 minutes after it goes to work, unless Chief chose a time", async () => {
+	const ticket = await started({ ship: "ask" });
+	const { id: taskId } = ticket;
+	const minutes = ({ checkAt, checkSetAt }: Ticket) => (checkAt! - checkSetAt!) / 60_000;
+	assert.equal(minutes(ticket), 12);
+	const { session } = await w.person((board, ctx) => board.open({}, ctx));
+	await w.agent(session, (board, ctx) => board.checkIn({ taskId, minutes: 30 }, ctx));
+	assert.equal(minutes(await w.ticket(taskId, isAtWork)), 30);
+
+	await reported(ticket, "water daily\n");
+	assert.equal((await w.ticket(taskId, isReady)).checkAt, null);
+	await w.person((board, ctx) => board.returnForFixes({ taskId, note: "Less water." }, ctx));
+	assert.equal(minutes(await w.ticket(taskId, isAtWork)), 12, "work that goes on is looked at too");
+});
+
+it("shows a thread that waits on a question in the project's lead", async () => {
+	const asks = callAnswer(ASK_TOOL, {
+		context: "It holds up the work.",
+		questions: [{ question: "Which plants?" }],
+	} as never);
+	const { id: taskId } = await started({ model: await w.model("Asker", [asks]) });
+	const lead = await w.lead(({ threads }) => threads.some(({ line }) => line === "Which plants?"));
+	assert.deepEqual(
+		lead.threads.map((thread) => [thread.taskId, thread.waits]),
+		[[taskId, true]],
+	);
+	assert.deepEqual([lead.waiting, lead.working], [1, 0]);
+});
+
+it("holds what is done until the hold ends, and nothing a thread asks", async () => {
+	const { session } = await w.person((board, ctx) => board.open({}, ctx));
+	const [one, two] = [await started({ title: "Water" }), await started({ title: "Repot" })];
+	await w.person((board, ctx) => board.hold({ until: (epochNow() + 60_000) as EpochMs }, ctx));
+	await reported(one, "water daily\n");
+	const attemptId = two.attempts.at(-1)!.id;
+	const ask = {
+		taskId: two.id,
+		attemptId,
+		status: "needs_decision",
+		outcome: "Two pots.",
+		question: "Which pot?",
+	} as const;
+	await w.agent(two.childSession!, (board, ctx) => board.report(ask, ctx));
+	const told = await w.heard(session, "Which pot?");
+	assert.ok(!told.some((each) => each.includes("Ready for review")));
+	await w.person((board, ctx) => board.hold({ until: null }, ctx));
+	await w.heard(session, "Ready for review");
+});

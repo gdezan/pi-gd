@@ -52,6 +52,8 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 - **Command menu**: Ctrl+K opens a compact panel with the sessions you last worked in, then the commands in groups.
   Typing searches sessions, projects and commands together.
 - **[Favorite models](docs/favorite-models.md)**: the model picker lists your starred models until you search.
+  When choosing a subagent model, agents follow your explicit choice and keep defaults when no choice is needed.
+  For an open choice or a model family, they prefer an available favorite from `gdezan__favorite_models__favorites__list`.
 - **[Comments on answers](docs/citations.md)**: select text in an agent's answer to quote it in your reply.
 
 ## A line in the card, for other plugins
@@ -62,18 +64,22 @@ session) and a component. The component gets `{ session, Section }` and draws on
 component stays mounted while the card is closed, so that its `attention` reaches the button. Commits' branch line is
 `../gd-git/branch-section.tsx`: it declares the registry by its name, so that it needs no gd-ui to build.
 
-## Sessions under another one, for other plugins
+## A project's lead, for another plugin
 
-`contract.web.ts` has the registry `SessionTreeHooks`. An entry is an id and `usePlaceTree(place)`, a React hook that says
-which sessions of a project are parents (`TreeParent`) and which stand under one (`TreeChild`), or `undefined`. Return the
-same object until something in it changes.
+`contract.web.ts` has the registry `ProjectLeadHooks`. Its entry has `useLead(project)`, a React hook that describes the
+page that leads the project (`ProjectLead`), or answers `undefined` where there is none. The first plugin's entry wins.
+gd-ui asks it once for each project and for the page's life. Return the same object until something in it changes.
 
-- Parents come first in their project, the one whose child needs most at the top. A parent with open children is never
-  among the quiet ones.
-- Children stand in the order needs, ready, working, resolved. The resolved and the snoozed ones fold into one line.
-- A folded parent shows `foldedFact`, and below it only the session that is open.
-- Trees are one level deep. A child whose parent isn't in the same list, such as a pinned one, is an ordinary row.
-- `blockArchive` holds back Archive in the sidebar's row and its menu. The plugin itself must refuse other ways to archive.
+- **Heading**: the project's name opens the page, also in a new tab. The lead's icon stands before it and its `note`
+  after it. A new session, the fold and ⋯ take the note's place under the pointer or the keyboard's focus, and stand
+  beside it on a touch screen.
+- **Header**: over a session of the project, the project's name opens the page and `waiting` is counted beside it. Where
+  the session works stays in the session's card.
+- **Phone**: a button with the count calls `openNote`. Over one of the lead's `threads`, a way back to the page stands
+  before the name instead. The bar over the page itself has the project's name.
+- **Sessions**: `hidden` ones have no row and count nowhere. `threads` have a row under their project only while they are
+  open, with the line you give, and count nowhere. Pi Roam's own lists, such as its search of messages, know neither.
+- While the answer is `null`, the lead isn't known yet, and none of the project's sessions show.
 
 ## On a phone
 
@@ -88,7 +94,7 @@ same object until something in it changes.
   - The card's button, naming the machine, and the next step as its icon. Push keeps its word: it runs at once. The
     card shows the lines changed, and opens and closes the diff.
   - The number of open views, with a dot for something new. It opens the list of views: show one, close one or all, or add
-    one. Other plugins' header actions are here too. A shortcut to a view, such as Chief's Board, shows on its own
+    one. Other plugins' header actions are here too. A plugin's shortcut to a view shows on its own
     row in **Add** until you open it, then among the open views. **Keep** holds on to a file that the next one you open would replace. Back also returns to the chat.
   - A long machine name is cut short. Where the bar is narrow or its text large, an icon stands for it. The bar shared with Radius keeps its
     height, so text in it grows less.

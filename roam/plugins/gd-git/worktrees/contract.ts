@@ -8,6 +8,7 @@ import {
 	editor,
 	FolderPath,
 	int,
+	lit,
 	method,
 	nul,
 	obj,
@@ -177,6 +178,8 @@ export const CreateWorktree = obj({
 	/** Left out: the repository's default branch, else the one checked out there. */
 	baseBranch: opt(str({ max: 200 })),
 	startFromOrigin: opt(bool()),
+	/** The new branch, which keeps this name. Left out: a temporary one. */
+	branch: opt(str({ min: 1, max: 200 })),
 });
 export type CreateWorktree = Static<typeof CreateWorktree>;
 
@@ -194,8 +197,57 @@ const CleanupEntry = obj({ id: str(), path: str(), branch: str(), reason: str() 
 export const CleanupResult = obj({ removed: arr(CleanupEntry), skipped: arr(CleanupEntry) });
 export type CleanupResult = Static<typeof CleanupResult>;
 
+export const ShipHow = oneOf("merge", "pull");
+export type ShipHow = Static<typeof ShipHow>;
+
+/** Why work can't ship. `moved`: the branch is no longer at the commit. `base-in-use`: a checkout has changes on the base. */
+export const ShipRefusal = oneOf(
+	"dirty",
+	"moved",
+	"protected",
+	"no-remote",
+	"no-github",
+	"old-git",
+	"base-in-use",
+	"failed",
+);
+export type ShipRefusal = Static<typeof ShipRefusal>;
+
+export const ShipWork = obj({
+	worktreeId: str(),
+	/** Refused unless the worktree is clean and at this commit. */
+	commit: str(),
+	how: ShipHow,
+	/** The branch it goes into; left out: the repository's default branch. */
+	base: opt(str()),
+	/** Written in the merge commit, by which a call made again finds its merge. */
+	ticket: str(),
+	title: str({ min: 1 }),
+	body: str(),
+});
+export type ShipWork = Static<typeof ShipWork>;
+
+const Conflict = obj({ kind: lit("conflict"), files: arr(str()) });
+/** `said`: git's or GitHub's own words. */
+const Refused = obj({ kind: lit("refused"), reason: ShipRefusal, said: str() });
+
+export const ShipResult = union([
+	obj({ kind: lit("merged"), commit: str(), base: str() }),
+	obj({ kind: lit("pull"), number: int(), url: str() }),
+	Conflict,
+	Refused,
+]);
+export type ShipResult = Static<typeof ShipResult>;
+
+export const RevertResult = union([obj({ kind: lit("reverted"), commit: str() }), Conflict, Refused]);
+export type RevertResult = Static<typeof RevertResult>;
+
+/** Why a way to ship can't work there; `null`: it can. */
+export const ShipWays = obj({ merge: union([ShipRefusal, nul()]), pull: union([ShipRefusal, nul()]) });
+export type ShipWays = Static<typeof ShipWays>;
+
 export const WorktreesKind = gitPlugin.thing("worktrees", {
-	version: 1,
+	version: 2,
 	// The one seeded in Pi and one the server makes in each project: the nearest applies.
 	override: true,
 	state: {
@@ -234,6 +286,13 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 		restore: method(obj({ worktreeId: str() }), obj({ restored: bool(), error: opt(str()) })),
 		/** Runs the cleanup rules now; `dryRun` only says what they would do; with `worktreeIds`, on those alone. */
 		cleanup: method(obj({ dryRun: opt(bool()), worktreeIds: opt(arr(str())) }), CleanupResult),
+		/** Merges a worktree's work into its base, or opens a pull request. No checkout is touched where there is a remote. */
+		ship: method(ShipWork, ShipResult),
+		/** Takes a merge back with a commit on `base`, in the repository of `location`. Safe to call again. */
+		revert: method(obj({ location: Location, base: str(), commit: str(), title: str({ min: 1 }) }), RevertResult),
+		canShip: method(obj({ location: Location }), ShipWays),
+		/** Whether a worktree holds commits its base has not, or changes nobody committed. */
+		hasWork: method(obj({ worktreeId: str() }), bool()),
 		setSettings: method(WorktreeSettingsChange),
 		/** Records the name a worktree's first branch was given (or kept). */
 		markRenamed: method(obj({ worktreeId: str(), branch: str() })),
@@ -241,7 +300,7 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["settings", "worktrees", "lastSweepAt", "revision", "branches", "list"],
+			gives: ["settings", "worktrees", "lastSweepAt", "revision", "branches", "list", "canShip", "hasWork"],
 			atLeast: viewer,
 		},
 		use: {
@@ -251,7 +310,7 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 		},
 		edit: {
 			label: messages.message("tickEdit"),
-			gives: ["use", "remove", "cleanup", "setSettings"],
+			gives: ["use", "remove", "cleanup", "ship", "revert", "setSettings"],
 			// A session's agents are Participants of their project.
 			atLeast: { people: editor, agents: participant },
 		},

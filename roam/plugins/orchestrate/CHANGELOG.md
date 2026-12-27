@@ -2,8 +2,10 @@
 
 ## [Unreleased]
 
-- Another plugin can draw the mode's button and menu in Orchestrate's place: it gives both to `OrchestrateModeHost`. On a
-  phone this leaves no empty ⋯ in the message box.
+- The default model of each role is also under **Rules** on Chief's page, as the helpers of a team. A project can have its
+  own there, for its tickets' threads.
+- Another plugin can keep the button and its menu out of a message box whose agent never orchestrates, with
+  `data-orchestrate-none` on an element around it. Chief's page does.
 - **Orchestrate** in the command menu opens the menu at once in a phone's chat too, not at the next Back.
 - Allow the orchestrator to handle small or tightly sequential pieces directly (lifting the `write`/`edit` refusal),
   restore the concise opening blueprint framing, and inline the simplifying and refactoring rules before review.

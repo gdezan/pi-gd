@@ -2,11 +2,21 @@
 
 ## [Unreleased]
 
-- Removed project Memory and thread proposals. Existing boards keep the old notes and proposals in private storage.
-  Decisions, linked documents and task reports remain available.
-- Chief chooses Orchestrate per task. It starts off for new tickets, even with a worktree.
-- **Chief** and **Orchestrate** in the command menu open the mode's menu at once in a phone's chat, not at the next Back.
-- A phone's message box has no empty ⋯ beside the mode's button any more.
+- Chief waits for provider limits to reset before starting more tickets on that provider. A clock marks threads that
+  resume by themselves. A decision keeps the line breaks in its answer.
+
+- Removed project Memory and thread proposals. The old notes and proposals stay in private storage. The keyboard reaches
+  Decisions and Documents in **What it knows**.
+- New tickets start with Orchestrate off, even for heavy work or in a worktree. Choose a team separately.
+
+- A project has one Chief, with a page of its own: the conversation, and the tickets beside it. Chief picks a level and a
+  model for each ticket, reviews the exact commit a thread reports, and Pi merges it, opens a pull request or asks you
+  first, by rules you set for every project or for one. This replaces the mode, its button and menu, the Overview and the
+  Board. Old boards move over by themselves.
+- **Quick note to Chief** (Ctrl+J, or ⌘J on a Mac) writes to a project's Chief from any of its sessions, without leaving
+  it, and shows the answer there briefly. The same key again opens Chief's page. A focused terminal keeps Ctrl+J.
+- With gd-ui, the project's name in the sidebar says how its Chief stands and leads to its page. The conversation's own
+  session has no row, and its address leads to that page too.
 - Accepting, closing or cancelling a task archives its thread. Undoing an acceptance restores it.
 - Checkpoints: a Chief looks at each long-running thread on a schedule, with what the thread and its subagents do then. It
   steers or stops one that hangs. A look where all is well leaves nothing in the transcript and no unread mark.
@@ -23,8 +33,7 @@
 - Someone who loses the right to change a ticket still sees their unsaved words, and can discard them or leave.
 - The board, the overview, the menu and the settings say that they load, failed or are not available, instead of an empty
   pane or models that never come.
-- After you delete a ticket, focus moves to the next row or to the list's heading.
-- The fields for decisions have labels above them. The board and the overview don't repeat the name of their tab.
+- When you delete a ticket or detach a document, focus moves to the next row or the heading.
 - In gd-ui's sidebar, each Chief's threads stand under it, with their state, and the Chief's row says what its folded
   threads need. A thread's header leads back to its Chief.
 - With gd-ui on a phone, **Back to** its Chief, **Overview** and **Board** are in the sheet of views instead of the bar,
@@ -35,8 +44,7 @@
 - The worklist beside the chat has the queue. **Overview** and **Board** in the session's header show only where Chief is
   used. The worklist and the command menu open the board too.
 - The counts of threads at work leave out queued tasks.
-- A project gets its Chief thing when Chief is first used there, not when the server starts. One that holds nothing is
-  removed when Chief goes off, and when the server starts.
+- A project gets its Chief thing when Chief is first used there, not when the server starts. Boards stay stored.
 - Orchestrate and Chief no longer stay on together after a switch that failed, or one that started the session's worker.
 
 ## [0.1.0]

@@ -76,15 +76,12 @@ function configure(here: Here) {
 				await chord(async (ctx) => {
 					if (on === undefined && roles === undefined && reset !== true)
 						throw invalid("args", "orchestrate: give `on`, `roles` or `reset`");
-					if (roles !== undefined) await offered(here, roles, ctx);
+					if (roles !== undefined) await checkOffered(here, roles, ctx);
 					const session = withTicks(await sessionAt(here, ctx), "send");
 					if (session === undefined) throw refused("change");
 					if (reset === true) await session.resetRoles({}, ctx);
-					if (roles !== undefined && whose === "default") {
-						const thing = withTicks(await thingAt(here, ctx), "edit");
-						if (thing === undefined) throw refused("change");
-						await thing.setRoles(roles, ctx);
-					} else if (roles !== undefined) await session.setRoles(roles, ctx);
+					if (roles !== undefined)
+						await (whose === "default" ? setDefaultRoles(here, roles, ctx) : session.setRoles(roles, ctx));
 					if (on !== undefined) await session.switch({ on }, ctx);
 					return read(here, ctx);
 				}, context),
@@ -103,15 +100,29 @@ async function thingAt(here: Here, ctx: Ctx<PiRoamPrincipal>) {
 	return thing;
 }
 
+/** The model each role gets in every session that chose no other. */
+export async function defaultRoles(here: Here, ctx: Ctx<PiRoamPrincipal>): Promise<RoleModels> {
+	const thing = withTicks(await thingAt(here, ctx), "read");
+	if (thing === undefined) throw refused("read");
+	return thing.roles.value;
+}
+
+export async function setDefaultRoles(here: Here, roles: RoleModelsChange, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	const thing = withTicks(await thingAt(here, ctx), "edit");
+	if (thing === undefined) throw refused("change");
+	await thing.setRoles(roles, ctx);
+}
+
 async function read(here: Here, ctx: Ctx<PiRoamPrincipal>) {
-	const defaults = withTicks(await thingAt(here, ctx), "read")?.roles.value;
+	const defaults = await defaultRoles(here, ctx);
 	const session = withTicks(await sessionAt(here, ctx), "read");
-	if (defaults === undefined || session === undefined) throw refused("read");
+	if (session === undefined) throw refused("read");
 	const { on, roles } = (await until(session.chosen, (now) => now !== null, ctx))!;
 	return { on, roles: { ...defaults, ...roles }, defaults };
 }
 
-async function offered(here: Here, roles: RoleModelsChange, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+/** Refuses a model that the session's agents can't use. */
+export async function checkOffered(here: Here, roles: RoleModelsChange, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
 	const models = await ctx.get(SessionModels, { workspace: here.info.value.workspace, agents: "own" });
 	await until(models.complete, (complete) => complete, ctx);
 	const rows = await withTicks(models, "worker")!.list({}, ctx);

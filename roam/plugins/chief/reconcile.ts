@@ -1,7 +1,7 @@
-// What keeps a board true while no page is open: it follows each thread, tells Chiefs what their threads reported, wakes
-// them at their checkpoints, and asks after a thread that stopped without a report.
+// What keeps a board true while no page is open: it starts and ships what the board says, follows each thread, tells Chief
+// what they reported, wakes it at its checkpoints, and asks after a thread that stopped without a report.
 import {
-	BACKGROUND_CONTEXT,
+	bool,
 	type Context,
 	type EpochMs,
 	epochNow,
@@ -12,136 +12,92 @@ import {
 	obj,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
-	type Reference,
 	reportError,
 	SessionId,
 	sleep,
 	str,
-	type ThingListRow,
-	ThingsList,
+	ThingPlace,
 	until,
-	untilAborted,
+	Workspace,
 	withCancel,
-	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { effectsOpen, ThingKinds } from "@earendil-works/pi-roam/v1/server";
+import { effectsOpen } from "@earendil-works/pi-roam/v1/server";
 import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
-import { CHECK_NAME, type ChiefBoardData, ChiefKind, ChiefSessionState, type ChiefTask } from "./contract.ts";
+import type { ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
+import { type Board, CHECK_NAME, ChiefKind, Live, type Ticket } from "./contract.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
+import { tellChief } from "./home.ts";
+import { dropWorktree, isLeftBehind, labelled, pullReady, start } from "./launch.ts";
+import { DEFER_MS, ProviderLimits } from "./limits.ts";
+import { chiefPlugin } from "./plugin.ts";
 import {
-	ASIDE_WITHIN,
-	agentOf,
 	type BoardSide,
 	boardSide,
 	type Call,
 	type ChiefThingId,
-	hold,
-	isArchived,
 	isAtWork,
 	isClosed,
-	isStarting,
 	isUnderWay,
-	labelled,
 	latestAttempt,
-	presenceOf,
-	pullReady,
-	recoverLaunch,
+	tellOf,
+} from "./project-board.ts";
+import { startableIn } from "./queue.ts";
+import { shipOut } from "./shipping.ts";
+import {
+	ARCHIVED,
+	agentOf,
+	callsOf,
+	isArchived,
+	isLeftOpen,
+	putAway,
+	questionIn,
 	SEND_WITHIN,
 	sendTo,
+	snapshotOf,
+	type Thread,
+	threadOf,
 	within,
-} from "./launch.ts";
-import { chiefPlugin } from "./plugin.ts";
-import { pruneBoard } from "./project-board.ts";
-import { pullableIn } from "./queue.ts";
-import { ARCHIVED, snapshotOf, type Thread, threadOf } from "./thread.ts";
-import type { ArmedResume, ProviderCooldown, ProviderUsageKind } from "./usage-contract.ts";
+} from "./thread.ts";
 
 const MINUTE = 60_000;
-/** How long after a usage limit's reset a paused Chief, checkpoint or pull is tried again. */
-const DEFER_MS = 5_000;
 /** How long after something that failed it is tried again. */
 const RETRY_MS = 30_000;
 /** How long a thread may rest without a report. */
 const STALL_MS = 2 * MINUTE;
 /** A thread's tools change many times a minute, and each write sends the whole board to its readers. */
 const LINES_MS = 5_000;
-/** `stalledNudges` once the owning Chief knows: one reminder went to the thread before, where one could help. */
+/** How long a call runs before its conversation is read for a question, and how often again: each time is a whole read. */
+const ASKS_MS = 10_000;
+/** `stalledNudges` once Chief knows: one reminder went to the thread before, where one could help. */
 const TOLD = 2;
 
 const NUDGE =
 	"Chief: you stopped without a report on this task. If work is left, go on with it. Otherwise report it to Chief now, as done, blocked, needs_decision or failed.";
-
-type UsageSnapshot = {
-	readonly armed: Readonly<Record<string, ArmedResume>>;
-	readonly cooldowns: Readonly<Record<string, ProviderCooldown>>;
-};
-const EMPTY_USAGE: UsageSnapshot = { armed: {}, cooldowns: {} };
-const USAGE_KIND = "gdezan.provider-usage.usage" as typeof ProviderUsageKind.name;
-type UsageContract = typeof ProviderUsageKind.contract;
-const sameUsage = (a: UsageSnapshot, b: UsageSnapshot) =>
-	JSON.stringify(a.armed) === JSON.stringify(b.armed) && JSON.stringify(a.cooldowns) === JSON.stringify(b.cooldowns);
-
-function readUsage(ref: Reference<UsageContract>): UsageSnapshot | undefined {
-	try {
-		const read = withTicks(ref, "read");
-		if (read === undefined) return undefined;
-		const armed = read.armed?.value;
-		const cooldowns = read.cooldowns?.value;
-		if (armed === undefined && cooldowns === undefined) return undefined;
-		return {
-			armed: (armed ?? {}) as Readonly<Record<string, ArmedResume>>,
-			cooldowns: (cooldowns ?? {}) as Readonly<Record<string, ProviderCooldown>>,
-		};
-	} catch {
-		return undefined;
-	}
-}
-
-/** The provider whose cooldown holds back the next queued task's launch, and when that cooldown resets. */
-export function pullCooling(
-	board: ChiefBoardData,
-	after: string,
-	cooldowns: Readonly<Record<string, ProviderCooldown>>,
-	now: number,
-): { readonly provider: string; readonly resetAt: number } | undefined {
-	const anchor = board.tasks[after];
-	const queue = pullableIn(board);
-	const candidate = queue.find((task) => board.chiefs[task.ownerChief]?.on === true) ?? queue[0] ?? anchor;
-	if (candidate === undefined) return undefined;
-	const chief =
-		board.chiefs[candidate.ownerChief]?.on === true
-			? candidate.ownerChief
-			: (anchor?.ownerChief ?? candidate.ownerChief);
-	const model = candidate.model ?? board.chiefs[chief]?.childLeadModel ?? board.childLeadModel;
-	const provider = model?.provider;
-	if (provider === undefined) return undefined;
-	const cooldown = cooldowns[provider];
-	if (cooldown === undefined || cooldown.resetAt <= now) return undefined;
-	return { provider, resetAt: cooldown.resetAt };
-}
 
 /** Server code of this plugin only: it checks no caller. */
 export const Reconciler = chiefPlugin.local("reconciler", {
 	version: 1,
 	params: { thing: str<ChiefThingId>() },
 	members: {
+		/** As in `BoardSide`. Known here, because whoever reads Pi's board from a project may not ask where it is. */
+		isPis: bool(),
+		/** What the conversation and the threads do now, for those not at rest. */
+		live: map(Live),
 		/** A session was removed for good. */
 		forget: method(obj({ session: SessionId })),
-		/** Task `after` was queued, reported or closed: starts the queued ones there is room for, where the board does so. */
-		pull: method(obj({ after: str() })),
-		/** Removes the board where it is a project's and holds nothing. */
-		prune: method(obj({})),
-		/** Takes over what the sessions of a removed board chose. */
-		keep: method(obj({ chiefs: map(ChiefSessionState) })),
 	},
 });
 
 export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(Reconciler, ({ thing }, self) => {
-		const side = boardSide(self, thing);
+		const place = self.get(ThingPlace, { thing }).workspace;
+		const pi = self.get(Workspace, { workspace: PI_WORKSPACE }).info;
+		const isPis = self.derive([place, pi], ([at, { workspace }]) => at === workspace);
+		const side = boardSide(self, thing, isPis);
 		const { board } = side;
 		const open = effectsOpen(self, ChiefKind.name);
-		const kinds = self.registry(ThingKinds);
+		const { limits } = self.get(ProviderLimits, {});
+		const paused = (session: SessionId | null) => (session === null ? undefined : limits.value?.sessions[session]);
 		const schedule = new CheckSchedule();
 		let due = Number.POSITIVE_INFINITY;
 		const dueBy = (at: number) => {
@@ -149,125 +105,38 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			due = at;
 			schedule.dueAt(at);
 		};
-		let usage: UsageSnapshot = EMPTY_USAGE;
-		let deferredPull: { readonly after: string; readonly provider: string; readonly until: number } | undefined;
-		const publishUsage = (next: UsageSnapshot) => {
-			if (sameUsage(usage, next)) return;
-			usage = next;
-			dueBy(0);
-		};
-		const pausedOf = (session: SessionId): ArmedResume | undefined => {
-			let found: ArmedResume | undefined;
-			for (const entry of Object.values(usage.armed)) {
-				if (entry.session !== session || entry.blocked === true) continue;
-				if (found === undefined || entry.resetAt > found.resetAt) found = entry;
-			}
-			return found;
-		};
-		const watchUsage = async (context: Context) => {
-			await side.host.root(async (root) => {
-				const listed = await root.get(ThingsList, { workspace: PI_WORKSPACE, kind: USAGE_KIND, from: "" });
-				const watchedKinds = await kinds.watch(root);
-				const watchedRows = await listed.list.watch(root);
-				let rows: readonly ThingListRow[] = watchedRows.value.rows;
-				let bound:
-					| { readonly id: string; readonly contract: UsageContract; readonly ref: Reference<UsageContract> }
-					| undefined;
-				let stops: (() => void)[] = [];
-				let generation = 0;
-				const unbind = () => {
-					for (const stop of stops) stop();
-					stops = [];
-					bound?.ref.release();
-					bound = undefined;
-				};
-				const bind = async () => {
-					const contract = watchedKinds.value.get(USAGE_KIND)?.value.contract as UsageContract | undefined;
-					const row = rows.find(({ available, hidden }) => available && !hidden) ?? rows[0];
-					const id = row?.thing;
-					if (bound !== undefined && (bound.id !== id || bound.contract !== contract)) {
-						generation += 1;
-						unbind();
-						publishUsage(EMPTY_USAGE);
-					}
-					if (id === undefined || contract === undefined || bound !== undefined) return;
-					const token = ++generation;
-					try {
-						const ref = await root.get(contract, { workspace: PI_WORKSPACE, thing: id });
-						if (token !== generation) {
-							ref.release();
-							return;
-						}
-						bound = { id, contract, ref };
-						const update = () => {
-							if (bound?.ref !== ref) return;
-							const next = readUsage(ref);
-							if (next !== undefined) publishUsage(next);
-						};
-						update();
-						const read = withTicks(ref, "read");
-						if (read === undefined) return;
-						for (const member of [read.armed, read.cooldowns]) {
-							if (member === undefined) continue;
-							try {
-								const watch = await member.watch(root);
-								if (bound?.ref !== ref) {
-									void watch.stop();
-									return;
-								}
-								watch.start(async (call) => {
-									if (call.kind === "value") update();
-								});
-								stops.push(() => void watch.stop());
-								update();
-							} catch {
-								// Unreadable or not yet live: keep the empty fallback.
-							}
-						}
-					} catch {
-						// Provider usage is absent or not this caller's to read: keep the empty fallback.
-					}
-				};
-				watchedKinds.start(async (call) => {
-					if (call.kind === "value") await bind();
-				});
-				watchedRows.start(async (call) => {
-					if (call.kind === "value") {
-						rows = call.value.rows;
-						await bind();
-					}
-				});
-				try {
-					await bind();
-					await untilAborted(context);
-				} finally {
-					generation += 1;
-					unbind();
-					void watchedKinds.stop();
-					void watchedRows.stop();
-					listed.release();
-				}
-			}, context);
-		};
 
 		const threads = new Map<SessionId, Thread>();
+		const live = self.writable<Record<string, Live>>({});
+		const tellLive = () => {
+			const now = Object.fromEntries(
+				[...threads].flatMap(([session, thread]) => {
+					const state = liveOf(thread);
+					return state === "rest" ? [] : [[session, state]];
+				}),
+			);
+			if (JSON.stringify(now) !== JSON.stringify(live.value)) live.set(now);
+		};
 		const followed = new Map<SessionId, () => void>();
 		const saw = (session: SessionId, thread: Thread) => {
 			threads.set(session, thread);
+			tellLive();
 			dueBy(0);
 		};
-		const follow = (tasks: readonly ChiefTask[], context: Context) => {
+		const follow = ({ chief, tasks }: Board, context: Context) => {
 			const wanted = new Set(
-				tasks.flatMap((task) =>
-					task.childSession !== null && (!isClosed(task) || isAtWork(task)) ? [task.childSession] : [],
+				Object.values(tasks).flatMap((task) =>
+					task.childSession !== null && !isClosed(task) ? [task.childSession] : [],
 				),
 			);
+			if (chief.session !== null) wanted.add(chief.session);
 			for (const [session, stop] of followed)
 				if (!wanted.has(session)) {
 					stop();
 					followed.delete(session);
 					threads.delete(session);
 				}
+			tellLive();
 			for (const session of wanted) {
 				if (followed.has(session)) continue;
 				const { context: own, cancel } = withCancel(context);
@@ -289,7 +158,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			if (running.has(key) || (retryAt.get(key) ?? 0) > Date.now()) return;
 			running.add(key);
 			side.host
-				.root(work, within(2 * SEND_WITHIN, context))
+				.root(work, context)
 				.catch((error: unknown) => {
 					if (!context.abortSignal?.aborted) reportError(`chief: ${key}`, error, context);
 					return false;
@@ -297,7 +166,6 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				.then((done) => {
 					running.delete(key);
 					if (done === false) retryAt.set(key, Date.now() + RETRY_MS);
-					else if (typeof done === "number") retryAt.set(key, done);
 					else retryAt.delete(key);
 					dueBy(0);
 				});
@@ -305,17 +173,18 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 
 		let linesAt = 0;
 		/** Writes what the threads do now, and answers the threads to remind. */
-		const settle = async (context: Context): Promise<ChiefTask[]> => {
+		const settle = async (context: Context): Promise<Ticket[]> => {
 			const now = epochNow();
 			const lines = now - linesAt >= LINES_MS;
-			const stepOf = (task: ChiefTask) => {
+			const stepOf = (task: Ticket) => {
 				const thread = task.childSession === null ? undefined : threads.get(task.childSession);
-				if (thread === undefined) return undefined;
-				const waiting = task.childSession !== null && pausedOf(task.childSession) !== undefined;
-				return nextStep(task, thread, now, waiting);
+				return thread === undefined
+					? undefined
+					: nextStep(task, thread, now, paused(task.childSession) !== undefined);
 			};
-			const { tasks, chiefs } = board.value.value;
-			let changes = Object.values(chiefs).some(({ holdUntil }) => holdUntil !== null && holdUntil <= now);
+			const { tasks, chief } = board.value.value;
+			const holdEnds = chief.holdUntil !== null && chief.holdUntil <= now;
+			let changes = holdEnds;
 			for (const task of Object.values(tasks)) {
 				const step = stepOf(task);
 				if (step?.kind === "wait") dueBy(step.until);
@@ -327,11 +196,10 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			return side.host.root(
 				(root) =>
 					board.change((draft) => {
-						for (const chief of Object.values(draft.chiefs))
-							if (chief.holdUntil !== null && chief.holdUntil <= now) {
-								chief.holdUntil = null;
-								delete chief.holdReason;
-							}
+						if (holdEnds) {
+							draft.chief.holdUntil = null;
+							delete draft.chief.holdReason;
+						}
 						return Object.values(draft.tasks).filter((task) => {
 							const step = stepOf(task);
 							if (step === undefined || step.kind === "wait") return false;
@@ -347,7 +215,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 							}
 							task.updatedAt = now;
 							task.stalledNudges = step.kind === "nudge" ? 1 : TOLD;
-							if (step.kind === "tell") hold(draft, task);
+							if (step.kind === "tell") tellOf(draft, task);
 							return step.kind === "nudge";
 						});
 					}, root),
@@ -358,29 +226,28 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		const pass = async (context: Context) => {
 			due = Number.POSITIVE_INFINITY;
 			dueBy(Date.now() + MINUTE);
-			if (!open.value) return;
+			const usage = limits.value;
+			if (!open.value || usage === null) return;
+			if (startableIn(board.value.value).length > 0) {
+				for (const reset of Object.values(usage.providers)) if (reset > Date.now()) dueBy(reset);
+				await side.host.root((root) => pullReady(side, root, usage.providers), context);
+			}
+			follow(board.value.value, context);
 			const tasks = Object.values(board.value.value.tasks);
-			follow(tasks, context);
-			for (const { id, workState } of tasks)
-				if (workState === "launching" && !isStarting(id))
-					run(`launch ${id}`, (root) => recoverLaunch(side, id, root), context);
+			// One after the other: worktrees of one repository are made one at a time.
+			const [next] = tasks
+				.filter(({ workState }) => workState === "launching")
+				.sort((a, b) => latestAttempt(a).startedAt - latestAttempt(b).startedAt);
+			if (next !== undefined) run("start a thread", (root) => start(side, next.id, root), context);
+			for (const task of tasks) {
+				if (task.workState === "shipping") run(`ship ${task.id}`, (root) => shipOut(side, task.id, root), context);
+				if (isLeftOpen(task)) run(`put away ${task.id}`, (root) => putAway(side, task, root), context);
+				if (isLeftBehind(task)) run(`put away ${task.id}`, (root) => dropWorktree(side, task, root), context);
+			}
 			for (const { id, checkAt } of tasks) {
 				if (checkAt == null) continue;
 				if (checkAt > Date.now()) dueBy(checkAt);
-				else run(`check ${id}`, (root) => checkpoint(side, id, checkAt, root, pausedOf), context);
-			}
-			if (deferredPull !== undefined) {
-				const now = Date.now();
-				const cooldown = usage.cooldowns[deferredPull.provider];
-				if (cooldown !== undefined && cooldown.resetAt > now) {
-					const until = cooldown.resetAt + DEFER_MS;
-					if (until !== deferredPull.until) deferredPull = { ...deferredPull, until };
-				}
-				if (now >= deferredPull.until) {
-					const { after } = deferredPull;
-					deferredPull = undefined;
-					run("pull", (root) => pullReady(side, after, root), context);
-				} else dueBy(deferredPull.until);
+				else run(`check ${id}`, (root) => checkpoint(side, id, checkAt, root, paused), context);
 			}
 			for (const task of await settle(context)) {
 				const requestId = `chief-nudge:${latestAttempt(task).id}:${task.updatedAt}`;
@@ -391,24 +258,17 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				);
 			}
 			const now = board.value.value;
-			for (const [key, { holdUntil }] of Object.entries(now.chiefs)) {
-				const chief = key as SessionId;
-				if (holdUntil !== null) dueBy(holdUntil);
-				if (toTell(now, chief).length === 0) continue;
-				const paused = pausedOf(chief);
-				if (paused !== undefined) {
-					dueBy(Math.max(paused.resetAt + DEFER_MS, Date.now() + DEFER_MS));
-					continue;
-				}
-				run(`wake ${chief}`, (root) => wake(side, chief, root, pausedOf), context);
+			if (now.chief.holdUntil !== null) dueBy(now.chief.holdUntil);
+			if (toTell(now).length > 0) {
+				const reset = paused(now.chief.session);
+				if (reset === undefined) run("wake Chief", (root) => wake(side, root), context);
+				else dueBy(Math.max(reset, Date.now()) + DEFER_MS);
 			}
 		};
+		self.on(limits, () => dueBy(0));
 		self.onLive(async (context) => {
 			const watched = await board.value.watch(context);
 			watched.start(async () => dueBy(0));
-			watchUsage(context).catch((error: unknown) => {
-				if (!context.abortSignal?.aborted) reportError("chief: following provider usage", error, context);
-			});
 			dueBy(0);
 			await schedule.run(async (ctx) => {
 				try {
@@ -421,38 +281,18 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		});
 
 		return {
-			pull: async ({ after }, ctx) => {
-				if (!open.value) return null;
-				const cooling = pullCooling(board.value.value, after, usage.cooldowns, Date.now());
-				if (cooling !== undefined) {
-					const until = cooling.resetAt + DEFER_MS;
-					deferredPull = { after, provider: cooling.provider, until };
-					dueBy(until);
-					return null;
-				}
-				deferredPull = undefined;
-				await side.host.root((root) => pullReady(side, after, root), ctx);
-				return null;
-			},
-			prune: async (_args, ctx) => {
-				await until(open, (isOpen) => isOpen, ctx);
-				// Not waited for: this object ends with its board.
-				side.host
-					.root((root) => pruneBoard(side, root), within(ASIDE_WITHIN, BACKGROUND_CONTEXT))
-					.catch((error: unknown) => reportError("chief: removing an empty board", error, BACKGROUND_CONTEXT));
-				return null;
-			},
-			keep: ({ chiefs }, ctx) =>
-				board.change((draft) => {
-					Object.assign(draft.chiefs, chiefs);
-					return null;
-				}, ctx),
+			isPis,
+			live: self.derive([live], ([now]) => now),
 			forget: async ({ session }, ctx) => {
-				const { chiefs, tasks } = board.value.value;
-				const isKnown = session in chiefs || Object.values(tasks).some((task) => task.childSession === session);
+				const { chief, tasks } = board.value.value;
+				const isKnown =
+					chief.session === session ||
+					chief.past.some((each) => each.session === session) ||
+					Object.values(tasks).some((task) => task.childSession === session);
 				if (!isKnown) return null;
 				return board.change((draft) => {
-					delete draft.chiefs[session];
+					if (draft.chief.session === session) draft.chief.session = null;
+					draft.chief.past = draft.chief.past.filter((each) => each.session !== session);
 					for (const task of Object.values(draft.tasks))
 						if (task.childSession === session) Object.assign(task, { execution: "archived", subagentCount: 0 });
 					return null;
@@ -474,23 +314,38 @@ async function followThread(
 			await host.root(async (root) => {
 				const agent = await agentOf(session, root);
 				const lost = until(agent.state, ({ kind }) => kind === "failed" || kind === "ended", root);
+				const { context: reading, cancel } = withCancel(root);
 				const watching = (async () => {
 					const [main, conversations, subagents] = await Promise.all([
 						agent.main!.watch(root),
 						agent.conversations!.watch(root),
 						agent.subagents!.watch(root),
 					]);
-					const look = async () => {
+					const all = (): ConversationInfo[] => {
 						const lead = conversations.value.rows.find(({ conversation }) => conversation === main.value);
-						if (lead !== undefined) saw(threadOf(lead, subagents.value.rows));
+						return lead === undefined ? [] : [lead, ...subagents.value.rows];
+					};
+					let asks: { readonly calls: string; readonly question: string | undefined } | undefined;
+					const look = async () => {
+						const [lead] = all();
+						if (asks?.calls !== callsOf(all())) asks = undefined;
+						if (lead !== undefined) saw(threadOf(lead, subagents.value.rows, asks?.question));
 					};
 					main.start(look);
 					conversations.start(look);
 					subagents.start(look);
 					await look();
-					await lost;
+					for (let before = ""; ; ) {
+						await sleep(ASKS_MS, reading);
+						const calls = callsOf(all());
+						if (calls !== "" && calls === before) {
+							asks = { calls, question: await questionIn({ host }, session, all(), root) };
+							await look();
+						}
+						before = calls;
+					}
 				})();
-				await Promise.race([watching, lost]);
+				await Promise.race([watching, lost]).finally(cancel);
 			}, context);
 		} catch (error) {
 			context.abortSignal?.throwIfAborted();
@@ -503,77 +358,63 @@ async function followThread(
 	}
 }
 
+function liveOf({ asks, execution }: Thread): Live {
+	if (asks) return "asks";
+	return execution === "failed" ? "failed" : isAtWork({ execution }) ? "busy" : "rest";
+}
+
 type Step =
 	| { readonly kind: "moved" | "line"; readonly thread: Thread }
 	| { readonly kind: "wait"; readonly until: number }
 	| { readonly kind: "nudge" | "tell" };
 
 /** What the board has to do about a thread as it is now; `undefined`: nothing. */
-export function nextStep(task: ChiefTask, thread: Thread, now: EpochMs, isWaitingForReset = false): Step | undefined {
+export function nextStep(task: Ticket, thread: Thread, now: EpochMs, waiting: boolean): Step | undefined {
 	if (task.execution !== thread.execution || task.subagentCount !== thread.subagentCount)
 		return { kind: "moved", thread };
 	if (task.activityLine !== thread.line) return { kind: "line", thread };
 	if (task.workState !== "working" || isAtWork(thread) || task.stalledNudges >= TOLD) return undefined;
-	// A limit stopped it and it resumes by itself: waiting is not a stall.
-	if (thread.execution === "failed" && isWaitingForReset) return undefined;
+	if (thread.execution === "failed" && waiting) return undefined;
 	const until = Math.max(task.updatedAt, thread.lastActivityAt) + STALL_MS;
 	if (until > now) return { kind: "wait", until };
 	// A reminder can't help one that failed, and one a person stopped or archived is not to start again.
 	return { kind: thread.execution === "idle" && task.stalledNudges === 0 ? "nudge" : "tell" };
 }
 
-const stalled = ({ workState, stalledNudges }: ChiefTask) => workState === "working" && stalledNudges >= TOLD;
-const isUrgent = (task: ChiefTask) => task.workState === "needs_you" || task.workState === "failed" || stalled(task);
-/** When what its Chief is told of happened. */
-const newsAt = (task: ChiefTask) => (stalled(task) ? task.updatedAt : (task.latestReport?.at ?? task.updatedAt));
+const stalled = ({ workState, stalledNudges }: Ticket) => workState === "working" && stalledNudges >= TOLD;
+const isUrgent = (task: Ticket) =>
+	task.workState === "needs_you" || task.workState === "failed" || task.shipProblem !== undefined || stalled(task);
+const isNews = (task: Ticket) => isUrgent(task) || (task.workState === "ready" && task.review === undefined);
+/** When what Chief is told of happened. */
+const newsAt = (task: Ticket) =>
+	stalled(task) || task.shipProblem !== undefined ? task.updatedAt : (task.latestReport?.at ?? task.updatedAt);
 
-/** The held tasks a Chief is told of now: what is urgent never waits for the end of a hold. */
-function toTell({ chiefs, tasks }: ChiefBoardData, chief: SessionId): string[] {
-	const state = chiefs[chief];
-	if (state === undefined) return [];
-	const { holdUntil, heldTaskIds } = state;
+/** The held tickets Chief is told of now: what is urgent never waits for the end of a hold. */
+function toTell({ chief: { holdUntil, heldTaskIds }, tasks }: Board): string[] {
 	const onHold = holdUntil !== null && holdUntil > Date.now();
 	return heldTaskIds.filter((id) => !onHold || tasks[id] === undefined || isUrgent(tasks[id]));
 }
 
-/** Tells a Chief what happened, in one message. Answers `false` while its session is archived. */
-async function wake(
-	side: BoardSide,
-	chief: SessionId,
-	root: Call,
-	pausedOf: (session: SessionId) => ArmedResume | undefined,
-): Promise<boolean | number> {
+/** Tells Chief what happened, in one message. */
+async function wake(side: BoardSide, root: Call): Promise<void> {
 	const { board } = side;
 	const now = board.value.value;
-	const told = new Set(toTell(now, chief));
-	const paused = pausedOf(chief);
-	if (paused !== undefined) return Math.max(paused.resetAt + DEFER_MS, Date.now() + DEFER_MS);
+	const told = new Set(toTell(now));
 	const news = [...told].flatMap((id) => {
 		const task = now.tasks[id];
-		const isNews = task?.ownerChief === chief && (isUrgent(task) || task.workState === "ready");
-		return isNews ? [task] : [];
+		return task !== undefined && isNews(task) ? [task] : [];
 	});
 	let batchId: string | undefined;
+	let heard: SessionId | undefined;
 	if (news.length > 0) {
-		const presence = await presenceOf(chief, root);
-		if (presence === "archived") return false;
-		if (presence === "removed") {
-			await board.change((draft) => {
-				delete draft.chiefs[chief];
-				return null;
-			}, root);
-			return true;
-		}
 		const newest = news.reduce((a, b) => (newsAt(b) > newsAt(a) ? b : a));
 		// The same news has the same id, so one sent just before a restart is not placed again.
 		batchId = `chief-wake:${newest.id}:${newsAt(newest)}${news.length === 1 ? "" : `:${news.length}`}`;
-		const summary = news.map(({ title }) => title).join(", ");
-		await sendTo(
+		heard = await tellChief(
 			side,
-			chief,
 			{
 				text: news.map(newsOf).join("\n\n"),
-				entry: { kind: ChiefDigest.kind, data: { batchId, summary } },
+				entry: { kind: ChiefDigest.kind, data: { batchId, summary: news.map(({ title }) => title).join(", ") } },
 				requestId: batchId,
 				whenBusy: news.some(isUrgent) ? "steer" : "followUp",
 			},
@@ -581,89 +422,76 @@ async function wake(
 		);
 	}
 	const at = new Map(news.map((task) => [task.id, newsAt(task)]));
-	await board.change((draft) => {
-		const state = draft.chiefs[chief];
-		if (state === undefined) return null;
-		// A task that reported again while this was sent stays.
-		state.heldTaskIds = state.heldTaskIds.filter((id) => {
-			const task = draft.tasks[id];
+	await board.change(({ chief, tasks }) => {
+		// Started fresh meanwhile: the next conversation is told.
+		if (heard !== undefined && chief.session !== heard) return null;
+		// A ticket that reported again while this was sent stays.
+		chief.heldTaskIds = chief.heldTaskIds.filter((id) => {
+			const task = tasks[id];
 			return !told.has(id) || (task !== undefined && at.has(id) && newsAt(task) !== at.get(id));
 		});
-		if (batchId !== undefined) Object.assign(state, { lastWakeAt: epochNow(), lastDigestBatchId: batchId });
+		if (batchId !== undefined) Object.assign(chief, { lastWakeAt: epochNow(), lastDigestBatchId: batchId });
 		return null;
 	}, root);
-	return true;
 }
 
-/** Wakes a task's Chief at the checkpoint it set for `dueAt`, unless the task has ended or the Chief is off by then. */
+/** Wakes Chief at the checkpoint it set for `dueAt`, unless the ticket is no longer at work by then. */
 async function checkpoint(
 	side: BoardSide,
-	taskId: string,
+	id: string,
 	dueAt: EpochMs,
 	root: Call,
-	pausedOf: (session: SessionId) => ArmedResume | undefined,
+	paused: (session: SessionId | null) => EpochMs | undefined,
 ): Promise<void> {
 	const { board } = side;
-	const awaited = ({ chiefs }: ChiefBoardData, task: ChiefTask) =>
-		isUnderWay(task) && chiefs[task.ownerChief]?.on === true;
-	const defer = (draft: ChiefBoardData, resetAt: number) => {
-		const due = draft.tasks[taskId];
-		if (due === undefined || due.checkAt !== dueAt) return;
-		const until = Math.max(dueAt, resetAt + DEFER_MS);
-		due.checkAt = (until > Date.now() ? until : Date.now() + DEFER_MS) as EpochMs;
-	};
-	const now = board.value.value;
-	const asked = now.tasks[taskId];
+	const asked = board.value.value.tasks[id];
 	if (asked === undefined) return;
-	const paused = pausedOf(asked.ownerChief);
-	if (paused !== undefined) {
-		await board.change((draft) => {
-			defer(draft, paused.resetAt);
-			return null;
-		}, root);
-		return;
-	}
 	// Read before the checkpoint is taken, so that a report meanwhile still stands in its place.
-	const isHeard = awaited(now, asked) && (await presenceOf(asked.ownerChief, root)) === "here";
-	const snapshot = isHeard ? await snapshotOf(side, asked, root) : undefined;
-	let deferred = false;
-	const task = await board.change((draft) => {
-		const due = draft.tasks[taskId];
+	const resetOf = (ticket: Ticket) =>
+		Math.max(paused(board.value.value.chief.session) ?? 0, paused(ticket.childSession) ?? 0);
+	const snapshot =
+		isUnderWay(asked) && !resetOf(asked)
+			? await side.host.root((own) => snapshotOf(side, asked, own), within(SEND_WITHIN, root))
+			: undefined;
+	const task = await board.change(({ tasks }) => {
+		const due = tasks[id];
 		if (due?.checkAt !== dueAt) return null;
-		const pause = pausedOf(due.ownerChief);
-		if (pause !== undefined) {
-			deferred = true;
-			defer(draft, pause.resetAt);
+		if (!isUnderWay(due)) {
+			due.checkAt = null;
 			return null;
 		}
+		const reset = resetOf(due);
+		if (reset) {
+			due.checkAt = (Math.max(reset, Date.now()) + DEFER_MS) as EpochMs;
+			return null;
+		}
+		if (snapshot === undefined) return null;
 		due.checkAt = null;
-		return awaited(draft, due) && due.ownerChief === asked.ownerChief ? due : null;
+		return due;
 	}, root);
-	if (task === null || snapshot === undefined || deferred) return;
-	const { id, title, ownerChief, checkSetAt = dueAt } = task;
+	if (task === null) return;
+	const { title, checkSetAt = dueAt } = task;
 	const text =
-		`Checkpoint: "${title}" (${id}) is still at work, ${minutesOf(epochNow() - checkSetAt)} after your check-in was set. What it does now:\n` +
+		`Checkpoint: "${title}" (${id}) is still at work, ${minutesOf(epochNow() - checkSetAt)} after its check-in was set. What it does now:\n` +
 		`${JSON.stringify({ ...snapshot, checkAt: null })}\n` +
 		"If all is well, set the next check_in and call all_well last in the same script, and write nothing: your turn ends " +
 		"there and the person sees nothing of it. If it is off course, steer it with send_to_child (steer: true reaches its " +
-		"turn at the next step). If it hangs on a command or subagent, no message gets through until that ends: cancel it and " +
-		"launch it again. Tell the person if they need to know.";
+		"turn at the next step). If it hangs on a command or subagent, no message gets through until that ends: add its work " +
+		"again with queue, then cancel it. Tell the person if they need to know.";
 	try {
-		await sendTo(
+		await tellChief(
 			side,
-			ownerChief,
 			{
 				text,
 				author: { kind: "plugin", plugin: chiefPlugin.name, name: CHECK_NAME },
 				entry: { kind: ChiefCheckpoint.kind, data: { taskId: id, title } },
 				requestId: `chief-check:${id}:${dueAt}`,
-				whenBusy: "followUp",
 			},
 			root,
 		);
 	} catch (error) {
-		await board.change((draft) => {
-			const missed = draft.tasks[taskId];
+		await board.change(({ tasks }) => {
+			const missed = tasks[id];
 			if (missed !== undefined && isUnderWay(missed)) missed.checkAt ??= dueAt;
 			return null;
 		}, root);
@@ -676,9 +504,18 @@ function minutesOf(ms: number): string {
 	return minutes < 1 ? "less than a minute" : minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
 
-function newsOf(task: ChiefTask): string {
-	const { id, title, latestReport: report, execution, activityLine } = task;
-	const named = `"${title}" (task ${id})`;
+function newsOf(task: Ticket): string {
+	const { id, title, latestReport: report, execution, activityLine, shipProblem } = task;
+	const named = `"${title}" (ticket ${id})`;
+	if (shipProblem !== undefined)
+		return labelled(
+			[
+				["Passed review, but could not ship", named],
+				["Why", shipProblem.reason],
+				["Said", shipProblem.said],
+			],
+			"\n",
+		);
 	if (stalled(task))
 		return labelled(
 			[
@@ -692,6 +529,15 @@ function newsOf(task: ChiefTask): string {
 		[
 			[heads[report?.status ?? "failed"], named],
 			["Outcome", report?.outcome],
+			["Commit", report?.commit],
+			[
+				"Checks",
+				report?.checks
+					?.map(({ command, passed, detail }) =>
+						[command, passed ? "passed" : "failed", detail && `(${detail})`].filter(Boolean).join(" "),
+					)
+					.join("; "),
+			],
 			["Evidence", report?.evidence],
 			["Not verified", report?.notVerified],
 			["Follow-ups", report?.followUps?.join("; ")],

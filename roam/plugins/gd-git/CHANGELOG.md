@@ -18,6 +18,8 @@
 - Uncheck a commit to leave it out. The pull request's text and the branch name leave it out too.
 - The dialog opens sooner: it drafts one commit, and splits only when you press Split. The agents' `draft` no longer
   answers a split; the new `split` tool does, with what a pull request says about each commit.
+- Chief can ship a worktree's work: merge it into the base as one commit without touching a checkout, open its pull
+  request, or take a merge back.
 
 ## [0.1.0]
 

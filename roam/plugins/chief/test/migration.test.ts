@@ -6,12 +6,12 @@ import {
 	defineFacet,
 	EpochMs,
 	map,
-	method,
 	nul,
 	obj,
 	oneOf,
 	opt,
 	type Schema,
+	schemaFingerprint,
 	str,
 	union,
 	until,
@@ -19,20 +19,25 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
-import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { ids, kindServer } from "@earendil-works/pi-roam/v1/testing";
-import { BoardValue, StoredBoard } from "../board-store.ts";
-import { ChiefBoardData, ChiefKind, ChiefTask, ChildReport, EMPTY_BOARD } from "../contract.ts";
-import { boardSide, type ChiefThingId } from "../launch.ts";
+import { OldValue, StoredBoard } from "../board-store.ts";
+import { ChiefKind } from "../contract.ts";
 import { messages } from "../messages.ts";
+import { EMPTY_OLD_BOARD, fromOld, OldBoard, OldTask, Report } from "../migrate.ts";
 import { chiefPlugin } from "../plugin.ts";
-import { pruneBoard } from "../project-board.ts";
+import type { ChiefThingId } from "../project-board.ts";
 import server from "../server.ts";
 
 const at = ids.epochMs(123);
 const note = { topic: "Dates", text: "All dates are UTC." };
-const report: ChildReport = { attemptId: "a", at, status: "done", outcome: "Shipped", evidence: "Tested" };
-const task: ChiefTask = {
+const report: NonNullable<OldTask["latestReport"]> = {
+	attemptId: "a",
+	at,
+	status: "done",
+	outcome: "Shipped",
+	evidence: "Tested",
+};
+const task: OldTask = {
 	id: "t",
 	title: "Ship",
 	goal: "Ship it",
@@ -54,8 +59,8 @@ const task: ChiefTask = {
 	acceptedAt: at,
 	stalledNudges: 0,
 };
-const board: ChiefBoardData = {
-	...EMPTY_BOARD,
+const board: OldBoard = {
+	...EMPTY_OLD_BOARD,
 	tasks: { t: task, previous: { ...task, id: "previous" } },
 	revision: 10,
 	autoPull: false,
@@ -65,18 +70,18 @@ const board: ChiefBoardData = {
 
 // Restore the two fields of the version 3 JSON schema, including optional proposals in a report.
 const oldReport = {
-	...ChildReport,
-	properties: { ...(ChildReport.properties as object), proposedLearnings: arr(obj({ topic: str(), text: str() })) },
+	...Report,
+	properties: { ...(Report.properties as object), proposedLearnings: arr(obj({ topic: str(), text: str() })) },
 };
 const oldTask = {
-	...ChiefTask,
-	properties: { ...(ChiefTask.properties as object), latestReport: union([oldReport, nul()]) },
+	...OldTask,
+	properties: { ...(OldTask.properties as object), latestReport: union([oldReport, nul()]) },
 };
 const oldBoard = {
-	...ChiefBoardData,
-	required: [...(ChiefBoardData.required as string[]), "memories"],
+	...OldBoard,
+	required: [...(OldBoard.required as string[]), "memories"],
 	properties: {
-		...(ChiefBoardData.properties as object),
+		...(OldBoard.properties as object),
 		tasks: map(oldTask),
 		memories: arr(
 			obj({
@@ -107,8 +112,8 @@ const oldKind = chiefPlugin.thing("board", {
 });
 const oldValue = chiefPlugin.thingValue(oldKind, "board-data", {
 	version: 3,
-	schema: oldBoard as Schema<ChiefBoardData & Pick<typeof legacy, "memories">>,
-	empty: { ...EMPTY_BOARD, memories: [] },
+	schema: oldBoard as Schema<OldBoard & Pick<typeof legacy, "memories">>,
+	empty: { ...EMPTY_OLD_BOARD, memories: [] },
 });
 const oldServer = defineFacet((host) => {
 	thingServer(host, oldKind, {
@@ -120,33 +125,19 @@ const oldServer = defineFacet((host) => {
 const Inspection = chiefPlugin.local("test-inspection", {
 	version: 1,
 	params: { thing: str<ChiefThingId>() },
-	members: { stored: StoredBoard, prune: method() },
+	members: { stored: StoredBoard },
 });
 const inspectable = defineFacet((host, self) => {
 	server.setup(host, self);
-	host.serve(Inspection, ({ thing }, self) => {
-		const side = boardSide(self, thing);
-		return {
-			stored: BoardValue.at(self, thing).value,
-			prune: async (ctx) => {
-				await pruneBoard(side, ctx);
-				return null;
-			},
-		};
-	});
+	host.serve(Inspection, ({ thing }, self) => ({ stored: OldValue.at(self, thing).value }));
 });
 
 it("opens a version 3 board, keeping archived reports, decisions and docs through the next write", async () => {
-	const machines = defineFacet((host) => {
-		host.serve(MachineConnections, {
-			compose: () => ({ reach: async () => undefined, status: () => "unavailable" as const }),
-		});
-	});
+	assert.equal(schemaFingerprint(oldBoard, "board-data"), "33640217e7645fec");
 	const k = await kindServer(
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: oldServer },
 		ChiefKind,
 		context,
-		[{ name: "pi.environments", facet: machines }],
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -156,35 +147,36 @@ it("opens a version 3 board, keeping archived reports, decisions and docs throug
 		const other = await k.workspace(ids.session("other"));
 		const notesOnly = await k.thingIn(other);
 		await k.host.root(
-			(ctx) => oldValue.start(notesOnly, { ...EMPTY_BOARD, memories: legacy.memories }, ctx),
+			(ctx) => oldValue.start(notesOnly, { ...EMPTY_OLD_BOARD, memories: legacy.memories }, ctx),
 			context,
 		);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.holding(person, project, thing, async (ref, ctx) => {
-			const current = withTicks(ref, "edit")!;
-			assert.deepEqual(await until(current.board, () => true, ctx), board);
-			await current.setAutoPull({ on: true }, ctx);
+			const current = withTicks(ref, "use")!;
+			assert.deepEqual(await until(current.project, () => true, ctx), fromOld(board));
+			await current.attachDoc({ thingId: "next", title: "Next" }, ctx);
 		});
 		await k.world.reload(chiefPlugin.name, context);
 		await k.holding(person, project, thing, async (ref, ctx) => {
-			assert.deepEqual(await until(withTicks(ref, "read")!.board, () => true, ctx), {
-				...board,
+			const now = await until(withTicks(ref, "read")!.project, () => true, ctx);
+			assert.deepEqual(now, {
+				...fromOld(board),
 				revision: 11,
-				autoPull: true,
+				docs: [...board.docs, { thingId: "next", title: "Next", addedAt: now.docs[1]?.addedAt }],
 			});
 		});
 		await k.host.root(async (ctx) => {
 			const current = await ctx.get(Inspection, { thing });
+			assert.deepEqual(current.stored.value.board, board);
 			assert.deepEqual(current.stored.value.legacy, {
 				memories: legacy.memories,
 				reports: [{ taskId: "t", attemptId: "a", at, proposedLearnings: [note] }],
 			});
 			const notes = await ctx.get(Inspection, { thing: notesOnly });
-			await notes.prune(ctx);
 			assert.deepEqual(notes.stored.value.legacy?.memories, legacy.memories);
 		}, context);
 		await k.holding(await k.person("Sam", other), other, notesOnly, async (ref, ctx) => {
-			assert.deepEqual(await until(withTicks(ref, "read")!.board, () => true, ctx), EMPTY_BOARD);
+			assert.deepEqual(await until(withTicks(ref, "read")!.project, () => true, ctx), fromOld(EMPTY_OLD_BOARD));
 		});
 	} finally {
 		await k.close();

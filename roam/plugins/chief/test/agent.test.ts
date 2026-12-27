@@ -1,52 +1,40 @@
-// What Chief gives agents, called as they do: a Chief's own scripts, and the scripts of the threads it starts, each a
-// real session on a model that follows a script.
+// What Chief gives agents, called as they do: the scripts of the project's Chief, of the threads it starts and of any
+// other session, each a real session on a model that follows a script.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
-import {
-	type Ctx,
-	BACKGROUND_CONTEXT as context,
-	type EpochMs,
-	type PiRoamPrincipal,
-	type SessionId,
-	sessionOf,
-	ThingsList,
-	until,
-	Workspace,
-	type WorkspaceId,
-	withTicks,
-} from "@earendil-works/pi-roam/v1";
-import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
-import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { callAnswer, ids, owner, testServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-roam/v1/worker";
-import { SessionOrchestration } from "../../orchestrate/contract.ts";
-import { type ChiefBoardData, ChiefKind, type ChiefTask, type ThreadSnapshot } from "../contract.ts";
-import { ChiefCheckpoint, ChiefDigest, ChiefDispatch, ChiefSwitched } from "../entry.ts";
-import { agentOf, presenceOf, sendTo } from "../launch.ts";
-import { BOARD, PLUGINS, type World, world } from "./world.ts";
-
-type Call = Ctx<PiRoamPrincipal>;
-type Editor = Parameters<Parameters<World["person"]>[0]>[0];
+import { BACKGROUND_CONTEXT as context, type SessionId, sleep, until, withTicks } from "@earendil-works/pi-roam/v1";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { callAnswer, within } from "@earendil-works/pi-roam/v1/testing";
+import { GH } from "../../gd-git/test/fake-gh.ts";
+import { standInGh } from "../../gd-git/test/world.ts";
+import { OrchestrationKind, SessionOrchestration } from "../../orchestrate/contract.ts";
+import type { NewTicket, ProjectDecision, Rules, ThreadSnapshot, Ticket } from "../contract.ts";
+import { ChiefCheckpoint, ChiefDigest, ChiefDispatch } from "../entry.ts";
+import { agentOf, presenceOf } from "../thread.ts";
+import { BOARD, type World, world } from "./world.ts";
 
 let w: World;
-beforeEach(async () => {
-	w = await world();
-});
+const open = async (options?: Parameters<typeof world>[0]) => {
+	w = await world(options);
+};
+beforeEach(() => open());
 afterEach(() => w?.close());
 
-type Started = { readonly tasks: readonly (Pick<ChiefTask, "id" | "workState"> & { childSession: string })[] };
 const js = JSON.stringify;
-/** A thread's answer that runs `code`, where `task` is its own as `status` gives it. */
-const runs = (code: string) =>
-	callAnswer("codemode", { code: `${BOARD} const { task } = await board.status({}); ${code}` });
+/** A turn that runs `code`. */
+const runs = (code: string) => callAnswer("codemode", { code: `${BOARD} ${code}` });
+/** A thread's report on its own ticket, as `status` names it. */
 const reports = (report: object) =>
-	runs(`return board.report({ taskId: task.taskId, attemptId: task.attemptId, ...${js(report)} });`);
+	runs(`const { ticket } = await board.status({});
+		return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, ...${js(report)} });`);
+/** Commits `file` in the thread's worktree and reports it. */
+const commits = (file: string, passed = true) =>
+	runs(`const { ticket } = await board.status({});
+		const { output } = await tools.bash({ command: "echo ${file} > ${file} && git add . && git commit -qm Work && git rev-parse HEAD" });
+		return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, status: "done", outcome: "${file} is there.",
+			commit: output.trim(), checks: [{ command: "npm test", passed: ${passed} }] });`);
 const DONE = { status: "done", outcome: "Notes export as CSV.", evidence: "npm test", notVerified: "Not on Windows." };
 const ASKS = {
 	status: "needs_decision",
@@ -57,797 +45,445 @@ const ASKS = {
 	reason: "It opens everywhere.",
 	holdsUp: "The export button",
 };
-const launching = (title: string, more: object) =>
-	`await board.launch({ tasks: [${js({ title, goal: `${title}, please.`, useWorktree: false, ...more })}] })`;
-const instructed = () => w.h.sections().has("chief");
-/** What a session chose of Orchestrate, once it is `done`. */
-const orchestrationOf = (session: SessionId, done = (_chosen: { on: boolean }): boolean => true) =>
+type Asked = Partial<NewTicket> & { readonly title: string };
+/** In a script: the tickets it adds, in the project's own folder where they don't say. */
+const adding = (...tickets: readonly Asked[]) =>
+	`(await board.queue({ tickets: ${js(tickets.map((each) => ({ goal: `${each.title}, please.`, useWorktree: false, ...each })))} })).tickets`;
+const presence = (session: SessionId | null) => w.server.host.root((root) => presenceOf(session!, root), context);
+/** What `session` was told and wrote, once it is `done`. */
+async function heardOnce(session: SessionId, done: (heard: Awaited<ReturnType<World["heard"]>>) => boolean) {
+	for (const waits = within("the session's transcript", context); ; await sleep(50, waits)) {
+		const heard = await w.heard(session);
+		if (done(heard)) return heard;
+	}
+}
+const countOf = (kinds: readonly string[], wanted: string) => kinds.filter((kind) => kind === wanted).length;
+/** What Chief was told, once it was `count` times. */
+const told = async (count: number) =>
+	(await heardOnce(w.h.session, ({ kinds }) => countOf(kinds, ChiefDigest.kind) >= count)).inputs;
+const orchestrationOf = (session: SessionId, done: (chosen: { on: boolean }) => boolean = () => true) =>
 	w.person(async (_board, ctx) => {
 		const { chosen } = withTicks(await ctx.get(SessionOrchestration, { session }), "read")!;
 		return until(chosen, (now) => now !== null && done(now), within("the session's choice", ctx));
 	});
-const removes = (session: SessionId) =>
-	w.person(async (_board, ctx) => {
-		const above = withTicks(await ctx.get(Workspace, { workspace: w.project }), "move")!;
-		await above.removeWorkspace({ workspace: session }, ctx);
-	});
-const presence = (session: SessionId | string | null) =>
-	w.server.host.root((root) => presenceOf(session as SessionId, root), context);
-const chiefOf = ({ chiefs }: ChiefBoardData) => chiefs[w.h.session];
-/** What the Chief was told, once it was `count` times. */
-async function told(count: number): Promise<readonly string[]> {
-	for (;;) {
-		const { kinds, inputs } = await w.heard(w.h.session);
-		if (kinds.filter((kind) => kind === ChiefDigest.kind).length >= count) return inputs;
-		await new Promise((resolve) => setTimeout(resolve, 50));
-	}
-}
 
-it("switches Chief as the menu does, never beside Orchestrate, and chooses the child lead at each level", async () => {
-	const lead = await w.model("Lead", ["Hello."]);
-	const other = await w.model("Other", ["Hello."]);
-	const off = await w.script(`return {
-		status: await board.status({}),
-		launch: await failed(board.launch({ tasks: [{ title: "Export notes", goal: "Do it." }] })),
-		nothing: await failed(board.configure({})),
-		unknown: await failed(board.configure({ childLeadModel: { provider: "none", model: "none", thinking: "off" } })),
-	};`);
-	assert.deepEqual(off.status, {
-		on: false,
-		childLeadModel: null,
-		defaultChildLeadModel: null,
-		globalChildLeadModel: null,
-		holdUntil: null,
-		heldTaskIds: [],
-		task: null,
-	});
-	assert.match(String(off.launch), /Chief mode is off in your session/);
-	assert.match(String(off.nothing), /give `on` or `childLeadModel`/);
-	assert.match(String(off.unknown), /none is not offered here/);
-	assert.equal(instructed(), false);
+const verbs =
+	"Object.fromEntries(Object.entries({ review: 0, send_to_child: 0, check_in: 0, inspect_thread: 0, all_well: 0, hold_updates: 0, tell: 0, report: 0 }).filter(([name]) => listed.includes(name)))";
+const HAS = `const listed = (await api("gdezan__chief__board")).split("\\n").at(-1).split(", "); const has = Object.keys(${verbs});`;
 
-	const levels = await w.script(`
-		await board.configure({ childLeadModel: ${js(other)}, for: "global" });
-		const inherited = await board.status({});
-		const early = await failed(board.configure({ childLeadModel: ${js(lead)}, for: "default" }));
-		const own = await board.configure({ on: true, childLeadModel: ${js(other)} });
-		const on = await board.configure({ childLeadModel: ${js(lead)}, for: "default" });
-		return { early, inherited, own, on, reset: await board.configure({ childLeadModel: null }) };`);
-	const { early, inherited, own, on, reset } = levels as Record<string, Record<string, unknown>>;
-	assert.match(String(early), /this project has no Chief yet/, "Pi's default is not changed for one project");
-	assert.deepEqual([own!.on, own!.childLeadModel, own!.defaultChildLeadModel], [true, other, other]);
-	assert.deepEqual([inherited!.defaultChildLeadModel, inherited!.childLeadModel], [other, null]);
-	assert.deepEqual(
-		[on!.on, on!.childLeadModel, on!.defaultChildLeadModel, on!.globalChildLeadModel],
-		[true, other, lead, other],
-	);
-	assert.deepEqual([reset!.on, reset!.childLeadModel], [true, null], "a model alone leaves the mode");
-	assert.equal(instructed(), true, "the instructions come with the next request");
-	const launched = await w.script<Started>(`return ${launching("Export notes", {})};`);
-	assert.deepEqual((await w.board()).tasks[launched.tasks[0]!.id]!.model, lead);
-
-	await w.h.restart(context);
-	assert.equal((await w.script("return board.status({});")).on, true, "the mode outlives the worker");
-	assert.equal(instructed(), true);
-
-	await w.script("return tools.gdezan.orchestrate.mode.configure({ on: true });");
-	await w.board((now) => chiefOf(now)?.on === false);
-	await w.script("return board.configure({ on: true });");
-	assert.equal(instructed(), true);
-	const orchestrate = `return tools.gdezan.orchestrate.mode.status({});`;
-	while ((await w.script(orchestrate)).on !== false);
-	const durable = (await w.h.harness(context)).durable;
-	const kinds = (await (await durable.root(context)).entries({}, 100, undefined, context)).items.map(
-		({ kind }) => kind,
-	);
-	assert.equal(kinds.filter((kind) => kind === ChiefSwitched.kind).length, 3, "on, off and on");
-
-	assert.equal((await w.script("return board.configure({ on: false });")).on, false);
-	assert.equal(instructed(), false);
-});
-
-it("gives a project a board of its own only once Chief is used there", async () => {
-	assert.equal(await w.hasBoard(), false, "a new project has none");
-	const off = await w.script(`
-		await board.configure({ on: false });
-		return {
-			decision: await failed(board.decisions({ action: "record", question: "Units?", choice: "Metres." })),
-			pull: await failed(board.set_auto_pull({ on: false })),
-			tasks: (await board.overview({})).tasks,
-		};`);
-	for (const refusal of [off.decision, off.pull]) assert.match(String(refusal), /this project has no Chief yet/);
-	assert.deepEqual(off.tasks, []);
-	await assert.rejects(
-		w.person((board, ctx) =>
-			board.launch({ ownerChief: w.h.session, tasks: [{ title: "Export", goal: "Do it." }] }, ctx),
-		),
-		/Chief is off/,
-	);
-	assert.equal(await w.hasBoard(), false, "nor after Chief was switched off, or refused");
-
-	const on = await w.script<Record<string, { on: boolean }>>(
-		"return { set: await board.configure({ on: true }), now: await board.status({}) };",
-	);
-	assert.deepEqual([on.set!.on, on.now!.on], [true, true]);
-	assert.equal(await w.hasBoard(), true);
-	assert.equal(chiefOf(await w.board())!.on, true);
-	const pis = await w.piBoard();
-	assert.deepEqual([pis.chiefs, pis.decisions], [{}, []], "Pi's own keeps nothing of the project");
-});
-
-const boardGoes = async () => {
-	while (await w.hasBoard()) await new Promise((resolve) => setTimeout(resolve, 50));
-};
-
-it("removes the project's board where Chief goes off before anything was on it, and makes it again", async () => {
-	const lead = await w.model("Lead", [reports(DONE), "Reported."]);
-	const off = await w.script(`
-		await board.configure({ on: true, childLeadModel: ${js(lead)} });
-		return board.configure({ on: false });`);
-	assert.deepEqual([off.on, off.childLeadModel], [false, lead], "the session keeps its choice");
-	await boardGoes();
-	assert.equal(instructed(), false);
-	const { tasks } = await w.script<Started>(
-		`await board.configure({ on: true }); return ${launching("Export notes", {})};`,
-	);
-	assert.deepEqual((await w.board()).tasks[tasks[0]!.id]!.model, lead);
-	assert.match((await told(1))[0]!, /Ready for review: "Export notes"/, "the new board is followed too");
-	const kinds = async () => {
-		const { durable } = await w.h.harness(context);
-		const { items } = await (await durable.root(context)).entries({}, 100, undefined, context);
-		return items.flatMap(({ kind, data }) => (kind === ChiefSwitched.kind ? [(data as { on: boolean }).on] : []));
-	};
-	assert.equal((await kinds()).at(-1), true);
-	await w.script("return board.configure({ on: false });");
-	assert.equal(await w.hasBoard(), true, "one with a task stays");
-});
-
-it("removes the empty boards of an earlier version when the server starts, and no other", async () => {
-	let server = await testServer({ plugins: PLUGINS }, context);
-	try {
-		const by = { kind: "person", person: (await owner(server, context)).person } as const;
-		const act: Record<string, ((board: Editor, session: SessionId, ctx: Call) => Promise<unknown>) | undefined> = {
-			empty: undefined,
-			chief: (board, session, ctx) => board.setMode({ session, on: true }, ctx),
-			task: (board, ownerChief, ctx) =>
-				board.queue({ ownerChief, tasks: [{ title: "Export", goal: "Do it." }] }, ctx),
-			decision: (board, _session, ctx) => board.recordDecision({ question: "Where?", choice: "JSON" }, ctx),
-			document: (board, _session, ctx) => board.attachDoc({ thingId: "plan", title: "Plan" }, ctx),
-			pull: (board, _session, ctx) => board.setAutoPull({ on: false }, ctx),
-			lead: (board, _session, ctx) =>
-				board.setDefaultChildLead(
-					{ model: { provider: "none" as never, model: ids.model("none"), thinking: "off" } },
-					ctx,
-				),
-		};
-		const made = await server.host.root(async (ctx) => {
-			const things = await ctx.get(Things, {});
-			const pi = await things.pi({}, ctx);
-			const boards: Record<string, WorkspaceId> = {};
-			for (const [name, change] of Object.entries(act)) {
-				const args = { workspace: pi, name, input: { folder: ids.folder(tmpdir()) }, by };
-				const { workspace } = await makeWorkspace(things, Project, args, ctx);
-				const { thing } = await makeThing(things, ChiefKind, { workspace, name: "Chief", input: {}, by }, ctx);
-				const inIt = { workspace, name: "Session", input: {}, by };
-				const session = sessionOf((await makeWorkspace(things, SessionWorkspace, inIt, ctx)).workspace);
-				const board = withTicks(await ctx.get(ChiefKind.contract, { workspace, thing }), "edit")!;
-				await change?.(board, session, ctx);
-				boards[name] = workspace;
-			}
-			boards.pi = pi;
-			return boards;
-		}, context);
-		const left = () =>
-			server.host.root(async (ctx) => {
-				const names: string[] = [];
-				for (const [name, workspace] of Object.entries(made)) {
-					const things = await ctx.get(ThingsList, { workspace, kind: ChiefKind.name, from: "here" });
-					if ((await until(things.list, () => true, ctx)).rows.some(({ from }) => from === null)) names.push(name);
-				}
-				return names;
-			}, context);
-		assert.deepEqual(await left(), Object.keys(made));
-		server = await server.restart(context);
-		while ((await left()).includes("empty")) await new Promise((resolve) => setTimeout(resolve, 50));
-		assert.deepEqual(
-			await left(),
-			Object.keys(made).filter((name) => name !== "empty"),
-		);
-	} finally {
-		await server.close(context);
-	}
-});
-
-it("makes the project's board for a queued task too", async () => {
-	const { tasks } = await w.script<Started>(
-		'return board.queue({ tasks: [{ title: "Export notes", goal: "Do it." }] });',
-	);
-	assert.equal((await w.board()).tasks[tasks[0]!.id]!.workState, "queued");
-	assert.deepEqual((await w.piBoard()).tasks, {});
-});
-
-type Queued = Pick<ChiefTask, "id" | "title" | "workState" | "queueOrder">;
-
-it("refuses an edit or start against an older ticket revision", async () => {
-	const result = await w.script(`
-		const { tasks: [ticket] } = await board.queue({ tasks: [{ title: "Export", goal: "Export notes" }] });
-		const taskId = ticket.id;
-		const { tasks: [base] } = await board.overview({ taskId });
-		const seen = { taskId, expectedRevision: base.updatedAt };
-		await board.set_queue_options({ ...seen, goal: "Export as CSV" });
-		return {
-			edit: await failed(board.set_queue_options({ ...seen, goal: "Export as JSON" })),
-			start: await failed(board.start_queued(seen)),
-			task: (await board.overview({ taskId })).tasks[0],
-		};`);
-	assert.match(String(result.edit), /ticket changed/);
-	assert.match(String(result.start), /ticket changed/);
-	assert.partialDeepStrictEqual(result.task, { workState: "queued", goal: "Export as CSV" });
-});
-
-it("queues tasks by priority, reorders, changes and deletes them, and starts one once it is free", async () => {
-	const model = await w.model("Quiet", ["Hello."]);
-	await w.script("return board.configure({ on: true });");
-	// They leave auto-pull no room.
-	const atWork = ["A", "B", "C"].map((title) => ({ title, goal: "Do it.", useWorktree: false, model }));
-	await w.person((board, ctx) => board.launch({ ownerChief: w.h.session, tasks: atWork }, ctx));
-	const queued = await w.script<Record<string, { tasks: Queued[] } & { taskIds: string[] }>>(`
-		const add = async (...tasks) => (await board.queue({ tasks: tasks.map((task) => ({ goal: "Do it.", useWorktree: false, model: ${js(model)}, ...task })) })).tasks;
-		const [low] = await add({ title: "Low", priority: "low", orchestrate: true });
-		const [one, high, two] = await add({ title: "One" }, { title: "High", priority: "high" }, { title: "Two", dependsOn: low.id });
-		const byPriority = await board.overview({ workStates: ["queued"] });
-		const unknown = await failed(add({ title: "Lost", dependsOn: "none" }));
-		const cycle = [
-			await failed(board.set_queue_options({ taskId: low.id, dependsOn: low.id })),
-			await failed(board.set_queue_options({ taskId: low.id, dependsOn: two.id })),
-		];
-		const model = await failed(board.set_queue_options({ taskId: low.id, model: { provider: "none", model: "none", thinking: "off" } }));
-		const reordered = await board.reorder_queue({ taskIds: [two.id, low.id] });
-		const changed = await board.set_queue_options({ taskId: low.id, title: "Lower", done: "It is done.", holdQueue: true, priority: "high", orchestrate: false });
-		const moved = await board.overview({ workStates: ["queued"] });
-		const blocked = await failed(board.start_queued({ taskId: two.id }));
-		return { byPriority, unknown, cycle, model, reordered, changed, moved, blocked, ids: { low, one, high, two } };`);
-	const ids = queued.ids as unknown as Record<"low" | "one" | "high" | "two", Queued>;
-	const order = (tasks: readonly Queued[]) => tasks.map(({ title, queueOrder }) => [title, queueOrder]);
-	assert.partialDeepStrictEqual(queued.byPriority, { counts: { queued: 4, working: 3 }, autoPull: true });
-	assert.partialDeepStrictEqual(queued.byPriority!.tasks.at(-1), { id: ids.low.id, orchestrate: true });
-	assert.deepEqual(order(queued.byPriority!.tasks), [
-		["High", 0],
-		["One", 1],
-		["Two", 2],
-		["Low", 3],
-	]);
-	assert.match(String(queued.unknown), /no such task/);
-	for (const refusal of queued.cycle as unknown as string[]) assert.match(refusal, /would wait on itself/);
-	assert.match(String(queued.model), /none is not offered here/);
-	assert.deepEqual(queued.reordered, { taskIds: [ids.two.id, ids.low.id, ids.high.id, ids.one.id] });
-	assert.partialDeepStrictEqual(queued.changed, { title: "Lower", holdQueue: true, priority: "high" });
-	assert.deepEqual(order(queued.moved!.tasks), [
-		["Two", 0],
-		["High", 1],
-		["Lower", 2],
-		["One", 3],
-	]);
-	assert.match(String(queued.blocked), /waits on one that is not resolved/);
-	const rendered = w.h.sections().get("chief-context")!;
-	assert.match(rendered, /Auto-pull is on, up to 3 threads at work\./);
-	const lines = rendered.slice(rendered.indexOf("queued, in order:")).split("\n").slice(1, 5);
-	for (const [at, words] of [
-		new RegExp(`Two \\| yours \\| Blocked on \`${ids.low.id}\` \\(queued\\)$`),
-		/High \| yours \| high priority \| Up next$/,
-		/Lower \| yours \| high priority \| On hold$/,
-		/One \| yours$/,
-	].entries())
-		assert.match(lines[at]!, words);
-
-	const started = await w.script<Record<string, ChiefTask & { taskIds: string[] }>>(`
-		const low = { taskId: ${js(ids.low.id)} };
-		const started = await board.start_queued(low);
-		return {
-			started,
-			twice: await failed(board.start_queued(low)),
-			late: await failed(board.set_queue_options({ ...low, title: "Late" })),
-			gone: await failed(board.delete_queued(low)),
-			left: await board.delete_queued({ taskId: ${js(ids.high.id)} }),
-			off: await board.set_auto_pull({ on: false }),
-		};`);
-	const child = started.started!.childSession!;
-	assert.equal((await orchestrationOf(child))?.on, false, "a manual start honors the edited choice");
-	const { inputs } = await w.heard(child);
-	const freed = await w.script<Record<string, ChiefTask>>(`
-		return {
-			resolved: await board.resolve({ taskId: ${js(ids.low.id)}, reason: "Done by hand." }),
-			free: await board.start_queued({ taskId: ${js(ids.two.id)} }),
-		};`);
-	assert.deepEqual([started.started!.id, started.started!.workState], [ids.low.id, "working"], "it stays one task");
-	for (const refusal of [started.twice, started.late, started.gone])
-		assert.match(String(refusal), /the task is not queued/);
-	assert.deepEqual(started.left, { taskIds: [ids.two.id, ids.one.id] });
-	assert.deepEqual(freed.free!.workState, "working");
-	const { tasks, autoPull } = await w.board();
-	assert.equal(autoPull, false);
-	assert.equal(tasks[ids.high.id], undefined);
-	const low = tasks[ids.low.id]!;
-	assert.deepEqual(
-		[low.model, low.orchestrate, low.attempts.length, low.pulledFromQueue],
-		[model, false, 1, undefined],
-	);
-	assert.match(inputs[0]!, /Goal: Do it\.\n\nDone: It is done\./);
-	assert.equal(tasks[ids.one.id]!.workState, "queued", "nothing is pulled while auto-pull is off");
-	await dispatchedAre([ids.low.id], [ids.two.id]);
-});
-
-/** Waits until the Chief's transcript tells of these starts. */
-async function dispatchedAre(...wanted: readonly (readonly string[])[]): Promise<void> {
-	const { durable } = await w.h.harness(context);
-	for (;;) {
-		const { items } = await (await durable.root(context)).entries({}, 100, undefined, context);
-		const told = items.flatMap(({ kind, data }) =>
-			kind === ChiefDispatch.kind ? [(data as { taskIds: string[] }).taskIds] : [],
-		);
-		if (told.flat().length < wanted.flat().length) {
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			continue;
-		}
-		return assert.deepEqual(told.flat().sort(), wanted.flat().sort());
-	}
-}
-
-it("lets a waiting task go once what it waits on is deleted, and keeps a queued task's cancel and claim", async () => {
-	const other = await w.session("Release", await w.model("Quiet", ["Hello."]));
-	const theirs = await w.person(async (board, ctx) => {
-		const tasks = [
-			{ title: "First", goal: "Do it." },
-			{ title: "Second", goal: "Do it." },
-		];
-		return board.queue({ ownerChief: other, tasks }, ctx);
-	});
-	const [first, second] = theirs.map(({ id }) => id) as [string, string];
-	const { claimed, cancelled } = await w.script<Record<string, ChiefTask>>(`
-		await board.set_queue_options({ taskId: ${js(second)}, dependsOn: ${js(first)} });
-		await board.delete_queued({ taskId: ${js(first)} });
-		return {
-			claimed: await board.claim({ taskId: ${js(second)} }),
-			cancelled: await board.cancel({ taskId: ${js(second)} }),
-		};`);
-	assert.deepEqual([claimed!.ownerChief, claimed!.workState], [w.h.session, "queued"]);
-	assert.equal(claimed!.dependsOn, undefined);
-	assert.equal(cancelled!.workState, "cancelled");
-});
-
-it("keeps three threads at work from the queue, passes over those on hold, and tells of one that fails", async () => {
-	const doer = await w.model("Doer", [reports(DONE), "Reported."]);
-	const quiet = await w.model("Quiet", ["Hello."]);
-	const other = await w.session("Release", quiet);
-	const [first] = (
-		await w.script<Started>(`
-		await board.configure({ on: true });
-		await board.hold_updates({ minutes: 30 });
-		return ${launching("Export notes", { model: doer })};`)
-	).tasks;
-	const { id } = first!;
-	await w.task(id, ({ workState }) => workState === "ready");
-	const { tasks } = await w.script<{ tasks: Queued[] }>(`
-		const task = (title, more) => ({ title, goal: "Do it.", useWorktree: false, model: ${js(quiet)}, ...more });
-		return board.queue({ tasks: [
-			task("Held", { holdQueue: true, priority: "high" }),
-			task("Waits", { dependsOn: ${js(id)}, model: ${js(doer)} }),
-			task("Breaks", { useWorktree: true, branch: "not a branch" }),
-			task("One"),
-			task("Two"),
-			task("Three"),
-			task("Four"),
-		] });`);
-	assert.deepEqual(
-		tasks.map(({ title, workState }) => [title, workState]),
-		[
-			["Held", "queued"],
-			["Waits", "queued"],
-			["Breaks", "launching"],
-			["One", "launching"],
-			["Two", "launching"],
-			["Three", "queued"],
-			["Four", "queued"],
-		],
-	);
-	const [held, waits, breaks, one, two, three, four] = tasks.map((task) => task.id) as [
-		string,
-		string,
-		string,
-		string,
-		string,
-		string,
-		string,
-	];
-	// A task that can't start fails by itself, and its Chief is told.
-	const failed = await w.task(breaks, ({ workState }) => workState === "failed");
-	assert.match(failed.latestReport!.outcome, /the branch can't be named not a branch/);
-	assert.match((await told(1))[0]!, /Failed: "Breaks"/);
-	for (const each of [one, two]) await w.task(each, ({ workState }) => workState === "working");
-
-	// What waited starts once its task is accepted, and its report makes room for the next.
-	await w.script(`return board.accept({ taskId: ${js(id)} });`);
-	const pulled = await w.task(waits, ({ workState }) => workState === "ready");
-	assert.deepEqual([pulled.pulledFromQueue, pulled.attempts.length, pulled.model], [true, 1, doer]);
-	assert.ok(pulled.childSession);
-	await w.task(three, ({ workState }) => workState === "working");
-	const stateOf = async (taskId: string) => (await w.board()).tasks[taskId]!.workState;
-	assert.deepEqual([await stateOf(held), await stateOf(four)], ["queued", "queued"], "three are at work");
-
-	// A person's ticket starts nothing by itself. Another Chief's is this one's where its own is off.
-	const [theirs] = await w.person(async (board, ctx) => {
-		await board.setAutoPull({ on: false }, ctx);
-		await board.resolve({ taskId: one, reason: "Enough." }, ctx);
-		await board.setAutoPull({ on: true }, ctx);
-		const task = { title: "Theirs", goal: "Do it.", priority: "high", useWorktree: false, model: quiet } as const;
-		return board.queue({ ownerChief: other, tasks: [task] }, ctx);
-	});
-	assert.deepEqual([await stateOf(theirs!.id), await stateOf(four)], ["queued", "queued"]);
-	await w.person((board, ctx) => board.cancel({ taskId: two }, ctx));
-	const taken = await w.task(theirs!.id, ({ workState }) => workState === "working");
-	assert.deepEqual([taken.ownerChief, taken.pulledFromQueue], [w.h.session, true]);
-	await w.task(four, ({ workState }) => workState === "working");
-	assert.equal(await stateOf(held), "queued");
-	const idle = () => /Only .* are at work.*/.exec(w.h.sections().get("chief-context")!)?.[0] ?? "";
-	await w.script("return board.status({});");
-	assert.equal(idle(), "", "there is no room");
-	await w.script(`return board.resolve({ taskId: ${js(four)}, reason: "Enough." });`);
-	assert.match(
-		idle(),
-		new RegExp(`Only 2 of 3 threads are at work, and nothing blocks these: \`${held}\` \\(on hold\\)\\.`),
-	);
-});
-
-it("is on from the first request where its person chose so on the start screen, for that session alone", async () => {
-	const says = (text: string) => fauxAssistantMessage([fauxText(text)]);
-	const childLeadModel = await w.model("Lead", ["Hello."]);
-	await w.chooseNext({ on: true, childLeadModel });
-	w.h.respond([says("Hello.")]);
-	assert.equal((await w.h.ask("Hello?", context)).status, "done");
-	assert.equal(instructed(), true, "the first request has the instructions");
-	assert.deepEqual(chiefOf(await w.board())!.childLeadModel, childLeadModel);
-
-	await w.script("return board.configure({ on: false });");
-	await w.chooseNext({ on: true, childLeadModel: null });
-	w.h.respond([says("Fine.")]);
-	await w.h.ask("Still there?", context);
-	assert.equal(instructed(), false, "a session under way leaves the next one's choice alone");
-});
-
-it("keeps a child lead chosen on the start screen where Chief stays off", async () => {
-	const childLeadModel = await w.model("Lead", ["Hello."]);
-	await w.chooseNext({ on: false, childLeadModel });
-	w.h.respond([fauxAssistantMessage([fauxText("Hello.")])]);
-	await w.h.ask("Hello?", context);
-	assert.partialDeepStrictEqual(chiefOf(await w.piBoard()), { on: false, childLeadModel });
-	assert.equal(instructed(), false);
-	assert.equal(await w.hasBoard(), false);
-	await w.script("return board.configure({ on: true });");
-	assert.partialDeepStrictEqual(chiefOf(await w.board()), { on: true, childLeadModel }, "it goes with the session");
-	assert.equal(chiefOf(await w.piBoard()), undefined);
-});
-
-it("keeps one mode on where the switch to the other found the session's worker down", async () => {
-	const session = await w.session("Release", await w.model("Quiet", ["Hello."]));
-	const switches = (on: boolean) =>
-		w.person(async (_board, ctx) =>
-			withTicks(await ctx.get(SessionOrchestration, { session }), "send")!.switch({ on }, ctx),
-		);
-	await switches(true);
-	assert.equal((await orchestrationOf(session))?.on, true);
-	const isDown = async () => (await w.server.workers(context))[session] === undefined;
-	while (!(await isDown())) await new Promise((resolve) => setTimeout(resolve, 50));
-	await w.person((board, ctx) => board.setMode({ session, on: true }, ctx));
-	assert.ok(await isDown(), "the switch starts no worker");
-	await orchestrationOf(session, ({ on }) => !on);
-	assert.equal((await w.board()).chiefs[session]!.on, true, "and Chief stays on");
-
-	const marks = async () => (await w.heard(session)).kinds.filter((kind) => kind === ChiefSwitched.kind).length;
-	while ((await marks()) < 1) await new Promise((resolve) => setTimeout(resolve, 50));
-	while (!(await isDown())) await new Promise((resolve) => setTimeout(resolve, 50));
-	await switches(true);
-	while ((await marks()) < 2) await new Promise((resolve) => setTimeout(resolve, 50));
-	await boardGoes();
-	assert.equal((await orchestrationOf(session))?.on, true, "a switch that starts the worker turns Chief off");
-});
-
-it("gives a thread the roles' models its Chief's session chose for itself", async () => {
-	const quiet = await w.model("Quiet", ["Hello."]);
-	const roles = { worker: quiet };
+it("starts one Chief for the project, and gives each session the tools of what it is to it", async () => {
+	const doer = await w.model("Doer", [runs(`${HAS} return has;`), reports(DONE), "Reported."]);
 	const chief = await w.model("Chief", [
-		callAnswer("codemode", {
-			code: `${BOARD}
-				await tools.gdezan.orchestrate.mode.configure({ roles: ${js(roles)} });
-				await board.configure({ on: true });
-				return ${launching("Export notes", { model: quiet, orchestrate: true })};`,
-		}),
-		"Started.",
+		runs(`${HAS} ${adding({ title: "Export notes", model: doer })}; return has;`),
+		"It started.",
+		"It is ready.",
 	]);
-	const session = await w.session("Release", chief);
-	await sendTo(w.server, session, { text: "Go on.", requestId: "go" }, context);
-	const { tasks } = await w.board((now) => Object.values(now.tasks).some(({ workState }) => workState === "working"));
-	const [task] = Object.values(tasks);
-	assert.equal(task!.ownerChief, session);
-	assert.deepEqual(await orchestrationOf(task!.childSession!), { on: true, roles });
+	const { early, told: answer } = await w.script<Record<string, unknown>>(`${HAS}
+		const early = { has, status: await board.status({}), board: (await board.overview({})).tickets,
+			decision: await failed(board.decisions({ action: "record", question: "Units?", choice: "Metres." })) };
+		await board.rules({ for: "every", change: { chiefModel: ${js(chief)} } });
+		return { early, told: await board.tell({ text: "Export the notes, please." }) };`);
+	assert.partialDeepStrictEqual(early, { has: ["tell"], status: { you: "session", used: false }, board: [] });
+	assert.match(String((early as { decision: unknown }).decision), /Chief was not used in this project yet/);
+
+	const session = (await w.board()).chief.session!;
+	assert.deepEqual(answer, { session });
+	const lead = await heardOnce(session, ({ answers }) => answers.includes("It is ready."));
+	assert.match(lead.inputs[0]!, /Export the notes, please\./);
+	assert.match(lead.sections.chief!, /You are Chief, the lead of this project/);
+	assert.equal(
+		lead.results[0]!.match(/\[.*\]/s)![0].replace(/\s/g, ""),
+		js(["review", "send_to_child", "check_in", "inspect_thread", "all_well", "hold_updates"]),
+	);
+	assert.equal(countOf(lead.kinds, ChiefDispatch.kind), 1, "its transcript shows the start");
+
+	const [ticket] = Object.values((await w.board()).tasks);
+	const thread = await w.heard(ticket!.childSession!);
+	assert.equal(thread.results[0]!.match(/\[.*\]/s)![0].replace(/\s/g, ""), js(["tell", "report"]));
+	assert.ok(thread.sections["chief-thread"]!.includes(ticket!.attempts[0]!.id));
+	assert.equal(thread.sections.chief, undefined);
+	assert.equal(w.h.sections().has("chief"), false, "another session of the project stays as it was");
+
+	assert.deepEqual(await w.script("return board.start_fresh({});"), {});
+	const { chief: now, tasks } = await w.board();
+	assert.deepEqual(
+		now.past.map((each) => each.session),
+		[session],
+	);
+	assert.notEqual(now.session, session);
+	assert.equal(tasks[ticket!.id]!.title, "Export notes");
 });
 
-it("starts a thread once per request, tells it what the project knows, and hears its report", async () => {
+it("keeps Orchestrate off in Chief's session", async () => {
+	await w.script("return tools.gdezan.orchestrate.mode.configure({ on: true });");
+	await w.lead();
+	const isOn = async () => (await w.script<{ on: boolean }>("return tools.gdezan.orchestrate.mode.status({});")).on;
+	for (const waits = within("Orchestrate to go off", context); await isOn(); ) await sleep(50, waits);
+	await w.script("return tools.gdezan.orchestrate.mode.configure({ on: true });");
+	for (const waits = within("Orchestrate to go off again", context); await isOn(); ) await sleep(50, waits);
+	assert.equal(w.h.sections().has("chief"), true);
+});
+
+it("ships by each rule what Chief reviewed, for the person only with their words, and takes a merge back", async () => {
+	standInGh(w.base, GH);
+	process.env.FAKE_GH = join(w.base, "pulls.json");
+	writeFileSync(process.env.FAKE_GH, "[]");
+	const pulls = () => JSON.parse(readFileSync(process.env.FAKE_GH!, "utf8")) as Record<string, unknown>[];
+	await w.lead();
+	const thread = async (file: string, passed?: boolean) =>
+		w.model(file, [commits(file, passed), "Reported.", commits("fixed.txt"), "Reported."]);
+	const ready = (id: string) => w.ticket(id, ({ workState }) => workState === "ready");
+	const [merge, ask, pull] = await w.script<Ticket[]>(`
+		await board.rules({ change: { ship: "merge" } });
+		return ${adding(
+			{ title: "Merge it", level: "heavy", useWorktree: true, branch: "merge-it", model: await thread("merge.txt") },
+			{ title: "Ask me", useWorktree: true, branch: "ask-me", ship: "ask", model: await thread("ask.txt") },
+			{
+				title: "Pull it",
+				useWorktree: true,
+				branch: "pull-it",
+				ship: "pull",
+				model: await thread("pull.txt", false),
+			},
+		)};`);
+	const mergedThread = await ready(merge!.id);
+	assert.equal(
+		(await orchestrationOf(mergedThread.childSession!))?.on,
+		false,
+		"even heavy work in a worktree starts solo",
+	);
+	await ready(ask!.id);
+	await ready(pull!.id);
+
+	// It reads the exact commit where the board says, as its instructions tell it to.
+	const REVIEW = `
+		const pass = async (id) => {
+			const { tickets: [{ worktreePath, latestReport: { commit } }] } = await board.overview({ taskId: id });
+			const { output } = await tools.bash({ command: "git -C " + worktreePath + " show --stat --format= " + commit });
+			return { output, commit, ticket: await board.review({ taskId: id, commit, pass: true }) };
+		};`;
+	const reviewed = await w.script<
+		Record<string, { output: string; commit: string; ticket: Ticket } & string>
+	>(`${REVIEW}
+		const other = await failed(board.review({ taskId: ${js(merge!.id)}, commit: "0".repeat(40), pass: true }));
+		const failing = await failed(pass(${js(pull!.id)}));
+		await board.return_for_fixes({ taskId: ${js(pull!.id)}, note: "The tests fail." });
+		return { other, failing, merge: await pass(${js(merge!.id)}), ask: await pass(${js(ask!.id)}) };`);
+	assert.match(reviewed.other!, /so review that/);
+	assert.match(reviewed.failing!, /this has failed: npm test/);
+	assert.match(reviewed.merge!.output, /merge\.txt/);
+	assert.equal(reviewed.merge!.ticket.workState, "shipping");
+	const merged = await w.ticket(merge!.id, ({ workState }) => workState === "resolved");
+	const files = () => w.git(w.base, "--git-dir", w.remote, "ls-tree", "--name-only", "main").split("\n");
+	assert.deepEqual([merged.shipped!.how, files()], ["merge", ["merge.txt", "notes.ts"]]);
+
+	assert.equal(reviewed.ask!.ticket.workState, "ready", "the rule leaves the last word to the person");
+	assert.deepEqual((await w.script<{ forYou: string[] }>("return board.overview({});")).forYou, [ask!.id]);
+	const [silent] = await w.script<string[]>(`return [await failed(board.accept({ taskId: ${js(ask!.id)} }))];`);
+	assert.match(silent!, /words/);
+	await w.script(`return board.accept({ taskId: ${js(ask!.id)}, words: "Yes, ship it." });`);
+	const accepted = await w.ticket(ask!.id, ({ workState }) => workState === "resolved");
+	assert.partialDeepStrictEqual(accepted.approval, { by: "Chief", words: "Yes, ship it." });
+	assert.deepEqual(files(), ["ask.txt", "merge.txt", "notes.ts"]);
+
+	await w.ticket(
+		pull!.id,
+		({ workState, attempts, latestReport }) =>
+			workState === "ready" && attempts.length === 1 && latestReport!.outcome.startsWith("fixed"),
+	);
+	// The fake answers for GitHub, which the remote has to be on. A push still goes to the folder.
+	w.git(w.folder, "remote", "set-url", "origin", "https://github.com/acme/notes.git");
+	w.git(w.folder, "remote", "set-url", "--push", "origin", w.remote);
+	await w.script(`${REVIEW} return pass(${js(pull!.id)});`);
+	const opened = await w.ticket(pull!.id, ({ workState }) => workState === "resolved");
+	assert.partialDeepStrictEqual(opened.shipped, { how: "pull", number: 42 });
+	assert.partialDeepStrictEqual(pulls(), [{ base: "main", title: "Pull it" }]);
+	assert.equal(files().includes("pull.txt"), false);
+	w.git(w.folder, "remote", "set-url", "origin", w.remote);
+
+	// What builds on the open pull request would bring its work into main with a merge.
+	const [next] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Go on", useWorktree: true, branch: "go-on", dependsOn: pull!.id, model: await thread("next.txt") })};`,
+	);
+	const built = await ready(next!.id);
+	assert.ok(existsSync(join(built.worktreePath!, "pull.txt")));
+	assert.equal(built.shipAs, "pull", "whatever the project's rule");
+
+	const back = await w.script<Record<string, Ticket & string>>(`return {
+		pull: await failed(board.take_back({ taskId: ${js(pull!.id)} })),
+		merge: await board.take_back({ taskId: ${js(merge!.id)} }),
+	};`);
+	assert.match(back.pull!, /a pull request is closed or reverted where it is/);
+	assert.ok(back.merge!.shipped!.how === "merge" && back.merge!.shipped!.takenBack);
+	assert.deepEqual(files(), ["ask.txt", "notes.ts"]);
+});
+
+it("ships the other way where the first is refused", async () => {
+	standInGh(w.base, GH);
+	process.env.FAKE_GH = join(w.base, "pulls.json");
+	writeFileSync(process.env.FAKE_GH, "null");
+	w.git(w.folder, "remote", "set-url", "origin", "https://github.com/acme/notes.git");
+	w.git(w.folder, "remote", "set-url", "--push", "origin", w.remote);
+	await w.lead();
+	const model = await w.model("Doer", [commits("notes.csv"), "Reported."]);
+	const [{ id } = { id: "" }] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Export notes", useWorktree: true, branch: "export-notes", ship: "pull", model })};`,
+	);
+	const { latestReport } = await w.ticket(id, ({ workState }) => workState === "ready");
+	const review = { taskId: id, commit: latestReport!.commit, pass: true };
+	const [early] = await w.script<string[]>(`
+		const early = await failed(board.ship_as({ taskId: ${js(id)}, how: "merge" }));
+		await board.review(${js(review)});
+		return [early];`);
+	assert.match(early!, /no shipping problem/);
+	const stuck = await w.ticket(id, ({ shipProblem }) => shipProblem !== undefined);
+	assert.equal(stuck.shipProblem!.reason, "no-github");
+	assert.match((await told(2))[1]!, /Passed review, but could not ship: "Export notes"/);
+	const { cannotShip } = await w.script<{ cannotShip: { ship: string; why: string }[] }>("return board.rules({});");
+	assert.deepEqual(
+		cannotShip.map(({ ship }) => ship),
+		["pull"],
+	);
+	assert.match(cannotShip[0]!.why, /not signed in/);
+
+	w.git(w.folder, "remote", "set-url", "origin", w.remote);
+	await w.script(`return board.ship_as({ taskId: ${js(id)}, how: "merge" });`);
+	const { shipped } = await w.ticket(id, ({ workState }) => workState === "resolved");
+	assert.equal(shipped!.how, "merge");
+});
+
+it("reads and changes the rules of the project and the shared ones, and gives a Team thread its helpers", async () => {
+	const [one, two] = [await w.model("One", ["Hello."]), await w.model("Two", ["Hello.", "Hello."])];
+	type Answer = { readonly rules: Rules; readonly own: Partial<Rules> };
+	await w.person((board, ctx) => board.tell({ text: "Hello." }, ctx));
+	const changed = await w.script<Record<string, Answer & string>>(`
+		const every = await board.rules({ for: "every", change: { threads: 2, helpers: { reviewer: ${js(one)} } } });
+		const own = await board.rules({ change: { threads: 5, start: "hand", chiefModel: ${js(two)}, levels: { heavy: ${js(two)} }, helpers: { worker: ${js(two)} } } });
+		return {
+			every,
+			own,
+			back: await board.rules({ change: { threads: null, start: null } }),
+			none: await failed(board.rules({ change: { chiefModel: { provider: "none", model: "none", thinking: "off" } } })),
+			nothing: await failed(board.rules({ for: "every", change: { helpers: { reviewer: null } } })),
+		};`);
+	const { every, own, back } = changed;
+	assert.deepEqual([every!.rules.threads, every!.rules.helpers.reviewer], [2, one]);
+	assert.partialDeepStrictEqual(own!.rules, { threads: 5, start: "hand", helpers: { reviewer: one, worker: two } });
+	assert.deepEqual([back!.rules.threads, back!.rules.start, back!.own.threads], [2, "self", undefined]);
+	assert.match(changed.none!, /none is not available here/);
+	assert.match(changed.nothing!, /nothing to go back to/);
+	const roles = await w.person(async (_board, ctx) => {
+		const { inEffectAt } = await import("@earendil-works/pi-roam/v1/worker/harness");
+		const { Workspace } = await import("@earendil-works/pi-roam/v1");
+		const here = await ctx.get(Workspace, { workspace: w.project });
+		const thing = (await inEffectAt(here, w.project, OrchestrationKind, ctx))!;
+		return until(withTicks(thing, "read")!.roles, () => true, ctx);
+	});
+	assert.deepEqual(roles.reviewer, one, "the shared helpers are Orchestrate's own setting");
+
+	const session = (await w.board()).chief.session!;
+	const modelOf = () =>
+		w.server.host.root(async (root) => {
+			const { settings, main } = await agentOf(session, root);
+			const key = await until(main!, (now) => now !== null, root);
+			return (await until(settings!, () => true, root)).rows.find(({ conversation }) => conversation === key)?.model;
+		}, context);
+	for (const waits = within("Chief's model", context); js(await modelOf()) !== js(two); ) await sleep(50, waits);
+
+	const [{ id } = { id: "" }, light] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Move the store", level: "heavy", team: true, levelWhy: "Many parts" }, { title: "Fix a word", level: "light" })};`,
+	);
+	const heavy = await w.ticket(id, ({ workState }) => workState === "working");
+	assert.deepEqual([heavy.model, heavy.team, light!.team], [two, true, false]);
+	assert.deepEqual(await orchestrationOf(heavy.childSession!, ({ on }) => on), { on: true, roles: { worker: two } });
+});
+
+it("queues, changes, orders, deletes and starts tickets, and names what only a hold keeps", async () => {
+	await w.lead();
+	const result = await w.script<Record<string, Ticket[] & Ticket & string & { taskIds: string[] }>>(`
+		await board.rules({ change: { start: "hand" } });
+		const tickets = ${adding({ title: "One", team: true }, { title: "Two" }, { title: "Three" }, { title: "Four" })};
+		const [one, two, three, four] = tickets;
+		const seen = { taskId: one.id, expectedRevision: one.updatedAt };
+		const changed = await board.set_ticket({ ...seen, title: "First", team:false, done: "It is done.", level: "light", levelWhy: "One place", ship: "pull", holdQueue: true });
+		const cycle = [
+			await failed(board.set_ticket({ taskId: one.id, dependsOn: one.id })),
+			await board.set_ticket({ taskId: two.id, dependsOn: one.id }),
+			await failed(board.set_ticket({ taskId: one.id, dependsOn: two.id })),
+		];
+		return {
+			tickets, changed, cycle,
+			old: await failed(board.set_ticket({ ...seen, title: "Late" })),
+			nothing: await failed(board.set_ticket({ taskId: one.id })),
+			lost: await failed(board.queue({ tickets: [{ title: "Lost", goal: "Lost.", dependsOn: "none" }] })),
+			order: await board.reorder_queue({ taskIds: [three.id, two.id] }),
+			blocked: await failed(board.start_queued({ taskId: two.id })),
+			left: await board.delete_queued({ taskId: four.id }),
+			overview: (await board.overview({ workStates: ["queued"] })).tickets,
+		};`);
+	const [one, two, three] = result.tickets!.map(({ id }) => id);
+	assert.deepEqual(new Set(result.tickets!.map(({ workState }) => workState)), new Set(["queued"]));
+	assert.partialDeepStrictEqual(result.changed, { title: "First", level: "light", holdQueue: true });
+	for (const refusal of [result.cycle![0], result.cycle![2]]) assert.match(String(refusal), /would wait on itself/);
+	assert.match(result.old!, /the ticket changed/);
+	assert.match(result.nothing!, /at least one field/);
+	assert.match(result.lost!, /no such ticket/);
+	assert.match(result.blocked!, /waits on one that is not resolved/);
+	assert.deepEqual(result.left!.taskIds, [three, two, one]);
+	assert.deepEqual(
+		result.overview!.map(({ title }) => title),
+		["Three", "Two", "First"],
+	);
+	assert.partialDeepStrictEqual(result.overview![2], { done: "It is done.", levelWhy: "One place", ship: "pull" });
+
+	await w.script("return board.rules({ change: { start: null } });");
+	await w.ticket(three!, ({ workState }) => workState === "working");
+	await w.script("return {};");
+	const now = w.h.sections().get("chief-context")!;
+	assert.match(now, new RegExp(`Only 1 of 3 threads work, and nothing but a hold keeps these: \`${one}\`\\.`));
+	assert.match(now, new RegExp(`Two \\| standard, solo \\| waits on \`${one}\``));
+	const started = await w.script<Record<string, Ticket & string>>(`
+		await board.rules({ change: { threads: 1 } });
+		const [five] = ${adding({ title: "Five" })};
+		return {
+			five,
+			now: await board.start_queued({ taskId: ${js(one)} }),
+			twice: await failed(board.start_queued({ taskId: ${js(one)} })),
+			plan: await failed(board.set_ticket({ taskId: ${js(one)}, level: "heavy" })),
+			gone: await failed(board.delete_queued({ taskId: ${js(one)} })),
+		};`);
+	assert.equal(started.five!.workState, "queued", "Chief keeps to the threads the rules allow");
+	assert.equal(started.now!.workState, "launching", "a person may ask for one more");
+	const manual = await w.ticket(one!, ({ workState }) => workState === "working");
+	assert.equal((await orchestrationOf(manual.childSession!))?.on, false, "a manual start honors the edited choice");
+	for (const refusal of [started.twice, started.gone]) assert.match(refusal!, /the ticket is not queued/);
+	assert.match(started.plan!, /only its title and brief can change/);
+});
+
+it("tells a thread what the project knows, and takes a request sent twice once", async () => {
+	await w.lead();
 	const model = await w.model("Doer", [
-		runs(
-			`return { launch: await failed(board.launch({ tasks: [{ title: "More", goal: "More." }] })), other: await failed(board.report({ taskId: "none", attemptId: "none", status: "done", outcome: "" })) };`,
-		),
+		runs(`const { ticket: { taskId } } = await board.status({}); return [
+			await failed(board.report({ taskId: "none", attemptId: "none", status: "done", outcome: "" })),
+			await failed(board.accept({ taskId, words: "Yes." })),
+			await failed(board.take_back({ taskId })),
+			await failed(board.set_ticket({ taskId, goal: "Less." })),
+			await failed(board.tell({ text: "Which notes?" })),
+		];`),
 		reports(DONE),
-		runs(
-			`return { accept: await failed(board.accept({ taskId: task.taskId })), answer: await failed(board.answer_decision({ taskId: task.taskId, choice: "CSV" })), send: await failed(board.send_to_child({ taskId: task.taskId, text: "Go." })) };`,
-		),
 		"Reported.",
 	]);
-	const brief = {
-		context: "Notes are JSON.",
-		constraints: "No new packages.",
-		done: "Tests pass.",
-		proof: "npm test",
-	};
-	const { first, again } = await w.script<{ first: Started; again: Started }>(`
-		await board.configure({ on: true });
+	const asked = { title: "Export notes", context: "Notes are JSON.", done: "Tests pass.", requestId: "export", model };
+	const [first, again] = await w.script<[Ticket, Ticket]>(`
 		await board.decisions({ action: "record", question: "Where do notes live?", choice: "SQLite" });
-		await board.docs({ action: "attach", thingId: "plan", title: "Export plan" });
-		const first = ${launching("Export notes", { ...brief, model, requestId: "export", orchestrate: true })};
-		return { first, again: ${launching("Export notes", { requestId: "export" })} };`);
-	const [task] = first.tasks;
-	assert.equal(task!.workState, "working");
-	assert.equal(again.tasks[0]!.id, task!.id);
-	const { childSession, latestReport, ...ready } = await w.task(task!.id, ({ workState }) => workState === "ready");
-	assert.equal(childSession, task!.childSession, "a request sent again starts nothing");
-	assert.deepEqual([ready.attempts.length, ready.attempts[0]!.status], [1, "reported"]);
+		return [${adding(asked)}[0], ${adding(asked)}[0]];`);
+	assert.equal(again.id, first.id);
+	const { childSession, attempts, latestReport } = await w.ticket(
+		first.id,
+		({ workState, execution }) => workState === "ready" && execution === "idle",
+	);
+	assert.equal(attempts.length, 1);
 	assert.partialDeepStrictEqual(latestReport, DONE);
-
-	await w.task(task!.id, ({ execution }) => execution === "idle");
-	const child = await w.heard(childSession!);
-	assert.ok(child.kinds.includes("gdezan.orchestrate.switched"), "its thread orchestrates");
-	assert.ok(child.sections.orchestration);
-	assert.deepEqual(
-		child.inputs[0]!.split("\n").slice(1),
-		"Goal: Export notes, please.\n\nContext: Notes are JSON.\n\nConstraints: No new packages.\n\nDone: Tests pass.\n\nProof: npm test".split(
-			"\n",
-		),
-	);
-	const rules = child.sections["chief-child"]!;
-	const knows = child.sections["chief-context"]!;
-	for (const id of [task!.id, ready.attempts[0]!.id]) assert.ok(rules.includes(id), id);
-	for (const words of ["Export plan (`plan`)", "Where do notes live? → SQLite"]) {
-		assert.ok(knows.includes(words), words);
-		assert.ok(!rules.includes(words), "the rules stay the same when the board changes");
-	}
-	assert.doesNotMatch(rules + knows, /memor(y|ies)|proposedLearnings/i);
-	assert.equal(child.sections.chief, undefined);
-	const [refused, , own] = child.results;
-	assert.match(refused!, /Chief mode is off in your session/);
-	assert.match(refused!, /no such task/);
-	assert.equal(own!.match(/a thread can't direct or review its own task/g)?.length, 3);
-
-	const [news] = await told(1);
-	for (const words of ['Ready for review: "Export notes"', "Evidence: npm test", "Not verified: Not on Windows."])
-		assert.ok(news!.includes(words), words);
-	const { durable } = await w.h.harness(context);
-	const { items } = await (await durable.root(context)).entries({}, 100, undefined, context);
-	const dispatched = items.filter(({ kind }) => kind === ChiefDispatch.kind).map(({ data }) => data);
-	assert.deepEqual(dispatched[0], { taskIds: [task!.id] });
-	const before = w.h.sections().get("chief");
-	await w.script("return {};");
-	assert.equal(w.h.sections().get("chief"), before);
-	assert.doesNotMatch(before! + w.h.sections().get("chief-context"), /memor(y|ies)|learnings/i);
-	assert.match(
-		w.h.sections().get("chief-context")!,
-		new RegExp(`ready:\n- \`${task!.id}\` Export notes \\| yours \\| ready \\| no branch\n`),
-	);
+	const { inputs, sections, results } = await w.heard(childSession!);
+	assert.match(inputs[0]!, /Goal: Export notes, please\.\n\nContext: Notes are JSON\.\n\nDone: Tests pass\./);
+	assert.match(results[0]!, /no such ticket/);
+	assert.equal(results[0]!.match(/a thread can't direct or review its own ticket/g)?.length, 3);
+	const knows = sections["chief-context"]!;
+	assert.match(knows, /Where do notes live\? → SQLite/);
+	const heard = (await told(1)).join("\n");
+	assert.match(heard, /Which notes\?/, "a thread may tell Chief something beside its report");
+	assert.match(heard, /Ready for review: "Export notes".*Not verified: Not on Windows\./s);
 });
 
-it("keeps completions for the end of a hold, but not a question", async () => {
-	const doer = await w.model("Doer", [reports(DONE), "Reported."]);
-	const asker = await w.model("Asker", [reports(ASKS), "Asked."]);
-	const { hold, status, chiefs, done, asks } = await w.script<{
-		hold: { holdUntil: number };
-		status: Record<string, unknown>;
-		chiefs: readonly unknown[];
-		done: Started;
-		asks: Started;
-	}>(`
-		await board.configure({ on: true });
-		const hold = await board.hold_updates({ minutes: 30, reason: "Three threads run" });
-		const status = await board.status({});
-		const { chiefs } = await board.overview({});
-		return { hold, status, chiefs, done: ${launching("Export notes", { model: doer })}, asks: ${launching("Pick a format", { model: asker })} };`);
-	assert.deepEqual([status.holdUntil, status.holdReason], [hold.holdUntil, "Three threads run"]);
-	const held = {
-		session: w.h.session,
-		on: true,
-		yours: true,
-		...hold,
-		holdReason: "Three threads run",
-		lastWakeAt: null,
-	};
-	assert.deepEqual(chiefs, [held]);
-	const [{ id: doneId }, { id: asksId }] = [done.tasks[0]!, asks.tasks[0]!];
-	await w.board((now) => now.tasks[doneId]?.workState === "ready" && chiefOf(now)?.lastWakeAt != null);
-	const [question, ...none] = await told(1);
-	assert.deepEqual(none, []);
-	for (const words of ["Needs a decision", "Which format?", "CSV; Parquet (Keeps types)", "Recommended: CSV"])
-		assert.ok(question!.includes(words), words);
-	assert.doesNotMatch(question!, /Export notes/);
-	assert.deepEqual((await w.script("return board.status({});")).heldTaskIds, [doneId]);
-
-	assert.deepEqual(await w.script("return board.hold_updates({ minutes: null });"), { holdUntil: null });
-	const [, completion] = await told(2);
-	assert.match(completion!, /Ready for review: "Export notes"/);
-	const now = await w.board((each) => chiefOf(each)?.heldTaskIds.length === 0);
-	assert.equal(chiefOf(now)!.holdReason, undefined);
-	assert.equal(now.tasks[asksId]!.workState, "needs_you", "it still waits");
-});
-
-it("answers a decision, reviews the work and takes both back", async () => {
+it("answers a thread and takes the answer back, then opens work without a commit again", async () => {
+	await w.lead();
 	const model = await w.model("Asker", [reports(ASKS), "Asked.", "Going on.", "Waiting.", reports(DONE), "Reported."]);
-	const { tasks } = await w.script<Started>(
-		`await board.configure({ on: true }); return ${launching("Pick a format", { model })};`,
-	);
-	const { id, childSession } = tasks[0]!;
+	const [{ id } = { id: "" }] = await w.script<Ticket[]>(`return ${adding({ title: "Pick a format", model })};`);
 	const at = `{ taskId: ${js(id)} }`;
 	const rests = (state: string) =>
-		w.task(id, ({ workState, execution }) => workState === state && execution === "idle");
+		w.ticket(id, ({ workState, execution }) => workState === state && execution === "idle");
 	await rests("needs_you");
-	const answered = await w.script(`return {
-		early: await failed(board.accept(${at})),
+	const answered = await w.script<Record<string, Ticket & string>>(`return {
+		early: await failed(board.accept({ ...${at}, words: "Yes." })),
 		empty: await failed(board.answer_decision({ ...${at}, choice: "" })),
-		task: await board.answer_decision({ ...${at}, choice: "Parquet", customText: "Types matter." }),
+		ticket: await board.answer_decision({ ...${at}, choice: "Parquet", customText: "Types matter." }),
 	};`);
-	assert.match(String(answered.early), /nothing to review/);
-	assert.match(String(answered.empty), /the answer is empty/);
-	assert.equal((answered.task as ChiefTask).workState, "working");
+	assert.match(answered.early!, /nothing to review/);
+	assert.match(answered.empty!, /the answer is empty/);
+	assert.equal(answered.ticket!.workState, "working");
 	assert.partialDeepStrictEqual((await w.board()).decisions, [
 		{ question: "Which format?", choice: "Parquet: Types matter.", by: "Chief", sourceTaskId: id },
 	]);
 	await rests("working");
-	assert.equal((await w.script<ChiefTask>(`return board.undo_decision(${at});`)).workState, "needs_you");
+	assert.equal((await w.script<Ticket>(`return board.undo_decision(${at});`)).workState, "needs_you");
 	assert.deepEqual((await w.board()).decisions, []);
 	await rests("needs_you");
 	await w.script(`return board.answer_decision({ ...${at}, choice: "CSV" });`);
-	await rests("ready");
+	const { childSession } = await rests("ready");
 
-	assert.equal(await presence(childSession), "here", "a thread that waits for review stays");
-	const accepted = await w.script<ChiefTask>(`return board.accept(${at});`);
-	assert.deepEqual([accepted.workState, accepted.execution], ["resolved", "archived"]);
+	// Work without a commit closes on Chief's review, whatever the rule.
+	await w.script(`return board.review({ ...${at}, commit: null, pass: true });`);
+	await w.ticket(id, ({ execution }) => execution === "archived");
+	assert.equal((await w.board()).tasks[id]!.shipped!.how, "none");
 	assert.equal(await presence(childSession), "archived");
-	const undone = await w.script<ChiefTask>(`return board.undo_accept(${at});`);
-	assert.deepEqual([undone.workState, undone.execution], ["ready", "idle"]);
+	const back = await w.script<Ticket>(`return board.take_back(${at});`);
+	assert.deepEqual([back.workState, back.shipped], ["ready", undefined]);
 	assert.equal(await presence(childSession), "here");
-	const reviewed = await w.script<Record<string, ChiefTask>>(`return {
-		again: await failed(board.undo_accept(${at})),
-		returned: await board.return_for_fixes({ ...${at}, note: "Quote the commas." }),
-	};`);
-	assert.equal(reviewed.returned!.workState, "working");
-	assert.match(String(reviewed.again), /was not accepted/);
-	assert.equal((await rests("working")).reviewNote, "Quote the commas.");
-	const { inputs } = await w.heard(childSession as never);
-	const expected = [
+	await w.script(`return board.return_for_fixes({ ...${at}, note: "Quote the commas." });`);
+	const { inputs } = await heardOnce(childSession!, (heard) => heard.inputs.length === 5);
+	for (const [index, words] of [
 		/Goal: Pick a format/,
-		/Answer: Parquet\nIn their words: Types matter\.\nDecided by the Chief agent\. No person gave this answer/,
+		/Answer: Parquet\nIn their words: Types matter\.\nDecided by Chief, an agent\. No person gave this answer/,
 		/The answer "Parquet: Types matter\." was taken back/,
 		/Answer: CSV/,
 		/Quote the commas\./,
-	];
-	assert.equal(inputs.length, expected.length);
-	for (const [index, words] of expected.entries()) assert.match(inputs[index]!, words);
+	].entries())
+		assert.match(inputs[index]!, words);
 });
 
-it("steers, edits, closes and stops threads, takes over another Chief's, and starts a failed one again", async () => {
+it("closes and stops threads, starts a failed one again, and holds what is done", async () => {
+	await w.lead();
 	const busy = await w.model("Busy", [callAnswer("bash", { command: "sleep 60" }), "Late."]);
-	const quiet = await w.model("Quiet", ["Hello."]);
-	const fails = await w.model("Fails", [reports({ status: "failed", outcome: "No disk." }), "Failed."]);
-	const late = await w.model("Late", [
-		runs(
-			`const [{ attempts }] = (await board.overview({ taskId: task.taskId })).tasks; return board.report({ taskId: task.taskId, attemptId: attempts[0].id, status: "done", outcome: "Old news." });`,
-		),
+	const fails = await w.model("Fails", [
+		reports({ status: "failed", outcome: "No disk." }),
+		"Failed.",
+		reports(DONE),
 		"Reported.",
 	]);
-	const other = await w.session("Release", quiet);
-	const theirs = await w.person(async (board, ctx) => {
-		await board.setMode({ session: other, on: true }, ctx);
-		const tasks = [{ title: "Write the notes", goal: "Write them.", useWorktree: false, model: quiet }];
-		return (await board.launch({ ownerChief: other, tasks }, ctx))[0]!;
-	});
-	const made = await w.script<Record<string, Started>>(`
-		await board.configure({ on: true });
-		return {
-			long: ${launching("Import everything", { model: busy })},
-			small: ${launching("Say hello", { model: quiet })},
-			broken: ${launching("Back it up", { model: fails, requestId: "backup" })},
-		};`);
-	const [long, small, broken] = ["long", "small", "broken"].map((name) => made[name]!.tasks[0]!);
-	assert.match(w.h.sections().get("chief-context")!, /Write the notes \| ANOTHER CHIEF'S: Release/);
-	await w.task(broken!.id, ({ workState }) => workState === "failed");
-	const changed = await w.script<Record<string, ChiefTask>>(`
-		const small = { taskId: ${js(small!.id)} };
-		return {
-			claimed: await board.claim({ taskId: ${js(theirs.id)} }),
-			sent: await board.send_to_child({ ...small, text: "Say it in French." }),
-			nothing: await failed(board.update_task(small)),
-			updated: await board.update_task({ ...small, title: "Say bonjour", done: "It is said." }),
-		};`);
-	assert.match((await w.heard(small!.childSession as never)).inputs.at(-1)!, /Say it in French\./);
-	const closed = await w.script<Record<string, ChiefTask>>(`
+	const [long, small, broken] = await w.script<Ticket[]>(`
+		const { holdUntil } = await board.hold_updates({ minutes: 30, reason: "Three threads run" });
+		return ${adding({ title: "Import everything", model: busy }, { title: "Say hello" }, { title: "Back it up", model: fails })};`);
+	await w.ticket(broken!.id, ({ workState, execution }) => workState === "failed" && execution === "idle");
+	assert.match((await told(1))[0]!, /Failed: "Back it up" .*\nOutcome: No disk\./, "a failure passes the hold");
+	for (const { id } of [long!, small!]) await w.ticket(id, ({ workState }) => workState === "working");
+	const closed = await w.script<Record<string, Ticket & string>>(`
 		const small = { taskId: ${js(small!.id)} };
 		return {
 			resolved: await board.resolve({ ...small, reason: "Said enough." }),
 			closed: await failed(board.send_to_child({ ...small, text: "More." })),
 			cancelled: await board.cancel({ taskId: ${js(long!.id)}, reason: "Nobody wants it." }),
-			again: (${launching("Back it up", { model: late, requestId: "backup" })}).tasks[0],
+			again: await board.start_queued({ taskId: ${js(broken!.id)} }),
 		};`);
-	assert.equal(changed.claimed!.ownerChief, w.h.session);
-	assert.match(String(changed.nothing), /at least one field/);
-	assert.equal(changed.updated!.title, "Say bonjour");
-	assert.deepEqual([closed.resolved!.workState, closed.resolved!.resolvedReason], ["resolved", "Said enough."]);
-	assert.match(String(closed.closed), /the task is closed/);
-	assert.deepEqual([closed.cancelled!.workState, closed.cancelled!.resolvedReason], ["cancelled", "Nobody wants it."]);
+	assert.deepEqual([closed.resolved!.workState, closed.cancelled!.workState], ["resolved", "cancelled"]);
+	assert.match(closed.closed!, /the ticket is closed/);
+	for (const { id } of [long!, small!]) {
+		const { childSession } = await w.ticket(id, ({ execution }) => execution === "archived");
+		assert.equal(await presence(childSession), "archived");
+	}
+	const { attempts } = await w.ticket(broken!.id, ({ workState }) => workState === "ready");
 	assert.deepEqual(
-		[await presence(small!.childSession), await presence(long!.childSession)],
-		["archived", "archived"],
+		attempts.map(({ status }) => status),
+		["failed", "reported"],
 	);
-	assert.partialDeepStrictEqual((await w.board()).tasks[small!.id], {
-		goal: "Say hello, please.",
-		done: "It is said.",
-	});
-	assert.equal(closed.cancelled!.execution, "archived");
-
-	assert.equal(closed.again!.id, broken!.id);
-	assert.notEqual(closed.again!.childSession, broken!.childSession);
-	const retried = await w.task(broken!.id, ({ execution }) => execution === "idle");
-	const [{ results }] = [await w.heard(retried.childSession!)];
-	assert.match(results[0]!, /"workState":"working"/, "a late report of the first attempt changes nothing");
-	assert.deepEqual([retried.workState, retried.latestReport], ["working", null]);
-	assert.deepEqual(
-		retried.attempts.map(({ status }) => status),
-		["failed", "running"],
-	);
+	const status = await w.script<Record<string, unknown>>("return board.status({});");
+	assert.partialDeepStrictEqual(status, { holdReason: "Three threads run", heldTaskIds: [broken!.id] });
+	assert.deepEqual(await w.script("return board.hold_updates({ minutes: null });"), { holdUntil: null });
+	assert.match((await told(2)).at(-1)!, /Ready for review: "Back it up"/);
 });
 
-it("hands a held report to the Chief that claims it, and keeps nothing for a removed one", async () => {
-	const quiet = await w.model("Quiet", ["Hello."]);
-	const doer = await w.model("Doer", [reports(DONE), "Reported."]);
-	const later = await w.model("Later", ["Hello.", reports(DONE), "Reported."]);
-	const [other, bystander] = [await w.session("Release", quiet), await w.session("Lunch", quiet)];
-	const launch = (title: string, model: typeof doer) =>
-		w.person(async (board, ctx) => {
-			const tasks = [{ title, goal: `${title}.`, useWorktree: false, model }];
-			return (await board.launch({ ownerChief: other, tasks }, ctx))[0]!;
-		});
-	const rests = (id: string, state: string) =>
-		w.task(id, ({ workState, execution }) => workState === state && execution === "idle");
-	await w.person(async (board, ctx) => {
-		await board.setMode({ session: other, on: true }, ctx);
-		await board.holdUpdates({ session: other, until: (Date.now() + 600_000) as EpochMs }, ctx);
-	});
-	const held = await launch("Export notes", doer);
-	await rests(held.id, "ready");
-	assert.deepEqual((await w.board()).chiefs[other]!.heldTaskIds, [held.id]);
-	await w.script(`return board.claim({ taskId: ${js(held.id)} });`);
-	assert.match((await told(1))[0]!, /Ready for review: "Export notes"/);
-
-	const left = await launch("Say hello", later);
-	await rests(left.id, "working");
-	await w.board((now) => chiefOf(now)?.heldTaskIds.length === 0);
-	const { revision } = await w.board();
-	await removes(bystander);
-	await removes(other);
-	const without = await w.board(({ chiefs }) => chiefs[other] === undefined);
-	assert.equal(without.revision, revision + 1, "a session the board does not know changes nothing");
-	await w.person((board, ctx) => board.sendToChild({ taskId: left.id, text: "Report." }, ctx));
-	await rests(left.id, "ready");
-	assert.equal((await w.board()).chiefs[other], undefined, "a report does not bring it back");
-});
-
-it("keeps the project's decisions and documents, and answers the whole board", async () => {
+it("keeps the project's decisions and documents", async () => {
+	await w.lead();
 	const kept = await w.script<Record<string, unknown>>(`
-		await board.configure({ on: true });
 		const { decisions: [first] } = await board.decisions({ action: "record", question: "Where?", choice: "JSON", reason: "Simple." });
 		const { decisions: [next] } = await board.decisions({ action: "supersede", decisionId: first.id, choice: "SQLite" });
 		const twice = await failed(board.decisions({ action: "supersede", decisionId: first.id, choice: "Files" }));
@@ -855,329 +491,152 @@ it("keeps the project's decisions and documents, and answers the whole board", a
 		await board.docs({ action: "attach", thingId: "plan", title: "Plan" });
 		await board.docs({ action: "attach", thingId: "plan", title: "The plan", note: "Read it first." });
 		await board.docs({ action: "attach", thingId: "old", title: "Old plan" });
-		const detached = await board.docs({ action: "detach", thingId: "old" });
-		return { first, next, twice, missing, detached, docs: await board.docs({}), overview: await board.overview({}),
-			api: await api("gdezan__chief__board", "gdezan__chief__board__report") };`);
-	assert.match(String(kept.api), /attemptId/);
-	assert.doesNotMatch(String(kept.api), /memor(y|ies)|proposedLearnings/i);
-	assert.ok(!Object.hasOwn(kept.overview as object, "memories"));
+		await board.docs({ action: "detach", thingId: "old" });
+		return { next, twice, missing, docs: await board.docs({}), overview: await board.overview({}) };`);
 	assert.match(String(kept.twice), /replaced already/);
 	assert.match(String(kept.missing), /this action needs `choice`/);
-	assert.deepEqual(kept.detached, { docs: [] });
-	const next = kept.next as { id: string };
-	assert.partialDeepStrictEqual(kept.docs, { docs: [{ thingId: "plan", title: "The plan", note: "Read it first." }] });
+	const docs = [{ thingId: "plan", title: "The plan", note: "Read it first." }];
+	assert.partialDeepStrictEqual(kept.docs, { docs });
 	assert.partialDeepStrictEqual(kept.overview, {
-		counts: { needs_you: 0, ready: 0, working: 0, queued: 0, failed: 0, resolved: 0, cancelled: 0 },
-		tasks: [],
-		chiefs: [{ session: w.h.session, on: true, yours: true }],
 		decisions: [
-			{ question: "Where?", choice: "JSON", reason: "Simple.", supersededBy: next.id },
+			{ choice: "JSON", reason: "Simple.", supersededBy: (kept.next as ProjectDecision).id },
 			{ question: "Where?", choice: "SQLite", by: "Chief" },
 		],
-		docs: [{ title: "The plan" }],
+		docs,
 	});
-
-	const other = await w.model("Quiet", ["Hello."]);
-	const session = await w.session("Release", other);
-	await w.person(async (board, ctx) => {
-		await board.setMode({ session, on: true }, ctx);
-		const tasks = [{ title: "Tag it", goal: "Tag the release.", useWorktree: false, model: other }];
-		await board.launch({ ownerChief: session, tasks }, ctx);
-	});
-	const { all, open } = await w.script<{ all: Record<string, unknown>; open: Record<string, unknown> }>(`
-		const all = await board.overview({});
-		await board.resolve({ taskId: all.tasks[0].id, reason: "Tagged by hand." });
-		return { all, open: await board.overview({ closed: false }) };`);
-	assert.partialDeepStrictEqual(all, {
-		counts: { working: 1 },
-		tasks: [{ title: "Tag it", goal: "Tag the release.", ownerChief: session, ownerChiefName: "Release" }],
-	});
-	assert.partialDeepStrictEqual(open, { counts: { working: 0, resolved: 1 }, tasks: [] });
-	assert.deepEqual((open.tasks as unknown[]).length, 0);
 });
 
-it("gives a thread a worktree and a branch of its own, or the project's folder where there is no repository", async () => {
-	const model = await w.model("Quiet", ["Hello."]);
-	const { tasks } = await w.script<{ tasks: ChiefTask[] }>(`
-		await board.configure({ on: true });
-		return board.launch({ tasks: [
-			{ title: "Export notes", goal: "Do it.", branch: "csv-export", model: ${js(model)} },
-			{ title: "Break it", goal: "Do it.", branch: "not a branch", model: ${js(model)} },
-		] });`);
-	const [made, broken] = tasks;
-	assert.deepEqual([made!.workState, made!.branch], ["working", "csv-export"]);
-	assert.notEqual(made!.worktreePath, w.folder);
-	assert.ok(existsSync(made!.worktreePath!));
-	assert.equal((await orchestrationOf(made!.childSession!))?.on, false, "a worktree alone starts one agent");
-	assert.deepEqual([broken!.workState, broken!.childSession, broken!.worktreePath], ["failed", null, null]);
-	assert.match((await w.board()).tasks[broken!.id]!.latestReport!.outcome, /the branch can't be named not a branch/);
-
-	// What waited on it starts from its branch, and from the default one where that is gone.
-	const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Ana", "-c", "user.email=ana@x", ...args]);
-	// Origin has it without its last commit.
-	const origin = join(w.folder, ".git", "origin.git");
-	git("init", "-q", "--bare", origin);
-	git("-C", w.folder, "remote", "add", "origin", origin);
-	git("-C", w.folder, "push", "-q", "origin", "csv-export");
-	await writeFile(join(made!.worktreePath!, "notes.csv"), "one");
-	git("-C", made!.worktreePath!, "add", "notes.csv");
-	git("-C", made!.worktreePath!, "commit", "-qm", "Export notes");
-	const waiting = (title: string, orchestrate?: boolean) =>
-		`board.queue({ tasks: [${js({ title, goal: "Do it.", dependsOn: made!.id, model, orchestrate })}] })`;
-	const next = await w.script<{ tasks: ChiefTask[] }>(`
-		const queued = await ${waiting("Import notes")};
-		await board.resolve({ taskId: ${js(made!.id)}, reason: "Good." });
-		return queued;`);
-	assert.equal(next.tasks[0]!.workState, "queued");
-	const onIt = await w.task(next.tasks[0]!.id, ({ workState }) => workState === "working");
-	assert.ok(existsSync(join(onIt.worktreePath!, "notes.csv")));
-	assert.equal((await orchestrationOf(onIt.childSession!))?.on, false, "auto-pull also defaults to one agent");
-	git("-C", w.folder, "worktree", "remove", "--force", made!.worktreePath!);
-	git("-C", w.folder, "branch", "-D", "csv-export");
-	git("-C", w.folder, "push", "-q", "origin", ":csv-export");
-	const last = await w.script<{ tasks: ChiefTask[] }>(`return ${waiting("List notes", true)};`);
-	const onDefault = await w.task(last.tasks[0]!.id, ({ workState }) => workState !== "launching");
-	assert.equal(onDefault.workState, "working");
-	assert.equal((await orchestrationOf(onDefault.childSession!))?.on, true, "auto-pull honors the ticket's choice");
-	assert.ok(!existsSync(join(onDefault.worktreePath!, "notes.csv")));
-
-	await rename(join(w.folder, ".git"), join(w.folder, "was-git"));
-	const { tasks: plain } = await w.script<{ tasks: ChiefTask[] }>(
-		`return board.launch({ tasks: [{ title: "Sort files", goal: "Do it.", model: ${js(model)} }] });`,
-	);
-	assert.deepEqual([plain[0]!.workState, plain[0]!.branch, plain[0]!.worktreePath], ["working", null, null]);
-});
-
-it("leaves no worktree behind where a task is cancelled while it is made", async () => {
-	const model = await w.model("Quiet", ["Hello."]);
-	await w.script("return board.configure({ on: true });");
-	await writeFile(join(w.folder, ".git", "hooks", "post-checkout"), "#!/bin/sh\nsleep 1\n", { mode: 0o755 });
-	const tasks = [{ title: "Export notes", goal: "Do it.", model }];
-	const launched = w.person((board, ctx) => board.launch({ ownerChief: w.h.session, tasks }, ctx));
-	const [asked] = Object.values((await w.board((now) => Object.keys(now.tasks).length === 1)).tasks);
-	await w.person((board, ctx) => board.cancel({ taskId: asked!.id }, ctx));
-	const [task] = await launched;
-	assert.deepEqual([task!.workState, task!.childSession, task!.worktreePath], ["cancelled", null, null]);
-	const left = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: w.folder, encoding: "utf8" });
-	assert.equal(left.match(/^worktree /gm)?.length, 1);
-});
-
-it("starts threads at the Chief session's own location instead of the project default", async () => {
-	const model = await w.model("Quiet", ["Hello."]);
-	const elsewhere = await mkdtemp(join(tmpdir(), "chief-other-loc-"));
-	try {
-		execFileSync("git", ["init", "-q", "-b", "main"], { cwd: elsewhere });
-		execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: elsewhere });
-		execFileSync("git", ["config", "user.name", "Test"], { cwd: elsewhere });
-		await writeFile(join(elsewhere, "readme.md"), "Other checkout\n");
-		execFileSync("git", ["add", "."], { cwd: elsewhere });
-		execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: elsewhere });
-
-		const moved = await w.script<{ tasks: ChiefTask[] }>(`
-			await tools.pi__sessions__session__configure({ location: { folder: ${js(elsewhere)} } });
-			await board.configure({ on: true });
-			return board.launch({ tasks: [
-				{ title: "Read in place", goal: "Check files.", useWorktree: false, model: ${js(model)} },
-				{ title: "Edit in worktree", goal: "Change files.", branch: "chief-own-machine", model: ${js(model)} },
-			] });`);
-		const [plain, isolated] = moved.tasks;
-		const locationOf = (session: SessionId) =>
-			w.server.host.root(async (root) => {
-				const agent = await agentOf(session, root);
-				return until(agent.location, () => true, root);
-			}, context);
-		assert.equal((await locationOf(plain!.childSession!))?.folder, elsewhere);
-		assert.equal(isolated!.branch, "chief-own-machine");
-		const worktrees = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: elsewhere, encoding: "utf8" });
-		assert.match(worktrees, /chief-own-machine/);
-	} finally {
-		await rm(elsewhere, { recursive: true, force: true });
-	}
-});
-
-/** What session `session` was told, once it is `done`. */
-async function heardOnce(session: SessionId, done: (heard: Awaited<ReturnType<World["heard"]>>) => boolean) {
-	for (;;) {
-		const heard = await w.heard(session);
-		if (done(heard)) return heard;
-		await new Promise((resolve) => setTimeout(resolve, 50));
-	}
-}
-const countOf = (kinds: readonly string[], wanted: string) => kinds.filter((kind) => kind === wanted).length;
-
-it("shows what a thread and its subagents do now, also one that is queued or archived", async () => {
+it("shows what a thread and its subagents do now", async () => {
+	await w.lead();
 	const helper = await w.model("Helper", [callAnswer("bash", { command: `echo ${"long ".repeat(100)}; sleep 60` })]);
-	const asker = await w.model("Asker", ["Two formats fit."]);
 	const parked = await w.model("Parked", [
 		callAnswer("ask_user_question", { context: "There are two.", questions: [{ question: "Which map?" }] }),
 		"Late.",
 	]);
 	const lead = await w.model("Lead", [
 		callAnswer("codemode", {
-			code: `
-				const spawn = tools.pi__subagents__tools__spawn;
-				await spawn({ name: "map-reader", task: "Read the map.", model: ${js(helper)} });
-				await spawn({ name: "format-scout", task: "Find a format.", model: ${js(asker)} });`,
+			code: `await tools.pi__subagents__tools__spawn({ name: "map-reader", task: "Read the map.", model: ${js(helper)} });`,
 		}),
-		callAnswer("bash", { command: "sleep 61" }),
 		callAnswer("bash", { command: "sleep 61" }),
 		"Late.",
 	]);
-	const { launched, queued } = await w.script<{ launched: Started; queued: Started }>(`
-		await board.configure({ on: true });
-		return {
-			launched: ${launching("Draw the map", { model: lead })},
-			queued: await board.queue({ tasks: [{ title: "Later", holdQueue: true, goal: "Do it." }] }),
-		};`);
-	const { id, childSession } = launched.tasks[0]!;
-	const inspect = (taskId: string) =>
-		w.script<ThreadSnapshot>(`return board.inspect_thread({ taskId: ${js(taskId)} });`);
-	let now = await inspect(id);
-	while (
-		now.main.tool !== "bash" ||
-		!now.subagents.some(({ tool }) => tool === "bash") ||
-		now.subagents.length < 2 ||
-		now.subagents.some(({ name, endedAt }) => name === "format-scout" && endedAt === 0)
-	)
-		now = await inspect(id);
+	const [draws, asks] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Draw the map", model: lead }, { title: "Pick a map", model: parked })};`,
+	);
+	const inspect = async (id: string, done: (now: ThreadSnapshot) => boolean) => {
+		for (const waits = within("the thread's work", context); ; await sleep(50, waits)) {
+			const now = await w.script<ThreadSnapshot>(`return board.inspect_thread({ taskId: ${js(id)} });`);
+			if (done(now)) return now;
+		}
+	};
+	const now = await inspect(draws!.id, ({ main, subagents }) => main.tool === "bash" && subagents[0]?.tool === "bash");
 	assert.partialDeepStrictEqual(now, {
-		taskId: id,
-		title: "Draw the map",
 		workState: "working",
 		execution: "busy",
-		branch: null,
-		checkAt: null,
 		main: { run: "busy", args: js({ command: "sleep 61" }) },
+		subagents: [{ name: "map-reader", state: "busy", endedAt: 0 }],
 	});
-	assert.ok(now.main.rounds! >= 1);
-	assert.ok(now.startedAt <= now.main.lastActivityAt && now.main.lastActivityAt <= now.now);
-	const [reader, scout] = now.subagents;
-	assert.partialDeepStrictEqual(reader, { name: "map-reader", state: "busy", endedAt: 0 });
-	assert.match(reader!.args!, /^\{"command":"echo long long/);
-	assert.equal(reader!.args!.length, 240, "a long command is cut");
-	assert.partialDeepStrictEqual(scout, { name: "format-scout", state: "idle", said: "Two formats fit." });
-	assert.ok(scout!.startedAt > 0 && scout!.startedAt <= scout!.endedAt);
-
-	assert.partialDeepStrictEqual(await inspect(queued.tasks[0]!.id), {
-		workState: "queued",
-		execution: "idle",
-		main: { run: "idle" },
-		subagents: [],
-	});
-	const asks = (await w.script<Started>(`return ${launching("Pick a map", { model: parked })};`)).tasks[0]!;
-	let waits = await inspect(asks.id);
-	while (waits.main.question === undefined) waits = await inspect(asks.id);
-	assert.partialDeepStrictEqual(waits.main, { run: "busy", tool: "ask_user_question", question: "Which map?" });
-
-	const checks = (words: string) => new RegExp(`Draw the map \\| yours \\| working \\| no branch \\| ${words}\n`);
-	assert.match(w.h.sections().get("chief-context")!, checks("no checkpoint"));
-	await w.script(`return board.check_in({ taskId: ${js(id)}, minutes: 200 });`);
-	assert.match(w.h.sections().get("chief-context")!, checks("checkpoint set"));
-	await removes(childSession as SessionId);
-	assert.partialDeepStrictEqual(await inspect(id), { execution: "archived", subagents: [] });
+	assert.equal(now.subagents[0]!.args!.length, 240, "a long command is cut");
+	const waits = await inspect(asks!.id, ({ main }) => main.question !== undefined);
+	assert.partialDeepStrictEqual(waits.main, { tool: "ask_user_question", question: "Which map?" });
+	assert.equal(await w.script(`return failed(board.start_queued({ taskId: ${js(asks!.id)} })).then(Boolean);`), true);
 });
 
-it("wakes a Chief at a checkpoint with what the thread does, and ends the turn silently where all is well", async () => {
+/** The project's Chief, made by the server for a person's message, on a model that follows `script`. */
+async function chiefOf(...script: readonly string[]): Promise<SessionId> {
+	const model: ModelChoice = await w.model("Chief", script);
+	return w.person(async (board, ctx) => {
+		await board.setRules({ chiefModel: model }, ctx);
+		return (await board.tell({ text: "Go on." }, ctx)).session;
+	});
+}
+
+it("wakes Chief at a check-in with what the thread does, and ends the turn silently where all is well", async () => {
 	const busy = await w.model("Busy", [callAnswer("bash", { command: "sleep 60" }), "Late."]);
-	const chief = await w.model("Chief", [
-		callAnswer("codemode", {
-			code: `${BOARD}
-				await board.configure({ on: true });
-				const { tasks: [{ id }] } = ${launching("Import everything", { model: busy })};
-				await board.check_in({ taskId: id, minutes: 200 });
-				return board.check_in({ taskId: id, minutes: 0.05 });`,
-		}),
+	const session = await chiefOf(
+		runs(`const [{ id }] = ${adding({ title: "Import everything", model: busy })};
+			await board.check_in({ taskId: id, minutes: 200 });
+			return { set: await board.check_in({ taskId: id, minutes: 0.05 }), well: await failed(board.all_well({})) };`),
 		"It is at work.",
-		callAnswer("codemode", {
-			code: `${BOARD}
-				const { tasks: [{ id }] } = await board.overview({});
-				await board.check_in({ taskId: id, minutes: 0.03 });
-				await board.all_well({});`,
-		}),
+		runs(`const { tickets: [{ id }] } = await board.overview({});
+			await board.check_in({ taskId: id, minutes: 0.03 });
+			await board.all_well({});`),
 		"The import hangs.",
-	]);
-	const session = await w.session("Release", chief);
-	await sendTo(w.server, session, { text: "Go on.", requestId: "go" }, context);
+	);
 	const heard = await heardOnce(session, ({ answers }) => answers.includes("The import hangs."));
 	assert.deepEqual(
 		heard.answers,
 		["", "It is at work.", "", "The import hangs."],
-		"the quiet turn ends with its script, and the next checkpoint starts one of its own",
+		"the quiet turn ends with its script, and the next check-in starts one of its own",
 	);
+	assert.match(heard.results[0]!, /more in it than a checkpoint/, "a person's turn is owed an answer");
 	assert.equal(countOf(heard.kinds, ChiefCheckpoint.kind), 2);
-	const [task] = Object.values((await w.board()).tasks);
-	assert.equal(task!.checkAt, null, "a checkpoint comes once");
-	const [, news, again] = heard.inputs;
-	assert.ok(
-		news!.includes(`Checkpoint: "Import everything" (${task!.id}) is still at work, less than a minute after`),
-	);
-	const snapshot = JSON.parse(news!.split("\n").find((line) => line.startsWith("{"))!) as ThreadSnapshot;
-	assert.partialDeepStrictEqual(snapshot, {
-		taskId: task!.id,
+	const [ticket] = Object.values((await w.board()).tasks);
+	assert.equal(ticket!.checkAt, null, "a check-in comes once");
+	const news = heard.inputs[1]!;
+	assert.ok(news.includes(`Checkpoint: "Import everything" (${ticket!.id}) is still at work`));
+	assert.partialDeepStrictEqual(JSON.parse(news.split("\n").find((line) => line.startsWith("{"))!), {
 		execution: "busy",
-		main: { tool: "bash", args: js({ command: "sleep 60" }) },
 	});
-	assert.match(again!, /^.*Checkpoint: "Import everything"/ms);
 });
 
-it("lets a report take the checkpoint's place, and asks for an answer where more than a checkpoint woke a Chief", async () => {
+it("lets a report take the check-in's place", async () => {
 	const doer = await w.model("Doer", [callAnswer("bash", { command: "sleep 2" }), reports(DONE), "Reported."]);
-	const chief = await w.model("Chief", [
-		callAnswer("codemode", {
-			code: `${BOARD}
-				await board.configure({ on: true });
-				const { tasks: [{ id }] } = ${launching("Export notes", { model: doer })};
-				return { set: await failed(board.check_in({ taskId: id, minutes: 0.1 })) };`,
-		}),
+	const session = await chiefOf(
+		runs(`const [{ id }] = ${adding({ title: "Export notes", model: doer })};
+			return board.check_in({ taskId: id, minutes: 0.1 });`),
 		"Started.",
-		callAnswer("codemode", { code: `${BOARD} return failed(board.all_well({}));` }),
+		runs(`const { tickets: [{ id }] } = await board.overview({});
+			return [await failed(board.all_well({})), await failed(board.check_in({ taskId: id, minutes: 1 }))];`),
 		"It is ready.",
-	]);
-	const session = await w.session("Release", chief);
-	await sendTo(w.server, session, { text: "Go on.", requestId: "go" }, context);
+	);
 	await heardOnce(session, ({ answers }) => answers.includes("It is ready."));
-	const [task] = Object.values((await w.board()).tasks);
-	assert.deepEqual([task!.workState, task!.checkAt], ["ready", null]);
-	assert.ok(task!.checkSetAt, "the checkpoint was set before the report");
-	await new Promise((resolve) => setTimeout(resolve, Math.max(0, task!.checkSetAt! + 8_000 - Date.now())));
-	const { kinds, results, answers } = await w.heard(session);
-	assert.equal(countOf(kinds, ChiefCheckpoint.kind), 0, "nothing comes after the report");
-	assert.match(results.at(-1)!, /more in it than a checkpoint/, "nor does a report's turn end silently");
-	assert.equal(answers.at(-1), "It is ready.");
-
-	const asked = await w.script<Record<string, string>>(`
-		const id = ${js(task!.id)};
-		const well = await failed(board.all_well({}));
-		const theirs = await failed(board.check_in({ taskId: id, minutes: 1 }));
-		await board.claim({ taskId: id });
-		return { well, theirs, ready: await failed(board.check_in({ taskId: id, minutes: 1 })) };`);
-	assert.match(asked.well!, /more in it than a checkpoint/, "a person's turn is owed an answer");
-	assert.match(asked.theirs!, /only the task's own Chief/);
-	assert.match(asked.ready!, /not at work/);
+	const [ticket] = Object.values((await w.board()).tasks);
+	assert.deepEqual([ticket!.workState, ticket!.checkAt], ["ready", null]);
+	await sleep(Math.max(0, ticket!.checkSetAt! + 8_000 - Date.now()), context);
+	const { kinds, results } = await w.heard(session);
+	assert.equal(countOf(kinds, ChiefCheckpoint.kind), 0);
+	assert.match(results.at(-1)!, /more in it than a checkpoint.*not at work/s);
 });
 
 it("steers a thread inside its turn, or tells it after", async () => {
+	await w.lead();
 	const script = [callAnswer("bash", { command: "sleep 4" }), "Done.", "Done again."];
-	const { tasks } = await w.script<Started>(`
-		await board.configure({ on: true });
-		return board.launch({ tasks: ${js(
-			await Promise.all(
-				["Steer me", "Tell me"].map(async (title) => ({
-					title,
-					goal: title,
-					useWorktree: false,
-					model: await w.model(title.split(" ")[0]!, script),
-				})),
-			),
-		)} });`);
-	const [steered, told] = tasks as [Started["tasks"][number], Started["tasks"][number]];
-	for (const { childSession } of [steered, told])
-		await heardOnce(childSession as SessionId, ({ roles }) => roles.includes("assistant"));
+	const [steered, after] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Steer me", model: await w.model("Steer", script) }, { title: "Tell me", model: await w.model("Tell", script) })};`,
+	);
+	const sessions: SessionId[] = [];
+	for (const { id } of [steered!, after!]) {
+		const { childSession } = await w.ticket(id, ({ workState }) => workState === "working");
+		await heardOnce(childSession!, ({ roles }) => roles.includes("assistant"));
+		sessions.push(childSession!);
+	}
 	await w.script(`
-		await board.send_to_child({ taskId: ${js(steered.id)}, text: "Stop waiting.", steer: true });
-		return board.send_to_child({ taskId: ${js(told.id)}, text: "Now this." });`);
-	const rolesOf = async ({ childSession }: { readonly childSession: string }, answers: number) =>
-		(await heardOnce(childSession as SessionId, (heard) => heard.answers.filter(Boolean).length === answers)).roles;
-	assert.deepEqual(await rolesOf(steered, 1), ["user", "assistant", "toolResult", "user", "assistant"]);
-	assert.deepEqual(await rolesOf(told, 2), ["user", "assistant", "toolResult", "assistant", "user", "assistant"]);
+		await board.send_to_child({ taskId: ${js(steered!.id)}, text: "Stop waiting.", steer: true });
+		return board.send_to_child({ taskId: ${js(after!.id)}, text: "Now this." });`);
+	const rolesOf = async (session: SessionId, answers: number) =>
+		(await heardOnce(session, (heard) => heard.answers.filter(Boolean).length === answers)).roles;
+	assert.deepEqual(await rolesOf(sessions[0]!, 1), ["user", "assistant", "toolResult", "user", "assistant"]);
+	assert.deepEqual(await rolesOf(sessions[1]!, 2), [
+		"user",
+		"assistant",
+		"toolResult",
+		"assistant",
+		"user",
+		"assistant",
+	]);
+});
+
+it("asks once after a thread that stopped without a report, then tells Chief", async () => {
+	await w.close();
+	await open({ stallMs: 1_500 });
+	await w.lead();
+	const model = await w.model("Quiet one", ["I looked.", "Still looking."]);
+	const [{ id } = { id: "" }] = await w.script<Ticket[]>(`return ${adding({ title: "Export notes", model })};`);
+	assert.match((await told(1))[0]!, /Stopped without a report: "Export notes"/);
+	const { childSession, workState } = await w.ticket(id, () => true);
+	const { inputs } = await w.heard(childSession!);
+	assert.equal(workState, "working");
+	assert.equal(inputs.length, 2);
+	assert.match(inputs[1]!, /you stopped without a report on this task/);
 });

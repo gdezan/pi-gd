@@ -5,6 +5,7 @@ import {
 	awaitWithContext,
 	type Context,
 	Pi,
+	type SelectionRow,
 	type SessionId,
 	sessionOf,
 	type WorkspaceId,
@@ -49,6 +50,7 @@ import { chosenByPage, starts } from "./folders/clone-notice.tsx";
 import { useFolderReads } from "./folders/use-folders.tsx";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
+import { useLead, useListed } from "./project-lead.tsx";
 import { ownLocationCommand } from "./run-on.tsx";
 import { START } from "./session-acts.ts";
 import { choiceKey, keyOf, useMachineList } from "./session-feeds.tsx";
@@ -302,10 +304,14 @@ function MachineInUse(asked: Asked) {
 	return open === undefined ? lately : <Candidate {...known} key={open} next={lately} session={open} very />;
 }
 
+const NONE: readonly SelectionRow[] = [];
+
 function Lately(known: Known) {
 	const recent = useSelection(RecentSessions, { workspace: known.place });
-	if (recent.kind === "loading") return null;
-	const last = recent.kind === "ready" ? recent.rows.find(({ parent }) => parent === known.place) : undefined;
+	const lead = useLead(known.place);
+	const listed = useListed(recent.kind === "ready" ? recent.rows : NONE);
+	if (recent.kind === "loading" || lead === null) return null;
+	const last = listed.find(({ parent }) => parent === known.place);
 	const none = <Answer onFound={known.onFound} />;
 	return last === undefined ? none : <Candidate {...known} next={none} session={sessionOf(last.row as WorkspaceId)} />;
 }
@@ -379,10 +385,10 @@ function AmongSessions({
 }) {
 	const recent = useSelection(RecentSessions, { workspace: place });
 	const [seen, setSeen] = useState<ReadonlyMap<SessionId, Location | null>>(new Map());
-	if (recent.kind === "loading") return null;
-	const sessions = (recent.kind === "ready" ? recent.rows : [])
-		.filter(({ parent }) => parent === place)
-		.map(({ row }) => sessionOf(row as WorkspaceId));
+	const lead = useLead(place);
+	const listed = useListed(recent.kind === "ready" ? recent.rows : NONE);
+	if (recent.kind === "loading" || lead === null) return null;
+	const sessions = listed.filter(({ parent }) => parent === place).map(({ row }) => sessionOf(row as WorkspaceId));
 	const found = sessions
 		.map((session) => seen.get(session))
 		.find((at) => at && at.machine === machine && !removed.has(keyOf(at)));

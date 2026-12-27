@@ -1,17 +1,20 @@
-// A project with a Chief: its agent runs in the test's process, on a real server that starts the workers of its threads.
-// What the server sends the Chief itself, such as a digest, a worker of the server's own takes: read it with `heard`.
+// A project and one of its sessions, whose agent runs in the test's process, on a real server that starts the workers of
+// every other session. What the server sends the session itself, such as a report once `lead` made it Chief, a worker of
+// the server's own takes: read it with `heard`.
 import { execFileSync } from "node:child_process";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	epochNow,
 	idOf,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type SessionId,
 	sessionOf,
+	sleep,
 	ThingsList,
 	until,
 	Workspace,
@@ -20,7 +23,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	builtInPlugin,
@@ -33,26 +36,53 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type Message } from "@earendil-works/pi-roam/v1/worker";
-import { type ChiefBoardData, ChiefKind, type ChiefTask, type NextChiefChoice } from "../contract.ts";
+import { type Board, ChiefKind, type Ticket } from "../contract.ts";
+import { EMPTY_OLD_BOARD, type OldBoard } from "../migrate.ts";
+import { addOldBoards, changeCopy } from "./copied.ts";
+import { OldBoardStore } from "./old-board.ts";
 
-const PLUGIN = join(import.meta.dirname, "..");
-const beside = (name: string) => join(PLUGIN, "..", name);
-/** Chief's server code imports gd-git's contract, whose plugin needs text-generator. */
-export const PLUGINS = [
-	PLUGIN,
-	...["orchestrate", "gd-git", "text-generator", "questions"].map(beside),
-	TEST_MODEL_PROVIDER,
-];
+const PLUGINS = join(import.meta.dirname, "..", "..");
 
 type Call = Ctx<PiRoamPrincipal>;
 export type World = Awaited<ReturnType<typeof world>>;
 
-export async function world(options: { readonly usage?: boolean } = {}) {
-	const extra = options.usage === true ? [beside("provider-usage")] : [];
-	const server = await testServer({ plugins: [...PLUGINS, ...extra] }, context);
+/** `stallMs`: how long a thread may rest without a report, which is minutes otherwise. */
+export async function world({ stallMs, usage }: { readonly stallMs?: number; readonly usage?: boolean } = {}) {
+	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "chief-")));
+	const folder = join(base, "notes");
+	const remote = join(base, "remote.git");
+	const config = join(base, "gitconfig");
+	writeFileSync(config, "[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n");
+	const before = { ...process.env };
+	Object.assign(process.env, { GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1" });
+	const git = (cwd: string, ...args: string[]) =>
+		execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+	mkdirSync(folder);
+	git(folder, "init", "--quiet");
+	writeFileSync(join(folder, "notes.ts"), "one\n");
+	git(folder, "add", ".");
+	git(folder, "commit", "--quiet", "-m", "First");
+	git(base, "clone", "--quiet", "--bare", folder, remote);
+	git(folder, "remote", "add", "origin", remote);
+	git(folder, "fetch", "--quiet");
+
+	const copyOf = (name: string) => join(base, "plugins", name);
+	// Chief's server code imports gd-git's contract, whose plugin needs text-generator.
+	const copied = ["chief", "orchestrate", "gd-git", "text-generator", "questions"].map((name) => {
+		cpSync(join(PLUGINS, name), copyOf(name), {
+			recursive: true,
+			filter: (path) => basename(path) !== "test",
+		});
+		return copyOf(name);
+	});
+	addOldBoards(copyOf("chief"));
+	if (stallMs !== undefined)
+		changeCopy(copyOf("chief"), "reconcile.ts", "STALL_MS = 2 * MINUTE", `STALL_MS = ${stallMs}`);
+
+	const extra = usage ? [join(PLUGINS, "provider-usage"), join(PLUGINS, "../test/limited")] : [];
+	const server = await testServer({ plugins: [...copied, ...extra, TEST_MODEL_PROVIDER] }, context);
 	const owner = await theOwner(server, context);
 	const by = { kind: "person", person: owner.person } as const;
-	const folder = await repository();
 	const asServer = <T>(run: (ctx: Call) => Promise<T>) => server.host.root(run, context);
 	const asOwner = async <T>(run: (ctx: Call) => Promise<T>) =>
 		(await server.client(owner, context)).root(run, context);
@@ -64,7 +94,7 @@ export async function world(options: { readonly usage?: boolean } = {}) {
 	const inPlace = ["subagents", "providers", "tools", "environments"].map(builtInPlugin);
 	const h = await testHarness(
 		server,
-		{ plugins: [PLUGIN, beside("orchestrate"), ...inPlace, ...extra], settings: "agent thing" },
+		{ plugins: [copyOf("chief"), copyOf("orchestrate"), ...inPlace, ...extra], settings: "agent thing" },
 		context,
 	);
 	await asOwner(async (ctx) => {
@@ -81,17 +111,42 @@ export async function world(options: { readonly usage?: boolean } = {}) {
 			await agent.moveLocation({ location: { machine: current.machine, folder: ids.folder(folder) } }, ctx);
 	});
 
-	const boardOf = async (workspace: WorkspaceId, ctx: Call) => {
-		const things = await ctx.get(ThingsList, { workspace, kind: ChiefKind.name, from: "here" });
-		const own = ({ from }: { readonly from: unknown }) => from === null;
-		const { rows } = await until(things.list, (now) => now.rows.some(own), within("the board", ctx));
-		return ctx.get(ChiefKind.contract, { workspace, thing: idOf(ChiefKind, rows.find(own)!)! });
+	/** The board in effect in `workspace`: Pi's, until the project has its own. */
+	const edit = async (workspace: WorkspaceId, ctx: Call) => {
+		const things = await ctx.get(ThingsList, { workspace, kind: ChiefKind.name, from: "" });
+		const { rows } = await until(things.list, (now) => now.rows.length > 0, within("a board", ctx));
+		const held = await ctx.get(ChiefKind.contract, { workspace, thing: idOf(ChiefKind, rows.at(-1)!)! });
+		return withTicks(held, "edit")!;
 	};
-	/** The project's board as its owner sees it, once `done`. */
-	const board = (done: (board: ChiefBoardData) => boolean = () => true) =>
-		asOwner(async (ctx) =>
-			until(withTicks(await boardOf(project, ctx), "read")!.board, done, within("the board", ctx)),
-		);
+	/** The board as its project's owner sees it, once `done`. */
+	const board = async (done: (board: Board) => boolean = () => true): Promise<Board> => {
+		for (;;) {
+			const now = await asOwner(async (ctx) =>
+				(await hasBoard()) ? until((await edit(project, ctx)).project, done, within("the board", ctx)) : undefined,
+			);
+			if (now !== undefined) return now;
+			await sleep(50, within("the project's board", context));
+		}
+	};
+	const hasBoard = () =>
+		asOwner(async (ctx) => {
+			const things = await ctx.get(ThingsList, { workspace: project, kind: ChiefKind.name, from: "" });
+			const { rows } = await until(things.list, (now) => now.rows.length > 0, within("Pi's board", ctx));
+			return rows.some(({ from }) => from === null);
+		});
+	const model = async (name: string, script: readonly string[]): Promise<ModelChoice> => ({
+		provider: await testModelProvider(server, { workspace: pi, by: owner, name, script }, context),
+		model: ids.model("faux-1"),
+		thinking: "off",
+	});
+	/** Threads and Chief without a script of their own. */
+	const quiet = await model("Quiet", ["Hello."]);
+	await asOwner(async (ctx) =>
+		(await edit(pi, ctx)).setRules(
+			{ chiefModel: quiet, levels: { light: quiet, standard: quiet, heavy: quiet } },
+			ctx,
+		),
+	);
 
 	return {
 		h,
@@ -99,30 +154,36 @@ export async function world(options: { readonly usage?: boolean } = {}) {
 		folder,
 		project,
 		board,
-		/** Whether the project has a board of its own. */
-		hasBoard: () =>
-			asOwner(async (ctx) => {
-				const things = await ctx.get(ThingsList, { workspace: project, kind: ChiefKind.name, from: "" });
-				const { rows } = await until(things.list, (now) => now.rows.length > 0, within("Pi's board", ctx));
-				return rows.some(({ from }) => from === null);
+		remote,
+		base,
+		quiet,
+		git,
+		hasBoard,
+		/** Makes the session whose agent runs here the project's Chief, as one that was it before the last update. */
+		lead: () =>
+			asServer(async (ctx) => {
+				const args = { workspace: project, name: "Chief", input: {}, by };
+				const { thing } = await makeThing(await ctx.get(Things, {}), ChiefKind, args, ctx);
+				const state = {
+					on: true,
+					updatedAt: epochNow(),
+					childLeadModel: null,
+					holdUntil: null,
+					heldTaskIds: [],
+					lastWakeAt: null,
+					lastDigestBatchId: null,
+				};
+				const old: OldBoard = { ...EMPTY_OLD_BOARD, chiefs: { [h.session]: state } };
+				await (await ctx.get(OldBoardStore, { thing })).put({ board: JSON.stringify(old) }, ctx);
 			}),
-		/** Pi's own board, which the project's sessions reach until Chief is used there. */
-		piBoard: () => asOwner(async (ctx) => until(withTicks(await boardOf(pi, ctx), "read")!.board, () => true, ctx)),
-		/** Task `id`, once it is `done`. */
-		task: async (id: string, done: (task: ChiefTask) => boolean): Promise<ChiefTask> =>
+		/** Ticket `id`, once it is `done`. */
+		ticket: async (id: string, done: (ticket: Ticket) => boolean): Promise<Ticket> =>
 			(await board(({ tasks }) => tasks[id] !== undefined && done(tasks[id]))).tasks[id]!,
-		/** What the project's owner does on the page, on the board in effect. */
+		/** What the project's owner does on the page. */
 		person: <T>(run: (board: Awaited<ReturnType<typeof edit>>, ctx: Call) => Promise<T>) =>
-			asOwner(async (ctx) => run(await edit(ctx), ctx)),
-		/** What the owner chooses on Pi's start screen for the session they start next. */
-		chooseNext: (next: NextChiefChoice) =>
-			asOwner(async (ctx) => withTicks(await boardOf(pi, ctx), "start")!.setNext(next, ctx)),
-		/** A model of the project that answers with `script`, in turn. */
-		model: async (name: string, script: readonly string[]): Promise<ModelChoice> => ({
-			provider: await testModelProvider(server, { workspace: project, by: owner, name, script }, context),
-			model: ids.model("faux-1"),
-			thinking: "off",
-		}),
+			asOwner(async (ctx) => run(await edit(project, ctx), ctx)),
+		/** A model that answers with `script`, in turn. */
+		model,
 		/** One more session in the project. */
 		session: (name: string, model: ModelChoice): Promise<SessionId> =>
 			asServer(async (ctx) => {
@@ -165,19 +226,12 @@ export async function world(options: { readonly usage?: boolean } = {}) {
 				await h.close(context);
 			} finally {
 				await server.close(context);
-				await rm(folder, { recursive: true, force: true });
+				for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+				Object.assign(process.env, before);
+				rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 			}
 		},
 	};
-
-	async function edit(ctx: Call) {
-		const things = await ctx.get(ThingsList, { workspace: project, kind: ChiefKind.name, from: "" });
-		const { rows } = await until(things.list, (now) => now.rows.length > 0, within("a board", ctx));
-		return withTicks(
-			await ctx.get(ChiefKind.contract, { workspace: project, thing: idOf(ChiefKind, rows.at(-1)!)! }),
-			"edit",
-		)!;
-	}
 }
 
 export const BOARD = "const board = tools.gdezan.chief.board; const failed = (call) => call.then(() => '', String);";
@@ -204,16 +258,4 @@ async function mainOf(session: SessionId, ctx: Call) {
 	const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
 	const main = (await until(agent.main, (key) => key !== null, within("the main conversation", ctx)))!;
 	return ctx.get(AgentConversation, { session, conversation: main });
-}
-
-/** A repository with one commit. */
-async function repository(): Promise<string> {
-	const folder = await realpath(await mkdtemp(join(tmpdir(), "chief-")));
-	const git = (...args: string[]) =>
-		execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: folder, stdio: "pipe" });
-	git("init", "-q", "-b", "main");
-	await writeFile(join(folder, "notes.ts"), "one\n");
-	git("add", ".");
-	git("commit", "-qm", "First");
-	return folder;
 }

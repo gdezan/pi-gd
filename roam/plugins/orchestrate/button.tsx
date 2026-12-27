@@ -5,13 +5,13 @@ import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	type Command,
 	ErrorLine,
 	Popover,
 	useAction,
 	useCommand,
 	useMessages,
 	usePopup,
-	useRegistry,
 } from "@earendil-works/pi-roam/v1/web";
 import { type SessionModelsHold, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -19,13 +19,20 @@ import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@ear
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type Chosen, hasRoles, type RoleModelsChange } from "./contract.ts";
-import { OpenOrchestration, OrchestrateModeHost } from "./contract.web.ts";
 import { OrchestrateIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { useOpenByCommand } from "./open-by-command.ts";
 import styles from "./orchestrate.module.css";
 import { useDefaults, useNext, useOrchestration } from "./page-state.ts";
+import { orchestratePlugin } from "./plugin.ts";
 import { RoleRows } from "./role-rows.tsx";
+
+/** Opens the menu. */
+export const OpenOrchestration: Command = {
+	id: orchestratePlugin.id("open"),
+	title: messages.message("orchestrate"),
+	icon: OrchestrateIcon,
+};
 
 type Handle = ReturnType<typeof Popover.createHandle>;
 
@@ -38,35 +45,53 @@ function handleOf(where: MentionWhere): Handle {
 	return handle;
 }
 
-export function OrchestrateButton(props: ComposerButtonProps) {
-	const Host = useRegistry(OrchestrateModeHost)?.button;
-	return Host === undefined ? <OwnButton {...props} /> : <Host {...props} />;
-}
+/** The message boxes with an element around them that has `data-orchestrate-none`. */
+const without = new WeakSet<MentionWhere>();
 
-export function OrchestratePanel(props: ComposerButtonProps) {
-	const Host = useRegistry(OrchestrateModeHost)?.panel;
-	return Host === undefined ? <OwnPanel {...props} /> : <Host {...props} />;
-}
-
-function OwnButton({ where }: ComposerButtonProps) {
-	const handle = handleOf(where);
+/**
+ * Nothing in the message box of an agent that never orchestrates, which another plugin marks with that attribute: the
+ * registry can't leave a part out of one box. Pi Roam's ⋯ opens outside the box, after the menu's part marked it here.
+ */
+function Offered({ where, children }: { readonly where: MentionWhere; readonly children: ReactNode }) {
+	const here = useRef<HTMLSpanElement>(null);
+	const [offered, setOffered] = useState(false);
+	useLayoutEffect(() => {
+		if (here.current?.closest("[data-orchestrate-none]")) without.add(where);
+		setOffered(!without.has(where));
+	}, [where]);
 	return (
-		<Beside>
-			{where.session === undefined ? (
-				<StartButton handle={handle} />
-			) : (
-				<SessionButton handle={handle} key={where.session} session={where.session} />
-			)}
-		</Beside>
+		<>
+			<span hidden ref={here} />
+			{offered ? children : null}
+		</>
 	);
 }
 
-function OwnPanel({ where }: ComposerButtonProps) {
+export function OrchestrateButton({ where }: ComposerButtonProps) {
 	const handle = handleOf(where);
-	return where.session === undefined ? (
-		<BeforeSession handle={handle} workspace={where.workspace} />
-	) : (
-		<InSession handle={handle} key={where.session} session={where.session} />
+	return (
+		<Offered where={where}>
+			<Beside>
+				{where.session === undefined ? (
+					<StartButton handle={handle} />
+				) : (
+					<SessionButton handle={handle} key={where.session} session={where.session} />
+				)}
+			</Beside>
+		</Offered>
+	);
+}
+
+export function OrchestratePanel({ where }: ComposerButtonProps) {
+	const handle = handleOf(where);
+	return (
+		<Offered where={where}>
+			{where.session === undefined ? (
+				<BeforeSession handle={handle} workspace={where.workspace} />
+			) : (
+				<InSession handle={handle} key={where.session} session={where.session} />
+			)}
+		</Offered>
 	);
 }
 

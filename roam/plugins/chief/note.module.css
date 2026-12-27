@@ -1,0 +1,214 @@
+/* The quick note over whatever is open, and what gd-ui's rows show of Chief's threads. */
+
+.waits {
+	color: var(--gd-warm, var(--semantic-color-icon-warning));
+}
+
+.backdrop,
+.viewport,
+.note {
+	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	--text: var(--gd-text, var(--semantic-color-text-primary));
+	--line-strong: var(--gd-line-strong, var(--semantic-color-border-secondary));
+	--panel: var(--gd-panel, var(--semantic-color-background-canvas));
+	--hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+	--active: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
+	--warm: var(--gd-warm, var(--semantic-color-icon-warning));
+	--u: var(--gd-u, 1px);
+}
+
+.note {
+	box-sizing: border-box;
+	padding: 6px;
+	border: 1px solid var(--line-strong);
+	background: var(--panel);
+	color: var(--text);
+	font: 400 calc(14 * var(--u)) / calc(21 * var(--u)) var(--semantic-font-family-ui);
+}
+
+.note p {
+	margin: 0;
+}
+
+.head {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	min-block-size: 30px;
+	padding-inline-start: 8px;
+	color: var(--quiet);
+}
+
+.head svg {
+	flex: none;
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.to,
+.go,
+.projects button {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	min-block-size: 28px;
+	padding: 0 7px;
+	border: 0;
+	border-radius: 7px;
+	background: none;
+	color: var(--quiet);
+	font: 500 calc(12.5 * var(--u)) / calc(20 * var(--u)) var(--semantic-font-family-ui);
+	cursor: pointer;
+	transition: background-color 120ms ease;
+}
+
+.to {
+	min-inline-size: 0;
+	color: var(--text);
+}
+
+.to > span,
+.projects span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.go {
+	flex: none;
+	margin-inline-start: auto;
+}
+
+.go[data-warm] {
+	color: var(--warm);
+}
+
+:is(.to, .go, .projects button):active {
+	background: var(--active);
+}
+
+:is(.to, .go, .projects button):focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+@media (hover: hover) {
+	:is(.to, .go, .projects button):hover {
+		background: var(--hover);
+	}
+}
+
+.projects {
+	max-block-size: min(320px, 50vh);
+	margin: 0;
+	padding: 0;
+	overflow: auto;
+	list-style: none;
+}
+
+.projects button {
+	inline-size: 100%;
+	justify-content: space-between;
+	gap: 12px;
+	color: var(--text);
+}
+
+.projects svg {
+	flex: none;
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.said {
+	--semantic-typography-prose-primary-font-family: var(--semantic-typography-ui-primary-font-family);
+	--semantic-typography-prose-secondary-font-family: var(--semantic-typography-ui-secondary-font-family);
+
+	display: grid;
+	gap: 9px;
+	max-block-size: min(260px, 40vh);
+	padding: 6px 8px 10px;
+	overflow: auto;
+}
+
+.mine {
+	justify-self: end;
+	max-inline-size: 85%;
+	padding: 6px 11px;
+	border-radius: 12px;
+	background: var(--active);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.state {
+	padding: 0 2px;
+	color: var(--quiet);
+}
+
+/* The box is the field's frame. */
+.note [data-composer-field] {
+	border-color: transparent;
+	background: none;
+	box-shadow: none;
+}
+
+/* As gd-ui draws it in the coding app, which this stands outside of. */
+.note [data-composer-send] {
+	border-radius: 50%;
+	background: var(--text);
+	color: var(--semantic-color-background-canvas);
+}
+
+.note [data-composer-send] svg {
+	color: inherit;
+}
+
+.note [data-composer-send]:is([data-disabled], :disabled) {
+	background: var(--active);
+	color: var(--quiet);
+	opacity: 1;
+}
+
+@media (width >= 48rem) {
+	.backdrop {
+		background: none;
+		backdrop-filter: none;
+	}
+
+	.viewport {
+		right: auto;
+		left: var(--main-left, 0);
+		width: var(--main-width, 100%);
+	}
+
+	.note {
+		position: absolute;
+		inset-block-start: 14%;
+		inset-inline-start: 50%;
+		inline-size: min(520px, calc(100% - 24px));
+		border-radius: 14px;
+		box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
+		translate: -50% 0;
+		transition: none;
+	}
+}
+
+@media (width < 48rem) {
+	.viewport {
+		inset-block-end: var(--drawer-keyboard-inset, 0px);
+	}
+
+	.note {
+		max-block-size: min(100%, 85dvh);
+		padding: 8px 8px max(12px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+		border-width: 1px 0 0;
+		border-radius: 18px 18px 0 0;
+	}
+
+	.to,
+	.go,
+	.projects button {
+		min-block-size: 40px;
+		font-size: 14px;
+	}
+}

@@ -81,7 +81,7 @@
 	transition: color 120ms ease-out;
 }
 
-.list .head.head.head.head > div:first-child > a:not([data-active]) {
+.list .head.head.head:not(.led) > div:first-child > a:not([data-active]) {
 	color: var(--gd-text-dim);
 }
 
@@ -251,6 +251,10 @@
 .fact {
 	flex: none;
 	white-space: nowrap;
+}
+
+.fact[data-warm] {
+	color: var(--gd-warm);
 }
 
 .fact[data-gd-wait] {
@@ -506,7 +510,7 @@
 		opacity: 0;
 	}
 
-	.list .head.head.head.head:hover > div:first-child > a:not([data-active]),
+	.list .head.head.head:not(.led):hover > div:first-child > a:not([data-active]),
 	.label:hover,
 	.shelf:hover .shelfFold {
 		color: var(--gd-text-quiet);
@@ -715,20 +719,188 @@
 	}
 }
 
-/* A tree: a plugin's sessions under the one that leads them, on a line that ties them to it */
-.item {
-	--tree-top: 7px;
-	--tree-line: calc(26 * var(--gd-u));
+/* A project that has a lead: its name opens the lead's page, and the whole line is that link's */
+.led {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	min-block-size: calc(36 * var(--gd-u));
+	margin-block-end: 3px;
+	border-radius: 9px;
+	transition: background-color 120ms ease-out;
 }
 
+.led:has([data-active]) {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.list .led.led.led.led > div:first-child {
+	position: static;
+	flex: 1 1 0;
+	grid-template-columns: 16px minmax(0, 1fr);
+	column-gap: 8px;
+	min-block-size: 0;
+	padding: 0 0 0 10px;
+	background: none;
+}
+
+.list .led.led.led.led > div:first-child > a {
+	color: var(--gd-text);
+	font: 600 calc(13.5 * var(--gd-u)) / calc(19 * var(--gd-u)) var(--semantic-font-family-ui);
+	letter-spacing: normal;
+}
+
+.led > div:first-child > :first-child {
+	color: var(--gd-text-quiet);
+}
+
+.led svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.list .led.led.led [data-coding-more] {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-end: 4px;
+	margin-block: auto;
+}
+
+.led > :is(.signs, .button, .leadActs) {
+	z-index: 1;
+}
+
+.led > .signs {
+	position: relative;
+	inset: auto;
+	margin-inline-start: 6px;
+}
+
+.note {
+	flex: none;
+	padding-inline: 8px 10px;
+	color: var(--gd-text-dim);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+
+.note[data-gd-lead-note="calls"] {
+	color: var(--gd-warm);
+}
+
+.leadActs {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-end: 30px;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.leadFold > svg {
+	transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.leadFold[aria-expanded="false"] > svg {
+	transform: rotate(-90deg);
+}
+
+.project[data-gd-led] > ul {
+	padding-inline-start: 14px;
+}
+
+.led:has(:focus-visible, [data-popup-open]) > .leadActs {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+@media (hover: hover) {
+	.led:not(:has([data-active])):hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+
+	.led:hover > .leadActs {
+		opacity: 1;
+		pointer-events: auto;
+		animation: revealFade 140ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+}
+
+/* The buttons take the note's place. */
+@media (hover: hover) and (width >= 48rem) {
+	.led:is(:hover, :has(:focus-visible, [data-popup-open])) > .note {
+		box-sizing: border-box;
+		min-inline-size: 84px;
+		visibility: hidden;
+	}
+}
+
+@media (hover: none), (width < 48rem) {
+	.led > .leadActs {
+		opacity: 1;
+		pointer-events: auto;
+		animation: none;
+	}
+
+	.led > .note {
+		margin-inline-end: 80px;
+		padding-inline-end: 4px;
+	}
+
+	.led > .signs {
+		flex-basis: 100%;
+		order: 1;
+	}
+}
+
+@media (width < 48rem) {
+	.led {
+		min-block-size: calc(46 * var(--gd-u));
+	}
+
+	.list .led.led.led.led > div:first-child > a {
+		font-size: calc(15.5 * var(--gd-u));
+	}
+
+	.note {
+		font-size: calc(13 * var(--gd-u));
+	}
+
+	.led > .leadActs {
+		inset-block-end: auto;
+		inset-inline-end: 36px;
+		block-size: calc(46 * var(--gd-u));
+		gap: 0;
+	}
+
+	.leadActs > .button {
+		inline-size: 36px;
+		block-size: 40px;
+	}
+
+	.list .led.led.led [data-coding-more] {
+		inset-block: calc((46 * var(--gd-u) - 40px) / 2) auto;
+		inset-inline-end: 4px;
+		margin-block: 0;
+	}
+
+	.led > .note {
+		margin-inline-end: 108px;
+	}
+}
+
+/* The lead's own session while it is open: the lead's sign before its name, what it does below */
 .lead {
 	position: absolute;
-	inset-block-start: var(--tree-top);
+	inset-block-start: 7px;
 	inset-inline-start: 10px;
 	display: grid;
 	place-items: center;
 	inline-size: 16px;
-	block-size: calc(var(--tree-line) - var(--tree-top));
+	block-size: calc(19 * var(--gd-u));
 	color: var(--gd-text-quiet);
 	pointer-events: none;
 }
@@ -738,154 +910,15 @@
 	block-size: 16px;
 }
 
-.list .item.item.item.item.led > div:first-child,
-.item.led > .facts {
+.list .item.item.item.item.thread > div:first-child,
+.item.thread > .facts {
 	padding-inline-start: 34px;
-}
-
-.item.folds > .treeFold {
-	position: absolute;
-	inset-block-start: 4px;
-	inset-inline-end: 6px;
-	z-index: 1;
-	color: var(--gd-text-quiet);
-}
-
-.treeFold > svg {
-	transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-.treeFold[aria-expanded="false"] > svg {
-	transform: rotate(-90deg);
-}
-
-.list .item.item.item.item.folds > div:first-child {
-	padding-inline-end: 34px;
-}
-
-.list .item.item.item.item.folds [data-coding-more] {
-	inset-inline-end: 31px;
-}
-
-.item.folds > .acts {
-	inset-inline-end: 56px;
-}
-
-.fact[data-warm] {
-	color: var(--gd-warm);
-}
-
-.button[aria-disabled="true"] {
-	opacity: 0.4;
-	cursor: default;
-}
-
-.list .tree {
-	margin-block: 2px 6px;
-	padding-inline-start: 23px;
-}
-
-.treeChildren {
-	position: relative;
-}
-
-.treeChildren::before {
-	position: absolute;
-	inset-block: 0;
-	inset-inline-start: -5px;
-	border-inline-start: 1px solid var(--gd-line-strong);
-	content: "";
-}
-
-.list .treeChildren > * + * {
-	margin-block-start: 1px;
-}
-
-.treeChildren .shelfFold {
-	padding-inline-start: 34px;
-}
-
-.item:is([data-gd-tree-parent], [data-gd-tree-child="needs"], [data-gd-tree-child="ready"]) [data-coding-row-name] {
-	color: var(--gd-text);
-	font-weight: 500;
-}
-
-.item[data-gd-tree-child="resolved"]:not(:has([data-active])) [data-coding-row-name] {
-	color: var(--gd-text-quiet);
-	font-weight: 400;
-}
-
-.list .item.item.item.item[data-gd-tree-child] > div:first-child > a {
-	font-size: calc(13 * var(--gd-u));
-	line-height: calc(18 * var(--gd-u));
-}
-
-.item[data-gd-tree-child="resolved"] {
-	--tree-top: 0px;
-	--tree-line: calc(30 * var(--gd-u));
-}
-
-.list .item.item.item.item[data-gd-tree-child="resolved"] > div:first-child {
-	min-block-size: var(--tree-line);
-	padding-block: 0;
-}
-
-@media (width >= 48rem) {
-	.item[data-gd-tree-child]:not([data-gd-tree-child="resolved"]) {
-		--tree-top: 6px;
-		--tree-line: calc(24 * var(--gd-u));
-	}
-
-	.list .item.item.item.item[data-gd-tree-child]:not([data-gd-tree-child="resolved"]) > div:first-child {
-		min-block-size: var(--tree-line);
-		padding-block-start: var(--tree-top);
-	}
-
-	.item[data-gd-tree-child] > .facts {
-		min-block-size: calc(16 * var(--gd-u) + 8px);
-		padding-block-end: 6px;
-	}
-
-	.list .item.item.item.item[data-gd-tree-child] [data-coding-more],
-	.item[data-gd-tree-child] > .acts {
-		inset-block-start: 3px;
-	}
-}
-
-@media (hover: none) and (width >= 48rem) {
-	.list .item.item.item.item.folds > div:first-child {
-		padding-inline-end: 87px;
-	}
 }
 
 @media (width < 48rem) {
-	.item:not([data-gd-tree-child="resolved"]) {
-		--tree-top: 8px;
-		--tree-line: calc(30 * var(--gd-u));
-	}
-
-	.item[data-gd-tree-child="resolved"] {
-		--tree-line: max(40px, calc(40 * var(--gd-u)));
-	}
-
-	.item.folds > .treeFold {
-		inset-block-start: calc(8 * var(--gd-u));
-		inset-inline-end: 36px;
-		inline-size: 40px;
-		block-size: 40px;
-	}
-
-	.list .item.item.item.item.folds [data-coding-more] {
-		inset-inline-end: -4px;
-	}
-
-	.list .item.item.item.item.folds > div:first-child,
-	.item.folds > .facts {
-		padding-inline-end: 80px;
-	}
-
-	.list .item.item.item.item[data-gd-tree-child="resolved"] [data-coding-more] {
-		inset-block-start: calc((var(--tree-line) - 40px) / 2);
+	.lead {
+		inset-block-start: 8px;
+		block-size: calc(22 * var(--gd-u));
 	}
 }
 
@@ -1177,7 +1210,7 @@
 	.act,
 	.label > svg,
 	.shelfFold > svg,
-	.treeFold > svg {
+	.leadFold > svg {
 		transition: none;
 	}
 

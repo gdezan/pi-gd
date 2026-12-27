@@ -1,6 +1,6 @@
-// Chief: the tasks a project's Chiefs gave to threads of their own, and the decisions and documents they share.
-// The thing seeded in Pi holds the defaults; the one in a project overrides it and holds that project's board, made when
-// Chief is first used there. Data only: every facet imports it.
+// Chief: a project's one conversation that gives whole tickets to threads of their own, and the decisions and
+// documents it keeps. The thing seeded in Pi holds the rules every project shares; the one in a project overrides it and
+// holds that project's board, made when Chief is first used there. Data only: every facet imports it.
 import {
 	agentTool,
 	arr,
@@ -8,6 +8,7 @@ import {
 	EpochMs,
 	editor,
 	int,
+	lit,
 	map,
 	method,
 	nul,
@@ -15,35 +16,21 @@ import {
 	obj,
 	oneOf,
 	opt,
-	PersonId,
 	participant,
 	SessionId,
 	type Static,
 	str,
+	ThingId,
 	union,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { ShipHow, ShipRefusal } from "../gd-git/worktrees/contract.ts";
+import { RoleModelsChange } from "../orchestrate/contract.ts";
 import { messages } from "./messages.ts";
 import { chiefPlugin } from "./plugin.ts";
 
-/** Where a task stands. A thread that says it is done is `ready`; only accepting or resolving it makes it `resolved`. */
-export const WorkState = oneOf(
-	"queued",
-	"launching",
-	"working",
-	"needs_you",
-	"ready",
-	"resolved",
-	"failed",
-	"cancelled",
-);
-export type WorkState = Static<typeof WorkState>;
-
-export const TaskPriority = oneOf("high", "normal", "low");
-export type TaskPriority = Static<typeof TaskPriority>;
-
-/** What the task's thread does now. `subagents_working`: its own turn ended and its subagents go on. */
+/** What the ticket's thread does now. `subagents_working`: its own turn ended and its subagents go on. */
 export const ExecutionState = oneOf("idle", "busy", "subagents_working", "failed", "stopped", "archived");
 export type ExecutionState = Static<typeof ExecutionState>;
 
@@ -76,8 +63,13 @@ const REPORT = {
 	diffRemoved: opt(int()),
 };
 
-export const ChildReport = obj({ ...REPORT, at: EpochMs });
-export type ChildReport = Static<typeof ChildReport>;
+/** What shipping needs to know of work that is `done`. */
+const SHIPS = {
+	/** The commit that holds the work; left out: it has none. */
+	commit: opt(str()),
+	/** What the thread ran on that commit. */
+	checks: opt(arr(obj({ command: str(), passed: bool(), detail: opt(str()) }))),
+};
 
 export const DecisionAnswer = obj({
 	/** An option's `label`, or `""` where `customText` is the whole answer. */
@@ -88,7 +80,7 @@ export const DecisionAnswer = obj({
 });
 export type DecisionAnswer = Static<typeof DecisionAnswer>;
 
-/** One run at a task by one thread. */
+/** One run at a ticket by one thread. */
 export const AttemptRecord = obj({
 	id: str(),
 	session: union([SessionId, nul()]),
@@ -99,7 +91,7 @@ export const AttemptRecord = obj({
 export type AttemptRecord = Static<typeof AttemptRecord>;
 
 /** What a thread is told to do. */
-const BRIEF = {
+export const BRIEF = {
 	context: opt(str()),
 	constraints: opt(str()),
 	/** When the work is done. */
@@ -108,69 +100,31 @@ const BRIEF = {
 	proof: opt(str()),
 };
 
-export const ChiefTask = obj({
-	id: str(),
-	title: str(),
-	ownerChief: SessionId,
-	ownerChiefName: opt(str()),
-	createdAt: EpochMs,
-	updatedAt: EpochMs,
-	goal: str(),
-	...BRIEF,
-	workState: WorkState,
-	execution: ExecutionState,
-	/** Its thread's subagents at work now. */
-	subagentCount: int(),
-	activityLine: opt(str()),
-	/** When its Chief looks at it next; none once it is no longer at work. */
-	checkAt: opt(union([EpochMs, nul()])),
-	/** When `checkAt` was chosen. */
-	checkSetAt: opt(EpochMs),
-	childSession: union([SessionId, nul()]),
-	branch: union([str(), nul()]),
-	/** The managed worktree of `gdezan.git`; `null` without that plugin. */
-	worktreeId: union([str(), nul()]),
-	worktreePath: union([str(), nul()]),
-	model: union([ModelChoice, nul()]),
-	/** Its thread starts with Orchestrate on. */
-	orchestrate: bool(),
-	attempts: arr(AttemptRecord),
-	latestReport: union([ChildReport, nul()]),
-	decisionAnswer: union([DecisionAnswer, nul()]),
-	/** What undoing the last answer or acceptance goes back to. */
-	previousWorkState: opt(WorkState),
-	/** What to fix, from the last return. */
-	reviewNote: opt(str()),
-	acceptedAt: union([EpochMs, nul()]),
-	resolvedReason: opt(str()),
-	/** How often its thread was reminded since it stopped without a report. */
-	stalledNudges: int(),
-	/** The launch it came from, so a launch sent twice makes one task. */
-	requestId: opt(str()),
-	/** Left out: normal. */
-	priority: opt(TaskPriority),
-	/** Its place in the queue. It stays once the task has started, and says that it came from there. */
-	queueOrder: opt(int()),
-	/** The task that must be resolved before this one starts. */
-	dependsOn: opt(str()),
-	/** Only a start by hand takes it from the queue. */
-	holdQueue: opt(bool()),
-	/** How a queued task starts, as for a launch. A queued task's `branch` is the name its branch gets. */
-	useWorktree: opt(bool()),
-	baseBranch: opt(str()),
-	/** Auto-pull started it. */
-	pulledFromQueue: opt(bool()),
-});
-export type ChiefTask = Static<typeof ChiefTask>;
+/**
+ * Where a ticket stands. A thread that says it is done is `ready`; only shipping or closing it makes it `resolved`.
+ * `shipping`: the server is merging it, or opening its pull request.
+ */
+export const TicketState = oneOf(
+	"queued",
+	"launching",
+	"working",
+	"needs_you",
+	"ready",
+	"shipping",
+	"resolved",
+	"failed",
+	"cancelled",
+);
+export type TicketState = Static<typeof TicketState>;
 
 /** The longest time to a checkpoint, in minutes. */
 export const CHECK_MAX = 240;
 
-/** What a task's thread does at this moment, short enough to read at each checkpoint. */
+/** What a ticket's thread does at this moment, short enough to read at each checkpoint. */
 export const ThreadSnapshot = obj({
 	taskId: str(),
 	title: str(),
-	workState: WorkState,
+	workState: TicketState,
 	execution: ExecutionState,
 	branch: union([str(), nul()]),
 	checkAt: union([EpochMs, nul()]),
@@ -228,180 +182,333 @@ export type ProjectDecision = Static<typeof ProjectDecision>;
 export const ProjectDocLink = obj({ thingId: str(), title: str(), note: opt(str()), addedAt: EpochMs });
 export type ProjectDocLink = Static<typeof ProjectDocLink>;
 
-/** `null`: the default applies. */
-const ChildLead = union([ModelChoice, nul()]);
+export const Level = oneOf("light", "standard", "heavy");
+export type Level = Static<typeof Level>;
 
-/** One session's Chief mode. */
-export const ChiefSessionState = obj({
-	on: bool(),
-	updatedAt: EpochMs,
-	childLeadModel: ChildLead,
-	/** Until then, reports wait in `heldTaskIds` and don't wake it. */
-	holdUntil: union([EpochMs, nul()]),
-	holdReason: opt(str()),
-	heldTaskIds: arr(str()),
-	lastWakeAt: union([EpochMs, nul()]),
-	lastDigestBatchId: union([str(), nul()]),
+/** What happens to finished work once it passed review. `ask`: a person accepts it, and then it merges. */
+export const Ship = oneOf("ask", "pull", "merge");
+export type Ship = Static<typeof Ship>;
+
+const RULES = {
+	ship: Ship,
+	/** How many threads work at once when tickets start by themselves. */
+	threads: int({ min: 1, max: 6 }),
+	/** Who starts queued tickets. `self`: they start by themselves. */
+	start: oneOf("self", "hand"),
+	/** The model a new conversation starts with. */
+	chiefModel: ModelChoice,
+};
+export const Rules = obj({
+	...RULES,
+	levels: obj({ light: ModelChoice, standard: ModelChoice, heavy: ModelChoice }),
+	/** The project's own subagent models. A role left out follows Orchestrate's setting, which every project shares. */
+	helpers: RoleModelsChange,
 });
-export type ChiefSessionState = Static<typeof ChiefSessionState>;
+export type Rules = Static<typeof Rules>;
 
-/** What a person chose on the start screen for the session they start next. */
-export const NextChiefChoice = obj({ on: bool(), childLeadModel: ChildLead });
-export type NextChiefChoice = Static<typeof NextChiefChoice>;
-export const NextChiefChoices = map(NextChiefChoice);
+/** The rules one place chose. In a project, one left out follows the shared rules; in those, `STARTING_RULES`. */
+export const OwnRules = obj({
+	ship: opt(RULES.ship),
+	threads: opt(RULES.threads),
+	start: opt(RULES.start),
+	chiefModel: opt(ModelChoice),
+	levels: opt(obj({ light: opt(ModelChoice), standard: opt(ModelChoice), heavy: opt(ModelChoice) })),
+	helpers: opt(RoleModelsChange),
+});
+export type OwnRules = Static<typeof OwnRules>;
 
-export const ChiefBoardData = obj({
-	/** The model a new thread starts with; `null` in a project: Pi's, and in Pi: the session default. */
-	childLeadModel: ChildLead,
-	/** By session. */
-	chiefs: map(ChiefSessionState),
-	/** By the task's id. */
-	tasks: map(ChiefTask),
+const ModelBack = opt(union([ModelChoice, nul()]));
+/** The rules given change, the others stay; `null` drops the place's own choice. */
+export const RulesChange = obj({
+	ship: opt(union([RULES.ship, nul()])),
+	threads: opt(union([RULES.threads, nul()])),
+	start: opt(union([RULES.start, nul()])),
+	chiefModel: ModelBack,
+	levels: opt(obj({ light: ModelBack, standard: ModelBack, heavy: ModelBack })),
+	helpers: opt(obj({ specialist: ModelBack, designer: ModelBack, worker: ModelBack, reviewer: ModelBack })),
+});
+export type RulesChange = Static<typeof RulesChange>;
+
+export const TicketReport = obj({ ...REPORT, ...SHIPS, at: EpochMs });
+export type TicketReport = Static<typeof TicketReport>;
+
+/** Chief's verdict on the latest report; the next report drops it. */
+export const TicketReview = obj({
+	/** The commit it read; `null` for work without commits. */
+	commit: union([str(), nul()]),
+	pass: bool(),
+	note: opt(str()),
+	at: EpochMs,
+});
+export type TicketReview = Static<typeof TicketReview>;
+
+/** A yes to ship. It outlives a conflict, so the person is not asked twice. */
+export const Approval = obj({
+	by: str(),
+	/** What the person said, where an agent accepted for them. */
+	words: opt(str()),
+	at: EpochMs,
+});
+export type Approval = Static<typeof Approval>;
+
+/** How accepted work left the project's hands. Without an `approval` on the ticket, the shipping rule did it. */
+export const Shipped = union([
+	obj({
+		how: lit("merge"),
+		commit: str(),
+		base: str(),
+		at: EpochMs,
+		/** The commit that reverted it. */
+		takenBack: opt(obj({ commit: str(), at: EpochMs })),
+	}),
+	obj({ how: lit("pull"), number: int(), url: str(), at: EpochMs }),
+	/** Chief merged nothing: work without commits, or accepted before Chief could ship. */
+	obj({ how: lit("none"), at: EpochMs }),
+]);
+export type Shipped = Static<typeof Shipped>;
+
+export const Ticket = obj({
+	id: str(),
+	title: str(),
+	createdAt: EpochMs,
+	/** Its revision too: it goes up with every change of the ticket. */
+	updatedAt: EpochMs,
+	goal: str(),
+	...BRIEF,
+	level: Level,
+	levelWhy: opt(str()),
+	/** Its thread starts with Orchestrate on. */
+	team: bool(),
+	/** Until it starts, the one named for it, and `null` is its level's; then the one its thread started with. */
+	model: union([ModelChoice, nul()]),
+	/** Its own shipping rule; left out: the project's. */
+	ship: opt(Ship),
+	/** The rule it ships by, fixed when its thread reported `done`. */
+	shipAs: opt(Ship),
+	workState: TicketState,
+	execution: ExecutionState,
+	/** Its thread's subagents at work now. */
+	subagentCount: int(),
+	activityLine: opt(str()),
+	/** When Chief looks at it next; none once it is no longer at work. */
+	checkAt: opt(union([EpochMs, nul()])),
+	/** When `checkAt` was chosen. */
+	checkSetAt: opt(EpochMs),
+	childSession: union([SessionId, nul()]),
+	branch: union([str(), nul()]),
+	/** The managed worktree of `gdezan.git`; `null` without that plugin. */
+	worktreeId: union([str(), nul()]),
+	worktreePath: union([str(), nul()]),
+	attempts: arr(AttemptRecord),
+	latestReport: union([TicketReport, nul()]),
+	/** The answer to `latestReport`'s question. It can be taken back while the ticket is `working`. */
+	decisionAnswer: union([DecisionAnswer, nul()]),
+	review: opt(TicketReview),
+	approval: opt(Approval),
+	/** Why shipping stopped, with what git or GitHub said. */
+	shipProblem: opt(obj({ reason: ShipRefusal, said: str() })),
+	shipped: opt(Shipped),
+	/** What to fix, from the last return. */
+	reviewNote: opt(str()),
+	/** Why it was closed without shipping. */
+	resolvedReason: opt(str()),
+	/** How often its thread was reminded since it stopped without a report. */
+	stalledNudges: int(),
+	/** The request it came from, so one sent twice makes one ticket. */
+	requestId: opt(str()),
+	/** Its place in the queue. It stays once the ticket has started, and says that it came from there. */
+	queueOrder: opt(int()),
+	/** The ticket that must be resolved before this one starts. */
+	dependsOn: opt(str()),
+	/** Only a start by hand takes it from the queue. */
+	holdQueue: opt(bool()),
+	useWorktree: opt(bool()),
+	/** Where its branch starts and its work ships to; left out: the repository's default branch. */
+	baseBranch: opt(str()),
+});
+export type Ticket = Static<typeof Ticket>;
+
+/** One project's Chief: its conversation and everything it keeps. */
+export const Board = obj({
+	chief: obj({
+		/** The conversation; `null` until the next message or report makes one. */
+		session: union([SessionId, nul()]),
+		/** The earlier ones, the oldest first. */
+		past: arr(obj({ session: SessionId, endedAt: EpochMs })),
+		/** Until then, reports wait in `heldTaskIds` and don't wake it. */
+		holdUntil: union([EpochMs, nul()]),
+		holdReason: opt(str()),
+		/** Tickets with news it was not told yet. */
+		heldTaskIds: arr(str()),
+		lastWakeAt: union([EpochMs, nul()]),
+		lastDigestBatchId: union([str(), nul()]),
+	}),
+	rules: OwnRules,
+	/** By the ticket's id. */
+	tasks: map(Ticket),
 	decisions: arr(ProjectDecision),
 	docs: arr(ProjectDocLink),
-	/** Accepting or resolving a task starts the next queued one; left out: on. */
-	autoPull: opt(bool()),
 	/** Goes up with every change. */
 	revision: int(),
 });
-export type ChiefBoardData = Static<typeof ChiefBoardData>;
-export const EMPTY_BOARD: ChiefBoardData = {
-	childLeadModel: null,
-	chiefs: {},
-	tasks: {},
-	decisions: [],
-	docs: [],
-	autoPull: true,
-	revision: 0,
-};
+export type Board = Static<typeof Board>;
 
-/** One thread to start. */
-export const LaunchTask = obj({
+/** What a session does now. `asks`: it waits for a person's answer to a question of its own, not to a report. */
+export const Live = oneOf("rest", "busy", "asks", "failed");
+export type Live = Static<typeof Live>;
+
+/** What a project's heading, the sidebar and a session's header need, far smaller than the board. */
+export const Lead = obj({
+	/** The conversation, as in `Board`. */
+	session: union([SessionId, nul()]),
+	live: Live,
+	past: arr(SessionId),
+	/** Chief was used here. */
+	used: bool(),
+	/** The tickets that wait for the person, and Chief's own question. */
+	waiting: int(),
+	/** The tickets at work that wait for nobody. */
+	working: int(),
+	/** The tickets' sessions that are not archived. */
+	threads: arr(
+		obj({
+			session: SessionId,
+			taskId: str(),
+			workState: TicketState,
+			/** Its question, else what its thread does now. */
+			line: opt(str()),
+			waits: bool(),
+		}),
+	),
+});
+export type Lead = Static<typeof Lead>;
+
+/** One ticket to add. */
+export const NewTicket = obj({
 	title: str({ min: 1 }),
 	goal: str({ min: 1 }),
 	...BRIEF,
-	/** Left out: the Chief's child lead, else the board's. */
-	model: opt(ModelChoice),
-	/** Left out: true for worktree tasks in a git repo; false reuses the project folder (e.g. research). */
-	useWorktree: opt(bool()),
+	/** Left out: `standard`. */
+	level: opt(Level),
+	levelWhy: opt(str()),
 	/** Left out: off, with or without a worktree. */
-	orchestrate: opt(bool()),
+	team: opt(bool()),
+	/** Left out: the level's. */
+	model: opt(ModelChoice),
+	/** Left out: the project's rule. */
+	ship: opt(Ship),
+	/** The id of a ticket on the board. */
+	dependsOn: opt(str()),
+	holdQueue: opt(bool()),
+	/** Left out: true in a git repository. False works in the project's folder. */
+	useWorktree: opt(bool()),
 	/** Left out: named after the title. */
 	branch: opt(str()),
-	/** Left out: the repository's default branch. */
 	baseBranch: opt(str()),
 	requestId: opt(str()),
 });
-export type LaunchTask = Static<typeof LaunchTask>;
-
-export const Launch = obj({ ownerChief: SessionId, tasks: arr(LaunchTask, { min: 1 }) });
-export type Launch = Static<typeof Launch>;
-
-/** One task to keep for later. The fields a launch has too mean the same. */
-export const QueueTask = obj({
-	title: str({ min: 1 }),
-	goal: str({ min: 1 }),
-	...BRIEF,
-	priority: opt(TaskPriority),
-	/** The id of a task on the board. */
-	dependsOn: opt(str()),
-	holdQueue: opt(bool()),
-	useWorktree: opt(bool()),
-	orchestrate: opt(bool()),
-	/** Left out: chosen when it starts, as for a launch. */
-	model: opt(ModelChoice),
-	branch: opt(str()),
-	baseBranch: opt(str()),
-});
-export type QueueTask = Static<typeof QueueTask>;
+export type NewTicket = Static<typeof NewTicket>;
 
 /** `expectedRevision`: the `updatedAt` the caller saw; the call is refused once it differs. Left out: not checked. */
 export const QueuedTicket = { taskId: str(), expectedRevision: opt(EpochMs) };
-/** What can change while a task is queued. */
-export const QueueOptions = obj({
+/** The fields given change, the others stay. Once a thread has the ticket, only its title and brief may change. */
+export const TicketChange = obj({
 	...QueuedTicket,
 	title: opt(str({ min: 1 })),
 	goal: opt(str({ min: 1 })),
 	...BRIEF,
-	priority: opt(TaskPriority),
+	level: opt(Level),
+	levelWhy: opt(str()),
+	team: opt(bool()),
+	/** `null`: the level's. */
+	model: opt(union([ModelChoice, nul()])),
+	/** `null`: the project's rule. */
+	ship: opt(union([Ship, nul()])),
 	dependsOn: opt(union([str(), nul()])),
 	holdQueue: opt(bool()),
-	useWorktree: opt(bool()),
-	orchestrate: opt(bool()),
-	model: opt(ChildLead),
 });
-export type QueueOptions = Static<typeof QueueOptions>;
+export type TicketChange = Static<typeof TicketChange>;
 
 /** What a thread reports. The server adds the time. */
-export const ReportTask = obj({ taskId: str(), ...REPORT });
+export const ReportTask = obj({ taskId: str(), ...REPORT, ...SHIPS });
 export type ReportTask = Static<typeof ReportTask>;
 
 const Task = obj({ taskId: str() });
 
-/** Who acts (`by`) is always the caller, so no method takes it. Task methods answer the task as it is after them. */
+/** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 3,
+	version: 4,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
-		board: ChiefBoardData,
-		/** By person. */
-		next: NextChiefChoices,
+		project: Board,
+		/** Small and live, so a page follows it for each project it lists. Pi's says that Chief was not used. */
+		lead: Lead,
 	},
 	methods: {
 		/**
-		 * With `childLeadModel`, also chooses that session's child lead. Pi's board passes this, `queue`, `launch` and `holdUpdates` on to
-		 * the board of the session's project, which it makes when Chief comes on there.
+		 * Makes the project's board and its conversation where there is none, once however many ask, and answers both. In a
+		 * project without a board, `open`, `tell` and `add` called on Pi's thing there go to the board they make. The page
+		 * takes the board's address from `thing`, and hands the first message to `session` (`handOver`), so the words, the
+		 * files and a failure stay the composer's own. Every other page finds the new board as the nearest one of the
+		 * project's things, and the conversation in its `lead`.
 		 */
-		setMode: method(obj({ session: SessionId, on: bool(), childLeadModel: opt(ChildLead) })),
-		setDefaultChildLead: method(obj({ model: ChildLead })),
-		/** For the caller's own next session. */
-		setNext: method(NextChiefChoice),
-		/** What `person` chose for the session they just started; it is no other session's then. */
-		takeNext: method(obj({ person: PersonId }), union([NextChiefChoice, nul()])),
+		open: method(obj({}), obj({ thing: ThingId, session: SessionId })),
+		/** Ends the conversation and keeps the board; the next message or report starts a new one. */
+		startFresh: method(obj({})),
+		/** Sends Chief a message as the caller, for whoever has no composer at hand. */
+		tell: method(obj({ text: str({ min: 1 }) }), obj({ session: SessionId })),
+		/**
+		 * On Pi's thing, the rules every project shares. Answers what applies then. A project's `chiefModel` goes to its
+		 * running conversation too.
+		 */
+		setRules: method(RulesChange, Rules),
+		/**
+		 * Adds tickets behind the others. Those the rules have room for start at once, whoever adds them, and are answered as
+		 * `launching`.
+		 */
+		add: method(obj({ tickets: arr(NewTicket, { min: 1 }) }), arr(Ticket)),
+		setTicket: method(TicketChange, Ticket),
+		/**
+		 * Chief's verdict on the reported `commit`; `null`: the work has none. A `pass` is refused without checks that all
+		 * passed, and for work with no commit while its worktree has some. It then ships by itself, unless a person has to
+		 * accept it first.
+		 */
+		review: method(obj({ taskId: str(), commit: union([str(), nul()]), pass: bool(), note: opt(str()) }), Ticket),
+		/** Ships again after `shipProblem`, or in the other way. */
+		shipAs: method(obj({ taskId: str(), how: ShipHow }), Ticket),
+		/** Reverts a merge. Where Chief merged nothing, the ticket goes back to review; a pull request is refused. */
+		takeBack: method(Task, Ticket),
+		/** `until: null` ends the hold. */
+		hold: method(obj({ until: union([EpochMs, nul()]), reason: opt(str()) })),
 
-		/** Answers one task for each asked, in their order. One that could not start is `failed`; the others go on. */
-		launch: method(Launch, arr(ChiefTask)),
-		/** Keeps tasks for later, each behind those of its priority. */
-		queue: method(obj({ ownerChief: SessionId, tasks: arr(QueueTask, { min: 1 }) }), arr(ChiefTask)),
-		/** Starts one now, also one on hold, unless it is blocked. One that could not start is `failed`. */
-		startQueued: method(obj(QueuedTicket), ChiefTask),
+		/**
+		 * Starts one now, also one on hold or above the rules' `threads`, or a failed one again. Refused while it waits on
+		 * another. It answers the ticket as `launching`; one that can't start is `failed` soon after.
+		 */
+		startQueued: method(obj(QueuedTicket), Ticket),
 		/** Those left out come after, in the order they had. */
 		reorderQueue: method(obj({ taskIds: arr(str()) })),
-		setQueueOptions: method(QueueOptions, ChiefTask),
 		/** What waited on it waits no more. */
 		deleteQueued: method(Task),
-		setAutoPull: method(obj({ on: bool() })),
 		/** `steer`: reaches a thread at work at its next step, not after its turn. */
-		sendToChild: method(obj({ taskId: str(), text: str({ min: 1 }), steer: opt(bool()) }), ChiefTask),
-		/** Wakes the task's Chief in `minutes` if the task is still at work then. A later choice replaces the earlier. */
+		sendToChild: method(obj({ taskId: str(), text: str({ min: 1 }), steer: opt(bool()) }), Ticket),
+		/**
+		 * Wakes Chief in `minutes` if the ticket is still at work then. It replaces the earlier choice, or the 12 minutes that
+		 * a ticket has once its thread goes to work.
+		 */
 		checkIn: method(obj({ taskId: str(), minutes: num({ min: 0, max: CHECK_MAX }) }), obj({ at: EpochMs })),
 		inspectThread: method(Task, ThreadSnapshot),
-		report: method(ReportTask, ChiefTask),
-		answerDecision: method(obj({ taskId: str(), choice: str(), customText: opt(str()) }), ChiefTask),
-		undoDecision: method(Task, ChiefTask),
-		accept: method(Task, ChiefTask),
-		/** Restores its thread too. */
-		undoAccept: method(Task, ChiefTask),
-		returnForFixes: method(obj({ taskId: str(), note: str({ min: 1 }) }), ChiefTask),
-		/** Closes a task without accepting a report. */
-		resolve: method(obj({ taskId: str(), reason: str({ min: 1 }) }), ChiefTask),
-		/** Stops its thread and closes it. As every task closed, its thread is archived then. */
-		cancel: method(obj({ taskId: str(), reason: opt(str()) }), ChiefTask),
-		/** Makes `session` the task's Chief. */
-		claim: method(obj({ taskId: str(), session: SessionId }), ChiefTask),
-		/** `until: null` ends the hold. */
-		holdUpdates: method(obj({ session: SessionId, until: union([EpochMs, nul()]), reason: opt(str()) })),
-		/** The fields given change, the others stay. */
-		updateTaskMeta: method(
-			obj({
-				taskId: str(),
-				title: opt(str({ min: 1 })),
-				goal: opt(str({ min: 1 })),
-				...BRIEF,
-			}),
-			ChiefTask,
-		),
+		report: method(ReportTask, Ticket),
+		answerDecision: method(obj({ taskId: str(), choice: str(), customText: opt(str()) }), Ticket),
+		undoDecision: method(Task, Ticket),
+		/** Lets a reported ticket ship, now or as soon as it passes review. An agent gives the person's `words`. */
+		accept: method(obj({ taskId: str(), words: opt(str({ min: 1 })) }), Ticket),
+		returnForFixes: method(obj({ taskId: str(), note: str({ min: 1 }) }), Ticket),
+		/** Stops its thread and closes it without shipping anything. */
+		resolve: method(obj({ taskId: str(), reason: str({ min: 1 }) }), Ticket),
+		/** As `resolve`, for work nobody wants any more. What waited on it waits no more. */
+		cancel: method(obj({ taskId: str(), reason: opt(str()) }), Ticket),
 
 		recordDecision: method(
 			obj({
@@ -429,26 +536,23 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		detachDoc: method(obj({ thingId: str() })),
 	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["board"], atLeast: viewer },
-		start: {
-			label: messages.message("tickStart"),
-			for: "people",
-			gives: ["read", "next", "setNext"],
-			atLeast: viewer,
-		},
+		read: { label: messages.message("tickRead"), gives: ["project", "lead"], atLeast: viewer },
 		use: {
 			label: messages.message("tickUse"),
 			gives: [
 				"read",
-				"setMode",
-				"takeNext",
-				"launch",
-				"queue",
+				"open",
+				"startFresh",
+				"tell",
+				"add",
+				"setTicket",
+				"review",
+				"shipAs",
+				"takeBack",
+				"hold",
 				"startQueued",
 				"reorderQueue",
-				"setQueueOptions",
 				"deleteQueued",
-				"setAutoPull",
 				"sendToChild",
 				"checkIn",
 				"inspectThread",
@@ -456,13 +560,9 @@ export const ChiefKind = chiefPlugin.thing("board", {
 				"answerDecision",
 				"undoDecision",
 				"accept",
-				"undoAccept",
 				"returnForFixes",
 				"resolve",
 				"cancel",
-				"claim",
-				"holdUpdates",
-				"updateTaskMeta",
 				"recordDecision",
 				"attachDoc",
 			],
@@ -470,7 +570,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		},
 		edit: {
 			label: messages.message("tickEdit"),
-			gives: ["use", "setDefaultChildLead", "supersedeDecision", "detachDoc"],
+			gives: ["use", "setRules", "supersedeDecision", "detachDoc"],
 			// A session's agents are Participants of their project.
 			atLeast: { people: editor, agents: participant },
 		},

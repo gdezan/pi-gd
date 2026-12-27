@@ -28,10 +28,10 @@ const AT_ONCE = 16;
 /** Nothing waits on a prompt or a window, and git answers in the words this code reads. */
 const QUIET = { GIT_OPTIONAL_LOCKS: "0", GCM_INTERACTIVE: "never", SSH_ASKPASS_REQUIRE: "never", LANGUAGE: "C" };
 
-const run = (at: Machine, argv: readonly string[], context: Context, timeout = READ_S) =>
+export const run = (at: Machine, argv: readonly string[], context: Context, timeout = READ_S) =>
 	at.run(argv, context, { timeout, env: QUIET });
 
-async function must(at: Machine, args: readonly string[], context: Context, timeout = READ_S): Promise<string> {
+export async function must(at: Machine, args: readonly string[], context: Context, timeout = READ_S): Promise<string> {
 	const argv = ["git", ...args];
 	const output = await run(at, argv, context, timeout);
 	if (output.exitCode !== 0) throw new CommandFailed(argv, output);
@@ -39,7 +39,7 @@ async function must(at: Machine, args: readonly string[], context: Context, time
 }
 
 /** One line git answers, or `undefined` when it says no. */
-async function line(at: Machine, args: readonly string[], context: Context): Promise<string | undefined> {
+export async function line(at: Machine, args: readonly string[], context: Context): Promise<string | undefined> {
 	const { exitCode, stdout } = await run(at, ["git", ...args], context);
 	return exitCode === 0 ? stdout.trim() : undefined;
 }
@@ -60,7 +60,7 @@ export const isCheckedOut = (env: ExecutionEnv, path: string, context: Context) 
 type Repo = { readonly root: FolderPath; readonly current: string; readonly defaultBranch: string };
 
 /** The repository `folder` is part of; `undefined` for one that is in none, or only lies untracked inside one. */
-async function repositoryOf(env: ExecutionEnv, folder: string, context: Context): Promise<Repo | undefined> {
+export async function repositoryOf(env: ExecutionEnv, folder: string, context: Context): Promise<Repo | undefined> {
 	if (!(await exists(env, folder, context))) throw invalid("args", `git: there is no folder ${folder}`);
 	const at = new Machine(env, folder);
 	const top = await line(at, ["rev-parse", "--show-toplevel"], context);
@@ -249,11 +249,13 @@ export type NewWorktree = {
 	/** Left out: the default branch, else the one checked out there. */
 	readonly baseBranch?: string | undefined;
 	readonly startFromOrigin?: boolean | undefined;
+	/** Left out: a temporary name. */
+	readonly branch?: string | undefined;
 };
 
 export async function createWorktree(
 	host: Host,
-	{ repoPath, baseBranch, startFromOrigin = true }: NewWorktree,
+	{ repoPath, baseBranch, startFromOrigin = true, branch: named }: NewWorktree,
 	context: Context,
 ) {
 	const { env } = host;
@@ -263,6 +265,8 @@ export async function createWorktree(
 	const base = baseBranch ?? (repo.defaultBranch || repo.current || "HEAD");
 	if (base !== "HEAD" && (await line(at, ["check-ref-format", "--branch", base], context)) === undefined)
 		throw invalid("args", `git: ${base} is no branch name`);
+	if (named !== undefined && (await hasRef(at, `refs/heads/${named}`, context)))
+		throw invalid("args", `git: there is a branch ${named} already`);
 
 	const local = `refs/heads/${base}`;
 	const remote = `refs/remotes/origin/${base}`;
@@ -291,8 +295,9 @@ export async function createWorktree(
 	for (let n = 2; await exists(env, path, context); n++) path = appendedPath(parent, `${short}-${n}`)!;
 	const made = await env.createDir(parent, { recursive: true }, context);
 	if (!made.ok) throw made.error;
-	const branch = await freeBranchName(env, repo.root, `pi/${short}`, context);
+	const branch = named ?? (await freeBranchName(env, repo.root, `pi/${short}`, context));
 	const root = new Machine(env, repo.root);
+	let added = false;
 	try {
 		await must(
 			root,
@@ -300,6 +305,7 @@ export async function createWorktree(
 			context,
 			CHECKOUT_S,
 		);
+		added = true;
 		const placed = await env.canonicalPath(path, context);
 		if (!placed.ok) throw placed.error;
 		const shared = await shareEnvFiles(host, repo.root, placed.value, context);
@@ -313,7 +319,19 @@ export async function createWorktree(
 			...shared,
 		};
 	} catch (error) {
-		await discardWorktree(host, { repoRoot: repo.root, path, branch });
+		// A post-checkout hook can fail after Git registered the worktree. A branch alone may be someone else's.
+		if (!added) {
+			const list = await line(root, ["worktree", "list", "--porcelain", "-z"], BACKGROUND_CONTEXT).catch(
+				() => undefined,
+			);
+			const folder = host.platform === "windows" ? path.replaceAll("\\", "/") : path;
+			added =
+				list?.split("\0\0").some((record) => {
+					const fields = record.split("\0");
+					return fields[0] === `worktree ${folder}` && fields.includes(`branch refs/heads/${branch}`);
+				}) ?? false;
+		}
+		if (added) await discardWorktree(host, { repoRoot: repo.root, path, branch });
 		throw error;
 	}
 }

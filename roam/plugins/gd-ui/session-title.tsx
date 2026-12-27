@@ -21,21 +21,23 @@ import { PlacePage, SessionLocation, usePlaceActs } from "@earendil-works/pi-roa
 import { type ReactNode, useState } from "react";
 import { ContinueOn } from "./continue-on.tsx";
 import { messages } from "./messages.ts";
-import { useSessionName } from "./session-name.tsx";
+import { LeadCrumb, useLead } from "./project-lead.tsx";
+import { useSessionName, useSessionPlace } from "./session-name.tsx";
 import styles from "./view-tabs.module.css";
 
 const SHARE = "share";
 
 type PlaceProps = { readonly session: SessionId; readonly branch: string | undefined };
 
-/** The session's project, opening where it works, and its name, opening what can be done with it. */
+/** The session's project, opening its lead's page or else where it works, and its name, opening what can be done with it. */
 export function SessionTitle({ session, branch, fallback }: PlaceProps & { readonly fallback: string }) {
 	const { place } = useSessionName(session);
+	const lead = useLead(useSessionPlace(session));
 	return (
 		<>
 			{place === undefined ? null : (
 				<>
-					<SessionPlace branch={branch} session={session} />
+					{lead ? <LeadCrumb lead={lead} name={place} /> : <SessionPlace branch={branch} session={session} />}
 					<span aria-hidden="true" className={styles.slash}>
 						/
 					</span>

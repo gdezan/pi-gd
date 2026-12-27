@@ -13,7 +13,8 @@ import { useChangesView, useRepository } from "./changes.tsx";
 import { Status } from "./command-menu.tsx";
 import styles from "./phone.module.css";
 import { gdUiPlugin } from "./plugin.ts";
-import { useSessionAround, useSessionName } from "./session-name.tsx";
+import { LeadBack, LeadButton, useIsThread, useLead } from "./project-lead.tsx";
+import { useSessionAround, useSessionName, useSessionPlace } from "./session-name.tsx";
 import { SessionMenu } from "./session-title.tsx";
 import { CHAT } from "./view-tabs.tsx";
 
@@ -34,10 +35,14 @@ export function PhoneHead({ tabs }: { readonly tabs: SessionTabs }) {
 function SessionBar({ session, tabs }: { readonly session: SessionId; readonly tabs: SessionTabs }) {
 	const repository = useRepository(session, useChangesView().offered);
 	const { place } = useSessionName(session);
+	const project = useSessionPlace(session);
+	const lead = useLead(project);
+	const isThread = useIsThread(project, session);
 	const [chat] = tabs.views;
 	const shown = tabs.views.find((view) => view.shown && view.pane !== CHAT);
 	return (
 		<div className={styles.head} data-gd-phone-head="">
+			{lead && isThread ? <LeadBack lead={lead} /> : null}
 			<h1 className={styles.name} data-gd-phone-title="">
 				<Mark session={session} />
 				<SessionMenu
@@ -48,6 +53,7 @@ function SessionBar({ session, tabs }: { readonly session: SessionId; readonly t
 					withPlace
 				/>
 			</h1>
+			{lead && !isThread ? <LeadButton lead={lead} /> : null}
 			<SessionCard
 				phone={{ line: [place, repository?.branch].filter(Boolean).join(" · "), tabs }}
 				repository={repository}

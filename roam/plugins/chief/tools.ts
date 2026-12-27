@@ -1,10 +1,9 @@
-// The agents' side of everything Chief shows: the mode in the message box's menu, the project's board with its tasks,
-// and the decisions and documents its threads share.
+// The agents' side of everything a project's Chief shows: its tickets, its rules, and the decisions and documents
+// its threads share. Which tools a session gets depends on what it is to the project's Chief.
 import {
 	agentTool,
 	arr,
 	bool,
-	type Context,
 	type Ctx,
 	described,
 	EpochMs,
@@ -12,14 +11,12 @@ import {
 	idOf,
 	int,
 	invalid,
-	isChordError,
 	nul,
 	num,
 	obj,
 	oneOf,
 	opt,
 	type PiRoamPrincipal,
-	reportError,
 	SessionId,
 	type Static,
 	sessionOf,
@@ -31,403 +28,348 @@ import {
 	Workspace,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { ModelProvider, SessionModels } from "@earendil-works/pi-roam/v1/providers";
+import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
+import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	defineTool,
+	inEffectAt,
+	type KindTool,
 	type KindToolsDeclaration,
 	ROLE_FIX,
 	type SessionObjects,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { ShipHow, ShipRefusal, WorktreesKind } from "../gd-git/worktrees/contract.ts";
+import { checkOffered, defaultRoles, setDefaultRoles } from "../orchestrate/contract.worker.ts";
 import {
 	CHECK_MAX,
 	ChiefKind,
-	ChiefTask,
 	ExecutionState,
-	LaunchTask,
+	Level,
+	Live,
+	NewTicket,
+	OwnRules,
 	ProjectDecision,
 	ProjectDocLink,
 	QueuedTicket,
-	QueueOptions,
-	QueueTask,
 	ReportTask,
-	TaskPriority,
+	Rules,
+	RulesChange,
+	Ship,
+	Shipped,
 	ThreadSnapshot,
-	WorkState,
+	Ticket,
+	TicketChange,
+	TicketState,
 } from "./contract.ts";
-import { attemptOf, isClosed, taskOf } from "./instructions.ts";
-import { AT_ONCE, autoPulls, queuedIn } from "./queue.ts";
+import { isClosed, type Role, roleOf, ticketOf } from "./instructions.ts";
+import { queuedIn } from "./queue.ts";
+import { rulesOf } from "./rules.ts";
+import { waitsForYou } from "./standing.ts";
 
 type Here = SessionObjects["here"];
 type Scope = Ctx<PiRoamPrincipal>;
-type Board = WithTicks<typeof ChiefKind.contract, ["use"]>;
+type Board = WithTicks<typeof ChiefKind.contract, ["edit"]>;
 
 const named = (verb: string) => agentTool(ChiefKind.name, verb);
-const TASK = `\`taskId\` is a task's \`id\` from ${named("overview")}.`;
-const TICKET = `${TASK} Pass its \`updatedAt\` as \`expectedRevision\` to refuse if it has changed.`;
+const TICKET = `\`taskId\` is a ticket's \`id\` from ${named("overview")}.`;
+const REVISION = "Pass its `updatedAt` as `expectedRevision` to be refused if it changed since you read it.";
 const MODELS = `\`provider\` and \`model\` from a row of ${agentTool(ModelProvider.name, "models")}`;
+const BRIEF =
+	"Its thread starts without your conversation, so the brief must stand alone: `goal` (the outcome), and where there is " +
+	"something to say `context`, `constraints`, `done` (when it is finished) and `proof` (what shows it). `title`: 3 to 6 " +
+	"words, a verb first. `level` picks the model: `light` for one place and a clear fix, `standard` for most work, `heavy` " +
+	"for many parts or a costly mistake; `levelWhy`: a few words on why. `team`: off by default at every level. " +
+	"Honor the person's choice. Otherwise use a team only for independent parts or a separate investigation or review. " +
+	"Say why in the brief. " +
+	`\`model\` (${MODELS}) only when the person names one. \`ship\` only when this ticket differs from the ` +
+	"project's rule. Use a worktree for every code change. Set `useWorktree: false` for read-only work. " +
+	"A `requestId` sent again adds nothing twice.";
 
 const TaskId = obj({ taskId: str() });
-const ChildLead = union([ModelChoice, nul()]);
 
-/** What only a task that is or was queued has. */
-const QUEUED = {
-	priority: opt(TaskPriority),
-	queueOrder: opt(described(int(), "Its place in the queue, the lowest first")),
-	dependsOn: opt(described(str(), "The task it waits on")),
-	holdQueue: opt(described(bool(), "Auto-pull passes it over: the person wants it to wait")),
-	useWorktree: opt(bool()),
-	pulledFromQueue: opt(described(bool(), "Auto-pull started it")),
-};
-
-/** A task after a change, without its brief and report. */
-const TaskNow = obj({
+/** A ticket after a change, without its brief and report. */
+const NOW = {
 	id: str(),
 	title: str(),
-	workState: WorkState,
-	execution: ExecutionState,
-	ownerChief: SessionId,
-	childSession: union([SessionId, nul()]),
-	attemptId: described(str(), "Its current attempt"),
+	workState: described(TicketState, "`ready`: its thread is done, and Chief or the person has to act"),
+	execution: described(ExecutionState, "What its thread does"),
+	level: Level,
+	team: bool(),
+	updatedAt: EpochMs,
+	childSession: described(union([SessionId, nul()]), "Its thread"),
 	branch: union([str(), nul()]),
-	worktreePath: union([str(), nul()]),
-	activityLine: opt(str()),
-	resolvedReason: opt(str()),
-	...QUEUED,
-});
-
-function taskNow(task: ChiefTask): Static<typeof TaskNow> {
-	const { id, title, workState, execution, ownerChief, childSession, branch, worktreePath } = task;
-	const { activityLine, resolvedReason } = task;
-	return {
-		...{
-			id,
-			title,
-			workState,
-			execution,
-			ownerChief,
-			childSession,
-			attemptId: attemptOf(task),
-			branch,
-			worktreePath,
-		},
-		...(activityLine === undefined ? {} : { activityLine }),
-		...(resolvedReason === undefined ? {} : { resolvedReason }),
-		...Object.fromEntries(
-			(Object.keys(QUEUED) as (keyof typeof QUEUED)[]).flatMap((key) =>
-				task[key] === undefined ? [] : [[key, task[key]]],
-			),
+	dependsOn: opt(str()),
+	holdQueue: opt(bool()),
+	shipAs: opt(Ship),
+	shipProblem: opt(obj({ reason: ShipRefusal, said: str() })),
+	shipped: opt(Shipped),
+};
+const TicketNow = obj(NOW);
+const nowOf = (ticket: Ticket) =>
+	Object.fromEntries(
+		(Object.keys(NOW) as (keyof typeof NOW)[]).flatMap((key) =>
+			ticket[key] === undefined ? [] : [[key, ticket[key]]],
 		),
-	};
-}
+	) as Static<typeof TicketNow>;
 
-/** Writes in the transcript which tasks one launch started. */
-type Dispatched = (taskIds: string[], context: Context) => Promise<void>;
-
-export const chiefTools = (dispatched: Dispatched): KindToolsDeclaration => ({
+/** What every session has. */
+export const SHARED_TOOLS: KindToolsDeclaration = {
 	description:
-		"Chief: start, answer and review child threads. Read their tasks and reports, record decisions and link documents for the project.",
+		"Chief: the project's lead agent. Its tickets, threads, rules, decisions and documents; tell it what to do, or read and change them.",
 	tools: ({ here }) => [
 		status(here),
-		configure(here),
 		overview(here),
-		launch(here, dispatched),
+		startFresh(here),
+		rules(here),
 		queue(here),
-		taskTool(here, {
+		ticketTool(here, {
+			name: "set-ticket",
+			description:
+				"Changes a ticket: the fields you give change, the others stay. Once a thread has it, only `title` and the brief " +
+				`can change, and the thread is not told: Chief tells it with ${named("send-to-child")}. null takes away \`model\` ` +
+				"(then its level's), `ship` (then the project's rule) or `dependsOn`. `holdQueue: true` keeps it from starting by " +
+				`itself. ${TICKET} ${REVISION}`,
+			parameters: TicketChange,
+			act: (board, args, ctx) => {
+				if (!Object.keys(args).some((key) => key !== "taskId" && key !== "expectedRevision"))
+					throw invalid("args", "chief: give at least one field to change");
+				return board.setTicket(args, ctx);
+			},
+		}),
+		reorderQueue(here),
+		deleteQueued(here),
+		ticketTool(here, {
 			name: "start-queued",
 			description:
-				"Starts one queued task's thread now, also one on hold; needs Chief mode on. Refused while the task it " +
-				`depends on is not resolved. ${TICKET}`,
+				"Starts one ticket's thread now, whatever the rules say: a queued one, also on hold, or a failed one again. Only " +
+				"when the person asks for it, since queued tickets start by themselves as the rules allow. Refused while it " +
+				`waits on another. ${TICKET} ${REVISION}`,
 			parameters: obj(QueuedTicket),
 			act: (board, args, ctx) => board.startQueued(args, ctx),
 		}),
-		reorderQueue(here),
-		taskTool(here, {
-			name: "set-queue-options",
-			description:
-				"Changes a queued task: its title, brief, or how it starts, as `queue` takes them. The fields you give " +
-				"change, the others stay; a new `priority` moves it in the queue, null takes away `dependsOn` or `model`. " +
-				TICKET,
-			parameters: QueueOptions,
-			act: async (board, args, ctx) => {
-				if (!Object.keys(args).some((key) => key !== "taskId" && key !== "expectedRevision"))
-					throw invalid("args", "chief: give at least one field to change");
-				await offered(here, [args.model], ctx);
-				return board.setQueueOptions(args, ctx);
-			},
-		}),
-		deleteQueued(here),
-		setAutoPull(here),
-		taskTool(here, {
-			name: "send-to-child",
-			description:
-				"Sends a follow-up or an instruction to a task's existing thread, with its context. A thread at work gets it " +
-				`after its turn, or with \`steer: true\` at its next step, inside the turn, once the call it runs has ended. ${TASK}`,
-			parameters: obj({ taskId: str(), text: str({ min: 1 }), steer: opt(bool()) }),
-			act: (board, args, ctx) => board.sendToChild(args, ctx),
-		}),
-		checkIn(here),
-		inspectThread(here),
-		allWell(),
-		taskTool(here, {
-			name: "report",
-			description:
-				"Reports on the task your session is the thread of, which wakes its Chief. `taskId` and `attemptId` are in " +
-				`your instructions and in ${named("status")}. \`done\`: give \`outcome\`, \`evidence\` and \`notVerified\`. ` +
-				"`needs_decision`: also `question`, `options`, `recommendedOption` (an option's `label`), `reason` and " +
-				"`holdsUp`. `blocked` or `failed`: say in `outcome` what you tried and what you need.",
-			parameters: ReportTask,
-			act: (board, args, ctx) => {
-				if (args.status === "needs_decision" && args.question === undefined)
-					throw invalid("args", "chief: `needs_decision` needs a `question`");
-				return board.report(args, ctx);
-			},
-		}),
-		taskTool(here, {
+		ticketTool(here, {
 			name: "answer-decision",
 			description:
-				`Answers the decision a \`needs_you\` task waits for, and tells its thread. ${TASK} \`choice\` is an option's ` +
-				"`label` from its `latestReport`, or empty with the whole answer in `customText`. Never give the person's " +
-				"approval for them.",
+				"Answers the question of a `needs_you` ticket, and tells its thread. `choice` is an option's `label` from its " +
+				"`latestReport`, or empty with the whole answer in `customText`. Never give the person's approval for them. " +
+				TICKET,
 			parameters: obj({ taskId: str(), choice: str(), customText: opt(str()) }),
 			act: (board, args, ctx) => board.answerDecision(args, ctx),
 		}),
-		taskTool(here, {
+		ticketTool(here, {
 			name: "undo-decision",
-			description: `Takes back the last answer to a task's decision, so that it waits again. ${TASK}`,
+			description: `Takes back the last answer to a ticket's question while its thread works on it, and tells the thread. ${TICKET}`,
 			parameters: TaskId,
 			act: (board, args, ctx) => board.undoDecision(args, ctx),
 		}),
-		taskTool(here, {
+		ticketTool(here, {
 			name: "accept",
-			description: `Accepts a \`ready\` task's report, which resolves the task and archives its thread. Check its evidence first. ${TASK}`,
-			parameters: TaskId,
+			description:
+				"Accepts a `ready` ticket for the person, which lets its work ship as soon as Chief's review passed. Only after " +
+				`the person clearly said yes to this work: \`words\` is what they said, and the ticket shows it. ${TICKET}`,
+			parameters: obj({ taskId: str(), words: str({ min: 1 }) }),
 			act: (board, args, ctx) => board.accept(args, ctx),
 		}),
-		taskTool(here, {
-			name: "undo-accept",
-			description: `Takes back an acceptance: the task goes back to review, and its thread is restored. ${TASK}`,
-			parameters: TaskId,
-			act: (board, args, ctx) => board.undoAccept(args, ctx),
-		}),
-		taskTool(here, {
+		ticketTool(here, {
 			name: "return-for-fixes",
-			description: `Returns a \`ready\` task to its thread; \`note\` says exactly what to fix. ${TASK}`,
+			description: `Sends a \`ready\` ticket back to its thread; \`note\` says exactly what to fix. ${TICKET}`,
 			parameters: obj({ taskId: str(), note: str({ min: 1 }) }),
 			act: (board, args, ctx) => board.returnForFixes(args, ctx),
 		}),
-		taskTool(here, {
+		ticketTool(here, {
+			name: "ship-as",
+			description:
+				"Ships a reviewed ticket again after a `shipProblem`: the same way once its cause is gone, or the other way, such " +
+				`as a pull request where a merge is refused. Change the way only when the person agrees. ${TICKET}`,
+			parameters: obj({ taskId: str(), how: ShipHow }),
+			act: (board, args, ctx) => board.shipAs(args, ctx),
+		}),
+		ticketTool(here, {
+			name: "take-back",
+			description:
+				"Takes a `resolved` ticket back: reverts its merge with a new commit, or, where Chief merged nothing, opens it for " +
+				"review again with its thread. Refused for a pull request, and where later work changed the same lines. Only when " +
+				`the person asks. ${TICKET}`,
+			parameters: TaskId,
+			act: (board, args, ctx) => board.takeBack(args, ctx),
+		}),
+		ticketTool(here, {
 			name: "resolve",
-			description: `Closes a task without accepting a report, and archives its thread; \`reason\` says why. ${TASK}`,
+			description: `Closes a ticket that needs no more work, without shipping anything, and archives its thread. ${TICKET}`,
 			parameters: obj({ taskId: str(), reason: str({ min: 1 }) }),
 			act: (board, args, ctx) => board.resolve(args, ctx),
 		}),
-		taskTool(here, {
+		ticketTool(here, {
 			name: "cancel",
-			description: `Stops and archives a task's thread, and closes the task. ${TASK}`,
+			description: `Stops a ticket nobody wants any more, and archives its thread. ${TICKET}`,
 			parameters: obj({ taskId: str(), reason: opt(str()) }),
 			act: (board, args, ctx) => board.cancel(args, ctx),
 		}),
-		taskTool(here, {
-			name: "claim",
-			description:
-				"Makes your session the task's Chief, which then gets its reports. For another Chief's task, only when the " +
-				`person asks. ${TASK}`,
-			parameters: TaskId,
-			act: (board, args, ctx) => board.claim({ ...args, session: own(here) }, ctx),
-		}),
-		taskTool(here, {
-			name: "update-task",
-			description:
-				"Changes a task's title or brief: the fields you give change, the others stay. Its thread is not told: use " +
-				`${named("send-to-child")} for that. ${TASK}`,
-			parameters: obj({
-				taskId: str(),
-				title: opt(str({ min: 1 })),
-				goal: opt(str({ min: 1 })),
-				context: opt(str()),
-				constraints: opt(str()),
-				done: opt(str()),
-				proof: opt(str()),
-			}),
-			act: (board, args, ctx) => {
-				if (Object.keys(args).length === 1) throw invalid("args", "chief: give at least one field to change");
-				return board.updateTaskMeta(args, ctx);
-			},
-		}),
-		holdUpdates(here),
 		decisions(here),
 		docs(here),
 	],
-});
+};
+
+/** What a session has besides, by what it is to the project's Chief. */
+export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
+	(role === "chief"
+		? [
+				ticketTool(here, {
+					name: "review",
+					description:
+						"Records your verdict on a `ready` ticket. `commit` is the exact commit of its `latestReport` that you or your " +
+						"reviewer read; null when it reported none. `pass: true` ships it by the project's rule, or shows it to the " +
+						`person first where the rule is \`ask\`. After \`pass: false\`, call ${named("return-for-fixes")}. ${TICKET}`,
+					parameters: obj({ taskId: str(), commit: union([str(), nul()]), pass: bool(), note: opt(str()) }),
+					act: (board, args, ctx) => board.review(args, ctx),
+				}),
+				ticketTool(here, {
+					name: "send-to-child",
+					description:
+						"Sends a message to a ticket's thread, which keeps its context. A thread at work gets it after its turn, or " +
+						`with \`steer: true\` at its next step, once the call it runs has ended. ${TICKET}`,
+					parameters: obj({ taskId: str(), text: str({ min: 1 }), steer: opt(bool()) }),
+					act: (board, args, ctx) => board.sendToChild(args, ctx),
+				}),
+				checkIn(here),
+				inspectThread(here),
+				allWell(),
+				holdUpdates(here),
+			]
+		: [
+				tell(here),
+				...(role === "thread"
+					? [
+							ticketTool(here, {
+								name: "report",
+								description:
+									"Reports to Chief on the ticket your session works on, which wakes it. `taskId` and `attemptId` are in " +
+									`your instructions and in ${named("status")}. \`done\`: give \`outcome\`, \`evidence\`, \`notVerified\`, ` +
+									"the `commit` that holds all the work (left out only if you changed no files), and `checks`: each command " +
+									"you ran on that commit, and whether it passed. `needs_decision`: also `question`, `options`, " +
+									"`recommendedOption` (an option's `label`), `reason` and `holdsUp`. `blocked` or `failed`: say in " +
+									"`outcome` what you tried and what you need.",
+								parameters: ReportTask,
+								act: (board, args, ctx) => {
+									if (args.status === "needs_decision" && args.question === undefined)
+										throw invalid("args", "chief: `needs_decision` needs a `question`");
+									return board.report(args, ctx);
+								},
+							}),
+						]
+					: []),
+			]
+	).map((tool) => ({ ...tool, name: named(tool.name) }));
 
 const Status = obj({
-	on: bool(),
-	childLeadModel: described(ChildLead, "The model this session's new threads get; null: the default"),
-	defaultChildLeadModel: described(ChildLead, "What applies where a session chose none; null: Pi's session default"),
-	globalChildLeadModel: described(ChildLead, "The default of every project that chose none"),
-	holdUntil: described(union([EpochMs, nul()]), "Until then, finished threads don't wake you"),
-	holdReason: opt(str()),
-	heldTaskIds: described(arr(str()), "Tasks whose updates wait for the hold's end"),
-	task: described(
-		union([obj({ taskId: str(), attemptId: str(), title: str() }), nul()]),
-		"The task this session is the thread of; null: none",
+	you: described(
+		oneOf("chief", "thread", "session"),
+		"`chief`: your session is the project's Chief. `thread`: it works on `ticket`. `session`: any other",
 	),
+	ticket: described(
+		union([obj({ taskId: str(), attemptId: str(), title: str() }), nul()]),
+		"The ticket your session works on",
+	),
+	used: described(bool(), "Chief was used in this project"),
+	session: described(union([SessionId, nul()]), "Chief's conversation; null: the next message starts one"),
+	live: described(Live, "What Chief does. `asks`: it waits for the person's answer"),
+	past: described(arr(SessionId), "Its earlier conversations, the oldest first"),
+	waiting: described(int(), "What waits for the person: tickets, and Chief's own question"),
+	working: described(int(), "The tickets at work"),
+	holdUntil: described(union([EpochMs, nul()]), "Until then, finished tickets don't wake Chief"),
+	holdReason: opt(str()),
+	heldTaskIds: described(arr(str()), "Tickets with news that Chief was not told yet"),
+	lastWakeAt: described(union([EpochMs, nul()]), "When Chief was last told what its threads did"),
 });
 
 function status(here: Here) {
 	return defineTool({
 		name: "status",
 		description:
-			"Reads whether Chief mode is on in your session, the model of its new threads, whether updates are on hold, and the task your session is the thread of.",
+			"Reads what your session is to the project's Chief, what Chief does, how many tickets wait for the person or are " +
+			"at work, and whether Chief's updates are on hold.",
 		parameters: obj({}),
 		structuredOutputSchema: Status,
 		replay: "safe",
-		execute: async (_args, _api, context) => answered(await chord((ctx) => read(here, ctx), context)),
-	});
-}
-
-function configure(here: Here) {
-	return defineTool({
-		name: "configure",
-		scope: "main",
-		description:
-			"Changes Chief as the message box's menu does, and answers the new status. `on` switches your session's mode, " +
-			"only when the person asks; Chief and Orchestrate are never on together, and running threads go on when it is " +
-			`off. \`childLeadModel\` is the model new threads start with (${MODELS}); null drops the choice.`,
-		parameters: obj({
-			on: opt(bool()),
-			childLeadModel: opt(ChildLead),
-			for: opt(
-				described(
-					oneOf("session", "default", "global"),
-					"Whose `childLeadModel`: this session's (when left out), the project's default, or the default of every project",
-				),
-			),
-		}),
-		structuredOutputSchema: Status,
-		execute: async ({ on, childLeadModel, for: whose = "session" }, _api, context) => {
-			if (on === undefined && childLeadModel === undefined)
-				throw invalid("args", "chief: give `on` or `childLeadModel`");
-			return answered(
+		execute: async (_args, _api, context) =>
+			answered(
 				await chord(async (ctx) => {
-					await offered(here, [childLeadModel], ctx);
-					const chosen = whose === "session" && childLeadModel !== undefined ? { childLeadModel } : undefined;
-					const setsDefault = async () => {
-						if (childLeadModel === undefined || whose === "session") return;
-						const board = await opened(here, "edit", ctx, whose === "global" ? "pi" : "own");
-						await board.setDefaultChildLead({ model: childLeadModel }, ctx);
+					const { project, lead } = await opened(here, "read", "any", ctx);
+					const own = sessionOf(here.info.value.workspace);
+					const ticket = ticketOf(project.value, own);
+					const { session, past, lastDigestBatchId: _id, ...told } = project.value.chief;
+					const { live, used, waiting, working } = lead.value;
+					return {
+						...{ you: roleOf(project.value, own), used, session, live, waiting, working, ...told },
+						past: past.map((each) => each.session),
+						ticket: ticket && {
+							taskId: ticket.id,
+							attemptId: ticket.attempts.at(-1)!.id,
+							title: ticket.title,
+						},
 					};
-					// Chief coming on may make the project's board, and going off may remove it.
-					if (on !== true) await setsDefault();
-					if (on !== undefined || chosen !== undefined) {
-						const board = await opened(here, "use", ctx, "either");
-						const session = own(here);
-						const now = board.board.value.chiefs[session]?.on ?? false;
-						await board.setMode({ session, on: on ?? now, ...chosen }, ctx);
-					}
-					if (on === true) await setsDefault();
-					return read(here, ctx);
-				}, context),
-			);
-		},
+				}, context).then(({ ticket = null, ...rest }) => ({ ...rest, ticket })),
+			),
 	});
 }
 
-async function read(here: Here, ctx: Scope): Promise<Static<typeof Status>> {
-	const [{ board }, pi] = await Promise.all([opened(here, "read", ctx), opened(here, "read", ctx, "pi")]);
-	const session = own(here);
-	const mine = board.value.chiefs[session];
-	const task = taskOf(board.value, session);
-	const globalChildLeadModel = pi.board.value.childLeadModel;
-	return {
-		on: mine?.on ?? false,
-		childLeadModel: mine?.childLeadModel ?? null,
-		defaultChildLeadModel: board.value.childLeadModel ?? globalChildLeadModel,
-		globalChildLeadModel,
-		holdUntil: mine?.holdUntil ?? null,
-		...(mine?.holdReason === undefined ? {} : { holdReason: mine.holdReason }),
-		heldTaskIds: mine?.heldTaskIds ?? [],
-		task: task === undefined ? null : { taskId: task.id, attemptId: attemptOf(task), title: task.title },
-	};
-}
+const ORDER = Object.keys({
+	needs_you: 0,
+	ready: 0,
+	failed: 0,
+	shipping: 0,
+	working: 0,
+	launching: 0,
+	queued: 0,
+	resolved: 0,
+	cancelled: 0,
+} satisfies Record<TicketState, 0>) as TicketState[];
 
 const Overview = obj({
-	counts: obj({
-		needs_you: int(),
-		ready: int(),
-		working: described(int(), "Starting ones too"),
-		queued: int(),
-		failed: int(),
-		resolved: int(),
-		cancelled: int(),
-	}),
-	tasks: described(
-		arr(ChiefTask),
-		"Those that need someone first, then by last change; the queued ones by `queueOrder`, in which they start",
+	forYou: described(arr(str()), "The tickets that wait for the person, also one whose thread asks them something"),
+	counts: described(
+		obj(Object.fromEntries(ORDER.map((state) => [state, int()])) as Record<TicketState, ReturnType<typeof int>>),
+		"The whole board's tickets by `workState`",
 	),
-	autoPull: described(bool(), `Queued tasks start by themselves while fewer than ${AT_ONCE} threads are at work`),
-	chiefs: arr(
-		obj({
-			session: SessionId,
-			on: bool(),
-			yours: bool(),
-			holdUntil: union([EpochMs, nul()]),
-			holdReason: opt(str()),
-			lastWakeAt: described(union([EpochMs, nul()]), "When it was last told what its threads did"),
-		}),
+	tickets: described(
+		arr(Ticket),
+		"Those that need someone first, then by last change; the queued ones in the order they start",
 	),
 	decisions: described(arr(ProjectDecision), "One with `supersededBy` is no longer in force"),
 	docs: arr(ProjectDocLink),
 });
 
-const ORDER: readonly WorkState[] = [
-	"needs_you",
-	"ready",
-	"failed",
-	"working",
-	"launching",
-	"queued",
-	"resolved",
-	"cancelled",
-];
-
 function overview(here: Here) {
 	return defineTool({
 		name: "overview",
 		description:
-			"Reads the project's whole board: every Chief's tasks with their brief, thread, state, subagents, attempts and " +
-			"latest report; the queue and whether auto-pull is on; the counts; the Chiefs and their holds; the decisions and linked documents. `closed: false` leaves out resolved and " +
-			"cancelled tasks, `workStates` keeps those in these states, `taskId` only that one; the counts stay the board's.",
-		parameters: obj({ closed: opt(bool()), workStates: opt(arr(WorkState)), taskId: opt(str()) }),
+			"Reads the project's tickets, each with its brief, level, thread, attempts, latest report, review and how it shipped, " +
+			"and the project's decisions and linked documents. `closed: false` leaves out resolved and cancelled " +
+			"tickets, `workStates` keeps those in these states, `taskId` only that one. Return only what you need of it.",
+		parameters: obj({ closed: opt(bool()), workStates: opt(arr(TicketState)), taskId: opt(str()) }),
 		structuredOutputSchema: Overview,
 		replay: "safe",
-		execute: async ({ closed = true, workStates, taskId }, _api, context) =>
+		execute: async ({ closed = true, workStates = ORDER, taskId }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
-					const board = (await opened(here, "read", ctx)).board.value;
+					const { project, lead } = await opened(here, "read", "any", ctx);
+					const board = project.value;
 					const all = Object.values(board.tasks);
 					const queue = queuedIn(board).map(({ id }) => id);
-					const count = (...states: WorkState[]) =>
-						all.filter(({ workState }) => states.includes(workState)).length;
+					const asks = new Set(lead.value.threads.flatMap(({ taskId, waits }) => (waits ? [taskId] : [])));
 					return {
-						counts: {
-							needs_you: count("needs_you"),
-							ready: count("ready"),
-							working: count("working", "launching"),
-							queued: count("queued"),
-							failed: count("failed"),
-							resolved: count("resolved"),
-							cancelled: count("cancelled"),
-						},
-						tasks: all
+						forYou: all.filter((ticket) => waitsForYou(ticket) || asks.has(ticket.id)).map(({ id }) => id),
+						counts: Object.fromEntries(
+							ORDER.map((state) => [state, all.filter(({ workState }) => workState === state).length]),
+						) as Record<TicketState, number>,
+						tickets: all
 							.filter(
-								(task) =>
-									(closed || !isClosed(task)) &&
-									(workStates === undefined || workStates.includes(task.workState)) &&
-									(taskId === undefined || task.id === taskId),
+								(ticket) =>
+									(closed || !isClosed(ticket)) &&
+									workStates.includes(ticket.workState) &&
+									(taskId === undefined || ticket.id === taskId),
 							)
 							.sort(
 								(a, b) =>
@@ -435,15 +377,6 @@ function overview(here: Here) {
 									queue.indexOf(a.id) - queue.indexOf(b.id) ||
 									b.updatedAt - a.updatedAt,
 							),
-						autoPull: autoPulls(board),
-						chiefs: Object.entries(board.chiefs).map(([session, { on, holdUntil, holdReason, lastWakeAt }]) => ({
-							session: session as SessionId,
-							on,
-							yours: session === own(here),
-							holdUntil,
-							...(holdReason === undefined ? {} : { holdReason }),
-							lastWakeAt,
-						})),
 						decisions: board.decisions,
 						docs: board.docs,
 					};
@@ -452,68 +385,144 @@ function overview(here: Here) {
 	});
 }
 
-function launch(here: Here, dispatched: Dispatched) {
+function tell(here: Here) {
 	return defineTool({
-		name: "launch",
+		name: "tell",
 		scope: "main",
 		description:
-			"Starts a child thread for each of `tasks`, side by side, with your session as their Chief; needs Chief mode on. " +
-			`Check ${named("overview")} first: a follow-up goes to the existing thread. A brief stands alone: \`goal\`, and ` +
-			"where there is something to say `context`, `constraints`, `done` (when it is finished) and `proof` (what shows " +
-			"it). `title`: 3 to 6 words, a verb first. `useWorktree`: a worktree and branch of its own (when left out: in a " +
-			"git repository). `orchestrate`: the thread delegates to subagents. Off by default, independent of `useWorktree`. " +
-			`\`model\` (${MODELS}) only when the person names one. A \`requestId\` sent again starts nothing ` +
-			"twice. One that could not start answers `failed`; the others go on.",
-		parameters: obj({ tasks: arr(LaunchTask, { min: 1 }) }),
-		structuredOutputSchema: obj({ tasks: arr(TaskNow) }),
-		execute: async ({ tasks }, _api, context) => {
-			const started = await chord(async (ctx) => {
-				const board = await opened(here, "use", ctx, "either");
-				const ownerChief = own(here);
-				if (board.board.value.chiefs[ownerChief]?.on !== true)
-					throw invalid("args", "chief: Chief mode is off in your session, so it starts no threads");
-				await offered(
-					here,
-					tasks.map(({ model }) => model),
-					ctx,
-				);
-				return board.launch({ ownerChief, tasks }, ctx);
-			}, context);
-			// The threads are started whether or not the transcript says so.
-			await dispatched(
-				started.map(({ id }) => id),
-				context,
-			).catch((error: unknown) => reportError("chief: writing the dispatch", error, context));
-			return answered({ tasks: started.map(taskNow) });
+			"Sends the project's Chief a message from your session, and starts Chief where the project has none yet. Answers " +
+			"its session at once, not its answer.",
+		parameters: obj({ text: str({ min: 1 }) }),
+		structuredOutputSchema: obj({ session: SessionId }),
+		execute: async (args, _api, context) =>
+			answered(await chord(async (ctx) => (await opened(here, "edit", "any", ctx)).tell(args, ctx), context)),
+	});
+}
+
+function startFresh(here: Here) {
+	return defineTool({
+		name: "start-fresh",
+		scope: "main",
+		description:
+			"Ends Chief's conversation and stops its turn; the next message or report starts a new one. Tickets, threads, " +
+			"rules, decisions and documents stay. Only when the person asks.",
+		parameters: obj({}),
+		structuredOutputSchema: obj({}),
+		execute: async (_args, _api, context) => {
+			await chord(async (ctx) => (await opened(here, "edit", "project", ctx)).startFresh({}, ctx), context);
+			return answered({});
 		},
 	});
 }
+
+const RulesNow = obj({
+	rules: described(
+		Rules,
+		"What applies there. `ship`, once work passed review: `ask` shows it to the person and merges when they accept, " +
+			"`pull` opens a pull request, `merge` merges at once. `threads`: how many work at the same time when tickets start " +
+			"by themselves. `start`: `self` starts queued tickets in turn, `hand` waits for the person. `levels`: the model of " +
+			"each level. `helpers`: the models of a thread's subagents, by role. `chiefModel`: Chief's own",
+	),
+	own: described(OwnRules, "Those chosen in this very place. A project's others follow the shared rules"),
+	cannotShip: described(
+		arr(obj({ ship: Ship, why: str() })),
+		"The values of `ship` that can't work in this project now, and why",
+	),
+});
+
+const WHY: Record<ShipRefusal, string> = {
+	dirty: "the worktree has changes that are not committed",
+	moved: "the branch is no longer at the reviewed commit",
+	protected: "the branch is protected",
+	"no-remote": "the repository has no remote",
+	"no-github": "GitHub can't be used there: gh is missing or not signed in, or the remote is not on GitHub",
+	"old-git": "git on that machine is older than 2.40",
+	"base-in-use": "the branch is checked out with changes",
+	failed: "the project's folder is no git repository",
+};
+
+function rules(here: Here) {
+	return defineTool({
+		name: "rules",
+		scope: "main",
+		description:
+			'Reads the rules Chief works by, or with `change` sets them first: only when the person asks. `for: "project"` ' +
+			'(when left out) is this project\'s own rules, `for: "every"` the shared ones. The fields given change, the ' +
+			"others stay, and null goes back to the shared rule. A rule counts for tickets that start, and `ship` for work " +
+			`that is reported, from then on. Models: ${MODELS}. The shared \`helpers\` are Orchestrate's own setting, for every ` +
+			"session, and have no null.",
+		parameters: obj({ change: opt(RulesChange), for: opt(oneOf("project", "every")) }),
+		structuredOutputSchema: RulesNow,
+		execute: async ({ change, for: whose = "project" }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const place = whose === "every" ? "shared" : "project";
+					if (change !== undefined) {
+						const board = await opened(here, "edit", place, ctx);
+						const { helpers = {}, ...others } = change;
+						if (whose === "project") await board.setRules(change, ctx);
+						else {
+							const shared = Object.entries(helpers);
+							if (shared.some(([, model]) => model === null))
+								throw invalid("args", "chief: the shared helpers have nothing to go back to; give a model");
+							const roles = helpers as Rules["helpers"];
+							await checkOffered(here, roles, ctx);
+							await board.setRules(others, ctx);
+							if (shared.length > 0) await setDefaultRoles(here, roles, ctx);
+						}
+					}
+					const [shared, board, helpers, cannotShip] = await Promise.all([
+						opened(here, "read", "shared", ctx),
+						opened(here, "read", whose === "every" ? "shared" : "any", ctx),
+						defaultRoles(here, ctx),
+						refusedWays(here, ctx),
+					]);
+					const own = board.project.value.rules;
+					const applies = rulesOf(shared.project.value.rules, whose === "every" ? {} : own);
+					return { rules: { ...applies, helpers: { ...helpers, ...applies.helpers } }, own, cannotShip };
+				}, context),
+			),
+	});
+}
+
+async function refusedWays(here: Here, ctx: Scope): Promise<Static<typeof RulesNow>["cannotShip"]> {
+	const [worktrees, defaults] = await Promise.all([
+		inEffectAt(here, undefined, WorktreesKind, ctx),
+		inEffectAt(here, undefined, SessionDefaultsKind, ctx),
+	]);
+	const place = defaults && (await until(withTicks(defaults, "read")!.defaults, () => true, ctx)).location;
+	const ways =
+		worktrees === undefined || place?.kind !== "folder"
+			? ({ merge: "failed", pull: "failed" } as const)
+			: await withTicks(worktrees, "read")!.canShip({ location: place.location }, ctx);
+	return (["ask", "pull", "merge"] as const).flatMap((ship) => {
+		const why = ways[ship === "pull" ? "pull" : "merge"];
+		return why === null ? [] : [{ ship, why: WHY[why] }];
+	});
+}
+
+const Tickets = obj({ tickets: arr(NewTicket, { min: 1 }) });
+const TicketsNow = obj({ tickets: arr(TicketNow) });
 
 function queue(here: Here) {
 	return defineTool({
 		name: "queue",
 		scope: "main",
 		description:
-			"Puts `tasks` in the queue of the project's board, with your session as their Chief. While auto-pull and your Chief " +
-			`mode are on, those that can start do so at once, until ${AT_ONCE} threads are at work in the project (\`launching\` in the answer), ` +
-			"and the next ones as threads report or close. A brief is as " +
-			`for ${named("launch")}. \`priority\` (normal when left out) places it behind those of the same one; \`dependsOn\` ` +
-			"is the `id` of a task that must be resolved first, so queue that one before it: it then starts on that one's " +
-			"branch, merged or not, unless `baseBranch` says another. `holdQueue`, only when the person asks for it: only " +
-			`${named("start-queued")} starts it.`,
-		parameters: obj({ tasks: arr(QueueTask, { min: 1 }) }),
-		structuredOutputSchema: obj({ tasks: arr(TaskNow) }),
-		execute: async ({ tasks }, _api, context) =>
+			"Adds `tickets` behind the queued ones, and starts Chief's board where the project has none. Each starts in turn, " +
+			"at once while fewer threads work than the rules allow: its `workState` is then `launching`. Where the rules leave " +
+			"starting to the person, tell them that the tickets wait for them. One that can't start comes back to Chief as " +
+			`failed. Check ${named("overview")} first: a follow-up goes to the thread that has the work. ${BRIEF} ` +
+			"`dependsOn`: the `id` of a ticket that must be resolved first, so add that one before it. `holdQueue`, only when " +
+			"the person asks for it: it does not start by itself.",
+		parameters: Tickets,
+		structuredOutputSchema: TicketsNow,
+		execute: async (args, _api, context) =>
 			answered(
-				await chord(async (ctx) => {
-					const board = await opened(here, "use", ctx, "either");
-					await offered(
-						here,
-						tasks.map(({ model }) => model),
-						ctx,
-					);
-					return { tasks: (await board.queue({ ownerChief: own(here), tasks }, ctx)).map(taskNow) };
-				}, context),
+				await chord(
+					async (ctx) => ({ tickets: (await (await opened(here, "edit", "any", ctx)).add(args, ctx)).map(nowOf) }),
+					context,
+				),
 			),
 	});
 }
@@ -525,7 +534,7 @@ function reorderQueue(here: Here) {
 		name: "reorder-queue",
 		scope: "main",
 		description:
-			"Puts the queued tasks in the order of `taskIds`; those you leave out come after, in the order they had.",
+			"Puts the queued tickets in the order of `taskIds`; those you leave out come after, in the order they had.",
 		parameters: obj({ taskIds: arr(str(), { min: 1 }) }),
 		structuredOutputSchema: QueueNow,
 		execute: async (args, _api, context) =>
@@ -537,7 +546,7 @@ function deleteQueued(here: Here) {
 	return defineTool({
 		name: "delete-queued",
 		scope: "main",
-		description: `Deletes a queued task for good; what depended on it waits no more. ${TASK}`,
+		description: `Deletes a queued ticket for good; what waited on it waits no more. ${TICKET}`,
 		parameters: TaskId,
 		structuredOutputSchema: QueueNow,
 		execute: async (args, _api, context) =>
@@ -546,32 +555,15 @@ function deleteQueued(here: Here) {
 }
 
 async function changeQueue(here: Here, change: (board: Board) => Promise<unknown>, ctx: Scope) {
-	const board = await opened(here, "use", ctx);
-	const { revision } = board.board.value;
+	const board = await opened(here, "edit", "project", ctx);
+	const { revision } = board.project.value;
 	await change(board);
-	const now = await until(board.board, (each) => each.revision > revision, ctx);
+	const now = await until(board.project, (each) => each.revision > revision, ctx);
 	return { taskIds: queuedIn(now).map(({ id }) => id) };
 }
 
-function setAutoPull(here: Here) {
-	return defineTool({
-		name: "set-auto-pull",
-		scope: "main",
-		description:
-			"Switches the project's auto-pull: while it is on, queued tasks that are not blocked or on hold start by " +
-			`themselves, up to ${AT_ONCE} threads at work, when a Chief queues them and when a thread reports or closes. Only ` +
-			"when the person asks.",
-		parameters: obj({ on: bool() }),
-		structuredOutputSchema: obj({ autoPull: bool() }),
-		execute: async ({ on }, _api, context) => {
-			await chord(async (ctx) => (await opened(here, "use", ctx)).setAutoPull({ on }, ctx), context);
-			return answered({ autoPull: on });
-		},
-	});
-}
-
-/** A tool that changes one task and answers it as it is then. */
-function taskTool<P extends object>(
+/** A tool that changes one ticket and answers it as it is then. */
+function ticketTool<P extends object>(
 	here: Here,
 	{
 		act,
@@ -580,17 +572,17 @@ function taskTool<P extends object>(
 		readonly name: string;
 		readonly description: string;
 		readonly parameters: P;
-		readonly act: (board: Board, args: Static<P>, ctx: Scope) => Promise<ChiefTask>;
+		readonly act: (board: Board, args: Static<P>, ctx: Scope) => Promise<Ticket>;
 	},
-) {
+): KindTool {
 	return defineTool({
 		...tool,
 		scope: "main",
-		structuredOutputSchema: TaskNow,
+		structuredOutputSchema: TicketNow,
 		execute: async (args, _api, context) =>
 			answered(
 				await chord(
-					async (ctx) => taskNow(await act(await opened(here, "use", ctx), args as Static<P>, ctx)),
+					async (ctx) => nowOf(await act(await opened(here, "edit", "project", ctx), args as Static<P>, ctx)),
 					context,
 				),
 			),
@@ -602,17 +594,18 @@ function checkIn(here: Here) {
 		name: "check-in",
 		scope: "main",
 		description:
-			"Sets a checkpoint on one of your tasks at work and answers at once with its time (ms). If the task is still at " +
-			"work then, a message with what its thread does wakes you; if it reported before, nothing comes, since its report " +
-			"did. Set it, then end your turn: nothing runs meanwhile. A new one for the same task replaces the last. Woken by " +
-			`one with all well, set the next and call \`all_well\` in the same script. ${TASK}`,
+			"Sets when you look at a ticket at work next, in place of the time it has, and answers at once with it (ms). A " +
+			"ticket gets 12 minutes by itself when its thread goes to work, so call this only for another time, or once a " +
+			"checkpoint woke you. If it is still at work then, a message with what its thread does wakes you; if it reported " +
+			"before, nothing comes. Nothing runs meanwhile, so end your turn. Woken by one with " +
+			`all well, set the next and call \`all_well\` in the same script. ${TICKET}`,
 		parameters: obj({
 			taskId: str(),
 			minutes: described(num({ min: 0, max: CHECK_MAX }), `Minutes from now, up to ${CHECK_MAX}`),
 		}),
 		structuredOutputSchema: obj({ at: EpochMs }),
 		execute: async (args, _api, context) =>
-			answered(await chord(async (ctx) => (await opened(here, "use", ctx)).checkIn(args, ctx), context)),
+			answered(await chord(async (ctx) => (await opened(here, "edit", "project", ctx)).checkIn(args, ctx), context)),
 	});
 }
 
@@ -621,15 +614,17 @@ function inspectThread(here: Here) {
 		name: "inspect-thread",
 		scope: "main",
 		description:
-			"What a task's thread does at this moment: the call its main agent runs with the start of its arguments, its " +
-			"tool rounds, last activity and the question it waits on, and each subagent with its state (`asks`: it waits for a person), call, question " +
-			"and the start of what it last wrote. Times are ms, as `now`; `endedAt` is 0 while a subagent works. Answers at " +
-			`once: never call it in a loop. ${TASK}`,
+			"What a ticket's thread does at this moment: the call its main agent runs with the start of its arguments, its " +
+			"tool rounds, last activity and the question it waits on, and each subagent with its state (`asks`: it waits for a " +
+			"person), call, question and the start of what it last wrote. Times are ms, as `now`; `endedAt` is 0 while a " +
+			`subagent works. Answers at once: never call it in a loop. ${TICKET}`,
 		parameters: TaskId,
 		structuredOutputSchema: ThreadSnapshot,
 		replay: "safe",
 		execute: async (args, _api, context) =>
-			answered(await chord(async (ctx) => (await opened(here, "use", ctx)).inspectThread(args, ctx), context)),
+			answered(
+				await chord(async (ctx) => (await opened(here, "edit", "project", ctx)).inspectThread(args, ctx), context),
+			),
 	});
 }
 
@@ -653,14 +648,14 @@ function holdUpdates(here: Here) {
 		name: "hold-updates",
 		scope: "main",
 		description:
-			"Collects your threads' completions for `minutes`, so that they come together instead of waking you one by one; " +
-			"null ends the hold now. Answers when it ends.",
+			"Collects finished tickets for `minutes`, so that they come together instead of waking you one by one; a question " +
+			"or a failure still comes at once. null ends the hold now. Answers when it ends.",
 		parameters: obj({ minutes: union([int({ min: 1, max: 1_440 }), nul()]), reason: opt(str()) }),
 		structuredOutputSchema: obj({ holdUntil: union([EpochMs, nul()]) }),
 		execute: async ({ minutes, ...reason }, _api, context) => {
 			const until = minutes === null ? null : ((Date.now() + minutes * 60_000) as EpochMs);
 			await chord(
-				async (ctx) => (await opened(here, "use", ctx)).holdUpdates({ session: own(here), until, ...reason }, ctx),
+				async (ctx) => (await opened(here, "edit", "project", ctx)).hold({ until, ...reason }, ctx),
 				context,
 			);
 			return answered({ holdUntil: until });
@@ -672,34 +667,36 @@ function decisions(here: Here) {
 	return defineTool({
 		name: "decisions",
 		description:
-			"The project's decisions, which every thread is given. `list` (when left out) answers all of them; one with " +
-			"`supersededBy` is no longer in force. `record` takes `question` and `choice`; `supersede` replaces `decisionId` " +
-			"with a new `choice` (and `question`, when it changed). Both answer the new decision. Record only what was " +
-			"really decided, by the person or inside your authority.",
+			"The project's decisions, which Chief and every thread is given. `list` (when left out) answers all of them; one " +
+			"with `supersededBy` is no longer in force. `record` takes `question` and `choice`; `supersede` replaces " +
+			"`decisionId` with a new `choice` (and `question`, when it changed). Both answer the new decision. Record only " +
+			"what was really decided, by the person or inside your authority.",
 		parameters: obj({
 			action: opt(oneOf("list", "record", "supersede")),
 			decisionId: opt(described(str(), "The `id` of a listed one")),
 			question: opt(str({ min: 1 })),
 			choice: opt(str({ min: 1 })),
 			reason: opt(str()),
-			sourceTaskId: opt(described(str(), "The task it was decided in")),
+			sourceTaskId: opt(described(str(), "The ticket it was decided in")),
 		}),
 		structuredOutputSchema: obj({ decisions: arr(ProjectDecision) }),
 		execute: async ({ action = "list", decisionId, question, choice, ...about }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
-					if (action === "list") return { decisions: (await opened(here, "read", ctx)).board.value.decisions };
+					if (action === "list")
+						return { decisions: (await opened(here, "read", "any", ctx)).project.value.decisions };
+					const board = await opened(here, "edit", "project", ctx);
 					const chosen = { choice: needed({ choice }), ...about };
-					if (action === "record") {
-						const what = { question: needed({ question }), ...chosen };
-						return { decisions: [await (await opened(here, "use", ctx)).recordDecision(what, ctx)] };
-					}
+					if (action === "record")
+						return {
+							decisions: [await board.recordDecision({ question: needed({ question }), ...chosen }, ctx)],
+						};
 					const what = {
 						decisionId: needed({ decisionId }),
 						...chosen,
 						...(question === undefined ? {} : { question }),
 					};
-					return { decisions: [await (await opened(here, "edit", ctx)).supersedeDecision(what, ctx)] };
+					return { decisions: [await board.supersedeDecision(what, ctx)] };
 				}, context),
 			),
 	});
@@ -709,9 +706,9 @@ function docs(here: Here) {
 	return defineTool({
 		name: "docs",
 		description:
-			"The documents linked to the project, which every thread is told of. `list` (when left out) answers them. " +
-			"`attach` takes `thingId`, `title` and a `note` on when to read it; attaching one again changes its title and " +
-			"note. `detach` unlinks `thingId`; the document itself stays.",
+			"The documents linked to the project, which Chief and every thread is told of. `list` (when left out) answers " +
+			"them. `attach` takes `thingId`, `title` and a `note` on when to read it; attaching one again changes its title " +
+			"and note. `detach` unlinks `thingId`; the document itself stays.",
 		parameters: obj({
 			action: opt(oneOf("list", "attach", "detach")),
 			thingId: opt(described(str(), `A document's id, from ${agentTool(Workspace.name, "things")}`)),
@@ -722,13 +719,12 @@ function docs(here: Here) {
 		execute: async ({ action = "list", thingId, title, ...note }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
-					if (action === "list") return { docs: (await opened(here, "read", ctx)).board.value.docs };
+					if (action === "list") return { docs: (await opened(here, "read", "any", ctx)).project.value.docs };
+					const board = await opened(here, "edit", "project", ctx);
 					const which = { thingId: needed({ thingId }) };
-					if (action === "attach") {
-						const what = { ...which, title: needed({ title }), ...note };
-						return { docs: [await (await opened(here, "use", ctx)).attachDoc(what, ctx)] };
-					}
-					await (await opened(here, "edit", ctx)).detachDoc(which, ctx);
+					if (action === "attach")
+						return { docs: [await board.attachDoc({ ...which, title: needed({ title }), ...note }, ctx)] };
+					await board.detachDoc(which, ctx);
 					return { docs: [] };
 				}, context),
 			),
@@ -742,54 +738,23 @@ function needed(field: Readonly<Record<string, string | undefined>>): string {
 	return value;
 }
 
-const own = (here: Here): SessionId => sessionOf(here.info.value.workspace);
-
 /**
- * The board in effect. A project has none of its own until Chief is first used there, and Pi's is in effect. Only what
- * makes the project's may then change something through it (`either`): the rest would be written for every project.
- * `pi`: Pi's own.
+ * `shared`: Pi's board, which holds only the shared rules. `any`: the project's, or Pi's where it has none, which then
+ * holds nothing and makes the project's for a message or a ticket. `project`: refused where it has none, since the change
+ * would count for every project.
  */
-async function opened<T extends "read" | "use" | "edit">(
-	here: Here,
-	tick: T,
-	ctx: Scope,
-	whose: "own" | "either" | "pi" = "own",
-) {
-	const { workspace, parent } = here.info.value;
+async function opened<T extends "read" | "edit">(here: Here, tick: T, whose: "project" | "any" | "shared", ctx: Scope) {
+	const { workspace } = here.info.value;
 	const things = await ctx.get(ThingsList, { workspace, kind: ChiefKind.name, from: "" });
-	const look = async () => {
-		const listed = await things.list.watch(ctx);
-		const { rows } = listed.value;
-		await listed.stop();
-		const [pis] = rows;
-		const row = whose === "pi" ? pis : rows.findLast(({ hidden }) => !hidden);
-		if (whose === "own" && tick !== "read" && row !== undefined && row === pis && row.from !== parent)
-			throw invalid(
-				"args",
-				`chief: this project has no Chief yet. Turn Chief mode on first, with ${named("configure")}, when the person asks for it`,
-			);
-		const thing = row === undefined ? undefined : idOf(ChiefKind, row);
-		return thing === undefined ? undefined : ctx.get(ChiefKind.contract, { workspace, thing });
-	};
-	const held = await look().catch((error: unknown) => {
-		// A project's empty board may be removed between the two reads.
-		if (isChordError(error, "forbidden")) return look();
-		throw error;
-	});
-	const given = held === undefined ? undefined : withTicks(held, tick);
-	if (given === undefined) throw forbidden(`chief: you may not ${tick} this project's board (${ROLE_FIX})`);
-	return given;
-}
-
-async function offered(here: Here, choices: readonly (ModelChoice | null | undefined)[], ctx: Scope): Promise<void> {
-	const chosen = choices.filter((choice) => choice != null);
-	if (chosen.length === 0) return;
-	const models = await ctx.get(SessionModels, { workspace: here.info.value.workspace, agents: "own" });
-	await until(models.complete, (complete) => complete, ctx);
-	const rows = await withTicks(models, "worker")!.list({}, ctx);
-	for (const choice of chosen) {
-		const row = rows.find(({ provider }) => provider === choice.provider);
-		if (!row?.models.some(({ model }) => model === choice.model))
-			throw invalid("args", `chief: ${choice.model} is not offered here (${MODELS})`);
-	}
+	const { rows } = await until(things.list, () => true, ctx);
+	if (whose === "project" && rows.length < 2)
+		throw invalid(
+			"args",
+			`chief: Chief was not used in this project yet. It starts with ${named("tell")} or ${named("queue")}, when the person asks for it`,
+		);
+	const row = whose === "shared" ? rows[0] : rows.at(-1);
+	const thing = row && idOf(ChiefKind, row);
+	const held = thing && withTicks(await ctx.get(ChiefKind.contract, { workspace, thing }), tick);
+	if (held === undefined) throw forbidden(`chief: you may not ${tick} this project's board (${ROLE_FIX})`);
+	return held;
 }

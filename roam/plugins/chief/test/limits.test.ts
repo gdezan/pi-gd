@@ -2,14 +2,16 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
 import { ProviderUsageKind as ServedUsageKind } from "../../provider-usage/contract.ts";
-import { type ChiefBoardData, type ChiefTask, EMPTY_BOARD } from "../contract.ts";
-import { buildChiefContext } from "../instructions.ts";
-import { nextStep, pullCooling } from "../reconcile.ts";
+import { chiefContext } from "../instructions.ts";
+import { addTicket, takeReady } from "../launch.ts";
+import { EMPTY_OLD_BOARD, fromOld } from "../migrate.ts";
+import { nextStep } from "../reconcile.ts";
+import { rulesOf } from "../rules.ts";
 import type { Thread } from "../thread.ts";
 import { ProviderUsageKind } from "../usage-contract.ts";
 import { activeLimits } from "../worker.ts";
 
-const chief = "chief-session" as SessionId;
+const empty = () => fromOld(EMPTY_OLD_BOARD);
 const model = {
 	provider: "work-provider" as never,
 	model: "faux-1" as never,
@@ -17,78 +19,36 @@ const model = {
 };
 
 it("does not treat a failed thread waiting for a limit reset as stalled", () => {
-	const task = {
-		id: "t1",
-		title: "Write the export",
-		ownerChief: chief,
-		createdAt: 0,
-		updatedAt: 0,
-		goal: "Write it.",
-		workState: "working",
-		execution: "failed",
-		subagentCount: 0,
-		activityLine: undefined,
-		checkAt: null,
-		childSession: "child-session" as SessionId,
-		attempts: [],
-		latestReport: null,
-		decisionAnswer: null,
-		acceptedAt: null,
-		stalledNudges: 0,
-	} as unknown as ChiefTask;
-	const thread: Thread = { execution: "failed", subagentCount: 0, line: undefined, lastActivityAt: 0 };
+	const task = addTicket(empty(), { title: "Write the export", goal: "Write it." });
+	task.execution = "failed";
+	task.workState = "working";
+	task.updatedAt = 0 as EpochMs;
+	const thread: Thread = { asks: false, execution: "failed", subagentCount: 0, line: undefined, lastActivityAt: 0 };
 	const later = (10 * 60_000) as EpochMs;
 	assert.equal(nextStep(task, thread, later, true), undefined, "waiting for a reset is not a stall");
 	assert.deepEqual(nextStep(task, thread, later, false), { kind: "tell" }, "a failure without a reset is reported");
 });
 
 it("defers auto-pull while the provider of the next task is in cooldown", () => {
-	const task = {
-		id: "t1",
-		title: "Write the export",
-		ownerChief: chief,
-		createdAt: 0,
-		workState: "queued",
-		queueOrder: 0,
-		model,
-	} as unknown as ChiefTask;
-	const board: ChiefBoardData = {
-		...EMPTY_BOARD,
-		childLeadModel: model,
-		chiefs: {
-			[chief]: {
-				on: true,
-				updatedAt: 0 as EpochMs,
-				childLeadModel: model,
-				holdUntil: null,
-				heldTaskIds: [],
-				lastWakeAt: null,
-				lastDigestBatchId: null,
-			},
-		},
-		tasks: { t1: task },
-	};
-	const cooldowns = {
-		"work-provider": {
-			provider: model.provider,
-			resetAt: 10_000 as EpochMs,
-			detectedAt: 0 as EpochMs,
-			source: "error" as const,
-			attempts: 1,
-		},
-	};
-	assert.deepEqual(pullCooling(board, "t1", cooldowns, 5_000), { provider: "work-provider", resetAt: 10_000 });
-	assert.equal(pullCooling(board, "t1", cooldowns, 10_000), undefined, "expired cooldown does not defer");
-	assert.equal(pullCooling(board, "t1", {}, 5_000), undefined, "no cooldown does not defer");
+	const board = empty();
+	const task = addTicket(board, { title: "Write the export", goal: "Write it.", model });
+	const rules = rulesOf({});
+	takeReady(board, rules, { [model.provider]: (Date.now() + 60000) as EpochMs });
+	assert.equal(task.workState, "queued");
+	takeReady(board, rules, { [model.provider]: Date.now() as EpochMs });
+	assert.equal(task.workState, "launching", "expired cooldown does not defer");
+	const next = addTicket(board, { title: "Read it", goal: "Read it.", model });
+	takeReady(board, rules, {});
+	assert.equal(next.workState, "launching", "no cooldown does not defer");
 });
 
 it("tells a Chief which provider limits are in effect", () => {
 	const resetAt = Date.UTC(2026, 0, 5, 12, 30);
-	const withLimit = buildChiefContext(EMPTY_BOARD, chief, [{ provider: "work-provider", resetAt }]);
+	const withLimit = chiefContext(empty(), {}, [{ provider: "work-provider", resetAt }]);
 	assert.match(withLimit, /## Provider limits in effect/);
 	assert.match(withLimit, /work-provider/);
 	assert.match(withLimit, /2026-01-05T12:30:00.000Z/);
-	assert.doesNotMatch(buildChiefContext(EMPTY_BOARD, chief), /Provider limits in effect/);
+	assert.doesNotMatch(chiefContext(empty(), {}), /Provider limits in effect/);
 });
 
 it("collects active provider limits from cooldowns and armed waits", () => {

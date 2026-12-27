@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.lead",
+	"version": "0.1.0",
+	"title": "Lead",
+	"description": "A page that leads each project a test names, for gd-ui's tests."
+}

@@ -102,7 +102,8 @@ function create(here: Here) {
 	return defineTool({
 		name: "create",
 		description:
-			"Makes a managed worktree on a new temporary branch, with the main checkout's ignored .env files linked into it. " +
+			"Makes a managed worktree on a new branch, `branch` or one with a temporary name, with the main checkout's " +
+			"ignored .env files linked into it. " +
 			`It starts from \`baseBranch\` (the default branch when left out), freshly fetched unless \`startFromOrigin\` is false. ${PLACE} ` +
 			"Your session keeps working where it is: the worktree's folder is `worktree.path`.",
 		parameters: CreateWorktree,

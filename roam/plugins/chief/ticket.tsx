@@ -1,96 +1,445 @@
-// A task that waits in the queue, which the board and the overview call a ticket: where it stands, what it can be
-// changed to, and how a new one is written.
-import { SegmentedControl } from "@earendil-works/elanor-react";
-import { invalid, type SessionId } from "@earendil-works/pi-roam/v1";
+// One ticket, wherever it is open: the question or the finished work that waits for the person, how one that waits in
+// the queue will be done, and what a thread at work was told.
+import { invalid } from "@earendil-works/pi-roam/v1";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import {
 	ArrowDownwardIcon,
 	ArrowUpwardIcon,
 	ConfirmPopover,
+	DeleteIcon,
 	ErrorLine,
+	Sentence,
+	slot,
 	useAction,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
+import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
 import {
-	type ClipboardEvent,
+	type KeyboardEvent,
 	type MouseEvent,
-	type ReactNode,
 	type Ref,
 	useCallback,
-	useEffect,
 	useImperativeHandle,
 	useRef,
 	useState,
 } from "react";
+import type { ShipWays } from "../gd-git/worktrees/contract.ts";
 import styles from "./chief.module.css";
-import type { ChiefBoardData, ChiefTask, TaskPriority } from "./contract.ts";
+import type { DecisionOption, Rules, Ship, Ticket } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { type HeldBoard, type Standing, standingOf, type TicketChanges, useTicketDraft } from "./page-state.ts";
-import { Act, Brief, type Choice, Main, Pick, PrioritySign, Sign, Toggle, usePriorityName } from "./parts.tsx";
-import { autoPulls, queuedIn, wouldCycle } from "./queue.ts";
+import {
+	groupOf,
+	type HeldChief,
+	questionOf,
+	standingOf,
+	type TicketChanges,
+	useDraft,
+	useLastAnswered,
+	type useModels,
+	useTicketDraft,
+} from "./page-state.ts";
+import {
+	Act,
+	BranchChip,
+	Brief,
+	LEVEL_WORDS,
+	LEVELS,
+	Main,
+	OpenThread,
+	Pop,
+	passesFocus,
+	Radios,
+	REFUSAL_WORDS,
+	SHIP_WORDS,
+	Sign,
+	StateSign,
+	TicketTime,
+	useShipChoices,
+	useStandingWords,
+	Words,
+} from "./parts.tsx";
+import { queuedIn, wouldCycle } from "./queue.ts";
 
-export function useStandingWords(): (standing: Standing) => string {
-	const { t } = useMessages(messages);
-	return (standing) => {
-		switch (standing.kind) {
-			case "line":
-				return standing.place === 1 ? t("upNext") : t("placeInLine", standing.place);
-			case "blocked":
-				return t("blocked");
-			case "held":
-				return t("ticketOnHold");
-			case "manual":
-				return t("manualStart");
-		}
-	};
+type TicketProps = { readonly ticket: Ticket; readonly held: HeldChief };
+
+/** What the page knows beside the board, to say how a ticket will be done. */
+export type Setup = {
+	readonly rules: Rules | undefined;
+	readonly ways: ShipWays | undefined;
+	readonly models: ReturnType<typeof useModels>;
+};
+
+/** A number answers an open question with that choice, but not while words are written. */
+function pickByNumber(event: KeyboardEvent<HTMLElement>) {
+	if (event.altKey || event.ctrlKey || event.metaKey || !/^[1-9]$/.test(event.key)) return;
+	if ((event.target as Element).matches("textarea, input")) return;
+	const choice = event.currentTarget.querySelector<HTMLElement>(`button[data-chief-option="${event.key}"]`);
+	if (choice === null) return;
+	event.preventDefault();
+	choice.click();
 }
 
-const STANDING_SIGN = { line: "queued", blocked: "link", held: "paused", manual: "queued" } as const;
-export const StandingSign = ({ standing }: { readonly standing: Standing }) => (
-	<Sign name={STANDING_SIGN[standing.kind]} />
-);
+const passAskFocus = passesFocus("[data-chief-ask]");
 
-type TicketProps = { readonly task: ChiefTask; readonly held: HeldBoard };
-
-export function StartNow({
-	task,
-	held,
-	solid = false,
-	failed = false,
-	before,
-}: TicketProps & { readonly solid?: boolean; readonly failed?: boolean; readonly before?: SaveTicket }) {
+/** What waits for the person: a question to answer, or finished work to accept. `bare`: its row has the title already. */
+export function Ask({ ticket, held, bare = false }: TicketProps & { readonly bare?: boolean }) {
 	const { t } = useMessages(messages);
+	const needs = ticket.workState === "needs_you";
+	const named = needs && questionOf(ticket)?.rest !== undefined;
+	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: it hears the keys pressed on the buttons inside it.
+		<section
+			className={styles.ask}
+			data-bare={bare ? "" : undefined}
+			data-chief-ask={ticket.id}
+			data-chief-state={ticket.workState}
+			data-needs={needs ? "" : undefined}
+			onKeyDown={needs ? pickByNumber : undefined}
+			ref={passAskFocus}
+		>
+			{bare ? null : (
+				<header>
+					<StateSign group={groupOf(ticket, held.data.lead)} ticket={ticket} />
+					<span data-warm={needs ? "" : undefined}>{t(needs ? "needsYou" : "readyForReview")}</span>
+					<span className={styles.askFrom}>{named ? null : ticket.title}</span>
+					<TicketTime group="ready" ticket={ticket} />
+				</header>
+			)}
+			{needs ? <Decision bare={bare} held={held} ticket={ticket} /> : <Review held={held} ticket={ticket} />}
+		</section>
+	);
+}
+
+function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean }) {
+	const { t } = useMessages(messages);
+	const asked = questionOf(ticket);
+	const [draft, setDraft] = useDraft(ticket.id);
+	const [, setAnswered] = useLastAnswered();
 	const action = useAction(held);
-	const { draft } = useTicketDraft(task.id);
 	const { use } = held.can;
-	if (before === undefined && draft !== undefined) return <span className={styles.fact}>{t("unsaved")}</span>;
-	if (use === undefined) return null;
-	const isBlocked = standingOf(held.data.board, task).kind === "blocked";
-	const onClick = () =>
-		void action.run(async (ctx) => {
-			const saved = before === undefined ? task : await before();
-			if (saved !== undefined) await use.startQueued({ taskId: task.id, expectedRevision: saved.updatedAt }, ctx);
-		});
+	const report = ticket.latestReport;
+	const options = report?.options ?? [];
+	const inWords = options.length === 0 || draft.mode === "answer";
+	const picks = ({ label, recommended }: DecisionOption) =>
+		report?.recommendedOption === undefined ? recommended === true : label === report.recommendedOption;
+	const text = draft.text.trim();
+	const answer = async (choice: string, customText?: string) => {
+		const result = await action.run((ctx) =>
+			use!.answerDecision({ taskId: ticket.id, choice, ...(customText === undefined ? {} : { customText }) }, ctx),
+		);
+		if (result.kind !== "done") return;
+		setDraft({ text: "" });
+		setAnswered(ticket.id);
+	};
+	const submitWords = () => {
+		if (text !== "" && use !== undefined) void answer("", text);
+	};
 	return (
 		<>
-			{solid ? (
-				<Main data-chief-start={task.id} disabled={isBlocked || failed} onClick={onClick} pending={action.pending}>
-					{t("startNow")}
-				</Main>
-			) : isBlocked ? null : (
-				<Act data-chief-start={task.id} disabled={action.pending} look="line" onClick={onClick}>
-					{t("startNow")}
-				</Act>
+			<h4 data-selectable="">{(bare && asked?.rest) || asked?.words}</h4>
+			{report?.questionDetail === undefined ? null : (
+				<p className={styles.quiet} data-selectable="">
+					{report.questionDetail}
+				</p>
 			)}
+			{inWords ? null : (
+				<div className={styles.choices}>
+					{options.map((option, at) => (
+						<button
+							className={styles.choice}
+							data-chief-option={at + 1}
+							disabled={use === undefined || action.pending}
+							key={option.label}
+							onClick={() => void answer(option.label)}
+							type="button"
+						>
+							<b>{at + 1}</b>
+							<span>
+								<strong>{option.label}</strong>
+								{picks(option) ? <em>{t("chiefsPick")}</em> : null}
+								{option.detail === undefined ? null : <small>{option.detail}</small>}
+							</span>
+						</button>
+					))}
+					{use === undefined ? null : (
+						<button
+							className={styles.choice}
+							data-chief-in-words=""
+							onClick={() => setDraft({ mode: "answer", text: "" })}
+							type="button"
+						>
+							<b>
+								<Sign name="edit" />
+							</b>
+							<span className={styles.quiet}>{t("answerInWords")}</span>
+						</button>
+					)}
+				</div>
+			)}
+			{report?.reason === undefined ? null : <p className={styles.fact}>{t("chiefsReason", report.reason)}</p>}
+			{report?.holdsUp === undefined ? null : (
+				<span className={styles.chip} data-chief-holds-up="" data-warm="">
+					{t("holdsUp", report.holdsUp)}
+				</span>
+			)}
+			{inWords && use !== undefined ? (
+				<Words
+					focus={draft.mode === "answer"}
+					hint={t("yourAnswer")}
+					onChange={(next) => setDraft({ ...draft, text: next })}
+					onSubmit={submitWords}
+					value={draft.text}
+				/>
+			) : null}
 			<ErrorLine text={action.error} />
+			<div className={styles.acts}>
+				{inWords && use !== undefined ? (
+					<>
+						<Main data-chief-submit="" disabled={text === ""} onClick={submitWords} pending={action.pending}>
+							{t("submit")}
+						</Main>
+						{options.length === 0 ? null : (
+							<Act data-chief-choices="" onClick={() => setDraft({ text: "" })}>
+								{t("backToChoices")}
+							</Act>
+						)}
+					</>
+				) : null}
+				<OpenThread ticket={ticket} />
+			</div>
 		</>
 	);
 }
 
-/** Moves a ticket one place, or to where `to` says, among all that wait. */
-export function useMoveTicket(held: HeldBoard) {
+/** What a thread says it did, and what shows it. */
+export function Reported({ ticket }: { readonly ticket: Ticket }) {
+	const { t } = useMessages(messages);
+	const { latestReport: report, shipProblem } = ticket;
+	const [added, removed] = [report?.diffAdded ?? 0, report?.diffRemoved ?? 0];
+	const checks = report?.checks ?? [];
+	return (
+		<div className={styles.report} data-selectable="">
+			{report?.outcome === undefined ? null : <p>{report.outcome}</p>}
+			<p className={styles.proof} data-chief-proof="">
+				{report?.commits ? <span>{t("commits", report.commits)}</span> : null}
+				{report?.testsPassed ? <span>{t("testsPassed", report.testsPassed)}</span> : null}
+				{checks.length === 0 ? null : (
+					<span title={checks.map(({ command }) => command).join("\n")}>
+						{t("checksPassed", checks.filter(({ passed }) => passed).length, checks.length)}
+					</span>
+				)}
+				{added + removed === 0 ? null : (
+					<span>
+						<ins>+{added}</ins> <del>−{removed}</del>
+					</span>
+				)}
+			</p>
+			{report?.evidence === undefined ? null : <p className={styles.quiet}>{report.evidence}</p>}
+			{report?.notVerified === undefined ? null : (
+				<p className={styles.quiet} data-chief-not-verified="">
+					<strong>{t("notVerified")}</strong> {report.notVerified}
+				</p>
+			)}
+			{report?.followUps === undefined || report.followUps.length === 0 ? null : (
+				<div className={styles.quiet}>
+					<strong>{t("followUps")}</strong>
+					<ul>
+						{report.followUps.map((each) => (
+							<li key={each}>{each}</li>
+						))}
+					</ul>
+				</div>
+			)}
+			{shipProblem === undefined ? null : (
+				<p data-chief-ship-problem={shipProblem.reason} data-warm="">
+					{t(REFUSAL_WORDS[shipProblem.reason])} <span className={styles.fact}>{shipProblem.said}</span>
+				</p>
+			)}
+		</div>
+	);
+}
+
+/** What a thread reported, to accept or to send back; or why it could not ship. */
+function Review({ ticket, held }: TicketProps) {
+	const { t } = useMessages(messages);
+	const [draft, setDraft] = useDraft(ticket.id);
 	const action = useAction(held);
 	const { use } = held.can;
-	const queue = queuedIn(held.data.board).map(({ id }) => id);
+	const { shipProblem, shipAs } = ticket;
+	const returning = draft.mode === "return";
+	const text = draft.text.trim();
+	const giveBack = async () => {
+		if (text === "") return;
+		const result = await action.run((ctx) => use!.returnForFixes({ taskId: ticket.id, note: text }, ctx));
+		if (result.kind === "done") setDraft({ text: "" });
+	};
+	const shipIn = (how: "merge" | "pull") => () =>
+		void action.run((ctx) => use!.shipAs({ taskId: ticket.id, how }, ctx));
+	const how = shipAs === "pull" ? "pull" : "merge";
+	return (
+		<>
+			<Reported ticket={ticket} />
+			{returning && use !== undefined ? (
+				<Words
+					focus
+					hint={t("whatToFix")}
+					onChange={(next) => setDraft({ ...draft, text: next })}
+					onSubmit={() => void giveBack()}
+					value={draft.text}
+				/>
+			) : null}
+			<ErrorLine text={action.error} />
+			<div className={styles.acts}>
+				{use === undefined ? null : returning ? (
+					<>
+						<Main
+							data-chief-return-send=""
+							disabled={text === ""}
+							onClick={() => void giveBack()}
+							pending={action.pending}
+						>
+							{t("returnForFixes")}
+						</Main>
+						<Act data-chief-return-cancel="" onClick={() => setDraft({ text: "" })}>
+							{t("cancel")}
+						</Act>
+					</>
+				) : (
+					<>
+						{shipProblem === undefined ? (
+							<Main
+								data-chief-accept=""
+								onClick={() => void action.run((ctx) => use.accept({ taskId: ticket.id }, ctx))}
+								pending={action.pending}
+							>
+								{t(ticket.latestReport?.commit === undefined ? "accept" : "acceptAndMerge")}
+							</Main>
+						) : (
+							<>
+								<Main data-chief-ship-again="" onClick={shipIn(how)} pending={action.pending}>
+									{t("shipAgain")}
+								</Main>
+								<Act
+									data-chief-ship-other=""
+									disabled={action.pending}
+									look="line"
+									onClick={shipIn(how === "pull" ? "merge" : "pull")}
+								>
+									{t(how === "pull" ? "mergeInstead" : "pullInstead")}
+								</Act>
+							</>
+						)}
+						<Act data-chief-return="" look="line" onClick={() => setDraft({ mode: "return", text: "" })}>
+							{t("returnForFixes")}
+						</Act>
+					</>
+				)}
+				<OpenThread ticket={ticket} />
+			</div>
+		</>
+	);
+}
+
+/** How a ticket that has started is done, which is settled now. */
+function Settled({ ticket, setup: { rules, models } }: { readonly ticket: Ticket; readonly setup: Setup }) {
+	const { t } = useMessages(messages);
+	const model = ticket.model ?? rules?.levels[ticket.level];
+	return (
+		<p className={styles.fact} data-chief-fixed="">
+			{t(
+				"setWhenStarted",
+				t(LEVEL_WORDS[ticket.level][0]),
+				model === undefined ? "" : models.nameOf(model),
+				ticket.team,
+			)}
+		</p>
+	);
+}
+
+/** A thread that works, or that failed: what it was told, what it does, and a word to it. */
+export function Work({ ticket, held, setup }: TicketProps & { readonly setup: Setup }) {
+	const { t } = useMessages(messages);
+	const [draft, setDraft] = useDraft(ticket.id);
+	const action = useAction(held);
+	const { use } = held.can;
+	const failed = ticket.workState === "failed";
+	const stop = t(failed ? "closeTicket" : "stopThread");
+	const text = draft.text.trim();
+	const send = async () => {
+		if (text === "") return;
+		const result = await action.run((ctx) => use!.sendToChild({ taskId: ticket.id, text }, ctx));
+		if (result.kind === "done") setDraft({ text: "" });
+	};
+	return (
+		<>
+			<Brief ticket={ticket} />
+			{ticket.reviewNote === undefined ? null : (
+				<p className={styles.quiet} data-selectable="">
+					<strong>{t("whatToFix")}</strong> {ticket.reviewNote}
+				</p>
+			)}
+			<Settled setup={setup} ticket={ticket} />
+			{ticket.branch === null ? null : <BranchChip branch={ticket.branch} />}
+			{use === undefined || ticket.childSession === null ? null : (
+				<form
+					className={styles.message}
+					onSubmit={(event) => {
+						event.preventDefault();
+						void send();
+					}}
+				>
+					<input
+						aria-label={t("tellThread")}
+						className={styles.input}
+						data-chief-message=""
+						onChange={(event) => setDraft({ text: event.target.value })}
+						placeholder={t("tellThread")}
+						value={draft.text}
+					/>
+					<Act data-chief-send="" disabled={text === "" || action.pending} look="line" onClick={() => void send()}>
+						{t("send")}
+					</Act>
+				</form>
+			)}
+			<ErrorLine text={action.error} />
+			<div className={styles.acts}>
+				{use === undefined || !failed ? null : (
+					<Act
+						data-chief-start-again=""
+						disabled={action.pending}
+						look="line"
+						onClick={() => void action.run((ctx) => use.startQueued({ taskId: ticket.id }, ctx))}
+					>
+						{t("startAgain")}
+					</Act>
+				)}
+				<OpenThread look="line" ticket={ticket} />
+				{use === undefined ? null : (
+					<ConfirmPopover
+						act={stop}
+						data={{ "data-chief-cancel-confirm": "" }}
+						onConfirm={async (ctx) => {
+							await use.cancel({ taskId: ticket.id }, ctx);
+						}}
+						text={ticket.title}
+						title={stop}
+						trigger={
+							<button className={styles.act} data-chief-cancel="" data-look="plain" type="button">
+								{stop}
+							</button>
+						}
+					/>
+				)}
+			</div>
+		</>
+	);
+}
+
+/** Moves a ticket to where `to` says among all that wait. */
+export function useMoveTicket(held: HeldChief) {
+	const action = useAction(held);
+	const { use } = held.can;
+	const queue = queuedIn(held.data.project).map(({ id }) => id);
 	return {
 		queue,
 		error: action.error,
@@ -99,25 +448,24 @@ export function useMoveTicket(held: HeldBoard) {
 				? undefined
 				: (id: string, to: number) => {
 						const others = queue.filter((each) => each !== id);
-						const taskIds = others.toSpliced(to, 0, id);
-						return action.overlap((ctx) => use.reorderQueue({ taskIds }, ctx));
+						return action.overlap((ctx) => use.reorderQueue({ taskIds: others.toSpliced(to, 0, id) }, ctx));
 					},
 	};
 }
 
-export function MoveActs({ task, held }: TicketProps) {
+function MoveActs({ ticket, held }: TicketProps) {
 	const { t } = useMessages(messages);
-	const { queue, move } = useMoveTicket(held);
-	const at = queue.indexOf(task.id);
+	const { queue, move, error } = useMoveTicket(held);
+	const at = queue.indexOf(ticket.id);
 	if (move === undefined) return null;
-	/** A card that moves in the page loses the focus. */
+	/** A row that moves in the page loses the focus. */
 	const step = (by: -1 | 1) => async (event: MouseEvent<HTMLButtonElement>) => {
 		const button = event.currentTarget;
-		await move(task.id, at + by);
+		await move(ticket.id, at + by);
 		requestAnimationFrame(() => button.focus({ preventScroll: true }));
 	};
 	return (
-		<span className={styles.moves}>
+		<>
 			<button
 				aria-label={t("moveUp")}
 				className={styles.iconButton}
@@ -140,105 +488,8 @@ export function MoveActs({ task, held }: TicketProps) {
 			>
 				<ArrowDownwardIcon />
 			</button>
-		</span>
-	);
-}
-
-const PRIORITIES = ["high", "normal", "low"] as const satisfies readonly TaskPriority[];
-
-function PickPriority({
-	value,
-	onChange,
-	framed,
-}: {
-	readonly value: TaskPriority;
-	readonly onChange: (priority: TaskPriority) => void;
-	readonly framed?: boolean;
-}) {
-	const { t } = useMessages(messages);
-	const nameOf = usePriorityName();
-	return (
-		<Pick
-			choices={PRIORITIES.map((id) => ({ id, name: nameOf(id), sign: <PrioritySign priority={id} /> }))}
-			chosen={value}
-			label={`${t("priority")}: ${nameOf(value)}`}
-			name="priority"
-			onChoose={(id) => onChange(id as TaskPriority)}
-			{...(framed === undefined ? {} : { framed })}
-		>
-			<PrioritySign priority={value} />
-			<span>{nameOf(value)}</span>
-		</Pick>
-	);
-}
-
-/** `task`: the ticket that waits, which can't wait on itself; none for a new one. */
-function PickDependency({
-	board,
-	task,
-	value,
-	onChange,
-	framed = false,
-}: {
-	readonly board: ChiefBoardData;
-	readonly task?: ChiefTask;
-	readonly value: string | undefined;
-	readonly onChange: (dependsOn: string | null) => void;
-	readonly framed?: boolean;
-}) {
-	const { t } = useMessages(messages);
-	const open = Object.values(board.tasks).filter(
-		({ id, workState }) =>
-			id === value ||
-			(workState !== "resolved" &&
-				workState !== "cancelled" &&
-				(task === undefined || !wouldCycle(board, task.id, id))),
-	);
-	const choices: readonly Choice[] = [
-		{ id: "", name: t("none") },
-		...open.map(({ id, title }) => ({ id, name: title })),
-	];
-	const chosen = value === undefined ? undefined : board.tasks[value]?.title;
-	return (
-		<Pick
-			choices={choices}
-			chosen={value ?? ""}
-			framed={framed}
-			label={`${t("dependsOn")}: ${chosen ?? t("none")}`}
-			name="depends-on"
-			onChoose={(id) => onChange(id === "" ? null : id)}
-		>
-			{framed ? (
-				<>
-					<Sign name="link" />
-					<span>{chosen === undefined ? t("dependsOn") : t("waitsOn", chosen)}</span>
-				</>
-			) : (
-				<span>{chosen ?? t("none")}</span>
-			)}
-		</Pick>
-	);
-}
-
-function HowItStarts({ held, onChange }: { readonly held: boolean; readonly onChange: (hold: boolean) => void }) {
-	const { t } = useMessages(messages);
-	return (
-		<SegmentedControl.Root<"auto" | "hold">
-			aria-label={t("howItStarts")}
-			className={styles.segments}
-			density="compact"
-			onValueChange={([next]) => {
-				if (next !== undefined) onChange(next === "hold");
-			}}
-			value={[held ? "hold" : "auto"]}
-		>
-			<SegmentedControl.Item data-chief-hold-queue="auto" value="auto">
-				{t("autoPull")}
-			</SegmentedControl.Item>
-			<SegmentedControl.Item data-chief-hold-queue="hold" value="hold">
-				{t("hold")}
-			</SegmentedControl.Item>
-		</SegmentedControl.Root>
+			<ErrorLine text={error} />
+		</>
 	);
 }
 
@@ -249,7 +500,6 @@ function Written({
 	value,
 	onChange,
 	onSave,
-	className,
 	lines = 1,
 }: {
 	readonly name: string;
@@ -257,13 +507,12 @@ function Written({
 	readonly value: string;
 	readonly onChange: (text: string) => void;
 	readonly onSave: SaveTicket;
-	readonly className: string | undefined;
 	readonly lines?: number;
 }) {
 	return (
 		<textarea
 			aria-label={label}
-			className={className}
+			className={styles.area}
 			data-chief-edit={name}
 			onBlur={() => void onSave()}
 			onChange={(event) => onChange(lines === 1 ? event.target.value.replace(/\n/g, " ") : event.target.value)}
@@ -280,29 +529,10 @@ function Written({
 	);
 }
 
-function Setting({
-	title,
-	does,
-	children,
-}: {
-	readonly title: string;
-	readonly does?: string;
-	readonly children: ReactNode;
-}) {
-	return (
-		<div>
-			<span>
-				{title}
-				{does === undefined ? null : <small>{does}</small>}
-			</span>
-			{children}
-		</div>
-	);
-}
+/** Saves what was changed, and answers the ticket as it then is; `undefined` where it could not. */
+export type SaveTicket = () => Promise<Ticket | undefined>;
 
-export type SaveTicket = () => Promise<ChiefTask | undefined>;
-
-/** Do not hide a ticket with unsaved changes, whether in a drawer or in the worklist. */
+/** Doesn't hide a ticket with changes that could not be saved. */
 export function useTicketExit<T>(set: (next: T) => void) {
 	const save = useRef<SaveTicket>(null);
 	const leave = useCallback(
@@ -316,20 +546,26 @@ export function useTicketExit<T>(set: (next: T) => void) {
 
 /** What was not saved while the ticket could be changed, to copy or to tell its thread. */
 export function UnsavedTicket({
-	task,
+	ticket,
 	why = "unsavedStarted",
 }: {
-	readonly task: ChiefTask;
+	readonly ticket: Ticket;
 	readonly why?: "unsavedStarted" | "unsavedNoAccess";
 }) {
 	const { t } = useMessages(messages);
-	const { draft, setDraft } = useTicketDraft(task.id);
+	const { draft, setDraft } = useTicketDraft(ticket.id);
 	if (draft === undefined) return null;
 	const { title, goal } = draft.changes;
 	return (
 		<div className={styles.unsaved} data-chief-unsaved="">
 			<ErrorLine text={t(why)} />
-			{[title, goal].map((text, at) => (text ? <p key={at === 0 ? "title" : "goal"}>{text}</p> : null))}
+			{[title, goal].map((text, at) =>
+				text ? (
+					<p data-selectable="" key={at === 0 ? "title" : "goal"}>
+						{text}
+					</p>
+				) : null,
+			)}
 			<div className={styles.acts}>
 				<Act data-chief-discard="" onClick={() => setDraft(undefined)}>
 					{t("discardChanges")}
@@ -341,26 +577,29 @@ export function UnsavedTicket({
 
 const NO_TITLE = { message: messages.message("errorTicketTitle") };
 
-/** Everything a ticket can be changed to while it waits. */
-export function TicketEditor({ task, held, saveRef }: TicketProps & { readonly saveRef?: Ref<SaveTicket | null> }) {
+/** A ticket that waits, as a sentence whose words are its controls. */
+export function TicketEditor({
+	ticket,
+	held,
+	setup,
+	saveRef,
+}: TicketProps & { readonly setup: Setup; readonly saveRef: Ref<SaveTicket | null> }) {
 	const { t } = useMessages(messages);
+	const standingWords = useStandingWords();
 	const action = useAction(held);
-	const { draft, setDraft, read } = useTicketDraft(task.id);
+	const { draft, setDraft, read } = useTicketDraft(ticket.id);
+	const [edits, setEdits] = useState(false);
 	const queued = useRef<TicketChanges>(undefined);
 	const saving = useRef<ReturnType<SaveTicket>>(undefined);
 	const fields = draft?.changes ?? {};
 	const failed = draft?.failed;
-	const { board } = held.data;
+	const { project: board } = held.data;
 	const { use } = held.can;
-	const standing = standingOf(board, task);
-	const worktree = fields.useWorktree ?? task.useWorktree !== false;
-	const holds = fields.holdQueue ?? task.holdQueue === true;
-	const orchestrate = fields.orchestrate ?? task.orchestrate;
 	const edit = (patch: TicketChanges) =>
-		setDraft((now = { base: task, changes: {} }) => ({ ...now, changes: { ...now.changes, ...patch } }));
+		setDraft((now = { base: ticket, changes: {} }) => ({ ...now, changes: { ...now.changes, ...patch } }));
 	const save: SaveTicket = async () => {
 		const now = read();
-		if (now === undefined) return task;
+		if (now === undefined) return ticket;
 		if (now.failed !== undefined || use === undefined) return undefined;
 		queued.current = now.changes;
 		// Each write follows the one before it, never a revision from elsewhere. Typing alone queues none.
@@ -377,7 +616,7 @@ export function TicketEditor({ task, held, saveRef }: TicketProps & { readonly s
 						if (base.title === base.goal) patch.goal ??= patch.title;
 					}
 					if (patch.goal !== undefined) patch.goal = patch.goal.trim() || patch.title || base.title;
-					base = await use.setQueueOptions({ ...patch, taskId: task.id, expectedRevision: base.updatedAt }, ctx);
+					base = await use.setTicket({ ...patch, taskId: ticket.id, expectedRevision: base.updatedAt }, ctx);
 					const saved = base;
 					// Leaving the field and pressing Start ask for the same save.
 					if (queued.current === changes) queued.current = undefined;
@@ -399,91 +638,61 @@ export function TicketEditor({ task, held, saveRef }: TicketProps & { readonly s
 	if (use === undefined)
 		return (
 			<>
-				<UnsavedTicket task={task} why="unsavedNoAccess" />
-				<p className={styles.strong}>{task.title}</p>
-				<Brief task={task} />
+				<UnsavedTicket ticket={ticket} why="unsavedNoAccess" />
+				<Brief ticket={ticket} />
 			</>
 		);
-	const change = (options: TicketChanges) => {
-		edit(options);
+	const change = (patch: TicketChanges) => {
+		edit(patch);
 		void save();
 	};
+	const writing = edits || fields.title !== undefined || fields.goal !== undefined;
+	const holds = fields.holdQueue ?? ticket.holdQueue === true;
+	const standing = standingOf(board, ticket, setup.rules?.start ?? "self");
 	return (
 		<>
-			<Written
-				className={styles.titleField}
-				label={t("title")}
-				name="title"
-				onChange={(title) => edit({ title })}
-				onSave={save}
-				value={fields.title ?? task.title}
-			/>
-			<Written
-				className={styles.area}
-				label={t("goalHint")}
-				lines={3}
-				name="goal"
-				onChange={(goal) => edit({ goal })}
-				onSave={save}
-				value={fields.goal ?? (task.goal === task.title ? "" : task.goal)}
-			/>
-			<Brief goal={false} task={task} />
-			<div className={styles.settings}>
-				<Setting title={t("priority")}>
-					<PickPriority
-						onChange={(priority) => change({ priority })}
-						value={fields.priority ?? task.priority ?? "normal"}
+			{writing ? (
+				<>
+					<Written
+						label={t("title")}
+						name="title"
+						onChange={(title) => edit({ title })}
+						onSave={save}
+						value={fields.title ?? ticket.title}
 					/>
-				</Setting>
-				<Setting title={t("dependsOn")}>
-					<PickDependency
-						board={board}
-						onChange={(dependsOn) => change({ dependsOn })}
-						task={task}
-						value={fields.dependsOn === null ? undefined : (fields.dependsOn ?? task.dependsOn)}
+					<Written
+						label={t("goalHint")}
+						lines={3}
+						name="goal"
+						onChange={(goal) => edit({ goal })}
+						onSave={save}
+						value={fields.goal ?? (ticket.goal === ticket.title ? "" : ticket.goal)}
 					/>
-				</Setting>
-				<Setting does={t(worktree ? "worktreeOwn" : "worktreeNone")} title={t("worktree")}>
-					<Toggle
-						data-chief-worktree=""
-						label={t("worktree")}
-						on={worktree}
-						onChange={(useWorktree) => change({ useWorktree })}
-					/>
-				</Setting>
-				<Setting does={t(orchestrate ? "orchestrateOwn" : "orchestrateNone")} title={t("modeOrchestrate")}>
-					<Toggle
-						data-chief-orchestrate=""
-						label={t("modeOrchestrate")}
-						on={orchestrate}
-						onChange={(orchestrate) => change({ orchestrate })}
-					/>
-				</Setting>
-				<Setting
-					does={
-						holds
-							? t("startsByHand")
-							: !autoPulls(board)
-								? t("autoPullOff")
-								: standing.kind === "blocked"
-									? t("startsAfter", standing.by)
-									: t("startsInTurn")
-					}
-					title={t("howItStarts")}
-				>
-					<HowItStarts held={holds} onChange={(holdQueue) => change({ holdQueue })} />
-				</Setting>
-			</div>
-			<ErrorLine text={failed} />
+				</>
+			) : ticket.goal === ticket.title ? null : (
+				<p className={styles.message}>{ticket.goal}</p>
+			)}
+			<Brief goal={false} ticket={ticket} />
+			{setup.rules === undefined ? null : (
+				<SetupSentence
+					board={board}
+					change={change}
+					fields={fields}
+					rules={setup.rules}
+					setup={setup}
+					ticket={ticket}
+				/>
+			)}
+			<ErrorLine text={failed ?? action.error} />
 			{failed === undefined ? null : (
 				<>
-					<p className={styles.fact}>{t("savedTicket", task.title, task.goal)}</p>
+					<p className={styles.fact}>{t("savedTicket", ticket.title, ticket.goal)}</p>
 					<div className={styles.acts}>
 						<Act
 							data-chief-retry=""
 							look="line"
 							onClick={() => {
-								setDraft((latest) => latest && { base: task, changes: latest.changes });
+								setDraft((latest) => latest && { base: ticket, changes: latest.changes });
 								void save();
 							}}
 						>
@@ -496,186 +705,180 @@ export function TicketEditor({ task, held, saveRef }: TicketProps & { readonly s
 				</>
 			)}
 			<div className={styles.acts}>
-				<StartNow before={save} failed={failed !== undefined} held={held} solid task={task} />
-				<ConfirmPopover
-					act={t("deleteTicket")}
-					data={{ "data-chief-delete-confirm": "" }}
-					onConfirm={async (ctx) => {
-						await use.deleteQueued({ taskId: task.id }, ctx);
-						setDraft(undefined);
-					}}
-					text={task.title}
-					title={t("deleteTicket")}
-					trigger={
-						<button className={styles.act} data-chief-delete-ticket="" data-look="plain" type="button">
-							{t("delete")}
-						</button>
-					}
-				/>
-				<MoveActs held={held} task={task} />
+				{standing.kind === "blocked" ? (
+					<span className={styles.fact}>{standingWords(standing)}</span>
+				) : (
+					<Act
+						data-chief-start={ticket.id}
+						disabled={action.pending || failed !== undefined}
+						look="line"
+						onClick={() =>
+							void action.run(async (ctx) => {
+								const saved = await save();
+								if (saved !== undefined)
+									await use.startQueued({ taskId: ticket.id, expectedRevision: saved.updatedAt }, ctx);
+							})
+						}
+					>
+						{t("startNow")}
+					</Act>
+				)}
+				<Act data-chief-hold={holds ? "on" : "off"} onClick={() => change({ holdQueue: !holds })}>
+					{t(holds ? "release" : "hold")}
+				</Act>
+				<span className={styles.edits}>
+					<button
+						aria-label={t("editTicket")}
+						aria-pressed={writing}
+						className={styles.iconButton}
+						data-chief-write=""
+						onClick={() => setEdits(!writing)}
+						title={t("editTicket")}
+						type="button"
+					>
+						<Sign name="edit" />
+					</button>
+					<MoveActs held={held} ticket={ticket} />
+					<ConfirmPopover
+						act={t("deleteTicket")}
+						data={{ "data-chief-delete-confirm": "" }}
+						onConfirm={async (ctx) => {
+							await use.deleteQueued({ taskId: ticket.id }, ctx);
+							setDraft(undefined);
+						}}
+						text={ticket.title}
+						title={t("deleteTicket")}
+						trigger={
+							<button
+								aria-label={t("deleteTicket")}
+								className={styles.iconButton}
+								data-chief-delete-ticket=""
+								title={t("deleteTicket")}
+								type="button"
+							>
+								<DeleteIcon />
+							</button>
+						}
+					/>
+				</span>
 			</div>
 		</>
 	);
 }
 
-type NewTicket = {
-	readonly title: string;
-	readonly goal: string;
-	readonly priority: TaskPriority;
-	readonly dependsOn?: string;
-	readonly useWorktree: boolean;
-	readonly orchestrate: boolean;
-	readonly holdQueue: boolean;
-};
-const NEW: NewTicket = {
-	title: "",
-	goal: "",
-	priority: "normal",
-	useWorktree: true,
-	orchestrate: false,
-	holdQueue: false,
-};
-
-const lineTitles = (text: string) =>
-	text
-		.split(/\r?\n/)
-		.map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim())
-		.filter(Boolean);
-
-/** Writes tickets, one after another. A list pasted as the title makes one of each line. */
-export function AddTickets({
-	held,
-	owner,
-	onAdded,
-	children,
+function SetupSentence({
+	ticket,
+	fields,
+	board,
+	rules,
+	setup: { ways, models },
+	change,
 }: {
-	readonly held: HeldBoard;
-	/** The Chief they go to. */
-	readonly owner: SessionId;
-	readonly onAdded?: (taskIds: readonly string[]) => void;
-	readonly children?: ReactNode;
+	readonly ticket: Ticket;
+	readonly fields: TicketChanges;
+	readonly board: HeldChief["data"]["project"];
+	readonly rules: Rules;
+	readonly setup: Setup;
+	readonly change: (patch: TicketChanges) => void;
 }) {
 	const { t } = useMessages(messages);
-	const [ticket, setTicket] = useState(NEW);
-	const [added, setAdded] = useState(0);
-	const action = useAction(held);
-	const title = useRef<HTMLInputElement>(null);
-	useEffect(() => title.current?.focus({ preventScroll: true }), []);
-	const { use } = held.can;
-	const { dependsOn, orchestrate } = ticket;
-	const change = (fields: Partial<NewTicket>) => setTicket((now) => ({ ...now, ...fields }));
-	const add = async (titles: readonly string[], goal: string) => {
-		if (titles.length === 0 || use === undefined) return;
-		const { priority, useWorktree, holdQueue } = ticket;
-		const waits = dependsOn === undefined || held.data.board.tasks[dependsOn] === undefined ? {} : { dependsOn };
-		const tasks = titles.map((each) => ({
-			title: each,
-			goal: goal || each,
-			priority,
-			useWorktree,
-			orchestrate,
-			holdQueue,
-			...waits,
-		}));
-		const result = await action.run((ctx) => use.queue({ ownerChief: owner, tasks }, ctx));
-		if (result.kind !== "done") return;
-		// What is typed in the brief meanwhile keeps the focus.
-		const at = document.activeElement;
-		const goesOn = at instanceof HTMLTextAreaElement && at.value !== ticket.goal;
-		setTicket((now) => {
-			const { dependsOn: waiting, ...kept } = now;
-			return {
-				...kept,
-				...(waiting === undefined || waiting === dependsOn ? {} : { dependsOn: waiting }),
-				title: now.title === ticket.title ? "" : now.title,
-				goal: now.goal === ticket.goal ? "" : now.goal,
-			};
-		});
-		setAdded(titles.length);
-		onAdded?.(result.value.map(({ id }) => id));
-		if (!goesOn) title.current?.focus({ preventScroll: true });
-	};
-	const submit = () => void add([ticket.title.trim()].filter(Boolean), ticket.goal.trim());
-	const paste = (event: ClipboardEvent) => {
-		const titles = lineTitles(event.clipboardData.getData("text"));
-		if (titles.length < 2) return;
-		event.preventDefault();
-		void add(titles, "");
-	};
-	return (
-		<form
-			className={styles.newTicket}
-			data-chief-new=""
-			onSubmit={(event) => {
-				event.preventDefault();
-				submit();
-			}}
+	const level = fields.level ?? ticket.level;
+	const why = (fields.levelWhy ?? ticket.levelWhy ?? "").replace(/\.$/, "");
+	const named = fields.model === undefined ? ticket.model : fields.model;
+	const team = fields.team ?? ticket.team;
+	const ship = (fields.ship === undefined ? ticket.ship : fields.ship) ?? undefined;
+	const waitsOn = (fields.dependsOn === undefined ? ticket.dependsOn : fields.dependsOn) ?? undefined;
+	const model = named ?? rules.levels[level];
+	const ships = useShipChoices(ways);
+	const says = SHIP_WORDS[ship ?? rules.ship][2];
+	const open = Object.values(board.tasks).filter(
+		({ id, workState }) =>
+			id === waitsOn || (workState !== "resolved" && workState !== "cancelled" && !wouldCycle(board, ticket.id, id)),
+	);
+	const LevelWord = (
+		<Pop
+			key="level"
+			label={t("level")}
+			name="level"
+			trigger={named === null ? t(LEVEL_WORDS[level][0]) : models.nameOf(model)}
 		>
-			<input
-				aria-label={t("title")}
-				autoComplete="off"
-				className={styles.newTitle}
-				data-chief-new-title=""
-				onChange={(event) => change({ title: event.target.value })}
-				onPaste={paste}
-				placeholder={t("pasteListHint")}
-				ref={title}
-				value={ticket.title}
+			<Radios
+				choices={LEVELS.map((id) => ({
+					id,
+					name: t(LEVEL_WORDS[id][0]),
+					does: `${t(LEVEL_WORDS[id][1])} · ${models.nameOf(rules.levels[id])}`,
+				}))}
+				chosen={named === null ? level : undefined}
+				label={t("level")}
+				name="level"
+				onChoose={(id) => change({ level: id, levelWhy: "", model: null })}
 			/>
-			<textarea
-				aria-label={t("brief")}
-				className={styles.area}
-				data-chief-new-goal=""
-				onChange={(event) => change({ goal: event.target.value })}
-				onKeyDown={(event) => {
-					if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
-					event.preventDefault();
-					submit();
-				}}
-				placeholder={t("briefHint")}
-				rows={2}
-				value={ticket.goal}
-			/>
-			<div className={styles.chips}>
-				<PickPriority framed onChange={(priority) => change({ priority })} value={ticket.priority} />
-				<PickDependency
-					board={held.data.board}
-					framed
-					onChange={(next) =>
-						setTicket(({ dependsOn: _before, ...kept }) => (next === null ? kept : { ...kept, dependsOn: next }))
-					}
-					value={dependsOn}
+			<div className={styles.otherModel} data-chief-model="">
+				<span>{t("otherModel")}</span>
+				<ModelPicker
+					models={models.offered.kind === "ready" ? models.offered.rows : undefined}
+					onChange={(choice: ModelChoice) => change({ model: choice })}
+					value={model}
+					variant="ghost"
 				/>
-				<button
-					aria-pressed={ticket.useWorktree}
-					className={styles.press}
-					data-chief-new-worktree=""
-					onClick={() => change({ useWorktree: !ticket.useWorktree })}
-					type="button"
-				>
-					<Sign name="branch" />
-					{t("worktree")}
-				</button>
-				<button
-					aria-pressed={orchestrate}
-					className={styles.press}
-					data-chief-new-orchestrate=""
-					onClick={() => change({ orchestrate: !orchestrate })}
-					type="button"
-				>
-					<Sign name="orchestrate" />
-					{t("modeOrchestrate")}
-				</button>
-				<HowItStarts held={ticket.holdQueue} onChange={(holdQueue) => change({ holdQueue })} />
 			</div>
-			<ErrorLine text={action.error} />
-			<div className={styles.acts}>
-				<Main data-chief-new-add="" disabled={ticket.title.trim() === ""} onClick={submit} pending={action.pending}>
-					{t("addToQueue")}
-				</Main>
-				{children}
-				<output className={styles.fact}>{added === 0 ? null : t("added", added)}</output>
-			</div>
-		</form>
+		</Pop>
+	);
+	const TeamWord = (
+		<button
+			className={styles.word}
+			data-chief-team={team ? "team" : "solo"}
+			key="team"
+			onClick={() => change({ team: !team })}
+			title={t("changeTeam")}
+			type="button"
+		>
+			{t(team ? "withTeam" : "alone")}
+		</button>
+	);
+	return (
+		<p className={styles.sentence} data-chief-setup="">
+			<Sentence
+				slots={[LevelWord, TeamWord]}
+				text={
+					named === null
+						? t("setupLevel", slot(0), why, models.nameOf(model), slot(1))
+						: t("setupNamed", slot(0), slot(1))
+				}
+			/>{" "}
+			<Sentence
+				slots={[
+					<Pop key="ship" label={t("whenDone")} name="ship" own={ship !== undefined} trigger={t(says)}>
+						<Radios<Ship | "">
+							choices={[{ id: "", name: t("asTheProject"), does: t(SHIP_WORDS[rules.ship][0]) }, ...ships]}
+							chosen={ship ?? ""}
+							label={t("whenDone")}
+							name="ship"
+							onChoose={(id) => change({ ship: id === "" ? null : id })}
+						/>
+					</Pop>,
+				]}
+				text={t("setupShip", slot(0))}
+			/>{" "}
+			<Sentence
+				slots={[
+					<Pop
+						key="waits"
+						label={t("dependsOn")}
+						name="depends-on"
+						trigger={waitsOn === undefined ? t("noOther") : (board.tasks[waitsOn]?.title ?? "")}
+					>
+						<Radios
+							choices={[{ id: "", name: t("noOther") }, ...open.map(({ id, title }) => ({ id, name: title }))]}
+							chosen={waitsOn ?? ""}
+							label={t("dependsOn")}
+							name="depends-on"
+							onChoose={(id) => change({ dependsOn: id === "" ? null : id })}
+						/>
+					</Pop>,
+				]}
+				text={t("setupWaits", slot(0))}
+			/>
+		</p>
 	);
 }

@@ -63,6 +63,7 @@ import {
 	removeWorktree,
 	restoreWorktree,
 } from "./git-ops.ts";
+import { hasWork, revertWork, shipWays, shipWork } from "./ship.ts";
 import { forgetIfGone, removeAbandoned, sessionsOf, sweep, worktreeInfo } from "./sweep.ts";
 
 /** Long enough that a restart's own work comes first. */
@@ -339,13 +340,13 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 						records.map((record) => worktreeInfo(things, (each) => on(each.machine, ctx), record, ctx)),
 					);
 				},
-				create: ({ location, baseBranch, startFromOrigin }, ctx) =>
+				create: ({ location, baseBranch, startFromOrigin, branch }, ctx) =>
 					said(async () => {
 						const { machine, folder } = location;
 						const at = await on(machine, ctx);
 						const { envSymlinked, envCopied, fetchedRemote, ...made } = await createWorktree(
 							at,
-							{ repoPath: folder, baseBranch, startFromOrigin },
+							{ repoPath: folder, baseBranch, startFromOrigin, branch },
 							ctx,
 						);
 						const now = Date.now() as EpochMs;
@@ -357,7 +358,7 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 							createdAt: now,
 							lastActiveAt: now,
 							sessions: [],
-							renamed: false,
+							renamed: branch !== undefined,
 						};
 						try {
 							await store.put({ thing, record: worktree }, ctx);
@@ -446,6 +447,21 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 					if (!dryRun) await store.swept({ thing }, ctx);
 					return result;
 				},
+				ship: async (work, ctx) => {
+					const record = await recordOf(work.worktreeId, ctx);
+					const result = await shipWork(await on(record.machine, ctx), record, work, ctx);
+					if (result.kind === "pull") await store.touch({ thing }, ctx);
+					return result;
+				},
+				revert: async ({ location: { machine, folder }, ...merge }, ctx) =>
+					revertWork(await on(machine, ctx), { folder, ...merge }, ctx),
+				canShip: ({ location }, ctx) =>
+					said(async () => shipWays(await on(location.machine, ctx), location.folder, ctx)),
+				hasWork: ({ worktreeId }, ctx) =>
+					said(async () => {
+						const record = await recordOf(worktreeId, ctx);
+						return hasWork(await on(record.machine, ctx), record, ctx);
+					}),
 				setSettings: (change, ctx) => store.configure({ thing, change }, ctx),
 			};
 		},

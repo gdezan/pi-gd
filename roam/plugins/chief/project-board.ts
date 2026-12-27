@@ -1,109 +1,232 @@
-// A project gets a board of its own when Chief is first used in it. Until then its sessions reach Pi's board, which hands
-// what starts a Chief's work on to the project's.
+// A project's board as the server keeps it: its one stored value, the board a project has or gets, and the rules there.
 import {
+	BACKGROUND_CONTEXT,
+	type Ctx,
+	type EpochMs,
+	epochNow,
 	forbidden,
+	type Host,
+	type IdOf,
 	idOf,
-	type SessionId,
+	invalid,
+	nul,
+	type PiRoamPrincipal,
+	type Self,
 	ThingPlace,
 	ThingsList,
+	union,
 	until,
+	type Watchable,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { type ChiefBoardData, ChiefKind } from "./contract.ts";
-import { type BoardSide, type Call, type ChiefThingId, infoOf } from "./launch.ts";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
+import { makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { listOffers } from "@earendil-works/pi-roam/v1/server/providers";
+import { OldValue } from "./board-store.ts";
+import { type AttemptRecord, Board, ChiefKind, type Rules, type RulesChange, type Ticket } from "./contract.ts";
+import { messages } from "./messages.ts";
+import { EMPTY_OLD_BOARD, fromOld } from "./migrate.ts";
 import { chiefPlugin } from "./plugin.ts";
-import { Reconciler } from "./reconcile.ts";
+import { changeRules, rulesOf } from "./rules.ts";
+
+export type Call = Ctx<PiRoamPrincipal>;
+export type ChiefThingId = IdOf<typeof ChiefKind>;
+
+export const ProjectValue = union([Board, nul()]);
+
+/** `null` until the board's first change, and `fromOld` of `OldValue` then. */
+export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
+	version: 1,
+	schema: ProjectValue,
+	empty: null,
+});
+
+const { rules: _rules, revision: _revision, ...NOTHING_KEPT } = fromOld(EMPTY_OLD_BOARD);
+
+/** One board and what the server reaches its threads with. */
+export type BoardSide = {
+	readonly thing: ChiefThingId;
+	readonly board: {
+		readonly value: Watchable<Board>;
+		setRules(change: RulesChange, ctx: Call): Promise<null>;
+		/** Edits the board in one transaction. Answers a copy of what `edit` returns, as it is after the edit. */
+		change<T>(edit: (board: Board) => T, ctx: Call): Promise<T>;
+	};
+	readonly host: Pick<Host<PiRoamPrincipal>, "root">;
+	/** It is the one seeded in Pi, which holds only rules. */
+	readonly isPis: Watchable<boolean>;
+};
+
+/** Without the fields that are `undefined`, which no stored value may have, and free of the transaction's draft. */
+export const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/** In an object factory only. */
+export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPis: BoardSide["isPis"]): BoardSide {
+	const stored = BoardValue.at(self, thing);
+	const old = OldValue.at(self, thing);
+	const runtime = self.registry(ServerRuntime);
+	const update = (edit: (board: Board) => void, ctx: Call) =>
+		stored.update((now) => {
+			const board = now ?? plain(fromOld(old.value.value.board));
+			edit(board);
+			board.revision += 1;
+			return board;
+		}, ctx);
+	return {
+		thing,
+		board: {
+			// Pi's own can still hold what the Chiefs of sessions in no project left. It stays stored, and nothing acts on it.
+			value: self.derive([stored.value, old.value, isPis], ([now, before, only]) => {
+				const { rules, revision, ...kept } = now ?? fromOld(before.board);
+				return { ...(only ? NOTHING_KEPT : kept), rules, revision };
+			}),
+			setRules: (change, ctx) =>
+				update((board) => {
+					board.rules = changeRules(board.rules, change);
+				}, ctx),
+			change: async <T>(edit: (board: Board) => T, ctx: Call) => {
+				if (isPis.value) throw refused("this board is in no project", "errorNoProject");
+				let answer: T | undefined;
+				await update((board) => {
+					const edited = edit(board);
+					for (const ticket of Object.values(board.tasks))
+						if (ticket.checkAt != null && !isUnderWay(ticket)) ticket.checkAt = null;
+					answer = plain(edited);
+				}, ctx);
+				return answer!;
+			},
+		},
+		host: { root: (run, context) => runtime.value.host.root(run, context) },
+		isPis,
+	};
+}
+
+type Refusal = Extract<Parameters<typeof messages.message>[0], `error${string}`>;
+export const refused = (why: string, message: Refusal) =>
+	invalid("args", `chief: ${why}`, { message: messages.message(message) });
+
+export function ticketIn(board: Pick<Board, "tasks">, id: string): Ticket {
+	const ticket = board.tasks[id];
+	if (ticket === undefined) throw refused("there is no such ticket on this board", "errorNoTask");
+	return ticket;
+}
+
+/** A ticket's `updatedAt` doubles as its revision, even for two changes in the same millisecond. */
+export function touch(ticket: Ticket): void {
+	ticket.updatedAt = Math.max(epochNow(), ticket.updatedAt + 1) as EpochMs;
+}
+
+/** Puts a ticket among those Chief is to be told of; the reconciler does so as soon as no hold is in the way. */
+export function tellOf({ chief }: Board, { id }: Pick<Ticket, "id">): void {
+	if (!chief.heldTaskIds.includes(id)) chief.heldTaskIds.push(id);
+}
+
+export const latestAttempt = ({ attempts }: Ticket): AttemptRecord => attempts[attempts.length - 1]!;
+export const isClosed = ({ workState }: Ticket) => workState === "resolved" || workState === "cancelled";
+/** Started and not reported yet, whatever its thread does. */
+export const isUnderWay = ({ workState }: Ticket) => workState === "working" || workState === "launching";
+export const isAtWork = ({ execution }: Pick<Ticket, "execution">) =>
+	execution === "busy" || execution === "subagents_working";
+
+/** When Chief looks at a thread that has not reported, unless it chose another time. */
+const CHECK_MS = 12 * 60_000;
+
+/** The thread goes on with its latest attempt. */
+export function putToWork(ticket: Ticket): void {
+	if (ticket.checkAt == null) {
+		const now = epochNow();
+		Object.assign(ticket, { checkAt: now + CHECK_MS, checkSetAt: now });
+	}
+	Object.assign(ticket, { workState: "working", execution: "busy", stalledNudges: 0 });
+	Object.assign(latestAttempt(ticket), { status: "running", endedAt: null });
+	delete ticket.review;
+	delete ticket.shipProblem;
+}
+
+export async function infoOf(workspace: WorkspaceId, root: Call) {
+	return until((await root.get(Workspace, { workspace })).info, () => true, root);
+}
+
+const placeOf = async (thing: ChiefThingId, root: Call) =>
+	until((await root.get(ThingPlace, { thing })).workspace, () => true, root);
+
+export async function projectOf({ thing }: Pick<BoardSide, "thing">, root: Call): Promise<WorkspaceId> {
+	const project = await placeOf(thing, root);
+	if ((await infoOf(project, root)).kind !== Project.name)
+		throw refused("this board is in no project", "errorNoProject");
+	return project;
+}
 
 /**
- * The board of `session`'s project as the caller holds it, where the call reached Pi's instead; made when there is none
- * and `make`. `undefined`: the call stays here. What Pi's board kept of the session goes with it.
+ * The own board of `workspace`'s project as the caller holds it, where the call reached Pi's instead; made when there is
+ * none. `undefined`: the call stays here.
  */
-export async function boardFor({ thing, board, host }: BoardSide, session: SessionId, make: boolean, ctx: Call) {
-	if (!(await host.root((root) => isPis(thing, root), ctx))) return undefined;
-	// As the caller, who may use Pi's board and yet not see the session.
-	const { parent } = await infoOf(session, ctx);
-	const found = await host.root(async (root) => {
-		const project = await projectFrom(parent, root);
-		if (project === undefined) return undefined;
-		return make ? boardMadeIn(project, root) : ownBoard(project, root);
+export async function boardOf(side: BoardSide, workspace: WorkspaceId, ctx: Call) {
+	if (!side.isPis.value) return undefined;
+	const found = await side.host.root(async (root) => {
+		for (let at: WorkspaceId | null = workspace; at !== null; ) {
+			const { kind, parent }: Awaited<ReturnType<typeof infoOf>> = await infoOf(at, root);
+			if (kind === Project.name) return boardMadeIn(at, side);
+			at = parent;
+		}
+		throw refused("this is in no project", "errorNoProject");
 	}, ctx);
-	if (found === undefined) return undefined;
-	// Through the session: its agents are given nothing at the project itself.
-	const home = withTicks(await ctx.get(ChiefKind.contract, { workspace: session, thing: found }), "use");
-	if (home === undefined) throw forbidden("chief: you may not use this project's board");
-	const kept = board.value.value.chiefs[session];
-	if (kept !== undefined) {
-		const { on, childLeadModel } = kept;
-		if ((await until(home.board, () => true, ctx)).chiefs[session] === undefined)
-			await home.setMode({ session, on, childLeadModel }, ctx);
-		await board.change((draft) => {
-			delete draft.chiefs[session];
-			return null;
-		}, ctx);
-	}
-	return home;
-}
-
-async function isPis(thing: ChiefThingId, root: Call): Promise<boolean> {
-	const at = await until((await root.get(ThingPlace, { thing })).workspace, () => true, root);
-	return (await infoOf(at, root)).parent === null;
-}
-
-/** Whether a board holds nothing that its removal would lose. What its sessions chose goes back to Pi's board. */
-export const isEmptyBoard = (board: ChiefBoardData): boolean =>
-	Object.values(board.chiefs).every(({ on }) => !on) &&
-	Object.keys(board.tasks).length === 0 &&
-	board.decisions.length === 0 &&
-	board.docs.length === 0 &&
-	board.childLeadModel === null &&
-	board.autoPull !== false;
-
-/** Removes a project's board that holds nothing, which would stand in the sidebar for no reason. Pi's own stays. */
-export async function pruneBoard({ thing, board }: BoardSide, root: Call): Promise<void> {
-	if (board.hasLegacyData || !isEmptyBoard(board.value.value) || (await isPis(thing, root))) return;
-	const things = await root.get(Things, {});
-	const pi = await things.pi({}, root);
-	const listed = await root.get(ThingsList, { workspace: pi, kind: ChiefKind.name, from: "here" });
-	const { rows } = await until(listed.list, (now) => now.rows.length > 0, root);
-	const pis = await root.get(Reconciler, { thing: idOf(ChiefKind, rows[0]!)! });
-	await pis.keep({ chiefs: board.value.value.chiefs }, root);
-	// Read again in a transaction, which waits for every change under way.
-	if (await board.change(isEmptyBoard, root)) await things.remove({ thing }, root);
-}
-
-async function projectFrom(from: WorkspaceId | null, root: Call): Promise<WorkspaceId | undefined> {
-	for (let at = from; at !== null; ) {
-		const { kind, parent } = await infoOf(at, root);
-		if (kind === Project.name) return at;
-		at = parent;
-	}
-	return undefined;
+	const own = withTicks(await ctx.get(ChiefKind.contract, { workspace, thing: found }), "use");
+	if (own === undefined) throw forbidden("chief: you may not use this project's board");
+	return own;
 }
 
 /** By project, so that calls side by side make one board. */
 const making = new Map<WorkspaceId, Promise<ChiefThingId>>();
 
-/** A new id each time: with a key, a board made again would have the removed one's, and what follows it could miss that. */
-function boardMadeIn(project: WorkspaceId, root: Call): Promise<ChiefThingId> {
-	const under = making.get(project);
-	if (under !== undefined) return under;
-	const made = (async () => {
-		const own = await ownBoard(project, root);
-		if (own !== undefined) return own;
-		const by = { kind: "plugin", plugin: chiefPlugin.name } as const;
-		const args = { workspace: project, name: "Chief", input: {}, by };
-		return (await makeThing(await root.get(Things, {}), ChiefKind, args, root)).thing;
-	})().finally(() => making.delete(project));
+function boardMadeIn(project: WorkspaceId, { host }: BoardSide): Promise<ChiefThingId> {
+	const made =
+		making.get(project) ??
+		host
+			.root(async (root) => {
+				const things = await root.get(ThingsList, { workspace: project, kind: ChiefKind.name, from: "here" });
+				const { rows } = await until(things.list, () => true, root);
+				const row = rows.find(({ from }) => from === null);
+				if (row !== undefined) return idOf(ChiefKind, row)!;
+				const by = { kind: "plugin", plugin: chiefPlugin.name } as const;
+				const args = { workspace: project, name: "Chief", input: {}, by };
+				return (await makeThing(await root.get(Things, {}), ChiefKind, args, root)).thing;
+			}, BACKGROUND_CONTEXT)
+			.finally(() => making.delete(project));
 	making.set(project, made);
 	return made;
 }
 
-async function ownBoard(project: WorkspaceId, root: Call) {
-	const things = await root.get(ThingsList, { workspace: project, kind: ChiefKind.name, from: "here" });
+/** What applies at a board's place, now. */
+export async function rulesAt({ thing, board }: BoardSide, root: Call): Promise<Rules> {
+	const workspace = await placeOf(thing, root);
+	const things = await root.get(ThingsList, { workspace, kind: ChiefKind.name, from: "" });
 	const { rows } = await until(things.list, () => true, root);
-	const row = rows.find(({ from }) => from === null);
-	return row === undefined ? undefined : idOf(ChiefKind, row);
+	const above = rows.findLast(({ from }) => from !== null);
+	const own = board.value.value.rules;
+	if (above === undefined) return rulesOf(own);
+	const shared = await root.get(ChiefKind.contract, { workspace, thing: idOf(ChiefKind, above)! });
+	return rulesOf((await until(withTicks(shared, "read")!.project, () => true, root)).rules, own);
+}
+
+/** Refuses a model that no new session at the board's place could use. */
+export async function checkOffered(
+	{ thing }: Pick<BoardSide, "thing">,
+	models: readonly (ModelChoice | null | undefined)[],
+	root: Call,
+): Promise<void> {
+	const asked = models.filter((model) => model != null);
+	if (asked.length === 0) return;
+	const workspace = await placeOf(thing, root);
+	const offers = await root.get(SessionModels, { workspace, agents: "new" });
+	for (const model of asked)
+		if (!(await listOffers(offers, model, root)))
+			throw refused(
+				`the model ${model.model} is not available here; choose another one for the ticket or its level`,
+				"errorNoModel",
+			);
 }

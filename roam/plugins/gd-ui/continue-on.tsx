@@ -15,6 +15,7 @@ import { RecentSessions } from "./contract.ts";
 import { useFolders } from "./folders/use-folders.tsx";
 import { useCheckoutWords } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
+import { useListed } from "./project-lead.tsx";
 import {
 	checkouts,
 	checkoutsAt,
@@ -125,7 +126,7 @@ function Feeds({ place }: { readonly place: WorkspaceId | undefined }) {
 function PlaceFeeds({ place }: { readonly place: WorkspaceId }) {
 	const recent = useSelection(RecentSessions, { workspace: place });
 	// The selection reaches into nested projects, whose folders are not copies of this place.
-	const rows = recent.kind === "ready" ? recent.rows.filter(({ parent }) => parent === place) : NOTHING;
+	const rows = useListed(recent.kind === "ready" ? recent.rows : NOTHING).filter(({ parent }) => parent === place);
 	const sessions = rows.map((facts) => ({ id: facts.row, facts }));
 	return (
 		<>

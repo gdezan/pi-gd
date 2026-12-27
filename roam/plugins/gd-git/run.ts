@@ -155,13 +155,13 @@ async function freeName(git: Machine, { remote }: Repository, wanted: string, co
 	}
 }
 
-async function openPull(
+export async function openPull(
 	git: Machine,
-	{ base }: Repository,
+	{ base }: Pick<Repository, "base">,
 	branch: string,
 	{ title, body }: NonNullable<RunInput["pull"]>,
 	context: Context,
-): Promise<Run["pull"]> {
+): Promise<NonNullable<Run["pull"]>> {
 	const said = await git.withFile(
 		body,
 		(path) =>

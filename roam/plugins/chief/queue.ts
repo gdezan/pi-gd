@@ -1,46 +1,38 @@
-// The order in which queued tasks start, and what keeps one from starting. Pure over the board, for every facet.
-import type { ChiefBoardData, ChiefTask, TaskPriority } from "./contract.ts";
+// The order in which queued tickets start, and what keeps one from starting. Pure over the board, for every facet.
+import type { Board, Ticket } from "./contract.ts";
 
-const RANK: Readonly<Record<TaskPriority, number>> = { high: 0, normal: 1, low: 2 };
-const rankOf = ({ priority = "normal" }: Pick<ChiefTask, "priority">) => RANK[priority];
+type Queueing = Pick<Ticket, "workState" | "queueOrder" | "createdAt" | "dependsOn">;
+type Tasks<T extends Queueing = Queueing> = { readonly tasks: Readonly<Record<string, T>> };
 
-const inOrder = (a: ChiefTask, b: ChiefTask) =>
+const inOrder = (a: Queueing, b: Queueing) =>
 	(a.queueOrder ?? Number.POSITIVE_INFINITY) - (b.queueOrder ?? Number.POSITIVE_INFINITY) || a.createdAt - b.createdAt;
 
-/** The queued tasks, the first to start first. */
-export const queuedIn = ({ tasks }: ChiefBoardData): ChiefTask[] =>
+/** The queued tickets, the first to start first. */
+export const queuedIn = <T extends Queueing>({ tasks }: Tasks<T>): T[] =>
 	Object.values(tasks)
 		.filter(({ workState }) => workState === "queued")
 		.sort(inOrder);
 
-/** The unresolved task a queued one waits on, by id. */
-export const blockerOf = ({ tasks }: ChiefBoardData, { dependsOn }: ChiefTask): string | undefined =>
-	dependsOn !== undefined && tasks[dependsOn]?.workState !== "resolved" ? dependsOn : undefined;
-
-/** How many threads auto-pull lets work at once. A Chief or a person may start more by hand. */
-export const AT_ONCE = 3;
-
-export const autoPulls = ({ autoPull }: ChiefBoardData) => autoPull !== false;
-
-/** Those auto-pull may start once there is room, the next one first; none while it is off. */
-export const pullableIn = (board: ChiefBoardData): ChiefTask[] =>
-	autoPulls(board)
-		? queuedIn(board).filter((task) => task.holdQueue !== true && blockerOf(board, task) === undefined)
-		: [];
-
-export function renumber(queue: readonly ChiefTask[]): void {
-	for (const [at, task] of queue.entries()) task.queueOrder = at;
+/** The open ticket a queued one waits on, by id. A cancelled one will never be resolved, so nothing waits on it. */
+export function blockerOf({ tasks }: Tasks, { dependsOn }: Queueing): string | undefined {
+	const state = dependsOn === undefined ? undefined : tasks[dependsOn]?.workState;
+	return state === undefined || state === "resolved" || state === "cancelled" ? undefined : dependsOn;
 }
 
-/** Puts a queued task behind the last one of its priority or a higher one. */
-export function placeInQueue(board: ChiefBoardData, task: ChiefTask): void {
-	const others = queuedIn(board).filter(({ id }) => id !== task.id);
-	const at = others.findLastIndex((each) => rankOf(each) <= rankOf(task)) + 1;
-	renumber([...others.slice(0, at), task, ...others.slice(at)]);
+/** Those that may start by themselves, the next one first. */
+export const startableIn = <T extends Queueing & Pick<Ticket, "holdQueue">>(board: Tasks<T>): T[] =>
+	queuedIn(board).filter((ticket) => ticket.holdQueue !== true && blockerOf(board, ticket) === undefined);
+
+/** Whether a ticket's thread starts on the branch of one that went out as a pull request, which may not be merged yet. */
+export const buildsOnPull = ({ tasks }: Pick<Board, "tasks">, { dependsOn, baseBranch }: Ticket): boolean =>
+	dependsOn !== undefined && baseBranch === undefined && tasks[dependsOn]?.shipped?.how === "pull";
+
+export function renumber(queue: readonly Ticket[]): void {
+	for (const [at, ticket] of queue.entries()) ticket.queueOrder = at;
 }
 
 /** Whether `taskId` would wait on itself, at once or through others, if it waited on `dependsOn`. */
-export function wouldCycle({ tasks }: ChiefBoardData, taskId: string, dependsOn: string): boolean {
+export function wouldCycle({ tasks }: Tasks, taskId: string, dependsOn: string): boolean {
 	const seen = new Set<string>();
 	for (let at: string | undefined = dependsOn; at !== undefined && !seen.has(at); at = tasks[at]?.dependsOn) {
 		if (at === taskId) return true;

@@ -1,31 +1,23 @@
-// What Chief leaves in its transcript: where it was switched, the threads it started, and one card of what happened while
-// the person was away, which stays true because it draws the board.
+// What Chief leaves in its conversation: the threads it started, and what happened while the person was away with what
+// waits for them now, which stays true because it draws the board.
 import { Marker } from "@earendil-works/elanor-react";
-import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { KeyboardArrowDownIcon, useMessages, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
+import { formatTime } from "@earendil-works/pi-roam/v1";
+import { ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type EntryRendererProps, useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
+import type { EntryRendererProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useState } from "react";
-import { OrchestrateIcon } from "../orchestrate/contract.web.ts";
 import styles from "./chief.module.css";
-import type { ChiefTask } from "./contract.ts";
+import type { Ticket } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
-import { HoldLine, pickByNumber, TaskBody, UndoAct, useAnswerWords } from "./overview.tsx";
-import {
-	type Group,
-	groupOf,
-	groupsOf,
-	type HeldBoard,
-	OverviewPane,
-	openOverview,
-	undoOf,
-	useModelName,
-	useReadyBoard,
-	useUnfolded,
-} from "./page-state.ts";
-import { Act, BranchChip, Brief, Fold, OpenThread, StateSign, TaskTime, useOpenThread, useTaskLine } from "./parts.tsx";
+import { Rift } from "./page.tsx";
+import { groupOf, groupsOf, type HeldChief, openThreadOf, useChief } from "./page-state.ts";
+import { Act, Sign, StateSign, useOpenThread } from "./parts.tsx";
 import { quietTurns } from "./quiet.ts";
+import { Ask } from "./ticket.tsx";
+import { FEW, MoreButton, ReceiptPop } from "./tickets.tsx";
+
+const DAY_MS = 86_400_000;
 
 /** A checkpoint's news is for the agent: its row is hidden, and its turn while nothing is wrong. */
 export const ChiefCheckpointRenderer = () => <span data-chief-hidden="check" hidden ref={quietTurns} />;
@@ -33,10 +25,7 @@ export const ChiefCheckpointRenderer = () => <span data-chief-hidden="check" hid
 /** `all_well`'s row: the turn it ended is found by it where the checkpoint's own row is not drawn. */
 export const Well = () => <span hidden ref={quietTurns} />;
 
-const DAY_MS = 86_400_000;
-/** Of the threads at work and of the settled ones, how many show before the rest is asked for. */
-const FEW = 2;
-
+/** Written when Chief was a mode of a session. */
 export function ChiefSwitchedRenderer({ entry }: EntryRendererProps<{ readonly on: boolean }>) {
 	const { t } = useMessages(messages);
 	return (
@@ -49,92 +38,55 @@ export function ChiefSwitchedRenderer({ entry }: EntryRendererProps<{ readonly o
 	);
 }
 
+/** A ticket that was spoken of, with where it stands now; it opens its thread, or its receipt once closed. */
+function TicketChip({ ticket, held }: { readonly ticket: Ticket; readonly held: HeldChief }) {
+	const open = useOpenThread();
+	const session = openThreadOf(ticket);
+	const group = groupOf(ticket, held.data.lead);
+	const words = (
+		<>
+			<StateSign group={group} ticket={ticket} />
+			<span>{ticket.title}</span>
+		</>
+	);
+	if (group === "closed")
+		return (
+			<ReceiptPop className={styles.ticketChip} held={held} ticket={ticket}>
+				{words}
+			</ReceiptPop>
+		);
+	return (
+		<button
+			className={styles.ticketChip}
+			data-chief-go={ticket.id}
+			disabled={session === null}
+			onClick={() => open(session!)}
+			type="button"
+		>
+			{words}
+		</button>
+	);
+}
+
 export function ChiefDispatchRenderer({
 	entry,
 	session,
 }: EntryRendererProps<{ readonly taskIds: string[]; readonly note?: string }>) {
 	const { t } = useMessages(messages);
-	const narrow = useNarrowViewport();
-	const [chosen, setOpen] = useState<boolean>();
-	const [unfolded, setUnfolded] = useState("");
-	const modelName = useModelName(session, "own");
-	const board = useReadyBoard(session)?.board;
+	const held = useChief(session);
 	const { taskIds, note } = entry.data;
-	const tasks = taskIds.flatMap((id) => board?.tasks[id] ?? []);
-	const open = chosen ?? !narrow;
-	const [first] = tasks;
 	return (
-		<section className={styles.card} data-chief-dispatch="" data-open={open ? "" : undefined}>
-			<button
-				aria-expanded={open}
-				className={styles.cardMain}
-				data-chief-dispatch-toggle=""
-				onClick={() => setOpen(!open)}
-				type="button"
-			>
-				<ChiefIcon />
-				<strong>{t("started", taskIds.length)}</strong>
-				<span className={styles.fact}>{open ? null : tasks.map(({ title }) => title).join(", ")}</span>
-				{first === undefined ? null : <TimeAgo at={first.createdAt} className={styles.time} />}
-				<KeyboardArrowDownIcon />
-			</button>
-			<Fold open={open}>
-				{note === undefined ? null : <p className={styles.note}>{note}</p>}
-				{tasks.map((task) => {
-					const shown = unfolded === task.id;
-					return (
-						<div
-							className={styles.launched}
-							data-chief-launched={task.id}
-							data-chief-state={task.workState}
-							data-open={shown ? "" : undefined}
-							key={task.id}
-						>
-							<button
-								aria-expanded={shown}
-								className={styles.launchedMain}
-								data-chief-unfold=""
-								onClick={() => setUnfolded(shown ? "" : task.id)}
-								type="button"
-							>
-								<StateSign task={task} />
-								<strong>{task.title}</strong>
-								<span className={styles.spec}>
-									{task.branch === null ? null : <BranchChip branch={task.branch} />}
-									{task.model === null ? null : <span className={styles.fact}>{modelName(task.model)}</span>}
-									<span className={styles.orchestrate} data-on={task.orchestrate ? "" : undefined}>
-										<OrchestrateIcon />
-										{t(task.orchestrate ? "orchestrateOn" : "orchestrateOff")}
-									</span>
-								</span>
-								<TaskTime task={task} />
-								<KeyboardArrowDownIcon />
-							</button>
-							<OpenButton task={task} />
-							<Fold open={shown}>
-								<div className={styles.unfolded}>
-									<Brief task={task} />
-									<div className={styles.acts}>
-										<OpenThread look="line" task={task} />
-									</div>
-								</div>
-							</Fold>
-						</div>
-					);
-				})}
-			</Fold>
+		<section className={styles.news} data-chief-dispatch="">
+			<p className={styles.quiet}>{note ?? t("started", taskIds.length)}</p>
+			{held === undefined ? null : (
+				<div className={styles.chips}>
+					{taskIds.map((id) => {
+						const ticket = held.data.project.tasks[id];
+						return ticket === undefined ? null : <TicketChip held={held} key={id} ticket={ticket} />;
+					})}
+				</div>
+			)}
 		</section>
-	);
-}
-
-function OpenButton({ task }: { readonly task: ChiefTask }) {
-	const { t } = useMessages(messages);
-	const open = useOpenThread();
-	const session = task.childSession;
-	return session === null ? null : (
-		<Act data-chief-go={task.id} onClick={() => open(session)}>
-			{t("open")}
-		</Act>
 	);
 }
 
@@ -143,156 +95,75 @@ export function ChiefDigestRenderer({
 	session,
 }: EntryRendererProps<{ readonly batchId: string; readonly summary?: string }>) {
 	const { t } = useMessages(messages);
-	const board = useReadyBoard(session);
-	const side = useSessionSide();
 	const { batchId, summary } = entry.data;
-	if (board === undefined) return null;
-	const last = board.board.chiefs[session]?.lastDigestBatchId ?? null;
-	return last === null || last === batchId ? (
-		<LiveDigest batch={batchId} held={board.held} session={session} />
-	) : (
-		<button
-			className={styles.past}
-			data-chief-digest="past"
-			onClick={() => (side === undefined ? openOverview(session) : side.open(OverviewPane))}
-			type="button"
-		>
-			<ChiefIcon />
-			<span>{summary || t("whileYouWereOut")}</span>
-		</button>
-	);
-}
-
-const COUNTS = [
-	["needs", "countNeedsYou"],
-	["ready", "countReady"],
-	["working", "countAtWork"],
-	["resolved", "countDone"],
-] as const satisfies readonly (readonly [Group, string])[];
-
-function LiveDigest({
-	batch,
-	held,
-	session,
-}: {
-	readonly batch: string;
-	readonly held: HeldBoard;
-	readonly session: SessionId;
-}) {
-	const { t } = useMessages(messages);
-	const [unfolded, unfold] = useUnfolded(`digest/${batch}`);
-	const [all, setAll] = useState(false);
-	const { board } = held.data;
-	const woke = board.chiefs[session]?.lastWakeAt ?? null;
-	const { needs, ready, working, resolved } = groupsOf(board, session);
-	const done = resolved.filter(({ updatedAt }) => updatedAt > (woke ?? Date.now()) - DAY_MS);
-	const counts = { needs, ready, working, resolved: done };
-	const byInterest = working.toSorted(
-		(a, b) => Number(b.execution === "subagents_working") - Number(a.execution === "subagents_working"),
-	);
-	const atWork = byInterest.filter(
-		(task, at) => all || at < FEW || undoOf(task) !== undefined || task.id === unfolded,
-	);
-	const settled = done.filter((_, at) => all || at < FEW);
-	const hidden = working.length - atWork.length;
-	const more = hidden + done.length - settled.length;
+	const held = useChief(session);
+	const chief = held?.data.project.chief;
+	const live = chief?.session === session && chief.lastDigestBatchId === batchId;
 	return (
-		<section className={styles.card} data-chief-digest="live" data-raised="">
-			<header className={styles.cardHead}>
-				<h3>{t("whileYouWereOut")}</h3>
-				{woke === null ? null : <TimeAgo at={woke} className={styles.fact} />}
-				<span className={styles.counts}>
-					{COUNTS.map(([group, words]) =>
-						counts[group].length === 0 ? null : (
-							<span data-chief-count={group} key={group}>
-								<i className={styles.dot} data-state={group} />
-								{t(words, counts[group].length)}
-							</span>
-						),
-					)}
-				</span>
-			</header>
-			<HoldLine held={held} session={session} />
-			<div className={styles.rows}>
-				{[...needs, ...ready, ...atWork, ...settled].map((task) => (
-					<DigestRow
-						held={held}
-						key={task.id}
-						open={unfolded === task.id}
-						task={task}
-						unfold={(open) => unfold(open ? task.id : "")}
-					/>
-				))}
-			</div>
-			{more > 0 || all ? (
-				<footer className={styles.cardFoot}>
-					<Act data-chief-more="" expanded={all} onClick={() => setAll(!all)}>
-						{all ? t("showLess") : hidden === more ? t("showMoreAtWork", more) : t("showMore", more)}
-					</Act>
-				</footer>
-			) : null}
+		<section className={styles.news} data-chief-digest={live ? "live" : "past"}>
+			<Rift words={t("whileYouWereAway")}>
+				{live && chief.lastWakeAt !== null ? <TimeAgo at={chief.lastWakeAt} className={styles.time} /> : null}
+			</Rift>
+			{held === undefined ? null : live ? <Now held={held} summary={summary} /> : <Told words={summary} />}
 		</section>
 	);
 }
 
-function DigestRow({
-	task,
-	held,
-	open,
-	unfold,
-}: {
-	readonly task: ChiefTask;
-	readonly held: HeldBoard;
-	readonly open: boolean;
-	readonly unfold: (open: boolean) => void;
-}) {
-	const { t } = useMessages(messages);
-	const line = useTaskLine();
-	const said = useAnswerWords()(task);
-	const group = groupOf(task);
-	const act = group === "needs" ? "decide" : group === "ready" ? "review" : undefined;
+const Told = ({ words }: { readonly words: string | undefined }) =>
+	words ? <p className={styles.quiet}>{words}</p> : null;
+
+/** What was finished since the day before, and each thing that waits for the person; what was told, where neither is. */
+function Now({ held, summary }: { readonly held: HeldChief; readonly summary: string | undefined }) {
+	const [all, setAll] = useState(false);
+	const { project, lead } = held.data;
+	const { needs, ready, closed } = groupsOf(project, lead);
+	const since = (project.chief.lastWakeAt ?? Date.now()) - DAY_MS;
+	const shipped = closed.filter(({ updatedAt }) => updatedAt > since);
+	const asks = [...needs.filter(({ workState }) => workState === "needs_you"), ...ready];
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: it hears the keys pressed on the buttons inside it.
-		<div
-			className={styles.digestRow}
-			data-chief-row={task.id}
-			data-chief-state={task.workState}
-			data-open={open ? "" : undefined}
-			onKeyDown={open ? pickByNumber : undefined}
-		>
-			<button
-				aria-expanded={open}
-				className={styles.digestMain}
-				data-chief-unfold=""
-				onClick={() => unfold(!open)}
-				type="button"
-			>
-				<StateSign task={task} />
-				<span className={styles.names}>
-					<strong>{task.title}</strong>
-					<span className={styles.fact}>{said ?? line(task)}</span>
-				</span>
-				{group === "working" ? <TaskTime task={task} /> : null}
-			</button>
-			<span className={styles.digestActs}>
-				{said === undefined ? null : <UndoAct held={held} task={task} />}
-				{open ? (
-					<Act data-chief-close="" onClick={() => unfold(false)}>
-						{t("close")}
-					</Act>
-				) : act === undefined ? (
-					<OpenButton task={task} />
-				) : (
-					<Act data-chief-act={act} look="line" onClick={() => unfold(true)}>
-						{t(act)}
-					</Act>
-				)}
-			</span>
-			<Fold open={open}>
-				<div className={styles.unfolded}>
-					<TaskBody held={held} onDone={() => unfold(false)} place="card" task={task} />
+		<>
+			<HoldLine held={held} />
+			{shipped.length === 0 ? null : (
+				<div className={styles.chips}>
+					{shipped.slice(0, all ? undefined : FEW).map((ticket) => (
+						<TicketChip held={held} key={ticket.id} ticket={ticket} />
+					))}
+					<MoreButton all={all} count={shipped.length} setAll={setAll} />
 				</div>
-			</Fold>
+			)}
+			{shipped.length + asks.length === 0 ? <Told words={summary} /> : null}
+			{asks.map((ticket) => (
+				<Ask held={held} key={ticket.id} ticket={ticket} />
+			))}
+		</>
+	);
+}
+
+/** Says that Chief's threads report without waking it, and ends that. */
+function HoldLine({ held }: { readonly held: HeldChief }) {
+	const { t } = useMessages(messages);
+	const action = useAction(held);
+	const { use } = held.can;
+	const { holdUntil: until, holdReason } = held.data.project.chief;
+	if (until === null || until <= Date.now()) return null;
+	return (
+		<div className={styles.hold} data-chief-hold="">
+			<Sign name="paused" />
+			<span>
+				{until - Date.now() > DAY_MS ? t("onHold") : t("onHoldUntil", formatTime(until))}{" "}
+				<span className={styles.fact}>{holdReason}</span>
+			</span>
+			{use === undefined ? null : (
+				<Act
+					data-chief-hold-end=""
+					disabled={action.pending}
+					look="line"
+					onClick={() => void action.run((ctx) => use.hold({ until: null }, ctx))}
+				>
+					{t("endHold")}
+				</Act>
+			)}
+			<ErrorLine text={action.error} />
 		</div>
 	);
 }

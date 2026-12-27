@@ -2,13 +2,15 @@
 
 ## [Unreleased]
 
+- Agents choosing a subagent model prefer an available favorite when you leave the choice open or name a model family.
+
 - Only the message box's own model picker offers **Persistent**. A role's picker in the Orchestrate or Chief menu showed
   the session's choice, and changed it.
 - On phones, the machine and its next Git step sit beside the view count. Other header actions move into Views,
   where a plugin can add a hint to the view its button opens.
-- The sidebar can nest sessions under the one that leads them, for a plugin that adds to `SessionTreeHooks`. The parent
-  has its own icon and line and folds; the fold is kept, and the open session stays in sight. Children stand by what they
-  need, with the resolved ones in one line.
+- Another plugin can lead a project from a page of its own (`ProjectLeadHooks`). The project's heading and its name in
+  each session's header open that page and say what waits there, a phone's bar has a button for a quick note, and the
+  lead's own sessions stay out of the lists. This replaces `SessionTreeHooks`, which nested sessions under others.
 - The session's card: one button at the end of the header names the machine and what is wrong or changed, with the next
   step joined to it. It opens one line per section: where the session works, the files changed, Commits' branch, and
   what other plugins add to `CardSections`. It replaces the changes button and the machine in the message box; on the
