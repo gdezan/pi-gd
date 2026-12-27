@@ -123,23 +123,26 @@ const titled = (board: Board, title: string) => Object.values(board.tasks).find(
 const SPLIT = "I split this in tickets.";
 const PLAN = `${SPLIT}\n\n- Import\n- Export\n\nThe plan is in \`PLAN.md\`.`;
 
+const modelFor = async (name: string, script: readonly string[]): Promise<ModelChoice> => ({
+	provider: await testModelProvider(shop.page.server, { workspace: shop.pi, by: shop.page.as, name, script }, context),
+	model: ids.model("faux-1"),
+	thinking: "off",
+});
+
 /** Opens the page of a project that never used Chief, on models that follow a script. */
 async function openFirst(
 	viewport: Viewport,
-	{ chiefs = [PLAN], threads = ["Fine."] }: Partial<Record<"chiefs" | "threads", readonly string[]>> = {},
+	{
+		chiefs = [PLAN],
+		threads = ["Fine."],
+	}: {
+		chiefs?: readonly string[] | (() => Promise<readonly string[]>);
+		threads?: readonly string[];
+	} = {},
 ): Promise<string> {
 	shop = await openShop(PLUGINS, viewport);
-	const model = async (name: string, script: readonly string[]): Promise<ModelChoice> => ({
-		provider: await testModelProvider(
-			shop.page.server,
-			{ workspace: shop.pi, by: shop.page.as, name, script },
-			context,
-		),
-		model: ids.model("faux-1"),
-		thinking: "off",
-	});
-	const chief = await model("Chief's", chiefs);
-	const quiet = await model("Threads'", threads);
+	const chief = await modelFor("Chief's", typeof chiefs === "function" ? await chiefs() : chiefs);
+	const quiet = await modelFor("Threads'", threads);
 	await asOwner(
 		(shared, ctx) =>
 			shared.setRules({ chiefModel: chief, levels: { light: quiet, standard: quiet, heavy: quiet } }, ctx),
@@ -1011,3 +1014,93 @@ it("shows an old report as words, and pictures beside a question", { skip: BROWS
 	await bothThemes("briefing-question");
 	assertNoErrors();
 });
+
+for (const viewport of [DESKTOP, PHONE]) {
+	const device = viewport === DESKTOP ? "desktop" : "phone";
+	it(`shows Chief's own subagents on ${device}`, { skip: BROWSER_SKIP }, async () => {
+		const reply = "I started two checks before we ship.";
+		const working = callAnswer("bash", { command: "sleep 90" });
+		await openFirst(viewport, {
+			threads: [working],
+			chiefs: async () => {
+				const reviewer = await modelFor("Reviewer", [working]);
+				const writer = await modelFor("Writer", ["CSV export works offline.\n\nAll six sample files matched."]);
+				return [
+					callAnswer("codemode", {
+						code: `
+							const spawn = tools.pi__subagents__tools__spawn;
+							await spawn({ name: "reviewer-export", task: "Check all formats.", model: ${js(reviewer)} });
+							await spawn({ name: "sample-files", task: "Compare the samples.", model: ${js(writer)} });`,
+					}),
+					reply,
+					"The samples match.",
+					"Noted.",
+				];
+			},
+		});
+		await sendFirst(reply);
+		const { browser } = shop.page;
+		const press = viewport === PHONE ? (selector: string) => tap(browser, selector) : click;
+		await asOwner((chief, ctx) => chief.add({ tickets: [{ title: DOES, goal: DOES, useWorktree: false }] }, ctx));
+		const board = await boardWhen((now) => titled(now, DOES)?.workState === "working");
+		const ticket = rowOf(titled(board, DOES)!);
+		await shows(ticket);
+		const pill = `${TALK} [data-subagents-pill]`;
+		const list = "[data-subagents-list]";
+		const reviewer = `${list} [data-subagents-row="reviewer-export"]`;
+		const writer = `${list} [data-subagents-row="sample-files"]`;
+		const report = `${TALK} [data-subagent-end="sample-files"]`;
+		const pane = '[data-chief-drawer="view"] [data-subagents-pane]';
+		const stop = '[data-subagents-act="stop"]';
+		const clear = '[data-subagents-act="clear"]';
+		await says(pill, "1 working");
+		await says(report, "CSV export works offline.");
+		await still();
+		await assertButtonsReached(browser, report, ["[data-subagent-more]", "[data-subagent-open]"]);
+		await press(`${report} [data-subagent-more]`);
+		await says(report, "All six sample files matched.");
+		await shot(`subagents-${device}-dark`);
+		await assertButtonsReached(browser, `${TALK} [data-subagents-bar]`, ["[data-subagents-pill]"]);
+		await press(pill);
+		await shows(`${reviewer} ${stop}`);
+		await shows(`${writer} ${clear}`);
+		await still();
+		assert.equal(await browser.evaluate(`document.querySelectorAll('${list} [data-subagents-row]').length`), 2);
+		await assertButtonsReached(browser, list, ["[data-subagents-close]"]);
+		await assertButtonsReached(browser, reviewer, ["button:first-child", stop]);
+		await assertButtonsReached(browser, writer, ["button:first-child", clear]);
+		await assertButtonsReached(browser, `${list} footer`, [
+			"[data-subagents-stop-all]",
+			"[data-subagents-clear-all]",
+		]);
+		await browser.colorScheme("light");
+		await shot(`subagents-${device}-light`);
+		await press(`${writer} button:first-child`);
+		await gone(list);
+		await says(pane, "All six sample files matched.");
+		await says('[data-chief-drawer="view"] h2', "sample-files");
+		await shot(`subagent-pane-${device}-light`);
+		await assertButtonsReached(browser, '[data-chief-drawer="view"] > header', ["[data-chief-close]"]);
+		await press("[data-chief-close]");
+		await gone(pane);
+		await assertButtonsReached(browser, `${TALK} [data-subagent-line="working"]`, ["[data-subagent-open]"]);
+		await press(`${TALK} [data-subagent-open="reviewer-export"]`);
+		await shows(`${pane} [role=textbox]`);
+		await says('[data-chief-drawer="view"] h2', "reviewer-export");
+		await press("[data-chief-close]");
+		await gone(pane);
+		await press(pill);
+		await press(`${writer} ${clear}`);
+		await gone(writer);
+		await press(`${reviewer} ${stop}`);
+		await shows(`${reviewer} ${clear}`);
+		await press(`${reviewer} ${clear}`);
+		await gone(list);
+		await gone(pill);
+		await waits(`document.activeElement.matches('${TALK} [data-composer-field] [data-message]')`);
+		if (viewport === PHONE) await press('[data-chief-tab="tickets"]');
+		await assertButtonsReached(browser, ticket, ["[data-chief-unfold]"]);
+		assert.equal(titled(await boardWhen(() => true), DOES)?.workState, "working");
+		assertNoErrors();
+	});
+}

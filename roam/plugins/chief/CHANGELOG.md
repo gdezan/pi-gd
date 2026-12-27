@@ -5,6 +5,9 @@
 - A finished ticket leads with a short briefing in plain words and with proof you can see: screenshots, before and after
   pairs, GIFs and videos, which open large and play. Checks, evidence and commits are folded under **Technical details**.
   Pi keeps its own copy of each file. Agent tools: `report` takes `briefing` and `visuals`, and `save_proof` gets a copy.
+- Chief's conversation shows its own subagents above the message box and their reports in the transcript. Open a
+  subagent in a drawer, stop it or clear it without leaving the board.
+
 - Chief waits for provider limits to reset before starting more tickets on that provider. A clock marks threads that
   resume by themselves. A decision keeps the line breaks in its answer.
 

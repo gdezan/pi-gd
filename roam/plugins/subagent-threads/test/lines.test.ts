@@ -114,9 +114,8 @@ const shows = (words: string) =>
 /** Pi Roam says in the console that a plugin's card stands in for its own. */
 const errors = () => page.browser.errors.filter((text) => !text.startsWith("chord page: Object { kind: host"));
 /** The rows of the transcript a person can see, by their words. */
-const ROWS = `[...document.querySelectorAll('[data-row-key]')]
-	.filter((row) => row.offsetHeight > 0)
-	.map((row) => row.innerText.replace(/\\s+/g, " ").trim())`;
+const VISIBLE = `[...document.querySelectorAll('[data-row-key]')].filter((row) => row.offsetHeight > 0)`;
+const ROWS = `${VISIBLE}.map((row) => row.innerText.replace(/\\s+/g, " ").trim())`;
 const rows = () => page.browser.evaluate<readonly string[]>(ROWS);
 /** The checkpoints that reached the conversation, shown or not. */
 const checkpoints = (count: number) =>
@@ -323,12 +322,12 @@ it("hides nothing of a person's request that a checkpoint came into", { skip: BR
 		"All done.",
 	]);
 	const { browser } = page;
+	// The activity ticker replaces the command with a summary when it ends. Follow the row, not its transient label.
+	await browser.wait(`${ROWS}.at(-1).includes("Running sleep 5")`);
+	const first = await browser.evaluate<string>(`${VISIBLE}.at(-1).dataset.rowKey`);
 	await checkpoints(1);
 	await browser.wait(`${ROWS}.at(-1).includes("Running sleep 4")`);
-	assert.ok(
-		(await rows()).some((row) => row.includes("Ran sleep 5")),
-		"nor what it did before",
-	);
+	assert.equal(await browser.evaluate(`${VISIBLE}.at(-2).dataset.rowKey`), first, "nor what it did before");
 	const during = await rows();
 	await browser.wait(`document.body.innerText.includes("All done.")`);
 	assert.equal((await rows()).length, during.length + 1);

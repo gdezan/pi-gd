@@ -4,8 +4,9 @@ import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { NotAvailable, useLinks, useMessageText, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { SessionParts, type SessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useMemo } from "react";
+import { type ComponentProps, useMemo, useState } from "react";
 import styles from "./chief.module.css";
+import { Drawer } from "./parts.tsx";
 
 export type SideView = { readonly part: string; readonly piece: readonly string[] };
 
@@ -33,33 +34,32 @@ export function useSide(session: SessionId | null, onOpen: (view: SideView) => v
 	}, [session, parts, links, onOpen]);
 }
 
-/** What a view is called: an open file by its name. */
-export function useSideTitle(): (view: SideView) => string {
-	const parts = useSideParts();
-	const text = useMessageText();
-	return ({ part, piece }) => {
-		const found = parts?.find((each) => each.part === part);
-		return found === undefined ? "" : (found.tabTitle(piece) ?? text(found.title));
-	};
-}
-
-export function SideContent({
+/** A file's title comes from its path; a subagent reports its name once its conversation loads. */
+export function SideDrawer({
 	session,
 	view: { part, piece },
 	onPiece,
-}: {
+	...drawer
+}: Pick<ComponentProps<typeof Drawer>, "main" | "opener" | "onClose"> & {
 	readonly session: SessionId;
 	readonly view: SideView;
 	readonly onPiece: (piece: readonly string[]) => void;
 }) {
-	const Part = useSideParts()?.find((each) => each.part === part)?.component;
+	const entry = useSideParts()?.find((each) => each.part === part);
+	const text = useMessageText();
 	const main = useMainConversation(session);
-	if (Part === undefined) return <NotAvailable />;
+	const [name, setName] = useState<string>();
+	const title = entry === undefined ? "" : (name ?? entry.tabTitle(piece) ?? text(entry.title));
 	return (
-		<div className={styles.sideView}>
-			{main.kind === "ready" && main.main !== undefined ? (
-				<Part conversation={main.main} onPiece={onPiece} piece={piece} session={session} />
-			) : null}
-		</div>
+		<Drawer {...drawer} name="view" title={title} wide>
+			{entry?.tabName === undefined ? null : <entry.tabName session={session} piece={piece} onName={setName} />}
+			<div className={styles.sideView}>
+				{entry === undefined ? (
+					<NotAvailable />
+				) : main.kind === "ready" ? (
+					<entry.component conversation={main.main} onPiece={onPiece} piece={piece} session={session} />
+				) : null}
+			</div>
+		</Drawer>
 	);
 }

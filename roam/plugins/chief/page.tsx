@@ -2,10 +2,8 @@
 // session, which Pi Roam draws; around it stand the header, the tickets, the rules and what Chief knows.
 import { SegmentedControl } from "@earendil-works/elanor-react";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { SessionView } from "@earendil-works/pi-roam/v1/transcript";
 import {
 	ErrorLine,
-	HostedView,
 	type ThingViewProps,
 	useAction,
 	useLinks,
@@ -18,6 +16,7 @@ import { Composer, type ComposerProps, SessionSideProvider } from "@earendil-wor
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./chief.module.css";
 import type { ChiefKind } from "./contract.ts";
+import { Conversation } from "./conversation.tsx";
 import { ChiefIcon } from "./icon.tsx";
 import { Knowledge } from "./knowledge.tsx";
 import { messages } from "./messages.ts";
@@ -34,7 +33,7 @@ import {
 } from "./page-state.ts";
 import { Act, Drawer, Main, Pop, SHIP_WORDS, Sign, type SignName, useOpenThread } from "./parts.tsx";
 import { ownCount, RulesSheet } from "./rules-sheet.tsx";
-import { SideContent, type SideView, useSide, useSideTitle } from "./side-view.tsx";
+import { SideDrawer, type SideView, useSide } from "./side-view.tsx";
 import { TicketColumn, useSplitWidth } from "./ticket-column.tsx";
 import { Tickets } from "./tickets.tsx";
 
@@ -81,7 +80,6 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 		[open],
 	);
 	const side = useSide(lead.session, showView);
-	const sideTitle = useSideTitle();
 	const toCard = (id: string) => {
 		const card = talk.current?.querySelector<HTMLElement>(`[data-chief-ask="${CSS.escape(id)}"]`);
 		if (card == null) return false;
@@ -172,23 +170,17 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 			</div>
 			{beside === undefined ? null : typeof beside === "object" ? (
 				lead.session === null ? null : (
-					<Drawer
-						key={beside.part}
-						name="view"
-						onClose={sheet.close}
-						main={talk}
-						opener={opener}
-						title={sideTitle(beside)}
-						wide
-					>
-						<SessionSideProvider value={side}>
-							<SideContent
-								onPiece={(piece) => setBeside({ ...beside, piece })}
-								session={lead.session}
-								view={beside}
-							/>
-						</SessionSideProvider>
-					</Drawer>
+					<SessionSideProvider value={side}>
+						<SideDrawer
+							key={beside.part}
+							onClose={sheet.close}
+							main={talk}
+							opener={opener}
+							onPiece={(piece) => setBeside({ ...beside, piece })}
+							session={lead.session}
+							view={beside}
+						/>
+					</SessionSideProvider>
 				)
 			) : (
 				<Drawer
@@ -278,18 +270,6 @@ function useEscape(root: RefObject<HTMLElement | null>, act: () => void) {
 		};
 	}, [root]);
 }
-
-const Conversation = ({ session }: { readonly session: SessionId }) => {
-	const [piece, setPiece] = useState<readonly string[]>([]);
-	return (
-		<HostedView
-			onPiece={setPiece}
-			piece={piece}
-			target={{ kind: "workspace", workspace: session }}
-			view={SessionView}
-		/>
-	);
-};
 
 const useKept = (held: HeldChief) => {
 	const { t } = useMessages(messages);

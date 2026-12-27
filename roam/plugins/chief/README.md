@@ -30,6 +30,11 @@ The header has:
 In the conversation, a card names the threads that started. **While you were away** has what finished and what needs you.
 You can answer there or beside it: both show the same board.
 
+**Chief's own subagents** stay in the conversation. They are not ticket threads. With
+[Subagent threads](../subagent-threads/README.md), the pill above the message box shows their activity. Press it to
+see the list, stop work or clear finished subagents. Expand a report in the conversation or press a name to open that
+subagent in a drawer. A ticket's subagents stay in its thread.
+
 ## The board
 
 | Section | What it has |
@@ -213,6 +218,9 @@ that directs its own ticket.
 | --- | --- | --- |
 | A message to Chief, the first one and its suggestions too | `tell` | All but Chief |
 | What Chief does, the number that wait for you, a hold and its reason | `status` | All |
+| Chief's subagent names, models, status, times and messages | `pi__subagents__tools__list`, `gdezan__subagent_threads__lines__activity` | Chief |
+| Read a report or write to a subagent | `pi__subagents__tools__answer`, `pi__subagents__tools__send` | Chief |
+| **Stop** or **Clear**, one or all | `pi__subagents__tools__stop` for each name, with `archive: true` to clear | Chief |
 | **Start fresh** | `start_fresh` | All |
 | **Read the earlier conversation** | `status` for its id, then `pi__things__workspace__open` | All |
 | The four sections and their order, and all that a ticket or its receipt shows | `overview` | All |
