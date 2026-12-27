@@ -13,9 +13,9 @@ can't decide itself.
 
 The conversation is on the left and the tickets on the right. Drag the divider or focus it and press Left or Right to
 move it by 16 pixels. Home makes the tickets as narrow as possible and End makes them as wide as possible. Chief remembers
-the width for this project on this device.
+the width and whether the column is open for this project on this device.
 
-On a phone, or when both columns cannot fit, use the **Conversation** and **Tickets** tabs. The number on **Tickets**
+On a narrow screen, or when both columns cannot fit, use the **Conversation** and **Tickets** tabs. The number on **Tickets**
 says how many wait for you, else how many are open.
 
 The header has:
@@ -26,6 +26,8 @@ The header has:
   what Chief knows. **Read the earlier conversation** opens the last one.
 - **Rules**: a drawer with how Chief works. Beside the button stands how many rules are only this project's.
 - **Back**, or Escape while Chief rests: the session you saw last.
+- **Hide tickets** / **Show tickets**: the panel button at the far right gives the conversation and composer the whole
+  width or brings the tickets back. It does not change the tabs on a narrow screen.
 
 In the conversation, a card names the threads that started. **While you were away** has what finished and what needs you.
 You can answer there or beside it: both show the same board.
@@ -261,7 +263,8 @@ These have no control on the page:
 | `hold_updates` with `minutes` | Collects finished tickets into one message. A question or a failure still comes at once | Chief |
 | `report` | A thread reports on its own ticket, with a `briefing` for the person and `visuals` | A ticket's thread |
 
-The tabs, the drawers, **Back**, **Show more** and an open ticket are the person's own view, so they have no tool.
+The ticket column's width and visibility, the tabs, the drawers, **Back**, **Show more** and an open ticket are the
+person's own view, so they have no tool.
 
 ## Limits
 

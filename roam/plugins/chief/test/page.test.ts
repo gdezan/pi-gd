@@ -594,6 +594,102 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 	assertNoErrors();
 });
 
+it("toggles the ticket column without disturbing the conversation", { skip: BROWSER_SKIP }, async () => {
+	const wide = { ...DESKTOP, width: 940, height: 620 };
+	await openFirst(wide);
+	const { browser } = shop.page;
+	await sendFirst();
+	await asOwner(async (chief, ctx) => {
+		await chief.setRules({ start: "hand" }, ctx);
+		await chief.add(
+			{ tickets: [DOES, LATER, LAST].map((title) => ({ title, goal: `${title}, for every station.` })) },
+			ctx,
+		);
+	});
+	await says(SIDE, LATER);
+	const draft = "Can we show the last reading while the station is offline?";
+	await browser.type(`${TALK} [role=textbox]`, draft);
+	await says(TALK, draft);
+	const toggle = "[data-chief-toggle-tickets]";
+	const close = `${toggle}[aria-expanded="true"][aria-label="Hide tickets"]`;
+	const open = `${toggle}[aria-expanded="false"][aria-label="Show tickets"]`;
+	const width = (selector: string) => browser.evaluate<number>(`document.querySelector(${js(selector)}).offsetWidth`);
+	const composer = `${TALK} [data-composer-field]`;
+	const rail = "[data-coding-sidebar]";
+	const header = [
+		"[data-chief-knows]",
+		'[data-chief-pop="fresh"]',
+		"[data-chief-rules-open]",
+		"[data-chief-back]",
+		toggle,
+	];
+	await assertButtonsReached(browser, `${PAGE} header`, header);
+	assert.equal(
+		await browser.evaluate(
+			`document.querySelector(${js(close)}).getAttribute("aria-controls") === document.querySelector(${js(SIDE)}).id`,
+		),
+		true,
+	);
+	const left = await width(rail);
+	const field = await width(composer);
+	const tickets = await width(SIDE);
+	await bothThemes("tickets-open");
+	await click(close);
+	await gone(DIVIDER);
+	await holdsFocus(open);
+	assert.equal(await seen(SIDE), false);
+	assert.equal(await width(TALK), await width(PAGE));
+	assert.equal(await width(composer), field + tickets);
+	assert.equal(await width(rail), left);
+	await says(TALK, draft);
+	await bothThemes("tickets-hidden");
+	await browser.enter();
+	await holdsFocus(close);
+	await shows(DIVIDER);
+	assert.equal(await width(SIDE), tickets);
+	await shot("tickets-reopened-dark");
+	await browser.enter();
+	await holdsFocus(open);
+	await click(open);
+	await shows(DIVIDER);
+
+	await browser.evaluate(`document.querySelector(${js(DIVIDER)}).focus()`);
+	await pressKey("ArrowLeft", 37);
+	assert.equal(await width(SIDE), tickets + 16);
+	await click(close);
+	await gone(DIVIDER);
+	await shows(open);
+	await browser.size(PHONE);
+	await gone(toggle);
+	await tap(browser, '[data-chief-tab="tickets"]');
+	await waits(`document.querySelector(${js(SIDE)}).offsetWidth === ${PHONE.width}`);
+	await says(SIDE, LATER);
+	await tap(browser, '[data-chief-tab="talk"]');
+	await waits(`document.querySelector(${js(TALK)}).offsetWidth === ${PHONE.width}`);
+	await says(TALK, draft);
+	await browser.size({ ...PHONE, width: 800, height: PHONE.width });
+	await shows(open);
+	await gone(DIVIDER);
+	await assertButtonsReached(browser, `${PAGE} header`, header);
+	assert.ok((await width(toggle)) >= 40);
+	await tap(browser, open);
+	await shows(DIVIDER);
+	assert.ok((await width(SIDE)) < tickets + 16);
+	assert.equal(await width(TALK), 256);
+	await shot("tickets-landscape-dark");
+	await tap(browser, close);
+	await gone(DIVIDER);
+	await says(TALK, draft);
+	await shot("tickets-landscape-hidden-dark");
+	await browser.size({ ...wide, phone: true });
+	await tap(browser, open);
+	await shows(DIVIDER);
+	assert.equal(await width(SIDE), tickets + 16);
+	await unfold(`${SIDE} [data-chief-ticket]`);
+	await says(TALK, FIRST_WORDS);
+	assertNoErrors();
+});
+
 it(
 	"resizes the ticket column with the pointer and keyboard and keeps it behind a side view",
 	{ skip: BROWSER_SKIP },

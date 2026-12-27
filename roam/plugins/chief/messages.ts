@@ -16,6 +16,8 @@ export const messages = chiefPlugin.messages({
 		chief: "Chief",
 		conversation: "Conversation",
 		tickets: "Tickets",
+		hideTickets: "Hide tickets",
+		showTickets: "Show tickets",
 		resizeTickets: "Resize tickets",
 		ticketWidth: (width: number) => `${width} pixels`,
 		whatItKnows: "What it knows",

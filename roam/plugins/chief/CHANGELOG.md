@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The panel button at the top right hides the tickets so the conversation and composer have more room. Press it again
+  to bring the tickets back at their previous width.
 - A finished ticket leads with a short briefing in plain words and with proof you can see: screenshots, before and after
   pairs, GIFs and videos, which open large and play. Checks, evidence and commits are folded under **Technical details**.
   Pi keeps its own copy of each file. Agent tools: `report` takes `briefing` and `visuals`, and `save_proof` gets a copy.

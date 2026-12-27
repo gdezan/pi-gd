@@ -1,10 +1,16 @@
-import { nullable, num, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { plugin, useMessages, useNarrowViewport, usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import { IconButton, Tooltip } from "@earendil-works/elanor-react";
+import { bool, nullable, num, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { DockToRightIcon, plugin, useMessages, useNarrowViewport, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { type PointerEvent, type ReactNode, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 import styles from "./chief.module.css";
 import { messages } from "./messages.ts";
 
-const Width = plugin("gdezan.chief").pageSlot<number | null>("ticket-width", {
+const page = plugin("gdezan.chief");
+const Shown = page.pageSlot<boolean>("tickets-shown", {
+	initial: true,
+	stored: { version: 1, schema: bool() },
+});
+const Width = page.pageSlot<number | null>("ticket-width", {
 	initial: null,
 	stored: { version: 1, schema: nullable(num()) },
 });
@@ -13,32 +19,64 @@ const MIN_TICKETS = 224;
 const MIN_TALK = 256;
 
 /** Use the two tabs when even the smallest split won't fit beside the app's sidebar. */
-export function useSplitWidth(page: RefObject<HTMLElement | null>) {
+export function useTicketColumn(root: RefObject<HTMLElement | null>, workspace: WorkspaceId) {
+	const id = useId();
+	const [shown, setShown] = usePageSlot(Shown, workspace);
 	const phone = useNarrowViewport();
 	const [width, setWidth] = useState(0);
 	useLayoutEffect(() => {
-		const element = page.current!;
+		const element = root.current!;
 		const measure = () => setWidth(element.clientWidth);
 		measure();
 		const observer = new ResizeObserver(measure);
 		observer.observe(element);
 		return () => observer.disconnect();
-	}, [page]);
-	return phone || width < MIN_TICKETS + MIN_TALK ? undefined : width;
+	}, [root]);
+	const room = phone || width < MIN_TICKETS + MIN_TALK ? undefined : width;
+	return { id, workspace, room, hidden: room !== undefined && !shown, toggle: () => setShown(!shown) };
+}
+
+type Column = ReturnType<typeof useTicketColumn>;
+
+export function TicketToggle({ column }: { readonly column: Column }) {
+	const { t } = useMessages(messages);
+	if (column.room === undefined) return null;
+	const label = t(column.hidden ? "showTickets" : "hideTickets");
+	return (
+		<Tooltip.Root>
+			<Tooltip.Trigger
+				render={
+					<IconButton
+						aria-controls={column.id}
+						aria-expanded={!column.hidden}
+						aria-label={label}
+						className={styles.ticketToggle}
+						data-chief-toggle-tickets=""
+						onClick={column.toggle}
+					>
+						<DockToRightIcon aria-hidden="true" />
+					</IconButton>
+				}
+			/>
+			<Tooltip.Portal>
+				<Tooltip.Positioner side="bottom">
+					<Tooltip.Popup data-coding-tip="">{label}</Tooltip.Popup>
+				</Tooltip.Positioner>
+			</Tooltip.Portal>
+		</Tooltip.Root>
+	);
 }
 
 export function TicketColumn({
-	workspace,
-	room,
+	column: { id, workspace, room, hidden },
 	children,
 }: {
-	readonly workspace: WorkspaceId;
-	readonly room: number | undefined;
+	readonly column: Column;
 	readonly children: ReactNode;
 }) {
 	const { t } = useMessages(messages);
 	const [kept, keep] = usePageSlot(Width, workspace);
-	const id = useId();
+	const split = room !== undefined && !hidden;
 	const side = useRef<HTMLElement>(null);
 	const handle = useRef<HTMLDivElement>(null);
 	const drag = useRef<{ pointer: number; origin: number; desired: number } | null>(null);
@@ -53,7 +91,7 @@ export function TicketColumn({
 		handle.current!.ariaValueText = t("ticketWidth", next);
 	};
 	useLayoutEffect(() => {
-		if (room === undefined) drag.current = null;
+		if (!split) drag.current = null;
 		else if (drag.current) preview(clamp(drag.current.desired));
 	});
 	const move = (event: PointerEvent<HTMLDivElement>) => {
@@ -74,7 +112,7 @@ export function TicketColumn({
 	};
 	return (
 		<>
-			{room === undefined ? null : (
+			{!split ? null : (
 				// biome-ignore lint/a11y/useSemanticElements: A focusable separator is a splitter, not a thematic break.
 				<div
 					aria-controls={id}
@@ -114,9 +152,10 @@ export function TicketColumn({
 				aria-label={t("tickets")}
 				className={styles.side}
 				data-chief-side=""
+				hidden={hidden}
 				id={id}
 				ref={side}
-				style={{ inlineSize: room === undefined ? undefined : width }}
+				style={{ inlineSize: split ? width : undefined }}
 			>
 				{children}
 			</aside>

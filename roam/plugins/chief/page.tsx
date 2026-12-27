@@ -34,7 +34,7 @@ import {
 import { Act, Drawer, Main, Pop, SHIP_WORDS, Sign, type SignName, useOpenThread } from "./parts.tsx";
 import { ownCount, RulesSheet } from "./rules-sheet.tsx";
 import { SideDrawer, type SideView, useSide } from "./side-view.tsx";
-import { TicketColumn, useSplitWidth } from "./ticket-column.tsx";
+import { TicketColumn, TicketToggle, useTicketColumn } from "./ticket-column.tsx";
 import { Tickets } from "./tickets.tsx";
 
 const SLOTS = ["controls", "suggestions", "attach"] as const;
@@ -54,7 +54,7 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 	const beside = sheet.isOpen("beside") ? last : undefined;
 	const [opened, setOpened] = useOpened(workspace);
 	const root = useRef<HTMLDivElement>(null);
-	const room = useSplitWidth(root);
+	const column = useTicketColumn(root, workspace);
 	const talk = useRef<HTMLDivElement>(null);
 	const opener = useRef<HTMLElement>(null);
 	const back = useBack(workspace, lead.session);
@@ -103,7 +103,7 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 			className={styles.page}
 			data-chief-page={thing}
 			data-orchestrate-none=""
-			data-tab={room === undefined ? tab : undefined}
+			data-tab={column.room === undefined ? tab : undefined}
 			ref={root}
 		>
 			<header className={styles.head}>
@@ -151,6 +151,7 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 					<span>{t("back")}</span>
 					<kbd>Esc</kbd>
 				</button>
+				<TicketToggle column={column} />
 			</header>
 			<div className={styles.in}>
 				<main className={styles.talk} ref={talk} tabIndex={-1}>
@@ -164,7 +165,7 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 						</SessionSideProvider>
 					)}
 				</main>
-				<TicketColumn room={room} workspace={workspace}>
+				<TicketColumn column={column}>
 					<Tickets held={held} opened={opened} setOpened={setOpened} setup={setup} toCard={toCard} />
 				</TicketColumn>
 			</div>

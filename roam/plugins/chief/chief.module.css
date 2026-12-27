@@ -169,7 +169,29 @@
 	font-size: calc(11 * var(--u));
 }
 
-.tool[aria-expanded="true"] {
+.head .ticketToggle {
+	flex: none;
+	min-inline-size: max(28px, calc(28 * var(--u)));
+	min-block-size: max(28px, calc(28 * var(--u)));
+	border-radius: 7px;
+	color: var(--quiet);
+}
+
+.head .ticketToggle svg {
+	inline-size: 20px;
+	block-size: 20px;
+	transform: scaleX(-1);
+}
+
+@media (any-pointer: coarse) {
+	.head .ticketToggle {
+		min-inline-size: 40px;
+		min-block-size: 40px;
+	}
+}
+
+.tool[aria-expanded="true"],
+.head .ticketToggle[aria-expanded="true"] {
 	background: var(--active);
 	color: var(--text);
 }
@@ -1557,6 +1579,13 @@
 
 @container (width < 900px) {
 	.tool > small {
+		display: none;
+	}
+}
+
+@container (width < 42em) {
+	.tool > kbd,
+	.tool:not([data-chief-back]) > span {
 		display: none;
 	}
 }
