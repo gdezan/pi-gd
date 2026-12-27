@@ -1,13 +1,11 @@
-// Chief in the list of sessions for a finger, under its project's heading: the way to its page, and the project's tickets.
+// The project's running threads and tickets under its heading in the touch list.
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { KeyboardArrowDownIcon, useLinks, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
+import { KeyboardArrowDownIcon, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import type { HTMLAttributes, ReactNode } from "react";
 import type { LeadOutlineProps } from "../gd-ui/contract.web.ts";
 import styles from "./chief.module.css";
-import { ChiefKind, type Lead, type Ticket } from "./contract.ts";
-import { ChiefIcon } from "./icon.tsx";
-import { leadNote, useAtChief, useChiefAt } from "./lead.tsx";
+import { ChiefKind, type Ticket } from "./contract.ts";
 import { messages } from "./messages.ts";
 import {
 	type Group,
@@ -18,9 +16,10 @@ import {
 	standingOf,
 	useOpened,
 	useRules,
+	useThingInEffect,
 	useUnfolded,
 } from "./page-state.ts";
-import { Sign, useOpenThread, usePausedSessions } from "./parts.tsx";
+import { useOpenThread } from "./parts.tsx";
 import { useSetup, useTicketExit } from "./ticket.tsx";
 import { Answer, FEW, isAnswered, MoreButton, Receipt, Row, Todo, UndoBar } from "./tickets.tsx";
 
@@ -50,65 +49,13 @@ function holdStill(row: HTMLElement) {
 }
 
 export function Outline({ project, ...parts }: LeadOutlineProps) {
-	const chief = useChiefAt(project);
-	const hold = useThing(ChiefKind, project, chief?.thing, READ);
-	if (!chief) return null;
-	return (
-		<div className={styles.outline} data-chief-outline="">
-			<ChiefRow lead={chief.held.data.lead} project={project} thing={chief.thing} {...parts} />
-			{hold.kind === "ready" ? <Tickets held={hold.held} project={project} {...parts} /> : null}
-		</div>
-	);
-}
-
-function ChiefRow({
-	lead,
-	project,
-	thing,
-	Words,
-	Time,
-}: LeadOutlineProps & {
-	readonly lead: Lead;
-	readonly thing: NonNullable<ReturnType<typeof useChiefAt>>["thing"];
-}) {
-	const { t } = useMessages(messages);
-	const links = useLinks();
-	const { text, tone } = leadNote(lead, usePausedSessions(), t);
-	const here = useAtChief(project, thing);
-	const { session, live } = lead;
-	const failed = live === "failed" && tone === "calls";
-	return (
-		<a
-			aria-current={here ? "page" : undefined}
-			className={styles.outlineChief}
-			data-chief-head=""
-			data-chief-open-page=""
-			href={links.href({ kind: "thing", workspace: project, thing })}
-			{...slides(`chief ${project}`, live === "asks")}
-		>
-			<ChiefIcon />
-			<strong>{t("chief")}</strong>
-			<span className={styles.outlineEnd}>
-				{live === "busy" ? (
-					<Sign name="working" />
-				) : live === "asks" ? (
-					<b>{t("question")}</b>
-				) : failed ? (
-					<b data-warm="">{t("stoppedShort")}</b>
-				) : session === null ? null : (
-					<Time session={session} />
-				)}
-			</span>
-			<span className={styles.ticketFact}>
-				{session === null || failed ? text : <Words session={session}>{text}</Words>}
-			</span>
-		</a>
-	);
+	const hold = useThing(ChiefKind, project, useThingInEffect(project), READ);
+	return hold.kind === "ready" ? <Tickets held={hold.held} project={project} {...parts} /> : null;
 }
 
 type ListProps = { readonly held: HeldChief } & LeadOutlineProps;
 
-function Tickets({ held, project, Machine }: ListProps) {
+function Tickets({ held, project, Machine, threads }: ListProps) {
 	const { t } = useMessages(messages);
 	const openThread = useOpenThread();
 	const [opened, setOpened] = useOpened(project);
@@ -137,7 +84,7 @@ function Tickets({ held, project, Machine }: ListProps) {
 			standing: group === "queued" ? standingOf(board, ticket, rules?.start ?? "self") : undefined,
 			ticket,
 		};
-		if ((group === "asks" || group === "working") && thread !== null)
+		if ((group === "asks" || group === "working") && thread !== null) {
 			return (
 				<Row
 					key={ticket.id}
@@ -147,6 +94,7 @@ function Tickets({ held, project, Machine }: ListProps) {
 					open={false}
 				/>
 			);
+		}
 		const open = opened === ticket.id;
 		return (
 			<Row
@@ -167,13 +115,29 @@ function Tickets({ held, project, Machine }: ListProps) {
 		);
 	};
 	if (Object.keys(board.tasks).length === 0) return null;
+	const branched = new Map<string, boolean>();
+	const tickets: ReactNode[] = [];
+	for (const group of ["asks", "working"] as const) {
+		for (const ticket of group === "asks" ? asks : working) {
+			const session = openThreadOf(ticket);
+			if (session && threads.has(session)) branched.set(session, group === "asks");
+			else tickets.push(rowOf(group)(ticket));
+		}
+	}
 	return (
-		<div className={styles.outlineTickets}>
+		<div className={styles.outline} data-chief-outline="">
+			{branched.size === 0 ? null : (
+				<ul>
+					{Array.from(threads, ([session, branch]) => {
+						const waits = branched.get(session);
+						return waits === undefined ? null : branch(waits);
+					})}
+				</ul>
+			)}
 			{needs.map(rowOf("needs"))}
-			{asks.map(rowOf("asks"))}
+			{tickets}
 			{ready.map(rowOf("ready"))}
 			<UndoBar held={held} />
-			{working.map(rowOf("working"))}
 			{queued.length === 0 ? null : (
 				<Shelf name={`next ${project}`} title={t("nextCount", queued.length)}>
 					{queued.map(rowOf("queued"))}

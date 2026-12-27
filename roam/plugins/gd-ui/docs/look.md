@@ -87,8 +87,8 @@ TypeScript asks `useTouch`, and styles follow `:root[data-gd-touch]`. Don't writ
 - **The message box:** 24 px corners, with + and Send in it. Every other control is in a quiet line under it.
 - **A project's heading:** 52 px high, on the ground, under the list's head while its project scrolls. Its name is
   15 px at weight 550, after a 22 px tile (`ProjectTile`). The fold and + are 40 by 44 px. Folded, what needs you is a count on the pill's colors.
-- **A project's lead:** its line and its tickets are 58 px high. A line under the lead's icon ties the tickets to it. What
-  unfolds takes 200 ms and pushes only what is below it.
+- **A project's lead:** the project name opens its conversation. Threads branch from the tile on 44 px rows.
+  Tickets below them are 58 px high. They unfold in 200 ms and push only what is below them.
 - **Two columns:** from 600 px to 48rem, each project is a card: the card color, a hairline, 16 px corners, 12 px
   between cards. Its heading sticks inside it.
 - **Beside the chat:** the list is one column of 320 px on the ground, with no cards. The pill keeps its number alone

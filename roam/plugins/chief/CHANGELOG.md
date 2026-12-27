@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- On phones, Chief and its tickets stand in the sessions list, under the project's name. Answer a question, accept or
+- On phones, the project opens Chief and its running threads branch from it. Answer a question, accept or
   return finished work, and change or start what is next, without leaving the list. A ticket at work opens its thread.
   On a tablet or an unfolded phone they stand in the sidebar too, and folding the phone keeps what you write in a ticket.
 - On touch screens with gd-ui, Chief's page has one bar, as a chat has. **Show tickets**, **What it knows**, **Rules**

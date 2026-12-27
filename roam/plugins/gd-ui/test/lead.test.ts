@@ -8,7 +8,7 @@ import { BROWSER_SKIP, DESKTOP, PHONE, SHOTS, within } from "@earendil-works/pi-
 import { Desk } from "../../../test/desk/contract.ts";
 import type { Leads } from "../../../test/lead/web.tsx";
 import { assertButtonsReached, press, tap } from "../../../test/pointer.ts";
-import { CERTIFICATES, EXPORT, GAPS, OUTAGES, openShop, QUESTION, type Shop, STORAGE } from "../../../test/shop.ts";
+import { CERTIFICATES, EXPORT, GAPS, OUTAGES, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
 
 let opens: Shop;
 afterEach(() => opens?.close());
@@ -208,13 +208,11 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	await browser().wait("window.notes === 1");
 
 	await touch("[data-coding-rail-open]");
-	const outline = (id: string) => `${project(id)} [data-lead-outline]`;
-	const way = `${outline(shop)} a`;
+	const way = `${link(shop)}[aria-label]`;
 	await has(way);
 	await browser().settled("[data-coding-drawer]");
-	assert.equal(await count(`${project(shop)} [data-gd-thread]`), 0);
-	assert.equal(await count(`${outline(shop)} [data-lead-thread]`), 2);
-	assert.deepEqual(await names(project(shop)), [STORAGE, OUTAGES]);
+	assert.deepEqual((await names(project(shop), "[data-gd-thread]")).toSorted(), [CERTIFICATES, GAPS].sort());
+	assert.deepEqual((await names(project(shop))).slice(2), [STORAGE, OUTAGES]);
 	await shot("3-drawer");
 	await browser().colorScheme("light");
 	await browser().settled(LIST);
@@ -265,25 +263,26 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	await has(`${head(shop)} [data-gd-shared]`);
 	await assertButtonsReached(browser(), head(shop), [...buttons, "[data-gd-shared]"]);
 	await assertButtonsReached(browser(), head(notes), buttons);
-	assert.equal(await count(`${outline(shop)} [data-lead-thread]`), 2);
+	assert.equal(await count(`${project(shop)} [data-gd-thread]`), 2);
 	await assertButtonsReached(browser(), session(OUTAGES), []);
+	await assertButtonsReached(browser(), session(GAPS), ["[data-gd-hosts]"]);
 	await shot("4-tablet");
 
 	await lead({ [shop]: { ...CALLS, threads: { [sessions[STORAGE]!]: "Moving the tables" } }, [notes]: QUIET });
-	const asking = JSON.stringify(`${outline(shop)} [data-lead-thread="${sessions[STORAGE]}"]`);
-	await browser().wait(`document.querySelector(${asking})?.textContent.includes(${JSON.stringify(QUESTION)})`);
+	const asking = JSON.stringify(`${session(STORAGE)}[data-gd-thread] [data-gd-sign="asks"]`);
+	await browser().wait(`document.querySelector(${asking})?.textContent === "Question"`);
 	assert.deepEqual(browser().errors, []);
 });
 
 it("heads each project on a phone with one line that stays, folds and starts", { skip: BROWSER_SKIP }, async () => {
-	const { shop, notes } = await world({ ...PHONE, height: 320 });
+	const { shop, notes } = await world({ ...PHONE, height: 260 });
 	await browser().call("Page.addScriptToEvaluateOnNewDocument", {
 		source: `window.lead = ${JSON.stringify({ [shop]: { ...CALLS, working: true } })}`,
 	});
 	const touch = (selector: string) => tap(browser(), selector);
 	await opens.page.open(at(OUTAGES));
 	await touch("[data-coding-rail-open]");
-	await has(`${project(shop)} [data-lead-outline]`);
+	await has(`${project(shop)} [data-gd-session]`);
 	await browser().settled("[data-coding-drawer]");
 	await has(`${head(shop)} [data-gd-shared]`);
 	const buttons = ["[data-gd-fold]", "[data-gd-new-in]"];
@@ -316,8 +315,8 @@ it("heads each project on a phone with one line that stays, folds and starts", {
 		})()`),
 		true,
 	);
-	await touch(link(shop));
-	await gone(`${project(shop)} [data-lead-outline]`);
+	await touch(`${head(shop)} [data-gd-fold]`);
+	await gone(`${project(shop)} [data-gd-session]`);
 	assert.deepEqual(await names(project(shop)), []);
 	await browser().settled(link(shop));
 	assert.ok((await top(head(shop))) >= (await under()));
@@ -327,7 +326,7 @@ it("heads each project on a phone with one line that stays, folds and starts", {
 	await assertButtonsReached(browser(), head(shop), buttons);
 	await shot("5-folded");
 	await touch(`${head(shop)} [data-gd-fold]`);
-	await has(`${project(shop)} [data-lead-outline]`);
+	await has(`${project(shop)} [data-gd-session]`);
 	assert.equal(await count(`${head(shop)} [data-gd-needs]`), 0);
 
 	await touch(`${head(shop)} [data-gd-new-in]`);

@@ -94,12 +94,12 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
   end under the pointer or the keyboard's focus. On a touch screen the fold and a new session always show.
 - **Header**: over a session of the project, the project's name opens the page and `waiting` is counted beside it. Where
   the session works stays in the session's card.
-- **Phone's list**: the project's name folds it, as in every project. `Outline`, a component of yours, stands under the
-  heading in place of `threads`: the way to the page, and the lead's work. It is drawn while the project is unfolded,
-  also while the list is closed. Give its rows `data-gd-slides`, so that they move with the list's, and draw `Machine`
-  beside a session for its badge, `Words` for what it asks or said last and `Time` for when. The heading's + has `noteTitle`, which calls `openNote`. Folded, the heading counts
-  `waiting` and shows whether something is `working`. The list's "2 need you" counts `waiting` too. Mark each row that
-  waits with `data-gd-waits`: a press on the count scrolls to it and presses it, or its first button.
+- **Phone's list**: the same link opens the page. `Outline`, when supplied, groups the lead's work under it. Use
+  the `threads` map in display order. Pass each branch a boolean that says if it waits. Use `Machine` for a ticket’s
+  badge. Give other rows `data-gd-slides` to move with the list and `data-gd-waits` when they need the person.
+  The heading's + has `noteTitle`, which calls
+  `openNote`. Folded, the heading counts `waiting` and shows whether something is `working`. The list's "2 need you"
+  counts `waiting` too. A press opens the next waiting row, including the project link when the lead itself `asks`.
 - **Phone's bar**: a button with the count calls `openNote`. Over one of the lead's `threads`, a way back to the page stands
   before the name instead.
 - **The page's own bar**: for a finger, put the page's controls in the component that the registry `LeadHeads` holds. It
@@ -119,10 +119,10 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
   people who may read the session get it. Agents read a session's answers with `pi__agent_to_agent__messages__answer`.
   At its end stands **Question**, **Stopped**, a sign while it works or is unread, or the time.
 - **A project's tile** has a color made from the project's name, and its first two letters until you choose an icon.
-- **A project's heading** is one line that stays at the top while its sessions scroll by. Press the name or the arrow to
-  fold the project. **+** starts a session. With a Chief it first asks: a new session, or a word to Chief. Folded, the
+- **A project's heading** is one line that stays at the top while its sessions scroll by. Press the arrow to fold it. The name
+  opens Chief, or folds the project if there is no lead. **+** starts a session. With a Chief it first asks: a new session, or a word to Chief. Folded, the
   line says how many sessions and tickets need you, whether something works, and whether something is unread.
-- **Chief and its tickets** stand under the heading of a project that uses [Chief](../chief/README.md).
+- **Running threads** branch from the heading, above [Chief’s tickets](../chief/README.md) and ordinary sessions.
 - **Where it opens**: Coding without a session shows the list, and a link to a session shows that session.
 - **Back** in a chat opens the list over that chat, also when you opened it from a link, and never returns to an earlier
   chat. Back from a new session, or from a screen you opened from the list, returns to the list. Back over a menu or a

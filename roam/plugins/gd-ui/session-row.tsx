@@ -180,6 +180,7 @@ export const SessionItem = memo(function SessionItem({
 	list,
 	place,
 	thread = false,
+	waits = false,
 }: {
 	readonly session: Session;
 	readonly model: RailModel;
@@ -192,6 +193,7 @@ export const SessionItem = memo(function SessionItem({
 	readonly place?: string | undefined;
 	/** A compact row connected to its project heading. */
 	readonly thread?: boolean;
+	readonly waits?: boolean;
 }) {
 	const { t, locale } = useMessages(messages);
 	const { id, row, standing } = session;
@@ -215,7 +217,7 @@ export const SessionItem = memo(function SessionItem({
 	const call = standing === "asks" ? ask?.text : standing === "failed" ? reason : resumes;
 	const waitingWarm = standing === "waiting" && limitWait?.longWait === true;
 	const touch = useTouch();
-	const words = useSessionWords(touch ? (id as SessionId) : undefined);
+	const words = useSessionWords(touch && !thread ? (id as SessionId) : undefined);
 	const said = call === undefined ? words : undefined;
 	const [picksSnooze, setPicksSnooze] = useState(false);
 	const snooze = () => {
@@ -239,7 +241,7 @@ export const SessionItem = memo(function SessionItem({
 		<li
 			className={thread ? `${styles.item} ${styles.thread}` : styles.item}
 			// The list's own swipe, which closes it, starts anywhere else.
-			data-base-ui-swipe-ignore={touch && snoozable ? "" : undefined}
+			data-base-ui-swipe-ignore={touch && (snoozable || move) ? "" : undefined}
 			data-coding-item={id}
 			data-coding-item-of="session"
 			data-gd-session={id}
@@ -247,6 +249,7 @@ export const SessionItem = memo(function SessionItem({
 			data-gd-slides={id}
 			data-gd-standing={standing}
 			data-gd-thread={thread ? "" : undefined}
+			data-gd-waits={waits ? "" : undefined}
 		>
 			<Corner value={corner}>
 				<RailRowView model={menu} row={row} />
@@ -319,7 +322,7 @@ export const SessionItem = memo(function SessionItem({
 			<LocationFeed session={id as SessionId} />
 		</li>
 	);
-	return thread ? (
+	return thread && !touch ? (
 		<Tip side="inline-end" text={resumes ?? <ThreadLine place={session.place} session={id} />}>
 			{item}
 		</Tip>

@@ -43,11 +43,9 @@ place on a phone. It has no **Back**: the list is beside it, or one press away.
 
 ## In a phone's list of sessions
 
-With [gd-ui](../gd-ui/README.md), a phone's list shows a project's Chief under the project's name, once Chief was used
-there. The first line has what Chief said last and opens its page. Below it are the tickets that wait for you, those at work,
-and two folded lines: how many are next and how many shipped.
+With [gd-ui](../gd-ui/README.md), press the project's name to open Chief's conversation. The arrow folds the project.
 
-- A ticket at work opens its thread, and so does one whose thread asks you something there.
+- Running threads branch from the project as on a computer. Press a thread to open it, including when it asks a question.
 - Any other ticket unfolds in place, one at a time, with all that the board has for it: the choices of a question,
   **Accept** and **Return for fixes**, what to do about a failure, or the sentence and buttons of a queued ticket.
 - The sidebar of a wide touch screen has the same, beside the page. What you write in a ticket stays when the phone folds.

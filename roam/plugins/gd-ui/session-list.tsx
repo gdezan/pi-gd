@@ -1,20 +1,12 @@
 // The sidebar's sessions by activity: what waits for you, the pinned ones, then every project with its busiest sessions
 // and one line for the quiet and the snoozed ones. Archive stays Pi Roam's own, after it; so does the whole list while it
 // shows all things.
-import {
-	type Context,
-	type EpochMs,
-	Pi,
-	type SelectionRow,
-	type SessionId,
-	type WorkspaceId,
-} from "@earendil-works/pi-roam/v1";
+import { type Context, Pi, type SelectionRow, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	ArchiveIcon,
 	ErrorLine,
 	KeyboardArrowDownIcon,
-	useLinks,
 	useMessages,
 	useNames,
 	useNarrowViewport,
@@ -23,7 +15,6 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { type HeldLevel, type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
-import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { cell, put } from "./cell.ts";
 import { PINNED, PinnedSessions, RecentSessions } from "./contract.ts";
@@ -40,7 +31,7 @@ import { SharedFiles } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { ProjectColumns } from "./project-columns.tsx";
-import { ProjectHead } from "./project-head.tsx";
+import { ProjectHead, useProjectLink } from "./project-head.tsx";
 import { useIsLed, useLead, useListed, useUnlisted, useWaitingLeads } from "./project-lead.tsx";
 import { howOf, leaving, leftFrom, type SessionActs, settle, useSessionActs, useShown } from "./session-acts.ts";
 import {
@@ -55,7 +46,6 @@ import {
 } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
 import { RowButton, type Session, SessionItem, type SessionRowOf, StandingSign, sessionModel } from "./session-row.tsx";
-import { useSessionWords } from "./session-words.tsx";
 import { useSlides } from "./slides.ts";
 import { calls, type Facts, hasSign, RANK, type Standing, standingOf } from "./standing.ts";
 
@@ -465,25 +455,7 @@ function LeadHead({
 }) {
 	const { t } = useMessages(messages);
 	const place = row.workspace;
-	const { target, label, selected = false } = useLead(place) ?? {};
-	const { href } = useLinks();
-	const head = useRef<HTMLDivElement>(null);
-	const own = useMemo<RailModel>(
-		() => ({
-			...model,
-			state: { ...model.state, useSelected: () => selected },
-			linkOf: (at) => (target === undefined ? model.linkOf(at) : href(target)),
-			opensIn: () => undefined,
-			press: () => {},
-			look: (row) => ({ ...model.look(row), lead: "icon" }),
-		}),
-		[model, href, target, selected],
-	);
-	// Pi Roam's row takes no label for its link.
-	useLayoutEffect(() => {
-		const link = head.current?.querySelector(`a[data-coding-row="${place}"]`);
-		if (link && label !== undefined) link.ariaLabel = label;
-	}, [place, label]);
+	const { head, own } = useProjectLink(model, place, useLead(place));
 	return (
 		<div
 			className={`${styles.head} ${styles.led}`}
@@ -746,7 +718,6 @@ function Rows({
 	children,
 }: Shared & { readonly place: WorkspaceId; readonly rows: readonly SessionRowOf[]; readonly children?: ReactNode }) {
 	const { t } = useMessages(messages);
-	const touch = useTouch();
 	const unlisted = useUnlisted([place]);
 	const own = useMemo(
 		() => rows.filter((row) => !isPinned(row) && !unlisted(row.workspace, place)),
@@ -761,11 +732,7 @@ function Rows({
 		));
 	return (
 		<>
-			{touch ? (
-				<LeadOutline place={place} rows={rows} />
-			) : (
-				<Threads acts={acts} model={drawn} move={move} place={place} rows={rows} />
-			)}
+			<Threads acts={acts} model={drawn} move={move} place={place} rows={rows} />
 			{children}
 			<ul className={styles.rows}>
 				<FoldersFeed place={place} sessions={sessions} />
@@ -795,31 +762,6 @@ function Rows({
 	);
 }
 
-function Words({ session, children }: { readonly session: SessionId; readonly children: ReactNode }) {
-	const words = useSessionWords(session);
-	return asks.use().get(session)?.text ?? words ?? children;
-}
-
-/** On a phone, the way to the lead and its work, which the lead draws itself. */
-function LeadOutline({ place, rows }: { readonly place: WorkspaceId; readonly rows: readonly SessionRowOf[] }) {
-	const { Outline } = useLead(place) ?? {};
-	const times = JSON.stringify(
-		rows.map(({ workspace, presence }) => [workspace, presence.kind === "present" ? presence.touchedAt : null]),
-	);
-	const Time = useMemo(() => {
-		const touched = new Map<string, EpochMs | null>(JSON.parse(times));
-		return ({ session }: { readonly session: SessionId }) => {
-			const at = touched.get(session);
-			return at == null ? null : <TimeAgo at={at} />;
-		};
-	}, [times]);
-	const Machine = useCallback(
-		({ session }: { readonly session: SessionId }) => <SessionBadge place={place} session={session} />,
-		[place],
-	);
-	return Outline === undefined ? null : <Outline Machine={Machine} project={place} Time={Time} Words={Words} />;
-}
-
 /** The lead's threads, newest first, outside the ordinary session lists. */
 function Threads({
 	place,
@@ -836,11 +778,22 @@ function Threads({
 		),
 		`threads ${place}`,
 	);
+	const touch = useTouch();
+	const Machine = useCallback(
+		({ session }: { readonly session: SessionId }) => <SessionBadge place={place} session={session} />,
+		[place],
+	);
+	const branch = (session: Session, waits = false) => (
+		<SessionItem {...item} key={session.id} list="here" session={session} thread waits={waits} />
+	);
+	const Outline = lead?.Outline;
+	if (touch && Outline) {
+		const threads = new Map(
+			sessions.map((session) => [session.id as SessionId, (waits: boolean) => branch(session, waits)]),
+		);
+		return <Outline project={place} Machine={Machine} threads={threads} />;
+	}
 	return sessions.length === 0 ? null : (
-		<ul className={styles.threads}>
-			{sessions.map((session) => (
-				<SessionItem {...item} key={session.id} list="here" session={session} thread />
-			))}
-		</ul>
+		<ul className={styles.threads}>{sessions.map((session) => branch(session))}</ul>
 	);
 }

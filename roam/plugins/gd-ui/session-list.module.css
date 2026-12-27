@@ -678,8 +678,6 @@
 	.list {
 		/* Where the words of every row start and end, those of a lead's outline too. */
 		--gd-row-edge: 16px;
-		/* How far a lead's work stands in from there. */
-		--gd-row-in: 34px;
 	}
 
 	:is(.project, .pinned):is(.project, .pinned),
@@ -715,7 +713,7 @@
 		margin-block-start: 0;
 	}
 
-	.item:not(:last-child)::after {
+	.item:not(.thread, :last-child)::after {
 		position: absolute;
 		inset: auto 0 0 var(--gd-row-edge);
 		block-size: 1px;
@@ -895,7 +893,6 @@
 	/* Beside the chat the rows lie on the ground, and each is a button of its own. */
 	[data-coding-sidebar] .list {
 		--gd-row-edge: 10px;
-		--gd-row-in: 32px;
 	}
 
 	[data-coding-sidebar] :is(.project, .pinned, .list > .rows):is(.project, .pinned, .rows) {
@@ -907,7 +904,7 @@
 		border-radius: 12px;
 	}
 
-	[data-coding-sidebar] .item::after {
+	[data-coding-sidebar] .item:not(.thread)::after {
 		display: none;
 	}
 }
@@ -1071,13 +1068,27 @@
 	border-block-start: 1px solid var(--gd-line-strong);
 }
 
-.list .item.item.item.item.thread > div:first-child {
-	min-block-size: max(32px, calc(32 * var(--gd-u)));
-	padding-block: 0;
+:where(:root:not([data-gd-touch])) {
+	.list .item.item.item.item.thread > div:first-child {
+		min-block-size: max(32px, calc(32 * var(--gd-u)));
+		padding-block: 0;
+	}
+
+	.list .item.item.item.thread > div:first-child > a {
+		font-size: calc(13 * var(--gd-u));
+	}
 }
 
-.list .item.item.item.thread > div:first-child > a {
-	font-size: calc(13 * var(--gd-u));
+:where(:root[data-gd-touch]) {
+	.list .item.thread {
+		margin-inline-start: calc(var(--gd-row-edge) + 25px);
+	}
+
+	.list .item.item.item.item.thread > div:first-child {
+		min-block-size: max(44px, calc(44 * var(--gd-u)));
+		padding-block: 0;
+		padding-inline-start: 6px;
+	}
 }
 
 .when {
@@ -1563,7 +1574,6 @@
 
 .places[data-gd-columns] {
 	--gd-row-edge: 14px;
-	--gd-row-in: 22px;
 
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));

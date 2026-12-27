@@ -90,7 +90,7 @@ export function leadNote(
 }
 
 /** Whether the page shows Chief's page of `project`. */
-export function useAtChief(project: WorkspaceId, thing: string | undefined): boolean {
+function useAtChief(project: WorkspaceId, thing: string | undefined): boolean {
 	const route = useRoute();
 	return (
 		route.kind === "target" &&
@@ -141,6 +141,7 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 			label: t("chiefIn", name ?? "", note.text + waits),
 			selected,
 			waiting: now.waiting,
+			asks: now.live === "asks",
 			working: now.live === "busy" || now.working > 0,
 			hidden: new Set<SessionId>(now.session === null ? now.past : [now.session, ...now.past]),
 			threads: new Map(

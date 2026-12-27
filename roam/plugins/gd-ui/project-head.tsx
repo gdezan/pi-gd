@@ -1,8 +1,15 @@
 // On a phone, a project's heading in the sessions list: one line that stays at the list's top while its project
-// scrolls by. A press folds the project, whoever leads it.
-import { AddIcon, EditSquareIcon, KeyboardArrowDownIcon, Menu, useMessages } from "@earendil-works/pi-roam/v1/web";
+// scrolls by. The name opens the lead, or folds a project without one.
+import {
+	AddIcon,
+	EditSquareIcon,
+	KeyboardArrowDownIcon,
+	Menu,
+	useLinks,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
-import { type ReactNode, useMemo, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
 import type { ProjectLead } from "./contract.web.ts";
 import { messages } from "./messages.ts";
@@ -11,6 +18,36 @@ import { type SessionRowOf, UnreadSign, WorkingSign } from "./session-row.tsx";
 
 /** What a folded project says of what it holds. */
 export type Folded = { readonly needs: number; readonly works: boolean; readonly unread: boolean };
+
+/** The same project link, selection and accessible name for a finger and a mouse. */
+export function useProjectLink(
+	model: RailModel,
+	place: SessionRowOf["workspace"],
+	lead: ProjectLead | null | undefined,
+) {
+	const { target, label, selected = false } = lead ?? {};
+	const { href } = useLinks();
+	const head = useRef<HTMLDivElement>(null);
+	const own = useMemo<RailModel>(
+		() => ({
+			...model,
+			...(target && {
+				state: { ...model.state, useSelected: () => selected },
+				linkOf: () => href(target),
+				opensIn: () => undefined,
+				press: () => {},
+			}),
+			look: (row) => ({ ...model.look(row), lead: "icon", mark: undefined }),
+		}),
+		[model, href, target, selected],
+	);
+	// Pi Roam's row takes no label for its link.
+	useLayoutEffect(() => {
+		const link = head.current?.querySelector(`a[data-coding-row="${place}"]`);
+		if (link) link.ariaLabel = label ?? null;
+	}, [place, label]);
+	return { head, own };
+}
 
 export function ProjectHead({
 	row,
@@ -34,11 +71,7 @@ export function ProjectHead({
 }) {
 	const { t } = useMessages(messages);
 	const place = row.workspace;
-	const head = useRef<HTMLDivElement>(null);
-	const own = useMemo<RailModel>(
-		() => ({ ...model, look: (row) => ({ ...model.look(row), lead: "icon", mark: undefined }) }),
-		[model],
-	);
+	const { head, own } = useProjectLink(model, place, lead);
 	const fold = () => {
 		const bar = head.current!;
 		const before = bar.getBoundingClientRect().top;
@@ -56,8 +89,9 @@ export function ProjectHead({
 			data-coding-item-of="place"
 			data-gd-slides={`place ${place}`}
 			data-gd-sticks=""
+			data-gd-waits={lead?.asks ? "" : undefined}
 			onClickCapture={(event) => {
-				if (!present || (event.target as Element).closest(`a[data-coding-row="${place}"]`) === null) return;
+				if (lead || !present || (event.target as Element).closest(`a[data-coding-row="${place}"]`) === null) return;
 				event.preventDefault();
 				event.stopPropagation();
 				fold();
@@ -70,7 +104,7 @@ export function ProjectHead({
 			}}
 			ref={head}
 		>
-			<RailRowView model={own} row={row} />
+			<RailRowView key={lead ? "lead" : "place"} model={own} row={row} />
 			{signs}
 			{open ? null : (
 				<>

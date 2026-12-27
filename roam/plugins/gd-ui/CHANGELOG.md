@@ -14,11 +14,10 @@
 - On touch screens, the page of a project's lead has the same bar, with the page's own ⋯ at its end (`LeadHeads`).
 - On phones, Coding opens on the list, and Back from a new session returns to it. Back on the list leaves Coding instead
   of returning to the chat, and Back over a dialog of the list closes only the dialog.
-- On phones, a project's heading stays at the top of the list while its sessions scroll by. Its name now folds the
-  project, also where Chief leads it. **+** offers a new session or a word to Chief. A folded heading says how many
+- On phones, a project's heading stays at the top of the list while its sessions scroll by. Its name opens Chief,
+  and the arrow folds the project. **+** offers a new session or a word to Chief. A folded heading says how many
   sessions and tickets need you, whether something works, and whether something is unread.
-- On phones, Chief and its tickets stand under the project's name, in place of the lines of its threads. A lead gives
-  them as `Outline` in `ProjectLeadHooks`, with `noteTitle` and `working`.
+- On touch screens, running threads branch from the project as on desktop. Chief has no separate row.
 - On phones, a session shows its machine only in a project whose sessions run on more than one.
 - On an unfolded phone or a small tablet held upright, the projects of the sessions list are cards in two columns. A
   project stays in its column while you fold it or work in it.

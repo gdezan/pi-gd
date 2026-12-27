@@ -605,7 +605,7 @@ it("leaves Coding on Back from the list, whatever screen is under it", { skip: B
 	await browser.call("Page.addScriptToEvaluateOnNewDocument", {
 		source: `window.lead = ${JSON.stringify({ [shop]: { label: "Chief in shop", waiting: 0 } })}`,
 	});
-	const way = `${DRAWER} [data-gd-project="${shop}"] [data-lead-outline] a`;
+	const way = `${DRAWER} [data-gd-project="${shop}"] [data-gd-sticks] a[data-coding-row][aria-label]`;
 	const ways = {
 		"by its button": openDrawer,
 		"by a swipe": async () => {

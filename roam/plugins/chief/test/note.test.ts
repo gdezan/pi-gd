@@ -157,27 +157,56 @@ it(
 		const { session } = await asOwner((chief, ctx) => chief.tell({ text: "Get the export out." }, ctx));
 		await stands("Quiet");
 		await asOwner((chief, ctx) =>
-			chief.add({ tickets: [{ title: "Pick a format", goal: "Pick.", useWorktree: false }] }, ctx),
+			chief.add(
+				{
+					tickets: [
+						{ title: "Pick a format", goal: "Pick.", useWorktree: false },
+						{ title: "Check the column names", goal: "Check the names.", useWorktree: false },
+					],
+				},
+				ctx,
+			),
 		);
 		const working = (board: Board) =>
-			Object.values(board.tasks).find(
+			Object.values(board.tasks).filter(
 				({ workState, childSession }) => workState === "working" && childSession !== null,
 			);
-		const thread = working(await boardWhen((board) => working(board) !== undefined))!;
-		await stands("1 at work");
+		const thread = working(await boardWhen((board) => working(board).length === 2))[0]!;
+		await stands("2 at work");
 		const { browser } = shop.page;
+		const project = `[data-gd-project="${shop.shop}"]`;
+		const rows = `document.querySelectorAll('${project} [data-gd-thread]')`;
+		const order = () => browser.evaluate(`[...${rows}].map(row => row.dataset.gdSession)`);
+		await waits(`${rows}.length === 2`);
+		const desktop = await order();
 		await browser.screenshot(join(SHOTS, "chief-heading-working.png"));
 		await browser.size(PHONE);
 		await tap(browser, "[data-coding-rail-open]");
 		await browser.settled("[data-coding-drawer]");
-		await says(`[data-gd-project="${shop.shop}"] [data-chief-open-page]`, ANSWER);
+		const row = (id: SessionId) => `[data-gd-session="${id}"]`;
+		const child = `${row(thread.childSession!)}[data-gd-thread]`;
+		assert.equal(await browser.evaluate(`document.querySelectorAll('${project} [data-chief-open-page]').length`), 0);
+		await stands("2 at work");
+		await waits(`${rows}.length === 2`);
+		assert.deepEqual(await order(), desktop);
+		await gone(row(session));
 		await browser.screenshot(join(SHOTS, "chief-heading-working-phone.png"));
+		await tap(browser, `${heading()} [data-coding-row]`);
+		await gone("[data-coding-drawer]:not([data-ending-style])");
+		await says(`${PAGE} main`, "Get the export out.");
+		await browser.size({ ...PHONE, width: 816, height: 616 });
+		await shows(`[data-coding-sidebar] ${child}`);
+		await browser.colorScheme("light");
+		await browser.settled(child);
+		assert.deepEqual(await order(), desktop);
+		await browser.screenshot(join(SHOTS, "chief-heading-working-wide.png"));
+		await tap(browser, `${child} [data-coding-row]`);
+		await waits(`location.pathname.endsWith(${js(thread.childSession)})`);
+		await browser.colorScheme("dark");
 		await browser.size(DESKTOP);
 		await asThread(thread, "Which format?");
 		await stands("1 for you");
-		const row = (id: SessionId) => `[data-gd-session="${id}"]`;
 		await gone(row(session));
-		const child = `${row(thread.childSession!)}[data-gd-thread]`;
 		await shows(child);
 		await hover(shop.page.browser, child);
 		await says("[data-coding-tip]", "Which format?");

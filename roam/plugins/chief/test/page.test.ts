@@ -557,8 +557,8 @@ it("shows Chief only at the project heading alongside project documents", { skip
 	await browser.settled("[data-coding-drawer]");
 	await tapInGear(browser, '[data-coding-things-switch="none"]');
 	const project = `[data-gd-project="${shop.shop}"]`;
-	const chief = `${project} [data-chief-open-page]`;
-	await shows(`${chief}[aria-current]`);
+	const chief = `${project} [data-gd-sticks] a[data-coding-row]`;
+	await shows(`${chief}[data-active]`);
 	await says(project, "Release plan");
 	await shot("project-heading-phone");
 	assert.deepEqual(
@@ -659,7 +659,7 @@ const listShown = () => shop.page.browser.settled("[data-coding-drawer]");
 const listGone = () => gone("[data-coding-drawer]:not([data-ending-style])");
 const outlineTitles = () =>
 	shop.page.browser.evaluate<readonly string[]>(
-		`[...document.querySelectorAll(${js(`${OUTLINE} :is([data-chief-open-page], [data-chief-unfold]) > strong, ${OUTLINE} [data-chief-shelf]`)})].map((each) => each.textContent)`,
+		`[...document.querySelectorAll(${js(`${OUTLINE} [data-chief-unfold] > strong, ${OUTLINE} [data-chief-shelf]`)})].map((each) => each.textContent)`,
 	);
 
 it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, async () => {
@@ -671,7 +671,7 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 	await touch("[data-coding-rail-open]");
 	await shows(outlined(asks));
 	await listShown();
-	assert.deepEqual(await outlineTitles(), ["Chief", ASKS, DOES, "2 next"]);
+	assert.deepEqual(await outlineTitles(), [ASKS, DOES, "2 next"]);
 	await shot("11-outline-dark");
 	// The pill counts the tickets too, and opens them one after another.
 	const pill = "[data-coding-drawer] [data-gd-need-you]";
@@ -800,7 +800,8 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 	await boardWhen(({ tasks }) => tasks[asks.id]!.workState === "needs_you");
 	await touch(`${outlined(asks)}[data-open] [data-chief-option="2"]`);
 	await boardWhen(({ tasks }) => tasks[asks.id]!.workState === "working");
-	await shows(`${outlined(asks)}[data-chief-state="working"]`);
+	const branch = `${OUTLINE} [data-gd-thread][data-gd-session="${asks.childSession}"]`;
+	await shows(branch);
 
 	await touch(`${outlined(does)} [data-chief-unfold]`);
 	await touch(`${outlined(does)} [data-chief-accept]`);
@@ -819,14 +820,14 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 	await shows(`${outlined(last)}[data-open]`);
 	await still();
 	const scroller = 'document.querySelector("[data-coding-drawer] [data-coding-rail-scroll]")';
-	await touch(`${outlined(asks)} [data-chief-unfold]`);
+	await touch(`${branch} [data-coding-row]`);
 	await listGone();
 	await waits(`location.pathname.includes(${js(asks.childSession)})`);
 	await browser.back();
 	await listShown();
 	await shows(`${outlined(last)}[data-open]`);
 	await browser.evaluate(`${scroller}.scrollTop = 60`);
-	await touch(`${OUTLINE} [data-chief-open-page]`);
+	await touch(`${heading} [data-coding-row]`);
 	await listGone();
 	await shows(PAGE);
 	await browser.back();
@@ -846,7 +847,7 @@ it(
 		const touch = (selector: string) => tap(browser, selector);
 		const size = (width: number, height: number) => browser.size({ ...PHONE, width, height });
 		await size(816, 616);
-		await shows('[data-coding-sidebar] [data-chief-open-page][aria-current="page"]');
+		await shows(`[data-coding-sidebar] [data-gd-sticks] [data-coding-row="${shop.shop}"][data-active]`);
 		await assertButtonsReached(browser, `${PAGE} header`, ["[data-gd-phone-title] button", "[data-chief-more]"]);
 		assert.deepEqual(
 			await browser.evaluate(
