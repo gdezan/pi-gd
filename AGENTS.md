@@ -68,6 +68,9 @@ feature keeps the plugin name its data was saved under.
 - **Shared checkout:** Several sessions edit `roam/` at once. Deploy and format only the plugins you
   changed, by name. Build a prototype in a folder of its own outside this repository, and delete
   only that folder.
+- **Delivery:** Unless gdezan asks otherwise, finish requested plugin changes without another
+  confirmation. After checks pass, commit the task's changes, push `main`, deploy the affected
+  plugins, apply them in Pi Roam and verify that they loaded. Leave unrelated work untouched.
 - **UI tests:** Open the shop of `roam/test/shop.ts`, a project as untidy as a real one, and call
   `assertButtonsReached` of `roam/test/pointer.ts` on every kind of row that has buttons.
 - **Browser test runs:** While you work, run one test by name, in `roam/`. When the change is
