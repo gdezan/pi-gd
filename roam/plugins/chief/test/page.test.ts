@@ -31,6 +31,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { assertButtonsReached, tap } from "../../../test/pointer.ts";
 import { GAPS, openShop, type Shop } from "../../../test/shop.ts";
+import { GdUiKind } from "../../gd-ui/contract.ts";
 import { type Board, ChiefKind, type Ticket } from "../contract.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -492,6 +493,42 @@ it("answers, reviews, edits until a thread starts, and overrides a rule", { skip
 		"the focus is back on what opened the rules",
 	);
 	assertNoErrors();
+});
+
+it("shows Chief only at the project heading alongside project documents", { skip: BROWSER_SKIP }, async () => {
+	await openFirst(PHONE);
+	await sendFirst();
+	const { browser, server, as } = shop.page;
+	await server.host.root(async (ctx) => {
+		const { list } = await ctx.get(ThingsList, { workspace: shop.pi, kind: GdUiKind.name, from: "" });
+		const [row] = (await until(list, ({ rows }) => rows.length > 0, within("gd-ui", ctx))).rows;
+		const look = await ctx.get(GdUiKind.contract, { workspace: shop.pi, thing: idOf(GdUiKind, row!)! });
+		await withTicks(look, "edit")!.change({ things: true }, ctx);
+		const by = { kind: "person", person: as.person } as const;
+		await makeThing(
+			await ctx.get(Things, {}),
+			DocumentKind,
+			{ workspace: shop.shop, name: "Release plan", input: {}, by },
+			ctx,
+		);
+	}, context);
+	await tap(browser, "[data-coding-rail-open]");
+	await browser.settled("[data-coding-drawer]");
+	await tap(browser, '[data-coding-things-switch="none"]');
+	const project = `[data-gd-project="${shop.shop}"]`;
+	const heading = `${project} [data-coding-row="${shop.shop}"]`;
+	await shows(`${heading}[data-active]`);
+	await says(project, "Release plan");
+	await shot("project-heading-phone");
+	assert.deepEqual(
+		await browser.evaluate(
+			`[...document.querySelectorAll('${project} [data-coding-item-of=thing] [data-coding-row-name]')].map(row => row.textContent)`,
+		),
+		["Release plan"],
+	);
+	await tap(browser, heading);
+	await gone("[data-coding-drawer]:not([data-ending-style])");
+	await says(TALK, FIRST_WORDS);
 });
 
 it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, async () => {

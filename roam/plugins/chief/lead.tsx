@@ -67,7 +67,7 @@ export function useProjectShown(): WorkspaceId | undefined {
 	return located.path.findLast(({ kind }) => kind === Project.name)?.workspace;
 }
 
-/** What a project's name says of its Chief. */
+/** How a project's Chief stands: for a screen reader at the project's name, and in the quick note. */
 export function leadNote(
 	{ live, used, waiting, working, session }: Lead,
 	bySession: ReturnType<typeof usePausedSessions>,
@@ -128,7 +128,6 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 			label: t("chiefIn", name ?? "", note.text + waits),
 			selected,
 			waiting: now.waiting,
-			note,
 			hidden: new Set<SessionId>(now.session === null ? now.past : [now.session, ...now.past]),
 			threads: new Map(
 				now.threads.map(({ session, workState, line, waits }) => [

@@ -558,10 +558,6 @@
 }
 
 @media (hover: hover) and (width >= 48rem) {
-	.thread .hosts {
-		margin-inline-end: 50px;
-	}
-
 	.list .item.item.item:is(:hover, :has([data-popup-open], :focus-visible)) .corner {
 		opacity: 0;
 		pointer-events: none;
@@ -784,19 +780,6 @@
 	margin-inline-start: 6px;
 }
 
-.note {
-	flex: none;
-	padding-inline: 8px 10px;
-	color: var(--gd-text-dim);
-	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
-	font-variant-numeric: tabular-nums;
-	pointer-events: none;
-}
-
-.note[data-gd-lead-note="calls"] {
-	color: var(--gd-warm);
-}
-
 .leadActs {
 	position: absolute;
 	inset-block: 0;
@@ -837,17 +820,10 @@
 	}
 }
 
-/* The buttons take the note's place. */
+/* The name ends before the buttons. A badge must stay under the pointer when they show, so it keeps their room at rest. */
 @media (hover: hover) and (width >= 48rem) {
-	.led:has(.hosts) > .note,
-	.led:is(:hover, :has(:focus-visible, [data-popup-open])) > .note {
-		box-sizing: border-box;
-		min-inline-size: 84px;
-		text-align: end;
-	}
-
-	.led:is(:hover, :has(:focus-visible, [data-popup-open])) > .note {
-		visibility: hidden;
+	.led:is(:hover, :has(.hosts, :focus-visible, [data-popup-open])) {
+		padding-inline-end: 84px;
 	}
 }
 
@@ -858,9 +834,8 @@
 		animation: none;
 	}
 
-	.led > .note {
-		margin-inline-end: 80px;
-		padding-inline-end: 4px;
+	.led {
+		padding-inline-end: 80px;
 	}
 
 	.led > .signs {
@@ -872,14 +847,11 @@
 @media (width < 48rem) {
 	.led {
 		min-block-size: calc(46 * var(--gd-u));
+		padding-inline-end: 108px;
 	}
 
 	.list .led.led.led.led > div:first-child > a {
 		font-size: calc(15.5 * var(--gd-u));
-	}
-
-	.note {
-		font-size: calc(13 * var(--gd-u));
 	}
 
 	.led > .leadActs {
@@ -899,39 +871,61 @@
 		inset-inline-end: 4px;
 		margin-block: 0;
 	}
-
-	.led > .note {
-		margin-inline-end: 108px;
-	}
 }
 
-/* The lead's own session while it is open: the lead's sign before its name, what it does below */
-.lead {
+/* The branches start below the project name and end at the last thread. */
+.list .project[data-gd-led] > .threads {
+	padding-inline-start: 48px;
+	margin-block-end: 4px;
+}
+
+.thread + .thread {
+	margin-block-start: 0;
+}
+
+.thread::before,
+.thread::after {
 	position: absolute;
-	inset-block-start: 7px;
-	inset-inline-start: 10px;
-	display: grid;
-	place-items: center;
-	inline-size: 16px;
-	block-size: calc(19 * var(--gd-u));
-	color: var(--gd-text-quiet);
+	inset-inline-start: -14px;
+	content: "";
 	pointer-events: none;
 }
 
-.lead > svg {
-	inline-size: 16px;
-	block-size: 16px;
+.thread::before {
+	inset-block: 0;
+	border-inline-start: 1px solid var(--gd-line-strong);
 }
 
-.list .item.item.item.item.thread > div:first-child,
-.item.thread > .facts {
-	padding-inline-start: 34px;
+.thread:first-child::before {
+	inset-block-start: -3px;
+}
+
+.thread:last-child::before {
+	inset-block-end: 50%;
+}
+
+.thread::after {
+	inset-block-start: 50%;
+	inline-size: 9px;
+	border-block-start: 1px solid var(--gd-line-strong);
+}
+
+.list .item.item.item.item.thread > div:first-child {
+	min-block-size: max(32px, calc(32 * var(--gd-u)));
+	padding-block: 0;
+}
+
+.list .item.item.item.thread > div:first-child > a {
+	font-size: calc(13 * var(--gd-u));
 }
 
 @media (width < 48rem) {
-	.lead {
-		inset-block-start: 8px;
-		block-size: calc(22 * var(--gd-u));
+	.list .item.item.item.item.thread > div:first-child {
+		min-block-size: max(40px, calc(40 * var(--gd-u)));
+	}
+
+	.list .item.item.item.thread [data-coding-more] {
+		inset-block-start: calc(50% - 20px);
 	}
 }
 
@@ -1315,29 +1309,14 @@
 }
 
 @media (hover: none), (width < 48rem) {
-	.led:has(.hosts) > .note {
-		flex-basis: 100%;
-		order: 1;
-		padding-inline-start: 36px;
-		margin-inline-end: 0;
-	}
-
 	.list .led.led.led.led > div:first-child:has(.hosts) {
 		min-block-size: 32px;
-	}
-
-	.led:has(.hosts) {
-		padding-inline-end: 80px;
 	}
 }
 
 @media (width < 48rem) {
 	.list .led.led.led.led > div:first-child:has(.hosts) {
 		min-block-size: 40px;
-	}
-
-	.led:has(.hosts) {
-		padding-inline-end: 108px;
 	}
 }
 

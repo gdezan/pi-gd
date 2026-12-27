@@ -29,7 +29,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 			await page.open(`/w/${pi}/${shop}/${sessions[OUTAGES]}?app=pi.coding.app`);
 			await has("[data-gd-lead-button], [data-gd-lead-crumb]");
 			if (phone) await tap(browser, "[data-coding-rail-open]");
-			await has(`${head(notes)} [data-gd-lead-note]`);
+			await has(`${head(notes)} [data-gd-lead-fold]`);
 			if (!offline) await has(`${head(shop)} [data-gd-shared]`);
 			await browser.settled(phone ? "[data-coding-drawer]" : "[data-gd-sessions]");
 		};

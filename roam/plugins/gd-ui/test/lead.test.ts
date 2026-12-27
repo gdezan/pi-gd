@@ -14,8 +14,8 @@ let opens: Shop;
 afterEach(() => opens?.close());
 
 const LIST = "[data-gd-sessions]";
-const CALLS = { label: "Chief in shop: 2 for you", waiting: 2, note: { text: "2 for you", tone: "calls" } } as const;
-const QUIET = { label: "Chief: not used yet", waiting: 0, note: { text: "Not used yet", tone: "quiet" } } as const;
+const CALLS = { label: "Chief in shop: 2 for you", waiting: 2 } as const;
+const QUIET = { label: "Chief: not used yet", waiting: 0 } as const;
 const project = (id: string) => `${LIST} [data-gd-project="${id}"]`;
 const head = (id: string) => `${project(id)} [data-coding-item-of=place]`;
 const link = (id: string) => `${head(id)} [data-coding-row="${id}"]`;
@@ -28,13 +28,31 @@ const count = (selector: string) =>
 	browser().evaluate<number>(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
 const text = (selector: string) =>
 	browser().evaluate<string | undefined>(`document.querySelector(${JSON.stringify(selector)})?.textContent`);
-const names = (within: string) =>
+const names = (within: string, row = "[data-gd-session]") =>
 	browser().evaluate<readonly string[]>(
-		`[...document.querySelectorAll(${JSON.stringify(`${within} [data-gd-session] [data-coding-row-name]`)})].map((each) => each.textContent)`,
+		`[...document.querySelectorAll(${JSON.stringify(`${within} ${row} [data-coding-row-name]`)})].map((each) => each.textContent)`,
 	);
 const away = () => browser().call("Input.dispatchMouseEvent", { type: "mouseMoved", x: 900, y: 400 });
 const lead = (leads: Leads) =>
 	browser().evaluate(`window.lead = ${JSON.stringify(leads)}; dispatchEvent(new Event("lead"))`);
+
+/** A heading is one line, and says nothing of the lead beside the name and the machines. */
+async function readsOnlyNames(shop: string, notes: string) {
+	for (const place of [shop, notes]) {
+		const { name, words, height, line } = await browser().evaluate<Record<string, string & number>>(`(() => {
+			const head = document.querySelector('${head(place)}');
+			const of = (selector) => head.querySelector(selector)?.textContent ?? "";
+			return {
+				name: of("[data-coding-row-name]") + of("[data-gd-hosts]") + of("[data-gd-shared]"),
+				words: head.textContent,
+				height: head.offsetHeight,
+				line: parseFloat(getComputedStyle(head).minHeight),
+			};
+		})()`);
+		assert.equal(words, name);
+		assert.ok(height! <= line! + 1, `${height} high, for a line of ${line}`);
+	}
+}
 
 /** Aim before hover reveals the actions. Never follow the badge if it moves. */
 async function clickRestingBadge(row: string, capture = false) {
@@ -76,13 +94,13 @@ it("opens a project's lead from its heading, and folds and starts beside it", { 
 	await opens.page.open(at(OUTAGES));
 	await has("[data-gd-shared]");
 	await lead({ [shop]: CALLS, [notes]: QUIET });
-	await has(`${head(notes)} [data-gd-lead-note]`);
+	await has(`${head(notes)} [data-gd-lead-fold]`);
+	await readsOnlyNames(shop, notes);
 	await shot("1-rest");
 	await browser().colorScheme("light");
 	await browser().settled(LIST);
 	await shot("1-rest-light");
 	await browser().colorScheme("dark");
-	assert.equal(await text(`${head(shop)} [data-gd-lead-note="calls"]`), "2 for you");
 	assert.equal(await browser().evaluate(`document.querySelector('${link(shop)}').ariaLabel`), CALLS.label);
 	for (const [place, more] of [
 		[shop, ["[data-gd-shared]"]],
@@ -117,10 +135,10 @@ it("opens a project's lead from its heading, and folds and starts beside it", { 
 	assert.deepEqual(browser().errors, []);
 });
 
-it("keeps a lead's hidden sessions out of sight, and its threads until they open", { skip: BROWSER_SKIP }, async () => {
+it("branches a lead's threads above ordinary sessions", { skip: BROWSER_SKIP }, async () => {
 	const { shop, sessions } = await world();
-	const threads = { [sessions[GAPS]!]: "Running its browser tests" };
-	const hidden = [sessions[STORAGE]!, sessions[CERTIFICATES]!];
+	const threads = { [sessions[GAPS]!]: "Running its browser tests", [sessions[CERTIFICATES]!]: "Checking dates" };
+	const hidden = [sessions[STORAGE]!];
 	await opens.page.open(at(OUTAGES));
 	await has("[data-gd-need-you]");
 	await has("[data-gd-pinned]");
@@ -128,10 +146,12 @@ it("keeps a lead's hidden sessions out of sight, and its threads until they open
 	await browser().wait(`document.querySelectorAll('${project(shop)} [data-gd-session]').length === 0`);
 	await lead({ [shop]: { ...CALLS, hidden, threads } });
 	await has(session(OUTAGES));
-	assert.deepEqual(await names(LIST), [EXPORT, OUTAGES]);
+	assert.deepEqual((await names(project(shop), "[data-gd-thread]")).toSorted(), [CERTIFICATES, GAPS]);
+	assert.deepEqual((await names(project(shop))).slice(2), [OUTAGES]);
 	assert.equal(await count("[data-gd-need-you], [data-gd-pinned]"), 0);
 	await press(browser(), head(shop), "[data-gd-lead-fold]");
 	await gone(session(OUTAGES));
+	await gone(session(GAPS));
 	assert.equal(await count(`${project(shop)} [data-gd-sign]`), 0);
 	await press(browser(), head(shop), "[data-gd-lead-fold]");
 
@@ -144,22 +164,28 @@ it("keeps a lead's hidden sessions out of sight, and its threads until they open
 	await browser().escape();
 	await gone("[data-gd-menu]");
 
-	await browser().call("Page.addScriptToEvaluateOnNewDocument", {
-		source: `window.lead = ${JSON.stringify({ [shop]: { ...CALLS, hidden, threads } })}`,
-	});
-	await opens.page.open(at(GAPS));
-	await has(`${session(GAPS)}[data-gd-thread]`);
-	assert.equal(await text(`${session(GAPS)} [data-gd-thread-line]`), "Running its browser tests");
-	assert.deepEqual(await names(project(shop)), [OUTAGES, GAPS]);
+	await browser().click(`${session(GAPS)} [data-coding-row]`);
+	await has(`${session(GAPS)} [data-active]`);
+	assert.equal(await count(`${session(GAPS)}[data-gd-thread]`), 1);
 	await away();
 	await shot("2-thread");
+	const right = async (selector: string) => {
+		const { x, width } = await browser().box(selector);
+		return x + width;
+	};
+	// A thread's name ends where any other session's does.
+	assert.ok(
+		Math.abs(
+			(await right(`${session(GAPS)} [data-gd-hosts]`)) - (await right(`${session(OUTAGES)} [data-gd-hosts]`)),
+		) <= 1,
+	);
 	await clickRestingBadge(session(GAPS));
 	await assertButtonsReached(browser(), session(GAPS), ["[data-gd-hosts]", "[data-gd-archive]", "[data-coding-more]"]);
 
 	// The header's way to the lead, from the thread and from any other session of the project.
 	await browser().click("[data-gd-lead-crumb]");
 	await atLead();
-	await gone(session(GAPS));
+	await has(session(GAPS));
 	await browser().click(`${session(OUTAGES)} [data-coding-row]`);
 	await has("[data-gd-lead-crumb]");
 	assert.equal(await text("[data-gd-lead-crumb]"), "shop2");
@@ -168,7 +194,7 @@ it("keeps a lead's hidden sessions out of sight, and its threads until they open
 
 it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	const { shop, notes, sessions } = await world(PHONE);
-	const threads = { [sessions[GAPS]!]: "Running its browser tests" };
+	const threads = { [sessions[GAPS]!]: "Running its browser tests", [sessions[CERTIFICATES]!]: "Checking dates" };
 	await browser().call("Page.addScriptToEvaluateOnNewDocument", {
 		source: `window.lead = ${JSON.stringify({ [shop]: { ...CALLS, threads }, [notes]: QUIET })}`,
 	});
@@ -182,11 +208,16 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	await browser().wait("window.notes === 1");
 
 	await touch("[data-coding-rail-open]");
-	await has(`${head(shop)} [data-gd-lead-note]`);
+	await has(`${head(shop)} [data-gd-lead-fold]`);
 	await browser().settled("[data-coding-drawer]");
+	await readsOnlyNames(shop, notes);
 	const buttons = ["[data-gd-new-in]", "[data-gd-lead-fold]", "[data-coding-more]"];
 	await assertButtonsReached(browser(), head(shop), [...buttons, "[data-gd-shared]"]);
 	await assertButtonsReached(browser(), head(notes), buttons);
+	await assertButtonsReached(browser(), session(GAPS), ["[data-coding-more]"]);
+	const height = (name: string) =>
+		browser().evaluate<number>(`document.querySelector('${session(name)}').offsetHeight`);
+	assert.ok((await height(GAPS)) < (await height(OUTAGES)));
 	await shot("3-drawer");
 	await browser().colorScheme("light");
 	await browser().settled(LIST);
@@ -199,7 +230,8 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	await browser().settled("[data-gd-lead-title]");
 	await shot("3-page");
 
-	await opens.page.open(at(GAPS));
+	await touch("[data-coding-rail-open]");
+	await touch(`${session(GAPS)} [data-coding-row]`);
 	await has("[data-gd-lead-back]");
 	assert.equal(await count("[data-gd-lead-button]"), 0);
 	await shot("3-thread");
@@ -210,6 +242,7 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	await has(`${head(shop)} [data-gd-shared]`);
 	await assertButtonsReached(browser(), head(shop), [...buttons, "[data-gd-shared]"]);
 	await assertButtonsReached(browser(), head(notes), buttons);
+	await assertButtonsReached(browser(), session(GAPS), ["[data-coding-more]"]);
 	await shot("4-tablet");
 	assert.deepEqual(browser().errors, []);
 });
@@ -244,6 +277,7 @@ it("distinguishes similar machine names beside projects and sessions", { skip: B
 		await has(`${head(shop)} [data-gd-shared]`);
 		await browser().settled(LIST);
 		await away();
+		await readsOnlyNames(shop, notes);
 		await shot(`hosts-${screen}`);
 		const badge = "[data-gd-hosts]";
 		const names = "[data-gd-host-names]";

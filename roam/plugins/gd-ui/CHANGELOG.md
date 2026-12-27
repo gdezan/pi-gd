@@ -8,6 +8,9 @@
   when that machine is offline. Agents can search with `identity.images`, preview with `identity.preview` and save
   with `identity.set` by relative path.
 
+- A project's heading in the sidebar no longer shows how its Chief stands, such as "Quiet" or "2 at work". A screen
+  reader still hears it, and the header of the project's sessions still counts what waits for you.
+
 - Agents choosing a subagent model prefer an available favorite when you leave the choice open or name a model family.
 
 - Only the message box's own model picker offers **Persistent**. A role's picker in the Orchestrate or Chief menu showed
@@ -15,8 +18,8 @@
 - On phones, the machine and its next Git step sit beside the view count. Other header actions move into Views,
   where a plugin can add a hint to the view its button opens.
 - Another plugin can lead a project from a page of its own (`ProjectLeadHooks`). The project's heading and its name in
-  each session's header open that page and say what waits there, a phone's bar has a button for a quick note, and the
-  lead's own sessions stay out of the lists. This replaces `SessionTreeHooks`, which nested sessions under others.
+  each session's header open that page, a phone's bar has a button for a quick note, and the lead's
+  threads branch from the heading in single rows. Its own conversation stays hidden. This replaces `SessionTreeHooks`, which nested sessions under others.
 - The session's card: one button at the end of the header names the machine and what is wrong or changed, with the next
   step joined to it. It opens one line per section: where the session works, the files changed, Commits' branch, and
   what other plugins add to `CardSections`. It replaces the changes button and the machine in the message box; on the

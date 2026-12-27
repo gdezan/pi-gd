@@ -23,7 +23,7 @@ import { SessionBadge } from "./machine-badge.tsx";
 import { Where } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
-import { ThreadIcon, ThreadLine } from "./project-lead.tsx";
+import { ThreadLine } from "./project-lead.tsx";
 import { Tip } from "./rail-controls.tsx";
 import { howOf, type Listed, type Move, type SessionActs } from "./session-acts.ts";
 import { asks, LocationFeed, locations, machines, useLimitWaits, useNow } from "./session-feeds.tsx";
@@ -133,7 +133,7 @@ export const SessionItem = memo(function SessionItem({
 	readonly list: "here" | "quiet" | "snoozed";
 	/** Its project's name, where the row stands away from it. */
 	readonly place?: string | undefined;
-	/** Its project's lead says what it does, in place of its sign, its time and where it works. */
+	/** A compact row connected to its project heading. */
 	readonly thread?: boolean;
 }) {
 	const { t, locale } = useMessages(messages);
@@ -145,8 +145,8 @@ export const SessionItem = memo(function SessionItem({
 	const until = standing === "snoozed" ? snoozes[id]?.until : undefined;
 	const when = until === undefined ? undefined : whenOf(until, now, locale);
 	const corner = useMemo(
-		() => (thread ? undefined : { standing, touchedAt: session.facts.touchedAt, when }),
-		[thread, standing, session.facts.touchedAt, when],
+		() => ({ standing, touchedAt: session.facts.touchedAt, when }),
+		[standing, session.facts.touchedAt, when],
 	);
 	const snoozable = edit !== undefined && !thread;
 	const reason = row.presence.kind === "present" ? reasonOf(row.presence) : undefined;
@@ -165,7 +165,7 @@ export const SessionItem = memo(function SessionItem({
 		else setTimeout(() => setPicksSnooze(true));
 	};
 	const menu = useRowMenu(model, session, acts, move, narrow && snoozable ? snooze : undefined);
-	return (
+	const item = (
 		<li
 			className={thread ? `${styles.item} ${styles.thread}` : styles.item}
 			data-coding-item={id}
@@ -179,50 +179,32 @@ export const SessionItem = memo(function SessionItem({
 			<Corner value={corner}>
 				<RailRowView model={menu} row={row} />
 			</Corner>
-			{thread ? (
-				<span className={styles.lead}>
-					{standing === "waiting" ? (
-						<StandingSign row={row} standing={standing} />
-					) : (
-						<ThreadIcon place={session.place} />
+			{thread ? null : (
+				<a className={styles.facts} href={model.linkOf(row)} tabIndex={-1}>
+					{place === undefined ? null : (
+						<span className={`${styles.fact} ${styles.cut} ${styles.from}`} data-gd-place-of="" title={place}>
+							{place}
+						</span>
 					)}
-				</span>
-			) : null}
-			<a className={styles.facts} href={model.linkOf(row)} tabIndex={-1}>
-				{place === undefined ? null : (
-					<span className={`${styles.fact} ${styles.cut} ${styles.from}`} data-gd-place-of="" title={place}>
-						{place}
-					</span>
-				)}
-				{thread ? (
-					<span
-						className={`${styles.fact} ${styles.cut}`}
-						data-gd-thread-line=""
-						data-warm={waitingWarm ? "" : undefined}
-						title={resumes}
-					>
-						{resumes ?? <ThreadLine place={session.place} session={id} />}
-					</span>
-				) : (
 					<Where brief={call !== undefined} session={id} />
-				)}
-				{call === undefined || thread ? null : (
-					<span
-						className={`${styles.fact} ${styles.cut}`}
-						data-gd-call=""
-						data-gd-wait={standing === "waiting" && !waitingWarm ? "" : undefined}
-						data-warm={waitingWarm ? "" : undefined}
-						title={call}
-					>
-						{call}
-					</span>
-				)}
-				{helpers > 0 && call === undefined && !thread ? (
-					<span className={`${styles.fact} ${styles.cut}`} data-gd-subagents={helpers}>
-						{t("subagents", helpers)}
-					</span>
-				) : null}
-			</a>
+					{call === undefined ? null : (
+						<span
+							className={`${styles.fact} ${styles.cut}`}
+							data-gd-call=""
+							data-gd-wait={standing === "waiting" && !waitingWarm ? "" : undefined}
+							data-warm={waitingWarm ? "" : undefined}
+							title={call}
+						>
+							{call}
+						</span>
+					)}
+					{helpers > 0 && call === undefined ? (
+						<span className={`${styles.fact} ${styles.cut}`} data-gd-subagents={helpers}>
+							{t("subagents", helpers)}
+						</span>
+					) : null}
+				</a>
+			)}
 			{narrow ? (
 				picksSnooze && <SnoozeSheet acts={acts} onClose={() => setPicksSnooze(false)} session={session} />
 			) : (
@@ -247,6 +229,13 @@ export const SessionItem = memo(function SessionItem({
 			)}
 			<LocationFeed session={id as SessionId} />
 		</li>
+	);
+	return thread ? (
+		<Tip side="inline-end" text={resumes ?? <ThreadLine place={session.place} session={id} />}>
+			{item}
+		</Tip>
+	) : (
+		item
 	);
 });
 

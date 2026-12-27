@@ -130,11 +130,9 @@ export type ProjectLead = {
 	readonly selected: boolean;
 	/** How many things there wait for the person. */
 	readonly waiting: number;
-	/** Said beside the project's name; `calls` in the warm color. */
-	readonly note?: { readonly text: string; readonly tone: "calls" | "quiet" };
 	/** Sessions that never have a row, nor count anywhere. */
 	readonly hidden: ReadonlySet<SessionId>;
-	/** Sessions that have a row only while they are open, each with the line below its name. */
+	/** Sessions shown as branches under the heading, each with its activity on hover. */
 	readonly threads: ReadonlyMap<SessionId, ReactNode>;
 	/** Opens the box for a quick note, which the phone's button does. */
 	readonly openNote: () => void;

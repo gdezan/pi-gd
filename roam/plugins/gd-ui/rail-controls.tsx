@@ -11,7 +11,7 @@ export function Tip({
 	side,
 	children,
 }: {
-	readonly text: string;
+	readonly text: ReactNode;
 	readonly side: Side;
 	readonly children: ReactElement;
 }) {

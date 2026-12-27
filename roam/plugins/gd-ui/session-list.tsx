@@ -1,7 +1,7 @@
 // The sidebar's sessions by activity: what waits for you, the pinned ones, then every project with its busiest sessions
 // and one line for the quiet and the snoozed ones. Archive stays Pi Roam's own, after it; so does the whole list while it
 // shows all things.
-import { type Context, Pi, type SelectionRow, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type Context, Pi, type SelectionRow, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	ArchiveIcon,
@@ -29,7 +29,7 @@ import { ProjectBadge, ProjectMachines } from "./machine-badge.tsx";
 import { SharedFiles } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
-import { useIsLed, useIsThread, useLead, useListed, useUnlisted } from "./project-lead.tsx";
+import { useIsLed, useLead, useListed, useUnlisted } from "./project-lead.tsx";
 import { howOf, leaving, leftFrom, type SessionActs, settle, useSessionActs, useShown } from "./session-acts.ts";
 import {
 	AsksFeed,
@@ -280,8 +280,11 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 					</div>
 				)}
 			</ProjectMachines>
-			{open && folders !== undefined ? <CloneRows folders={folders} /> : null}
-			{open ? <Level {...shared} row={row} /> : null}
+			{open ? (
+				<Level {...shared} row={row}>
+					{folders !== undefined ? <CloneRows folders={folders} /> : null}
+				</Level>
+			) : null}
 		</li>
 	);
 }
@@ -338,7 +341,7 @@ function LeadHead({
 }) {
 	const { t } = useMessages(messages);
 	const place = row.workspace;
-	const { target, label, selected = false, note } = useLead(place) ?? {};
+	const { target, label, selected = false } = useLead(place) ?? {};
 	const { href } = useLinks();
 	const head = useRef<HTMLDivElement>(null);
 	const own = useMemo<RailModel>(
@@ -368,9 +371,6 @@ function LeadHead({
 			<ProjectRow model={own} row={row} />
 			{children}
 			<SharedIn place={place} />
-			<span className={styles.note} data-gd-lead-note={note?.tone}>
-				{note?.text}
-			</span>
 			<span className={styles.leadActs}>
 				<NewIn acts={acts} name={row.name} place={place} />
 				<RowButton
@@ -387,19 +387,26 @@ function LeadHead({
 	);
 }
 
-/** What is in an open place: its content where the sidebar shows it, its sessions, then the places in it. */
-function Level({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
+/** The lead's threads, clones, documents, ordinary sessions and nested places, in that order. */
+function Level({ row, children, ...shared }: Shared & { readonly row: SessionRowOf; readonly children: ReactNode }) {
 	const { model } = shared;
 	const answer = model.source.useLevel(row.workspace, row.path);
-	if (answer.kind === "failed") return <ErrorLine text={answer.error} />;
-	if (answer.kind !== "ready") return null;
+	if (answer.kind !== "ready")
+		return (
+			<>
+				{children}
+				{answer.kind === "failed" ? <ErrorLine text={answer.error} /> : null}
+			</>
+		);
 	const { sessions, places } = model.level(answer.value);
 	return (
 		<>
-			{answer.value.present && model.thingsShown === "content" ? (
-				<Content held={answer.value} model={model} />
-			) : null}
-			<Rows {...shared} place={row.workspace} rows={sessions as readonly SessionRowOf[]} />
+			<Rows {...shared} place={row.workspace} rows={sessions as readonly SessionRowOf[]}>
+				{children}
+				{answer.value.present && model.thingsShown === "content" ? (
+					<Content held={answer.value} model={model} />
+				) : null}
+			</Rows>
 			{places.length === 0 ? null : (
 				<div className={styles.nested}>
 					<Places {...shared} places={places} />
@@ -412,10 +419,16 @@ function Level({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 function Content({ held, model }: { readonly held: HeldLevel; readonly model: RailModel }) {
 	const place = held.path.at(-1)!;
 	const things = model.things(place, held.path, model.source.useThings(place), model.source.useGrouping());
-	if (things.kind !== "ready" || things.content.length === 0) return null;
+	const target = useLead(place)?.target;
+	if (things.kind !== "ready") return null;
+	const content =
+		target?.kind === "thing" && target.workspace === place
+			? things.content.filter((row) => row.thing !== target.thing)
+			: things.content;
+	if (content.length === 0) return null;
 	return (
 		<ul className={styles.rows}>
-			{things.content.map((row) => (
+			{content.map((row) => (
 				<li data-coding-item={row.thing} data-coding-item-of="thing" data-gd-slides={row.thing} key={row.thing}>
 					<RailRowView model={model} row={row} />
 				</li>
@@ -605,7 +618,8 @@ function Rows({
 	rows,
 	acts,
 	drawn,
-}: Shared & { readonly place: WorkspaceId; readonly rows: readonly SessionRowOf[] }) {
+	children,
+}: Shared & { readonly place: WorkspaceId; readonly rows: readonly SessionRowOf[]; readonly children?: ReactNode }) {
 	const { t } = useMessages(messages);
 	const unlisted = useUnlisted([place]);
 	const own = useMemo(
@@ -620,36 +634,39 @@ function Rows({
 			<SessionItem acts={acts} key={session.id} list={list} model={drawn} move={move} session={session} />
 		));
 	return (
-		<ul className={styles.rows}>
-			<FoldersFeed place={place} sessions={sessions} />
-			{items(busy, "here")}
-			<Shelf
-				act={
-					quiet.length === 0 || move === undefined ? undefined : (
-						<RowButton
-							data-gd-archive-quiet=""
-							label={t("archiveQuiet", quiet.length)}
-							onClick={(event) => acts.archive(quiet, move, false, howOf(event))}
-						>
-							<ArchiveIcon />
-						</RowButton>
-					)
-				}
-				of={place}
-				words={[
-					...(quiet.length === 0 ? [] : [t("quiet", quiet.length)]),
-					...(snoozed.length === 0 ? [] : [t("snoozedCount", snoozed.length)]),
-				]}
-			>
-				{(open) => (open ? [...items(quiet, "quiet"), ...items(snoozed, "snoozed")] : null)}
-			</Shelf>
-			<OpenThread acts={acts} model={drawn} move={move} place={place} rows={rows} />
-		</ul>
+		<>
+			<Threads acts={acts} model={drawn} move={move} place={place} rows={rows} />
+			{children}
+			<ul className={styles.rows}>
+				<FoldersFeed place={place} sessions={sessions} />
+				{items(busy, "here")}
+				<Shelf
+					act={
+						quiet.length === 0 || move === undefined ? undefined : (
+							<RowButton
+								data-gd-archive-quiet=""
+								label={t("archiveQuiet", quiet.length)}
+								onClick={(event) => acts.archive(quiet, move, false, howOf(event))}
+							>
+								<ArchiveIcon />
+							</RowButton>
+						)
+					}
+					of={place}
+					words={[
+						...(quiet.length === 0 ? [] : [t("quiet", quiet.length)]),
+						...(snoozed.length === 0 ? [] : [t("snoozedCount", snoozed.length)]),
+					]}
+				>
+					{(open) => (open ? [...items(quiet, "quiet"), ...items(snoozed, "snoozed")] : null)}
+				</Shelf>
+			</ul>
+		</>
 	);
 }
 
-/** The session of the project's lead that has a row only while it is open. */
-function OpenThread({
+/** The lead's threads, newest first, outside the ordinary session lists. */
+function Threads({
 	place,
 	rows,
 	...item
@@ -657,13 +674,18 @@ function OpenThread({
 	readonly place: WorkspaceId;
 	readonly rows: readonly SessionRowOf[];
 }) {
-	const shown = useShown();
-	const isThread = useIsThread(place, shown);
+	const lead = useLead(place);
 	const { sessions } = useSorted(
-		isThread ? rows.filter(({ workspace }) => workspace === shown) : NO_SESSIONS,
-		"thread",
+		rows.filter(
+			({ workspace }) => lead?.threads.has(workspace as SessionId) && !lead.hidden.has(workspace as SessionId),
+		),
+		`threads ${place}`,
 	);
-	return sessions.map((session) => <SessionItem {...item} key={session.id} list="here" session={session} thread />);
+	return sessions.length === 0 ? null : (
+		<ul className={styles.threads}>
+			{sessions.map((session) => (
+				<SessionItem {...item} key={session.id} list="here" session={session} thread />
+			))}
+		</ul>
+	);
 }
-
-const NO_SESSIONS: readonly SessionRowOf[] = [];

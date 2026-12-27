@@ -26,7 +26,7 @@ import {
 	type Viewport,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { tap } from "../../../test/pointer.ts";
+import { hover, tap } from "../../../test/pointer.ts";
 import { EXPORT, GAPS, openShop, type Shop } from "../../../test/shop.ts";
 import { type Board, ChiefKind, type Ticket } from "../contract.ts";
 
@@ -141,15 +141,21 @@ async function opened(
 }
 
 const heading = () => `[data-gd-slides="place ${shop.shop}"]`;
+/** The project's link says how its Chief stands; the heading doesn't show it. */
+const stands = async (state: string) => {
+	await waits(`document.querySelector(${js(`${heading()} a`)})?.ariaLabel === ${js(`Chief in shop: ${state}`)}`);
+	const shown = await shop.page.browser.evaluate<string>(`document.querySelector(${js(heading())}).textContent`);
+	assert.ok(!shown.includes(state), shown);
+};
 
 it(
-	"says at the project's name how Chief stands, and keeps its sessions out of sight",
+	"tells a screen reader at the project's name how Chief stands, and lists its threads without its conversation",
 	{ skip: BROWSER_SKIP },
 	async () => {
 		await opened(DESKTOP);
-		await says(heading(), "Not used yet");
+		await stands("Not used yet");
 		const { session } = await asOwner((chief, ctx) => chief.tell({ text: "Get the export out." }, ctx));
-		await says(heading(), "Quiet");
+		await stands("Quiet");
 		await asOwner((chief, ctx) =>
 			chief.add({ tickets: [{ title: "Pick a format", goal: "Pick.", useWorktree: false }] }, ctx),
 		);
@@ -158,16 +164,25 @@ it(
 				({ workState, childSession }) => workState === "working" && childSession !== null,
 			);
 		const thread = working(await boardWhen((board) => working(board) !== undefined))!;
-		await says(heading(), "1 at work");
+		await stands("1 at work");
+		const { browser } = shop.page;
+		await browser.screenshot(join(SHOTS, "chief-heading-working.png"));
+		await browser.size(PHONE);
+		await tap(browser, "[data-coding-rail-open]");
+		await browser.settled("[data-coding-drawer]");
+		await stands("1 at work");
+		await browser.screenshot(join(SHOTS, "chief-heading-working-phone.png"));
+		await browser.size(DESKTOP);
 		await asThread(thread, "Which format?");
-		await says(`${heading()} [data-gd-lead-note="calls"]`, "1 for you");
-		await waits(`document.querySelector(${js(`${heading()} a`)}).ariaLabel === "Chief in shop: 1 for you"`);
+		await stands("1 for you");
 		const row = (id: SessionId) => `[data-gd-session="${id}"]`;
 		await gone(row(session));
-		await gone(row(thread.childSession!));
-
-		await open(thread.childSession!);
-		await says("[data-gd-thread-line]", "Which format?");
+		const child = `${row(thread.childSession!)}[data-gd-thread]`;
+		await shows(child);
+		await hover(shop.page.browser, child);
+		await says("[data-coding-tip]", "Which format?");
+		await shop.page.browser.click(`${child} [data-coding-row]`);
+		await shows(`${child} [data-active]`);
 		await gone(row(session));
 		assert.ok(await shop.page.browser.evaluate(`location.pathname.endsWith(${js(thread.childSession)})`));
 

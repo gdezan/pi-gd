@@ -18,8 +18,8 @@
   Board. Old boards move over by themselves.
 - **Quick note to Chief** (Ctrl+J, or ⌘J on a Mac) writes to a project's Chief from any of its sessions, without leaving
   it, and shows the answer there briefly. The same key again opens Chief's page. A focused terminal keeps Ctrl+J.
-- With gd-ui, the project's name in the sidebar says how its Chief stands and leads to its page. The conversation's own
-  session has no row, and its address leads to that page too.
+- With gd-ui, the project's name in the sidebar leads to its Chief's page, and tells a screen reader how Chief stands.
+  The conversation's own session has no row, and its address leads to that page too.
 - Accepting, closing or cancelling a task archives its thread. Undoing an acceptance restores it.
 - Checkpoints: a Chief looks at each long-running thread on a schedule, with what the thread and its subagents do then. It
   steers or stops one that hangs. A look where all is well leaves nothing in the transcript and no unread mark.

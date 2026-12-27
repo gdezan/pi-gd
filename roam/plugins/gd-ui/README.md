@@ -88,15 +88,16 @@ component stays mounted while the card is closed, so that its `attention` reache
 page that leads the project (`ProjectLead`), or answers `undefined` where there is none. The first plugin's entry wins.
 gd-ui asks it once for each project and for the page's life. Return the same object until something in it changes.
 
-- **Heading**: the project's name opens the page, also in a new tab. The project icon stands before it and the lead's
-  `note` after it. A new session, the fold and ⋯ take the note's place under the pointer or the keyboard's focus, and stand
-  beside it on a touch screen.
+- **Heading**: the project's name opens the page, also in a new tab. The project icon stands before it. How
+  the lead stands has no words here: `label` says it to a screen reader. A new session, the fold and ⋯ show at the line's
+  end under the pointer or the keyboard's focus, and always on a touch screen.
 - **Header**: over a session of the project, the project's name opens the page and `waiting` is counted beside it. Where
   the session works stays in the session's card.
 - **Phone**: a button with the count calls `openNote`. Over one of the lead's `threads`, a way back to the page stands
   before the name instead. The bar over the page itself has the project's name.
-- **Sessions**: `hidden` ones have no row and count nowhere. `threads` have a row under their project only while they are
-  open, with the line you give, and count nowhere. Pi Roam's own lists, such as its search of messages, know neither.
+- **Sessions**: `hidden` ones have no row and count nowhere. `threads` branch from the heading, one line each, before
+  documents and ordinary sessions. Hover for the activity you give. They stay out of the ordinary counts.
+  Pi Roam's own lists, such as its search of messages, know neither.
 - While the answer is `null`, the lead isn't known yet, and none of the project's sessions show.
 
 ## On a phone

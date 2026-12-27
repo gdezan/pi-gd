@@ -11,7 +11,6 @@ export type Leads = Readonly<
 	Record<
 		string,
 		| (Pick<ProjectLead, "label" | "waiting"> & {
-				readonly note?: ProjectLead["note"];
 				readonly hidden?: readonly string[];
 				readonly threads?: Readonly<Record<string, string>>;
 		  })

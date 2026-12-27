@@ -55,11 +55,11 @@ export function useLead(place: WorkspaceId | undefined): Known {
 /** Whether `place` has a lead, for what doesn't show it. */
 export const useIsLed = (place: string) => useSyncExternalStore(known.watch, () => !!leadAt(place));
 
-/** Whether `session` is one that its project's lead gives a row only while it is open. */
+/** Whether `session` is one that its project's lead lists as a thread. */
 export const useIsThread = (place: string | undefined, session: string | undefined) =>
 	useSyncExternalStore(known.watch, () => place !== undefined && !!leadAt(place)?.threads.has(session as never));
 
-/** Tells the sessions of `places` that have no row and count nowhere: all of a place's while its lead isn't known. */
+/** Tells the sessions of `places` that stay out of ordinary session lists: all of a place's while its lead isn't known. */
 export function useUnlisted(places: readonly string[]): (session: string, place: string) => boolean {
 	const key = [...new Set(places)].join();
 	useEffect(() => ask(key.split(",")), [key]);
@@ -78,7 +78,7 @@ export function useUnlisted(places: readonly string[]): (session: string, place:
 	}, [ids]);
 }
 
-/** `rows` without the sessions that have no row. */
+/** `rows` without the sessions outside ordinary lists. */
 export function useListed<Row extends { readonly row: string; readonly parent: string }>(
 	rows: readonly Row[],
 ): readonly Row[] {
@@ -92,8 +92,7 @@ export function useHidden(): (session: string) => boolean {
 	return (session) => [...(leads?.values() ?? [])].some((lead) => lead?.hidden.has(session as never));
 }
 
-/** What stands before a thread's name, and the line below it. */
-export const ThreadIcon = ({ place }: { readonly place: WorkspaceId }) => useLead(place)?.icon;
+/** What the lead says about a thread on hover. */
 export const ThreadLine = ({ place, session }: { readonly place: WorkspaceId; readonly session: string }) =>
 	useLead(place)?.threads.get(session as never);
 
