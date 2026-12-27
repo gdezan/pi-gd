@@ -8,7 +8,7 @@ import { useShows } from "./look.tsx";
 import { StartRunOn } from "./run-on.tsx";
 import { StepsInPlace } from "./steps-in-place.tsx";
 
-/** The room inside the message box, between Attach and Send, that a session's footer moves into. */
+/** The footer moves here, between Attach and Send below the draft. */
 export function ComposerTray() {
 	return <span className={styles.tray} data-gd-tray="" />;
 }
@@ -18,7 +18,6 @@ export function ComposerTray() {
  * Send, which the tray and one more part take, and counts a part there whether or not it draws anything.
  */
 export function ComposerHold(props: ComposerButtonProps) {
-	const box = useShows("box");
 	const machine = useShows("machine");
 	const { session, workspace } = props.where;
 	return (
@@ -28,20 +27,11 @@ export function ComposerHold(props: ComposerButtonProps) {
 					<StepsInPlace {...props} />
 					<OfflineNotice where={props.where} />
 				</>
-			) : (
-				<>
-					{box ? (
-						<InStart part="[data-composer-footer]">
-							<BesideModel />
-						</InStart>
-					) : null}
-					{machine ? (
-						<InStart part="[data-coding-start-places]">
-							<StartRunOn workspace={workspace} />
-						</InStart>
-					) : null}
-				</>
-			)}
+			) : machine ? (
+				<InStart part="[data-coding-start-places]">
+					<StartRunOn workspace={workspace} />
+				</InStart>
+			) : null}
 			<CloneNotices {...props} />
 		</>
 	);
@@ -61,10 +51,30 @@ function InStart({ part, children }: { readonly part: string; readonly children:
 	return <span hidden ref={find} />;
 }
 
-/** The session composer's footer, drawn inside its message box; below it, as built in, where there is no tray. */
+/** The session composer's footer, drawn between Attach and Send when there is a tray. */
 export function ComposerFooter(props: ComposerFooterViewProps) {
 	const { BuiltIn, pickers, location, figures } = props;
 	const folder = useShows("folder");
+	return (
+		<InTray pickers={pickers} fallback={<BuiltIn {...props} />}>
+			<span className={styles.details}>
+				{figures}
+				{folder ? location : null}
+			</span>
+		</InTray>
+	);
+}
+
+/** Both start and session pickers stay beside Attach when Pi Roam hides the footer above a phone keyboard. */
+export function InTray({
+	pickers,
+	fallback = pickers,
+	children,
+}: {
+	readonly pickers: ReactNode;
+	readonly fallback?: ReactNode;
+	readonly children?: ReactNode;
+}) {
 	const place = useRef<HTMLSpanElement>(null);
 	const [tray, setTray] = useState<Element | null>(null);
 	useLayoutEffect(() => {
@@ -73,23 +83,18 @@ export function ComposerFooter(props: ComposerFooterViewProps) {
 	return (
 		<>
 			<span data-gd-footer={tray === null ? undefined : ""} hidden ref={place} />
-			{tray === null ? (
-				<BuiltIn {...props} />
-			) : (
-				createPortal(
-					<>
-						<span className={styles.pickers}>
-							{pickers}
-							<BesideModel />
-						</span>
-						<span className={styles.details}>
-							{figures}
-							{folder ? location : null}
-						</span>
-					</>,
-					tray,
-				)
-			)}
+			{tray === null
+				? fallback
+				: createPortal(
+						<>
+							<span className={styles.pickers}>
+								{pickers}
+								<BesideModel />
+							</span>
+							{children}
+						</>,
+						tray,
+					)}
 		</>
 	);
 }

@@ -29,24 +29,14 @@ import {
 	useCommandMenuInput,
 	useCommandMenuQuery,
 } from "@earendil-works/pi-roam/v1/web/commands";
-import {
-	appleDevice,
-	bindingsOf,
-	CommandMenu,
-	Commands,
-	commandsAt,
-	KeyRules,
-	keyLabel,
-	useCommandsVersion,
-	useRoute,
-} from "@earendil-works/pi-roam/v1/web/kit";
+import { CommandMenu, Commands, commandsAt, useCommandsVersion, useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "./command-menu.module.css";
 import { RecentSessions } from "./contract.ts";
 import { ClockIcon } from "./icons.tsx";
-import { useShows } from "./look.tsx";
+import { useShortcut, useShows } from "./look.tsx";
 import { grouped } from "./menu-groups.ts";
 import { type FoundItem, useFound } from "./menu-search.tsx";
 import { messages } from "./messages.ts";
@@ -295,11 +285,8 @@ function Line({
 }
 
 function Keys({ command }: { readonly command: string }) {
-	const declared = useRegistry(Commands);
-	const rules = useRegistry(KeyRules);
-	const apple = appleDevice();
-	const first = bindingsOf(declared, rules, apple).byCommand.get(command)?.[0];
-	return first === undefined ? null : <kbd className={styles.keys}>{keyLabel(first.steps, apple)}</kbd>;
+	const key = useShortcut(command);
+	return key === undefined ? null : <kbd className={styles.keys}>{key}</kbd>;
 }
 
 /** Where to look: the place shown, else all of Pi. */

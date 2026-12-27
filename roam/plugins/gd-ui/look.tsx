@@ -2,7 +2,15 @@
 // context-free store for the components. A page starts with what this browser saw last, so it never draws one look and
 // then another.
 import { idOf, PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
-import { useMessages, usePageSlot, useThing, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import {
+	useMessages,
+	usePageSlot,
+	useRegistry,
+	useThing,
+	useThings,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
+import { appleDevice, bindingsOf, Commands, KeyRules, keyLabel } from "@earendil-works/pi-roam/v1/web/kit";
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { cell } from "./cell.ts";
 import { GdUiKind, type Snooze } from "./contract.ts";
@@ -101,6 +109,14 @@ export function usePiLook(): HeldThing | undefined {
 	return hold.kind === "ready" ? hold.held : undefined;
 }
 
+export function useShortcut(command: string): string | undefined {
+	const declared = useRegistry(Commands);
+	const rules = useRegistry(KeyRules);
+	const apple = appleDevice();
+	const first = bindingsOf(declared, rules, apple).byCommand.get(command)?.[0];
+	return first === undefined ? undefined : keyLabel(first.steps, apple);
+}
+
 /** Follows the settings for the page's life. */
 export function FollowLook() {
 	const { t } = useMessages(messages);
@@ -116,6 +132,8 @@ export function FollowLook() {
 		setFootShown(sidebarOn);
 		return () => setFootShown(false);
 	}, [sidebarOn, setFootShown]);
+	const stopKey = useShortcut("pi.transcript.stop");
+	const attach = JSON.stringify(t("attach"));
 	const workedFor = JSON.stringify(`${t("workedFor")} `);
 	useLayoutEffect(() => {
 		if (next === undefined || nextSizes === undefined) return;
@@ -132,11 +150,15 @@ export function FollowLook() {
 		const root = document.documentElement;
 		mark();
 		root.style.setProperty("--gd-worked-for", workedFor);
+		root.style.setProperty("--gd-attach", attach);
+		root.style.setProperty("--gd-stop-key", JSON.stringify(stopKey) ?? "none");
 		return () => {
 			root.style.removeProperty("--gd-worked-for");
+			root.style.removeProperty("--gd-attach");
+			root.style.removeProperty("--gd-stop-key");
 			delete root.dataset.gdUi;
 			markSizes(sizesOf({}));
 		};
-	}, [workedFor]);
+	}, [attach, stopKey, workedFor]);
 	return null;
 }

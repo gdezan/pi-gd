@@ -37,7 +37,7 @@ export const PIECE_WORDS: Record<Piece, readonly [name: string, does: string]> =
 		"Uncommitted files and lines in the session card. Its button shows lines added and removed, and commits ahead and behind.",
 	],
 	addView: ["Add a view", "The + for files, terminals and changes. On a phone these are in the list of open views."],
-	box: ["One message box", "The model and the figures are inside the box, not under it."],
+	box: ["One message box", "The model and the figures sit beside Attach, below the draft."],
 	machine: [
 		"Machine",
 		"The machine a session runs on, on the card's button at the end of the header; its card moves the session to another folder or machine. A new session takes the machine in use, named in the start screen's line with more than one machine. Off, Folders… goes too.",

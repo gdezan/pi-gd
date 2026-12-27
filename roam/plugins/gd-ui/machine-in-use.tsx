@@ -38,6 +38,7 @@ import {
 	useState,
 } from "react";
 import { cell, put } from "./cell.ts";
+import { InTray } from "./composer-row.tsx";
 import { RecentSessions } from "./contract.ts";
 import {
 	type BeforeSend,
@@ -106,19 +107,28 @@ export function KeepComposer() {
 /** Stands in for Pi Roam's `Composer`: the start screen's holds a message sent until the machine in use is decided. */
 export function HeldComposer(props: ComposerProps) {
 	const Own = ownComposer.use();
+	const box = useShows("box");
+	const { t } = useMessages(messages);
 	const machine = useShows("machine");
 	const command = ownLocationCommand.use();
 	const { where } = props;
+	// Pi Roam's start screen keeps its draft under `start/<place>`.
+	const start = props.draft.startsWith("start/");
 	// The composer's own model picker is in its footer. A picker elsewhere in it, as a role's in a menu, chooses for
 	// something else.
 	const footer = useMemo(
-		() => (props.footer === undefined ? undefined : <ComposerWhere value={where}>{props.footer}</ComposerWhere>),
-		[props.footer, where],
+		() =>
+			props.footer === undefined ? undefined : (
+				<ComposerWhere value={where}>
+					{box && start ? <InTray pickers={props.footer} /> : props.footer}
+				</ComposerWhere>
+			),
+		[box, start, props.footer, where],
 	);
 	if (Own === undefined) return null;
-	// Pi Roam's start screen keeps its draft under `start/<place>`.
-	const hold = machine && command !== undefined && props.draft.startsWith("start/");
-	const composer = { ...props, footer };
+	const hold = machine && command !== undefined && start;
+	const placeholder = props.placeholder ?? (box && props.stop ? t("steer") : undefined);
+	const composer = { ...props, footer, placeholder };
 	return hold ? <StartBox {...composer} Own={Own} /> : <Own {...composer} />;
 }
 

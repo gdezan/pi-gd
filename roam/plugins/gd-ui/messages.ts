@@ -56,6 +56,8 @@ export const messages = gdUiPlugin.messages({
 		sidebarGroup: "Sidebar",
 		headerGroup: "Session header",
 		boxGroup: "Message box",
+		attach: "Attach",
+		steer: "Steer the agent…",
 		chatGroup: "Conversation",
 		menuGroup: "Command menu",
 		menuPlaceholder: "Search sessions and commands…",

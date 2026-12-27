@@ -599,12 +599,15 @@ it("keeps the composer controls in reach over a phone keyboard", { skip: BROWSER
 		[390, 844, 365],
 		[320, 568, 280],
 	] as const;
-	/** Picks a model that thinks, at 320px, where its picker gives up its chevron before its name is cut. */
-	async function picksThinking(scope: string, beside: readonly string[]): Promise<void> {
+	async function chooseModel(scope: string): Promise<void> {
 		await press(`${scope} [data-providers-model-trigger]`);
 		await press('[data-providers-models] [data-providers-model="faux-thinking"]');
 		await gone("[data-providers-models]");
 		await says(`${scope} [data-providers-name]`, "faux-thinking");
+	}
+	/** At 320px the picker gives up its chevron before its name is cut. */
+	async function picksThinking(scope: string, beside: readonly string[]): Promise<void> {
+		await chooseModel(scope);
 		await assertTargets([...controls, "[data-providers-thinking]", ...beside]);
 		assert.deepEqual(
 			await browser.evaluate(`(() => {
@@ -633,7 +636,7 @@ it("keeps the composer controls in reach over a phone keyboard", { skip: BROWSER
 		await browser.size({ width, height: short, phone: true });
 		await browser.settled(FIELD);
 		assert.ok(await browser.evaluate(`document.activeElement.matches("[data-message]")`));
-		await assertTargets([send, "[data-composer-attach]"]);
+		await assertTargets([send, ...controls, "[data-providers-thinking]"]);
 		await assertTargets(places, 8);
 		await shot(`draft-${width}`);
 		await assertButtonsReached(browser, composer, [send, ...places]);
@@ -655,6 +658,31 @@ it("keeps the composer controls in reach over a phone keyboard", { skip: BROWSER
 	await assertTargets([send]);
 	await picksThinking(FIELD, ['[data-figure="context"]', send]);
 	await shot("thinking");
+
+	await open(at(STORAGE));
+	await there("[data-question-card]");
+	await there(`${FIELD} [data-orchestrate]`);
+	await chooseModel(FIELD);
+	await browser.evaluate(
+		`document.querySelector('${FIELD} [data-providers-name]').firstChild.data = "Claude Opus 5.5 with a million tokens of context"`,
+	);
+	const buttons = [...controls, "[data-providers-thinking]", '[data-figure="context"]'];
+	await browser.settled(FIELD);
+	await assertTargets([...buttons, stop]);
+	await assertButtonsReached(browser, FIELD, [...buttons, stop]);
+	await shot("question-stop");
+	await browser.type(
+		`${FIELD} [data-message]`,
+		"Keep the original files.\nUse a copy of the data.\nCheck all the readings.",
+	);
+	await browser.size({ width: 320, height: 390, phone: true });
+	await browser.settled(FIELD);
+	await assertTargets([...buttons, send]);
+	await assertButtonsReached(browser, FIELD, [...buttons, send]);
+	await there("[data-question-card]");
+	await shot("question-draft");
+	await press(send);
+	await there(stop);
 	assert.deepEqual(errors(), []);
 });
 

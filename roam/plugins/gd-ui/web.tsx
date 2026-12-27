@@ -153,7 +153,7 @@ function composerReplacements(look: Look) {
 	const mode = thinkingMode.now() !== undefined;
 	return [
 		...(machine ? [componentOf(LocationCommand, StartLocationCommand, { replaces: true })] : []),
-		...(ownComposer.now() !== undefined && (machine || mode)
+		...(ownComposer.now() !== undefined && (machine || mode || look.box)
 			? [componentOf(Composer, HeldComposer, { replaces: true })]
 			: []),
 		...(look.favorites || mode ? [componentOf(ModelPicker, ModelPickerView, { replaces: true })] : []),

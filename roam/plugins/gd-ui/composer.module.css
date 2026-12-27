@@ -1,8 +1,7 @@
-/* The message box holds everything: what is written, the model, how full the context is, and Send. */
+/* Keep the controls in Pi Roam's input group, but frame only the scrolling draft. */
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer] {
 	--gd-box: light-dark(oklch(100% 0 0), oklch(26% 0 0));
-	--composer-prompt-padding: 8px;
 	--gd-composer-button: 28px;
 }
 
@@ -17,14 +16,22 @@
 	}
 }
 
-:root[data-gd-ui~="box"] [data-coding-app] [data-composer] [data-composer-field][data-composer-field] {
-	border-color: var(--gd-line);
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer] [data-composer-field] {
+	gap: 4px;
+	padding-block-start: 0;
+	border: 0;
+	background: transparent;
+}
+
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] > :has([data-message]) {
+	--composer-prompt-padding: 12px;
+	border: 1px solid var(--gd-line);
 	border-radius: 15px;
 	background: var(--gd-box);
 	box-shadow: 0 6px 20px -12px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.45));
 }
 
-:root[data-gd-ui~="box"] [data-coding-app] [data-composer] [data-composer-field][data-composer-field]:focus-within {
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] > :has([data-message]):focus-within {
 	border-color: var(--gd-line-strong);
 }
 
@@ -48,11 +55,87 @@
 	[data-coding-app]
 	[data-composer-field]
 	> :has(> [data-composer-attach])
-	> [data-composer-attach] {
+	> :is([data-composer-attach], [data-composer-stop]) {
+	gap: 4px;
 	border-radius: 7px;
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
-:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] :is([data-composer-send], [data-composer-stop]) {
+@container (inline-size >= 32rem) {
+	:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field]:has([data-gd-tray]) [data-composer-attach] {
+		inline-size: auto;
+		padding-inline: 6px;
+		color: var(--semantic-color-text-secondary);
+
+		&::before {
+			inline-size: 100%;
+		}
+
+		&::after {
+			content: var(--gd-attach);
+		}
+	}
+}
+
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-composer-stop] {
+	inline-size: auto;
+	max-inline-size: 34cqi;
+	min-inline-size: var(--gd-composer-button);
+	padding-inline: 6px;
+	color: var(--gd-text);
+
+	& svg {
+		color: var(--semantic-color-icon-negative);
+	}
+
+	&::after {
+		content: attr(aria-label);
+	}
+
+	@media (hover: hover) {
+		&:hover {
+			background: var(--semantic-color-background-fill-ghost-neutral-hover);
+		}
+	}
+
+	&:active {
+		background: var(--semantic-color-background-fill-ghost-neutral-active);
+	}
+
+	&::before {
+		all: unset;
+		content: var(--gd-stop-key, none);
+		order: 1;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		padding-inline: 4px;
+		border: 1px solid var(--gd-line-strong);
+		border-radius: 5px;
+		color: var(--gd-text-quiet);
+		font-size: calc(12 * var(--gd-u));
+		line-height: calc(16 * var(--gd-u));
+	}
+}
+
+@container (inline-size < 22rem) {
+	:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] > :has(> [data-composer-attach]) {
+		gap: 2px;
+		margin-inline: calc(-1 * var(--composer-padding));
+		padding-inline: 0;
+	}
+}
+
+@container (inline-size < 25rem) {
+	:root[data-gd-ui~="box"]
+		[data-coding-app]
+		[data-composer-field]:has([data-composer-chat-mode], [data-sessions-location])
+		[data-composer-stop]::before {
+		content: none;
+	}
+}
+
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-composer-send] {
 	border-radius: 50%;
 	background: var(--gd-text);
 	color: var(--semantic-color-background-canvas);
@@ -62,7 +145,7 @@
 		transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] :is([data-composer-send], [data-composer-stop]) svg {
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-composer-send] svg {
 	inline-size: 18px;
 	block-size: 18px;
 	color: inherit;
@@ -124,10 +207,7 @@
 }
 
 /* The model and its thinking level read as one: "Claude Opus 5.5 Medium ⌄". */
-:root[data-gd-ui~="box"]
-	[data-coding-app]
-	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
-	[data-providers-picker] {
+:root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-picker] {
 	block-size: max(var(--gd-composer-button), calc(28 * var(--gd-u)));
 	padding-inline: 6px;
 	border-radius: 7px;
@@ -135,44 +215,26 @@
 	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
-:root[data-gd-ui~="box"]
-	[data-coding-app]
-	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
-	[data-providers-picker]
-	* {
+:root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-picker] * {
 	color: inherit;
 	font: inherit;
 }
 
-:root[data-gd-ui~="box"]
-	[data-coding-app]
-	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
-	:has(> [data-providers-picker]) {
+:root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] :has(> [data-providers-picker]) {
 	gap: 0;
 }
 
-:root[data-gd-ui~="box"]
-	[data-coding-app]
-	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
-	[data-providers-thinking] {
+:root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-thinking] {
 	color: var(--gd-text-quiet);
 }
 
-:root[data-gd-ui~="box"]
-	[data-coding-app]
-	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
-	[data-providers-thinking]
-	> span {
+:root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-thinking] > span {
 	display: inline-flex;
 	align-items: center;
 	text-transform: capitalize;
 }
 
-:root[data-gd-ui~="box"]
-	[data-coding-app]
-	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
-	[data-providers-thinking]
-	> span::after {
+:root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-thinking] > span::after {
 	content: "";
 	inline-size: 14px;
 	block-size: 14px;
@@ -181,11 +243,7 @@
 	mask: url("./chevron.svg") center / contain no-repeat;
 }
 
-:root[data-gd-ui~="box"]:not([data-gd-ui~="provider"])
-	[data-coding-app]
-	:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
-	[data-providers-name]
-	+ span {
+:root[data-gd-ui~="box"]:not([data-gd-ui~="provider"]) [data-coding-app] [data-gd-tray] [data-providers-name] + span {
 	display: none;
 }
 
@@ -249,10 +307,7 @@
 	}
 
 	@container (inline-size < 22rem) {
-		:root[data-gd-ui~="box"]
-			[data-coding-app]
-			:is([data-gd-tray], [data-coding-start-composer] [data-composer-footer])
-			[data-providers-picker] {
+		:root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-picker] {
 			min-inline-size: var(--gd-composer-button);
 			padding-inline: 3px;
 
@@ -304,29 +359,6 @@
 
 	.details [role="meter"] > * {
 		display: none;
-	}
-}
-
-/* A new session's box has a footer of its own, its pickers alone: they go up beside Attach. Where it works goes below. */
-:root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] [data-composer-footer] {
-	position: relative;
-	z-index: 1;
-	display: flex;
-	align-items: center;
-	gap: 0;
-	block-size: var(--gd-composer-button);
-	margin-block: calc(-17px - var(--gd-composer-button)) 17px;
-	margin-inline: 34px 48px;
-	pointer-events: none;
-}
-
-:root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] [data-composer-footer] > * {
-	pointer-events: auto;
-}
-
-@media (pointer: coarse) {
-	:root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] [data-composer-footer] {
-		margin-inline: calc(var(--gd-composer-button) + 13px);
 	}
 }
 

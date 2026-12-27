@@ -50,7 +50,8 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 - **Session header**: the project and the session's name. The project opens where the session works and its branch; the
   name opens Rename, Share, Settings and Archive. At the header's end, the card's button, and what other plugins add to
   a session's header.
-- **One message box**: the model, its thinking level and a ring for the context are inside the box.
+- **One message box**: the model, its thinking level and the context ring sit below the draft, beside Attach.
+  While Pi works, the empty draft says “Steer the agent…” and Stop shows its shortcut. Type to bring back Send.
 - **Quieter conversation**: "Worked for 1m 36s" for a finished run, its steps unfolding under it.
 - **Command menu**: Ctrl+K opens a compact panel with the sessions you last worked in, then the commands in groups.
   Typing searches sessions, projects and commands together.

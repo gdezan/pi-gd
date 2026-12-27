@@ -6,6 +6,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	BROWSER_SKIP,
+	callAnswer,
 	DESKTOP,
 	type OpenedPage,
 	openPage,
@@ -16,6 +17,7 @@ import {
 	testModelProvider,
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
+import { assertButtonsReached } from "../../../test/pointer.ts";
 import { PIECES, type Piece } from "../pieces.ts";
 import { openGdUi } from "./open-gd-ui.ts";
 
@@ -85,7 +87,7 @@ it("draws the design, with every control still in reach", { skip: BROWSER_SKIP }
 	const box = "[data-composer-field]";
 	await browser.wait(`document.querySelector('${box} [data-providers-model-trigger]') !== null`);
 	for (const part of ["[data-providers-model-trigger]", '[data-figure="context"]'])
-		assert.equal(await visible(`${box} ${part}`), 1, `${part} is in the message box`);
+		assert.equal(await visible(`${box} ${part}`), 1, `${part} is in the controls below the draft`);
 	assert.equal(await visible("[data-composer-footer]"), 0, "no empty row is left below it");
 	assert.equal(await visible("[data-account]"), 1, "the person shows once, in the sidebar");
 	assert.equal(await visible("[data-title-bar] [data-account]"), 0);
@@ -109,6 +111,55 @@ it("draws the design, with every control still in reach", { skip: BROWSER_SKIP }
 	assert.equal(await visible("[data-account]"), 1, "and still shows the person");
 	assert.deepEqual(browser.errors, []);
 });
+
+it(
+	"shows the steering cue only on an empty draft and keeps the composer shortcuts",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		await opened(DESKTOP, "dark", [callAnswer("bash", { command: "sleep 30" })]);
+		const { browser } = page;
+		await browser.wait(`document.querySelector('${START}') !== null`);
+		await started("Watch the uplink");
+		const field = "[data-composer-field]";
+		const input = `${field} [data-message]`;
+		const stop = "[data-composer-stop]";
+		const send = "[data-composer-send]";
+		await browser.wait(
+			`document.querySelector('${stop}') && document.querySelector('${field} [data-providers-model-trigger]')`,
+		);
+		await browser.settled(field);
+		await assertButtonsReached(browser, field, ["[data-composer-attach]", "[data-providers-model-trigger]", stop]);
+		assert.deepEqual(
+			await browser.evaluate(`(() => {
+				const draft = document.querySelector('${input}');
+				const button = document.querySelector('${stop}');
+				return [draft.ariaPlaceholder, getComputedStyle(button, '::before').content, getComputedStyle(button, '::after').content];
+			})()`),
+			["Steer the agent…", '"Esc"', '"Stop"'],
+		);
+		await shot("steering");
+		const draft = "Keep the files.\nUse a copy.";
+		await browser.type(input, draft);
+		await browser.escape();
+		assert.equal(await browser.evaluate(`document.querySelector('${input}').innerText`), draft);
+		assert.equal(
+			await browser.evaluate(`getComputedStyle(document.querySelector('${input}'), '::before').content`),
+			"none",
+		);
+		await assertButtonsReached(browser, field, [send]);
+		await browser.enter();
+		await browser.wait(`document.querySelector('[data-transcript-note]')?.textContent.includes('Queued (steer)')`);
+		await browser.type(input, "Check the logs afterwards.");
+		await press("Enter", 13, 1);
+		await browser.wait(`document.querySelector('[data-transcript]')?.textContent.includes('Queued (follow-up)')`);
+		await browser.wait(`document.querySelector('${stop}') !== null`);
+		await browser.escape();
+		await browser.wait(
+			`document.querySelector('${send}') && document.querySelector('${input}').ariaPlaceholder === 'Message Pi…'`,
+		);
+		assert.deepEqual(browser.errors, []);
+	},
+);
 
 it(
 	"opens the command menu on recent sessions, and finds sessions and commands in it",
@@ -187,12 +238,17 @@ for (const [width, viewport] of [
 			})()`);
 			const before = await writing();
 			assert.partialDeepStrictEqual(before, { focused: true, draft, selected });
-			const background = `getComputedStyle(document.querySelector('${box}')).backgroundColor`;
+			const frame = `${box} > :has([data-message])`;
+			const background = `getComputedStyle(document.querySelector('${frame}')).backgroundColor`;
 			const dark = await browser.evaluate<string>(background);
+			assert.notEqual(
+				dark,
+				await browser.evaluate(`getComputedStyle(document.querySelector('${box}')).backgroundColor`),
+			);
 			for (const scheme of ["light", "dark"] as const) {
 				await browser.colorScheme(scheme);
 				await browser.wait(
-					`${background} ${scheme === "light" ? "!==" : "==="} ${JSON.stringify(dark)} && document.querySelector('${box}').getAnimations().length === 0`,
+					`${background} ${scheme === "light" ? "!==" : "==="} ${JSON.stringify(dark)} && document.querySelector('${frame}').getAnimations().length === 0`,
 				);
 				assert.deepEqual(await writing(), before, `after the change to ${scheme}`);
 				await shot(`theme-${width}-${scheme}`);
