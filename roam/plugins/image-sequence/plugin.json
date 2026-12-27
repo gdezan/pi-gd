@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.image-sequence",
+	"version": "0.1.0",
+	"title": "Image sequence",
+	"description": "The agent puts related images from different tool calls beside its answer, in order and labeled: scan them, compare two at full size, and open the call or file each came from.",
+	"icon": "image",
+	"requires": ["pi.transcript", "pi.sessions", "pi.files"]
+}

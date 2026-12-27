@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
-import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentConversation, AgentKind, type SendPart, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ids, type PagePerson, type TestServer, testModelProvider, within } from "@earendil-works/pi-roam/v1/testing";
 
 export type World = { readonly server: TestServer; readonly owner: PagePerson };
@@ -60,10 +60,14 @@ export async function newSession(
 	}, context);
 }
 
-export async function say({ server, owner }: World, session: SessionId, text: string): Promise<void> {
+export async function say(
+	{ server, owner }: World,
+	session: SessionId,
+	...parts: readonly [string, ...SendPart[]]
+): Promise<void> {
 	await (await server.client(owner, context)).root(async (ctx) => {
 		const send = withTicks(await mainOf(session, ctx), "send")!;
-		await send.submit({ parts: [text], whenBusy: "steer", requestId: uuidv7() }, ctx);
+		await send.submit({ parts: [...parts], whenBusy: "steer", requestId: uuidv7() }, ctx);
 	}, context);
 }
 

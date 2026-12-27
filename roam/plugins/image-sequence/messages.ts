@@ -1,0 +1,43 @@
+import { sequencePlugin } from "./plugin.ts";
+
+export const messages = sequencePlugin.messages({
+	en: {
+		showed: "Showed an image sequence",
+		showing: "Showing an image sequence",
+		showedTimes: (count: number, place: "first" | "later") =>
+			`${place === "first" ? "Showed" : "showed"} ${count === 1 ? "an image sequence" : `${count} image sequences`}`,
+		listed: "Listed the conversation's images",
+		listing: "Listing the conversation's images",
+		listedTimes: (_count: number, place: "first" | "later") =>
+			`${place === "first" ? "Listed" : "listed"} the conversation's images`,
+		count: (count: number) => (count === 1 ? "1 image" : `${count} images`),
+		compare: "Compare",
+		backTo: (label: string) => `Back to ${label}`,
+		openImage: (at: number, count: number, label: string) => `Open image ${at} of ${count}: ${label}`,
+		showImage: (at: number, count: number, label: string) => `Show image ${at} of ${count}: ${label}`,
+		sourceCall: (tool: string) => `Call: ${tool}`,
+		openCall: (tool: string) => `Open the ${tool} call this image came from`,
+		sourceMessage: "Message",
+		openMessage: "Go to the message this image came from",
+		noSource: "No source call found",
+		fileChanged: "File changed since",
+		loading: "Loading…",
+		unavailable: "Image unavailable",
+		whyMissing: "It was not found when the sequence was made.",
+		whyRefused: "The file is gone, or you have no access to it.",
+		whyNoMachine: "The conversation's machine is not available.",
+		whyBroken: "It could not be read as an image.",
+		retry: "Try again",
+		layout: "Images shown",
+		one: "One",
+		size: "Image size",
+		fit: "Fit",
+		full: "Full size",
+		pixels: (width: number, height: number) => `${width} × ${height}`,
+		previous: "Previous image",
+		next: "Next image",
+		position: (at: number, count: number) => `${at} of ${count}`,
+		pick: (label: string) => `Change this side: ${label}`,
+		close: "Close",
+	},
+});

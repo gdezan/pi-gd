@@ -144,6 +144,7 @@ them.
 | [`provider-usage`](roam/plugins/provider-usage/README.md)     | What is left of your provider limits, and resuming after one stops a conversation                  |
 | [`questions`](roam/plugins/questions/README.md)               | The agent's questions in a card above the message box: options, several picks, previews            |
 | [`gd-git`](roam/plugins/gd-git/README.md)                     | Commit, push and open a pull request, as one commit or split, in the text generator's words        |
+| [`image-sequence`](roam/plugins/image-sequence/README.md)     | Related images from several tool calls beside the answer: compare two, open each one's source      |
 | [`subagent-threads`](roam/plugins/subagent-threads/README.md) | Each subagent where it started and ended, reviews with badges, and a pill above the message box    |
 | [`orchestrate`](roam/plugins/orchestrate/README.md)           | A mode in which the agent briefs subagents by role, each role on a model you choose                |
 | [`antigravity`](roam/plugins/antigravity/README.md)           | Gemini through Google's own Antigravity CLI and your Google plan                                   |

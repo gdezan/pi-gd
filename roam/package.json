@@ -15,6 +15,7 @@
 		"./gd-ui/contract": "./plugins/gd-ui/contract.ts",
 		"./gd-ui/contract.web": "./plugins/gd-ui/contract.web.ts",
 		"./gd-git/contract": "./plugins/gd-git/contract.ts",
+		"./image-sequence/contract": "./plugins/image-sequence/contract.ts",
 		"./orchestrate/contract": "./plugins/orchestrate/contract.ts",
 		"./orchestrate/contract.web": "./plugins/orchestrate/contract.web.ts",
 		"./orchestrate/contract.worker": "./plugins/orchestrate/contract.worker.ts",
