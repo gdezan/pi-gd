@@ -1405,6 +1405,10 @@
 	margin-block-start: 10px;
 }
 
+.rules > [data-orchestrate-presets] {
+	margin-block-end: 10px;
+}
+
 .ruleRows {
 	border: 1px solid var(--line);
 	border-radius: 12px;

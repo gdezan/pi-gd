@@ -4,7 +4,8 @@ import { type Read, useHeld, useMe, useThing, useThings, useWorkspace } from "@e
 import { NOTHING_CHOSEN, OrchestrationKind, SessionOrchestration } from "./contract.ts";
 
 const INFO = ["info"] as const;
-const ROLES_READ = ["roles"] as const;
+const MODELS_READ = ["models"] as const;
+const PRESETS_READ = ["presets"] as const;
 const NEXT_READ = ["next"] as const;
 const CHOSEN = ["chosen"] as const;
 
@@ -18,8 +19,10 @@ function useMode<const R extends Read<typeof OrchestrationKind.contract>>(read: 
 	return hold.kind === "ready" ? hold.held : undefined;
 }
 
-/** The roles' models everywhere, and the call that changes them where the person may. */
-export const useDefaults = () => useMode(ROLES_READ);
+/** The models everywhere, and the call that changes them where the person may. */
+export const useDefaults = () => useMode(MODELS_READ);
+/** The saved presets, and the calls that change them where the person may. */
+export const usePresets = () => useMode(PRESETS_READ);
 
 export function useOrchestration(session: SessionId) {
 	const hold = useHeld(SessionOrchestration, { session }, CHOSEN);
@@ -32,5 +35,6 @@ export function useNext() {
 	const held = useMode(NEXT_READ);
 	const start = held?.can.start;
 	if (me?.kind !== "person" || held === undefined || start === undefined) return undefined;
-	return { held, chosen: held.data.next[me.person] ?? NOTHING_CHOSEN, start };
+	const { mode, models } = held.data.next[me.person] ?? NOTHING_CHOSEN;
+	return { held, chosen: { mode, models }, start };
 }

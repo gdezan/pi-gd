@@ -176,9 +176,8 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			return { session };
 		},
 		setRules: async (change, ctx) => {
-			const { chiefModel, levels = {}, helpers = {} } = change;
-			const models = [chiefModel, ...Object.values(levels), ...Object.values(helpers)];
-			await host.root((root) => checkOffered(side, models, root), ctx);
+			const { chiefModel, models = {} } = change;
+			await host.root((root) => checkOffered(side, [chiefModel, ...Object.values(models)], root), ctx);
 			await board.setRules(change, ctx);
 			return host.root(async (root) => {
 				const rules = await rulesAt(side, root);
@@ -210,17 +209,18 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			}, ctx);
 		},
 		setTicket: async (
-			{ taskId, expectedRevision, level, levelWhy, team, model, ship, dependsOn, holdQueue, ...brief },
+			{ taskId, expectedRevision, slot, slotWhy, mode, model, ship, dependsOn, holdQueue, ...brief },
 			ctx,
 		) => {
 			await host.root((root) => checkOffered(side, [model], root), ctx);
-			const plan = plain({ level, levelWhy, team, model, holdQueue });
+			const plan = plain({ slot, slotWhy, mode, model, holdQueue });
 			const changesPlan = Object.keys(plan).length > 0 || ship !== undefined || dependsOn !== undefined;
 			return direct(taskId, ctx, (ticket, draft) => {
 				checkRevision(ticket, expectedRevision);
 				if (changesPlan && !isNotStarted(ticket))
 					throw refused("a thread has the ticket, so only its title and brief can change", "errorStarted");
 				Object.assign(ticket, plain(brief), plan);
+				if (slot !== undefined || model !== undefined) delete ticket.heavy;
 				if (ship === null) delete ticket.ship;
 				else if (ship !== undefined) ticket.ship = ship;
 				if (dependsOn === null) delete ticket.dependsOn;

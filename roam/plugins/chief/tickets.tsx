@@ -12,6 +12,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
 import styles from "./chief.module.css";
 import type { Ticket } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -19,16 +20,17 @@ import { type Group, groupsOf, type HeldChief, standingOf, useLastAnswered } fro
 import {
 	Act,
 	Fold,
-	LEVEL_WORDS,
 	Pop,
 	passesFocus,
 	Sign,
+	SLOT_WORDS,
 	StandingSign,
 	StateSign,
 	TicketTime,
 	useStandingWords,
 	useTicketLine,
 } from "./parts.tsx";
+import { namedModel } from "./rules.ts";
 import {
 	Ask,
 	Reported,
@@ -187,20 +189,21 @@ function Row({
 	readonly children: ReactNode;
 }) {
 	const { t } = useMessages(messages);
+	const { t: tOrchestrate } = useMessages(orchestrateMessages);
 	const line = useTicketLine();
 	const standingWords = useStandingWords();
 	const standing =
 		group === "queued" ? standingOf(held.data.project, ticket, setup.rules?.start ?? "self") : undefined;
 	const calls = group === "needs" || group === "asks" || ticket.shipProblem !== undefined;
-	const { model } = ticket;
-	// Its thread's own model stays on the ticket, also where that is only its level's.
-	const level = setup.rules?.levels[ticket.level];
-	const named = model !== null && (model.model !== level?.model || model.provider !== level.provider);
+	const model = setup.rules === undefined ? ticket.model : (namedModel(ticket, setup.rules) ?? null);
+	// Its thread's own model stays on the ticket, also where that is only its slot's.
+	const common = setup.rules?.models[ticket.slot];
+	const named = model !== null && (model.model !== common?.model || model.provider !== common.provider);
 	const how =
 		group === "queued" || group === "working"
 			? [
-					named ? setup.models.nameOf(model) : ticket.level === "standard" ? "" : t(LEVEL_WORDS[ticket.level][0]),
-					ticket.team ? t("team") : "",
+					named ? setup.models.nameOf(model) : ticket.slot === "lead" ? "" : t(SLOT_WORDS[ticket.slot][0]),
+					ticket.mode === "solo" ? "" : tOrchestrate(MODE_WORDS[ticket.mode][0]),
 				]
 			: [];
 	const extra = how.filter(Boolean).join(", ");

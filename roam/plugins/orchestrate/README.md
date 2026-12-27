@@ -1,38 +1,74 @@
 # Orchestrate
 
-An orchestration mode for a session: its agent splits parallel work or tasks needing a second opinion across role-based
-subagents, handles small or tightly sequential pieces itself, and merges and reviews the result.
+How a session's agent works, and which models do the work. One agent does most work best and cheapest, so that is where
+every session starts.
 
-- The icon beside the model in the message box opens its menu, as does **Orchestrate** in the command menu. The switch in
-  the menu turns the mode on and off. The icon is lit while it is on.
-- The menu also has each role's model and, while the mode is on, the subagents at work.
+| Mode | For | What the agent does |
+| --- | --- | --- |
+| **Solo** | Almost all work | Works as always. It gets no instructions and no limits |
+| **Team** | Two or more parts that don't need each other | Splits the parts across subagents, works on, merges and reviews |
+| **Relay** | Work that is stuck, long, or that improves one thing step by step | Hands it to a fresh subagent for each leg, one after another |
+
+| Model | Does | Subagent names |
+| --- | --- | --- |
+| **Default** (`lead`) | Normal tickets, leading a team, open questions and design | `specialist-`, `designer-` |
+| **Simple** (`worker`) | Small tickets, lookups and settled steps | `researcher-`, `worker-` |
+| **Reviewer** (`reviewer`) | Reviews. Best from another model family than Default | `reviewer-` |
+
+- The icon beside the model in the message box opens the menu, as does **Orchestrate** in the command menu. It has the
+  mode, the presets, the three models and, in a team or a relay, the subagents at work. The icon is lit in a team and in a relay.
+- A **preset** sets all three models at once. **Tiered** has a strong Default, a cheap Simple and a Reviewer of another
+  family. **DeepSeek** uses one cheap model for all. **Save as preset** names the models you have now. The cross deletes
+  one you saved. A preset with a model that this Pi doesn't offer can't be pressed. Every session and project has the
+  same presets, so a name that is taken is refused, in any case: delete the old one first.
 - On the start screen, what you set in the menu is for the session you start next, in whatever window you start it.
 - A model you choose there is for this session. **Save as default** keeps it for every session, **Reset** goes back.
-- Settings → Orchestrate has the defaults. They start with the models in `starting-roles.ts`, named by one Pi's provider
-  ids: on another Pi, choose them there.
+- Settings → Orchestrate has the default models and the presets. They start as Tiered. The two presets in `presets.ts`
+  name one Pi's provider ids: on another Pi, choose the models and save your own preset.
 
 ## What it changes for the agent
 
-Off, nothing. On, for the session's main agent alone:
+Solo, nothing. In a team and in a relay:
 
-- It gets the instructions in `instructions.ts` with every request, a new session's first one included, so a compaction or
-  handoff doesn't lose them. They are gdezan's `orchestrate` skill, written for Pi Roam's subagents. Change both when you
-  change one.
-- A subagent's name begins with its role: `specialist-`, `designer-`, `worker-` or `reviewer-`. Another name is refused.
-  The role's model is used, whatever model the call names.
+- The main agent gets the mode's instructions (`instructions.ts`) with every request, a new session's first one included,
+  so a compaction or handoff doesn't lose them.
+- A subagent's name begins with its role. Another name is refused. The role decides its model and its tools, whatever the
+  call asks for, also when the call is `pi__subagents__tools__update`.
+- `specialist`, `researcher` and `reviewer` only read. They get `read`, web search and this plugin's reading
+  tools, and no shell, because a shell can write. `read_git` gives them the history and the changes. It takes only listed
+  verbs and options, and turns off every program that a repository's own settings make git start, such as filters.
+- That holds for every subagent with such a name, also one from before the mode came on, and whoever wakes it: the main
+  agent, another subagent or a person. A message from an agent first takes its other tools away, for good. A call outside the list
+  is refused.
+- No subagent with a role can choose another model or thinking level for itself.
+- A subagent starts with its brief alone, never with a copy of the conversation.
+- The main agent can have three subagents at work at once. A fourth is refused until one ends, also when a message would
+  wake it. One that is still starting counts, however long that takes.
+- A shell command that sleeps 20 seconds or longer is refused, for the main agent and its subagents: each look sends the
+  whole conversation again. The refusal says how to wait for something in one call.
+- In a relay, a leg gets the goal, the commit, the files and what was measured, and not the tries before it. The Reviewer
+  judges each leg's commit.
 - Every brief says which role it is for, that questions go to the main agent, and that the first line of the answer is the
   result.
-- Subagents that edit code in parallel each get a git worktree and branch. The agent merges what it accepts, squashes the
-  run into one local commit and removes the worktrees. Work that builds on uncommitted changes stays in the shared folder.
+- Checks stay close to the change. After a trivial merge conflict on a branch that was verified, only the checks of the
+  touched part run again.
 
 ## Agent tools
 
 In a session's scripts, under `gdezan__orchestrate__mode__`:
 
-| Tool | What a person does instead |
+| In the menu and in Settings | Tool |
 | --- | --- |
-| `status` | Reads the menu: on or off, the roles' models, the defaults |
-| `configure` | Turns it on or off, chooses models for the session or as defaults, or resets them |
+| The mode, the models, the defaults, the presets and which one is used | `status` |
+| **Solo**, **Team**, **Relay** | `configure` with `mode` |
+| Press a preset | `configure` with `preset` |
+| Choose a model | `configure` with `models` |
+| **Save as default**, and the same choices in Settings | `configure` with `for: "default"` |
+| **Reset** | `configure` with `reset` |
+| **Save as preset** | `save_preset` |
+| Delete a preset | `remove_preset` |
+
+`read_git` has no control: it runs git commands that only read, for subagents without a shell.
 
 The menu's list of subagents is Pi Roam's own, with its tools (`pi__subagents__tools__list`).
 
@@ -47,7 +83,8 @@ T3 Code has no such mode. It gives agents delegation tools, and these parts foll
 | A worktree from the parent's commit for each subagent that needs its own checkout | `mcp/OrchestratorMcpService.ts` (`isolation: "worktree"`) |
 | No secrets in a brief; no polling | `mcp/toolkits/orchestrator/tools.ts` |
 
-Different, and why: the four roles, their models and the refusals are the skill's rules. T3 Code wakes the agent itself when
+Different, and why: the modes, the roles, their models and the refusals are this plugin's own, from what sessions here
+cost. T3 Code wakes the agent itself when
 a subagent is blocked on a question. Here the brief tells the subagent to send it. T3 Code makes and prepares the worktree
 itself. Pi Roam's subagents take a folder instead, so here the agent makes the worktree with git, and the brief has the
 setup steps.
@@ -57,8 +94,32 @@ setup steps.
 - What a session chose is kept with the session, on its worker, and not in a thing: a thing in each session would show among
   that session's things. The tools read and change it all the same.
 - What you choose on the start screen waits in the Orchestrate thing until your next session's first message takes it. It
-  has no tool: an agent switches the session it is in, with `configure`.
-- A subagent already started keeps its model.
+  has no tool. Its tick, `start` ("Choose what your next session starts with"), is for people only, and the server takes
+  the person from who calls. An agent calls as its session, which can have several people and stands for none of them, so
+  Pi Roam gives it no safe way to act for one. An agent switches the session it is in, with `configure`.
+- A subagent already started keeps its model, also one from before the mode came on.
+- A subagent from before the mode came on whose name has no role keeps its tools.
+- A Gemini model acts through Antigravity, whose own actions are not Pi's tools. One that only reads gets no such actions.
+  If a person writes to one from before the mode came on, Antigravity's approval setting decides about them.
+- `read` can open any file that the session may read. "Only reads" means that nothing is changed.
+- A poll that hides its sleep, such as one in a script file, is not seen. Quoted text such as `echo "sleep 60"` is refused too.
+- The limit of three holds for what the main agent starts or wakes. A subagent, or a person, can still wake one more.
+- In a Gemini session, Antigravity asks you before each `read_git`.
+
+## Moving over from the four roles
+
+A project's Chief can have models of its own, which go before these. See "From levels to three models" in Chief's README.
+
+The models chosen before move by themselves, in Settings, on the start screen and in each session:
+
+| Before | Now |
+| --- | --- |
+| Orchestrate off, on | Solo, Team |
+| Specialist's model, else designer's | Default |
+| Worker's model | Simple |
+| Reviewer's model | Reviewer |
+
+The four old choices are also kept as they were, in `before`, so nothing that was chosen is lost.
 
 ## Work on it
 

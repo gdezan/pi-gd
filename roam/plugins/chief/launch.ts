@@ -16,7 +16,7 @@ import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { type WorktreeRecord, WorktreesKind } from "../gd-git/contract.ts";
-import { hasRoles, SessionOrchestration } from "../orchestrate/contract.ts";
+import { SessionOrchestration } from "../orchestrate/contract.ts";
 import type { Board, NewTicket, Rules, Ticket } from "./contract.ts";
 import { chiefPlugin } from "./plugin.ts";
 import {
@@ -36,6 +36,7 @@ import {
 	touch,
 } from "./project-board.ts";
 import { blockerOf, buildsOnPull, queuedIn, renumber, startableIn } from "./queue.ts";
+import { modelOf } from "./rules.ts";
 import { locationOf, presenceOf, sendTo, within } from "./thread.ts";
 
 /** A new worktree fetches its base and a new session starts a worker. */
@@ -48,7 +49,7 @@ export const labelled = (fields: readonly (readonly [string, string | undefined]
 
 /** Puts a new ticket behind the queued ones. A request seen before answers its ticket. */
 export function addTicket(board: Board, asked: NewTicket): Ticket {
-	const { requestId, dependsOn, level = "standard", team = false } = asked;
+	const { requestId, dependsOn, slot = "lead", mode = "solo" } = asked;
 	const before = Object.values(board.tasks).find(
 		(each) => requestId !== undefined && each.requestId === requestId && each.workState !== "cancelled",
 	);
@@ -60,8 +61,8 @@ export function addTicket(board: Board, asked: NewTicket): Ticket {
 	board.tasks[id] = plain<Ticket>({
 		...asked,
 		id,
-		level,
-		team,
+		slot,
+		mode,
 		model: asked.model ?? null,
 		branch: asked.branch ?? null,
 		createdAt: now,
@@ -113,7 +114,6 @@ export function take(board: Board, ticket: Ticket): void {
 }
 
 type Cooldowns = Readonly<Record<string, EpochMs>>;
-const modelOf = (ticket: Ticket, rules: Rules) => ticket.model ?? rules.levels[ticket.level];
 
 /** Queue order among tickets that can run now. A cooling provider does not hold up the others. */
 function readyIn(board: Board, rules: Rules, providers: Cooldowns): Ticket[] {
@@ -242,16 +242,15 @@ async function workplaceOf(side: BoardSide, project: WorkspaceId, ticket: Ticket
 	return inIt(worktree);
 }
 
-/** Gives a made thread its helpers' models and its brief. Safe to repeat: the brief is placed once per attempt. */
+/** Gives a made thread its mode, the project's own models and its brief. Safe to repeat: the brief is placed once per attempt. */
 async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 	const ticket = ticketIn(side.board.value.value, id);
-	const { workState, childSession: session, team, worktreeId, goal, context, constraints, done, proof } = ticket;
+	const { workState, childSession: session, mode, worktreeId, goal, context, constraints, done, proof } = ticket;
 	if (workState !== "launching" || session === null) return;
-	const { helpers } = await rulesAt(side, root);
+	const { models } = await rulesAt(side, root);
 	const orchestration = withTicks(await root.get(SessionOrchestration, { session }), "send")!;
-	if (hasRoles(helpers)) await orchestration.setRoles(helpers, root);
-	await orchestration.switch({ on: team }, root);
-	await until(orchestration.chosen, (chosen) => chosen?.on === team, root);
+	await orchestration.choose({ mode, models }, root);
+	await until(orchestration.chosen, (chosen) => chosen?.mode === mode, root);
 	const brief = labelled(
 		[
 			["Goal", goal],

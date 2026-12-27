@@ -145,7 +145,7 @@ async function openFirst(
 	const quiet = await modelFor("Threads'", threads);
 	await asOwner(
 		(shared, ctx) =>
-			shared.setRules({ chiefModel: chief, levels: { light: quiet, standard: quiet, heavy: quiet } }, ctx),
+			shared.setRules({ chiefModel: chief, models: { lead: quiet, worker: quiet, reviewer: quiet } }, ctx),
 		shop.pi,
 	);
 	const { thing } = await shop.page.server.host.root((ctx) => nearest(shop.shop, ctx), context, {
@@ -382,7 +382,7 @@ it(
 				callAnswer("bash", { command: "echo stuck" }),
 				problem,
 			],
-			threads: [callAnswer("bash", { command: "sleep 100" }), "Late."],
+			threads: [callAnswer("bash", { command: "tail -f /dev/null" }), "Late."],
 		});
 		const { browser } = shop.page;
 		await sendFirst("It is at work.");
@@ -471,23 +471,44 @@ it("answers, reviews, edits until a thread starts, and overrides a rule", { skip
 	await click(`${row} [data-chief-edit="title"]`);
 	await browser.evaluate("document.activeElement.setSelectionRange(999, 999)");
 	await browser.call("Input.insertText", { text: ", by hour" });
-	await click(`${row} [data-chief-pop="level"]`);
-	await click('[data-chief-popup="level"] [data-chief-choice="heavy"]');
+	await click(`${row} [data-chief-pop="slot"]`);
+	await click('[data-chief-popup="slot"] [data-chief-choice="worker"]');
 	await boardWhen(
-		(now) => now.tasks[later.id]!.title === `${LATER}, by hour` && now.tasks[later.id]!.level === "heavy",
+		(now) => now.tasks[later.id]!.title === `${LATER}, by hour` && now.tasks[later.id]!.slot === "worker",
 	);
 	await pressEscape();
-	await gone('[data-chief-popup="level"]');
+	await gone('[data-chief-popup="slot"]');
+	await click(`${row} [data-chief-pop="mode"]`);
+	await click('[data-chief-popup="mode"] [data-chief-choice="relay"]');
+	await boardWhen((now) => now.tasks[later.id]!.mode === "relay");
+	await shot("9-ticket-mode-dark");
+	await pressEscape();
+	await gone('[data-chief-popup="mode"]');
+	await says(`${row} [data-chief-setup]`, "in relay");
 	await click(`${row} [data-chief-start]`);
 	await shows(`${row} [data-chief-fixed]`);
-	await gone(`${row} [data-chief-pop="level"]`);
+	await gone(`${row} [data-chief-pop="slot"]`);
 
 	await click("[data-chief-rules-open]");
 	await click('[data-chief-radios="ship"] [data-chief-choice="merge"]');
 	await boardWhen(({ rules }) => rules.ship === "merge");
 	await click('[data-chief-rules] [data-chief-radios="ship"] ~ [data-chief-only-here] [data-chief-use-shared]');
 	await boardWhen(({ rules }) => rules.ship === undefined);
-	await shot("4-rules-dark");
+	await assertButtonsReached(browser, "[data-chief-rules] [data-orchestrate-presets]", [
+		'[data-orchestrate-preset="Tiered"]',
+		"[data-orchestrate-preset-save]",
+	]);
+	await browser.click("[data-orchestrate-preset-save]");
+	await browser.type("[data-orchestrate-preset-name]", "Station fleet");
+	await browser.enter();
+	const FLEET = '[data-orchestrate-preset="Station fleet"]';
+	await shows(`${FLEET}[aria-pressed="true"]`);
+	await click(FLEET);
+	await boardWhen(({ rules }) => Object.keys(rules.models ?? {}).length === 3);
+	await says('[data-chief-rule="lead"]', "Only here");
+	await bothThemes("4-rules");
+	await click('[data-chief-rule="lead"] [data-chief-use-shared]');
+	await boardWhen(({ rules }) => rules.models?.lead === undefined && rules.models?.worker !== undefined);
 	await pressEscape();
 	await gone("[data-chief-drawer]");
 	assert.equal(
@@ -586,6 +607,12 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 
 	await tap(browser, "[data-chief-rules-open]");
 	await shows('[data-chief-drawer="rules"]');
+	await still();
+	await assertButtonsReached(browser, "[data-chief-rules] [data-orchestrate-presets]", [
+		'[data-orchestrate-preset="DeepSeek"]',
+		"[data-orchestrate-preset-save]",
+	]);
+	await shot("10-rules-phone-light");
 	await browser.back();
 	await gone("[data-chief-drawer]");
 	await shows(PAGE);
@@ -1115,18 +1142,20 @@ for (const viewport of [DESKTOP, PHONE]) {
 	const device = viewport === DESKTOP ? "desktop" : "phone";
 	it(`shows Chief's own subagents on ${device}`, { skip: BROWSER_SKIP }, async () => {
 		const reply = "I started two checks before we ship.";
-		const working = callAnswer("bash", { command: "sleep 90" });
+		// Chief's subagents have no shell to wait in.
+		const reading = callAnswer("codemode", { code: "await new Promise(() => {});" });
+		const helpers = { reviewer: null, worker: null } as Record<"reviewer" | "worker", ModelChoice | null>;
 		await openFirst(viewport, {
-			threads: [working],
+			threads: [callAnswer("bash", { command: "tail -f /dev/null" })],
 			chiefs: async () => {
-				const reviewer = await modelFor("Reviewer", [working]);
-				const writer = await modelFor("Writer", ["CSV export works offline.\n\nAll six sample files matched."]);
+				helpers.reviewer = await modelFor("Reviewer", [reading]);
+				helpers.worker = await modelFor("Writer", ["CSV export works offline.\n\nAll six sample files matched."]);
 				return [
 					callAnswer("codemode", {
 						code: `
 							const spawn = tools.pi__subagents__tools__spawn;
-							await spawn({ name: "reviewer-export", task: "Check all formats.", model: ${js(reviewer)} });
-							await spawn({ name: "sample-files", task: "Compare the samples.", model: ${js(writer)} });`,
+							await spawn({ name: "reviewer-export", task: "Check all formats." });
+							await spawn({ name: "sample-files", task: "Compare the samples." });`,
 					}),
 					reply,
 					"The samples match.",
@@ -1134,6 +1163,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 				];
 			},
 		});
+		await asOwner((shared, ctx) => shared.setRules({ models: helpers }, ctx), shop.pi);
 		await sendFirst(reply);
 		const { browser } = shop.page;
 		const press = viewport === PHONE ? (selector: string) => tap(browser, selector) : click;

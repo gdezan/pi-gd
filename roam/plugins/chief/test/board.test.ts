@@ -151,18 +151,18 @@ it("leaves the old tickets of sessions in no project where they are, and shows t
 });
 
 it("never swaps a model it lacks, starts that ticket again, and fills the room its rules leave", async () => {
-	await w.person((board, ctx) => board.setRules({ levels: { light: null } }, ctx), w.pi);
+	await w.person((board, ctx) => board.setRules({ models: { worker: null } }, ctx), w.pi);
 	await w.person((board, ctx) => board.open({}, ctx));
 	await w.person((board, ctx) => board.setRules({ threads: 1 }, ctx));
 	const goal = "Do it.";
 	const [light] = await w.person((board, ctx) =>
-		board.add({ tickets: [{ title: "Light", goal, level: "light" }] }, ctx),
+		board.add({ tickets: [{ title: "Light", goal, slot: "worker" }] }, ctx),
 	);
 	const failed = await w.ticket(light!.id, ({ workState }) => workState === "failed");
 	assert.deepEqual([failed.childSession, failed.worktreeId], [null, null]);
 
-	const { levels } = await w.person((board, ctx) => board.setRules({}, ctx));
-	await w.person((board, ctx) => board.setTicket({ taskId: light!.id, model: levels.standard }, ctx));
+	const { models } = await w.person((board, ctx) => board.setRules({}, ctx));
+	await w.person((board, ctx) => board.setTicket({ taskId: light!.id, model: models.lead }, ctx));
 	await w.person((board, ctx) => board.startQueued({ taskId: light!.id }, ctx));
 	const { childSession } = await w.ticket(light!.id, isAtWork);
 	const [next, now] = await w.person((board, ctx) =>

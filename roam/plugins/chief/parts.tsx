@@ -16,9 +16,10 @@ import {
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
+import type { Mode } from "../orchestrate/contract.ts";
 import type { PausedSession, UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import styles from "./chief.module.css";
-import type { Level, Ship, Ticket } from "./contract.ts";
+import type { Ship, Ticket, TicketSlot } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { attemptOf, type Group, openThreadOf, questionOf, type Standing, useSeconds } from "./page-state.ts";
 
@@ -300,12 +301,18 @@ export function useTicketLine(): (ticket: Ticket, group: Group) => string {
 	);
 }
 
-export const LEVEL_WORDS = {
-	light: ["light", "lightDoes"],
-	standard: ["standard", "standardDoes"],
-	heavy: ["heavy", "heavyDoes"],
-} as const satisfies Readonly<Record<Level, readonly [string, string]>>;
-export const LEVELS = ["light", "standard", "heavy"] as const satisfies readonly Level[];
+export const SLOT_WORDS = {
+	lead: ["lead", "leadDoes"],
+	worker: ["simple", "simpleDoes"],
+} as const satisfies Readonly<Record<TicketSlot, readonly [string, string]>>;
+export const TICKET_SLOTS = ["lead", "worker"] as const satisfies readonly TicketSlot[];
+
+/** How a thread works, as a ticket's sentence says it. */
+export const MODE_SAYS = {
+	solo: "alone",
+	team: "withTeam",
+	relay: "inRelay",
+} as const satisfies Readonly<Record<Mode, string>>;
 
 /** Each way to ship: its name, what it means, and what a ticket's sentence says of it. */
 export const SHIP_WORDS = {

@@ -1,7 +1,6 @@
 // Orchestration on a session's worker: what the session chose, kept with its main conversation, the instructions its
 // agent gets while it is on, and the rules a prompt alone can't hold.
 import {
-	agentTool,
 	type Context,
 	contribute,
 	defineFacet,
@@ -19,7 +18,6 @@ import {
 	inputAuthor,
 	type ModelChoice,
 } from "@earendil-works/pi-roam/v1/harness";
-import { SubagentToolsKind } from "@earendil-works/pi-roam/v1/subagents";
 import {
 	admitBySessionAccess,
 	chord,
@@ -28,12 +26,13 @@ import {
 	GenerationTask,
 	type HookApi,
 	hook,
+	LiveDoc,
 	type Message,
-	type ToolHookCall,
 	ToolTask,
 } from "@earendil-works/pi-roam/v1/worker";
 import {
 	HarnessPlugins,
+	type OpenHarness,
 	SessionHarness,
 	SessionSettings,
 	thingHarness,
@@ -41,31 +40,40 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
 	type Chosen,
+	type Mode,
+	type NextSession,
 	NOTHING_CHOSEN,
 	OrchestrationKind,
 	ROLES,
-	type Role,
-	type RoleModels,
 	SessionOrchestration,
+	type Slot,
+	type SlotModels,
 } from "./contract.ts";
 import { Switched } from "./entry.ts";
+import { asHelper, asUpdate, heldToRole, refusePolling, roleOf, SEND, SPAWN, UPDATE } from "./helpers.ts";
 import { briefOf, INSTRUCTIONS } from "./instructions.ts";
+import { chosenOf, type OldChosen } from "./migrate.ts";
 import { orchestratePlugin } from "./plugin.ts";
 import { orchestrationTools } from "./tools.ts";
 
-const SPAWN = agentTool(SubagentToolsKind.name, "spawn");
 const SECTION = "orchestration";
 
-type Kept = { on: boolean; roles: { [role: string]: ModelChoice } };
+type Kept = {
+	mode: Mode;
+	models: { [slot: string]: ModelChoice };
+	/** The four roles' models from before the three slots, kept as they were. */
+	before?: { [role: string]: ModelChoice };
+};
 const ChosenDoc = defineDoc<Kept>({
 	kind: orchestratePlugin.id("chosen"),
-	version: 1,
+	version: 2,
 	scope: "session",
-	initial: () => ({ on: false, roles: {} }),
+	initial: () => ({ mode: "solo", models: {} }),
+	migrate: (old) => chosenOf(old as OldChosen) as Kept,
 	checkpointWhen: () => true,
 });
 
-type Engine = { readonly change: (next: (now: Chosen) => Chosen, context: Context) => Promise<void> };
+type Engine = { readonly change: (next: (now: Chosen) => NextSession, context: Context) => Promise<void> };
 const EngineNow = orchestratePlugin.registry<Engine, Engine | undefined>("engine-now", { version: 1 });
 const ChosenNow = orchestratePlugin.registry<Chosen | null, Chosen | null>("chosen-now", { version: 1 });
 
@@ -84,9 +92,14 @@ export default defineFacet((host, facet) => {
 			};
 			return {
 				chosen: () => self.derive([chosen], ([now]) => now),
-				switch: ({ on }, ctx) => change((now) => ({ ...now, on }), ctx),
-				setRoles: (roles, ctx) => change((now) => ({ ...now, roles: { ...now.roles, ...roles } }), ctx),
-				resetRoles: (_args, ctx) => change((now) => ({ ...now, roles: {} }), ctx),
+				choose: ({ mode, models }, ctx) =>
+					change(
+						(now) => ({
+							mode: mode ?? now.mode,
+							models: models === null ? {} : { ...now.models, ...models },
+						}),
+						ctx,
+					),
 			};
 		},
 		{ admit: admitBySessionAccess(SessionOrchestration) },
@@ -96,8 +109,8 @@ export default defineFacet((host, facet) => {
 		const harness = self.registry(SessionHarness);
 		const settings = self.registry(SessionSettings);
 		const chosen = self.writable<Chosen | null>(null);
-		let defaults = (): RoleModels | undefined => undefined;
-		let takeNext: ((person: PersonId, context: Context) => Promise<Chosen | null>) | undefined;
+		let defaults = (): SlotModels | undefined => undefined;
+		let takeNext: ((person: PersonId, context: Context) => Promise<NextSession | null>) | undefined;
 		/** The session never chose, so its first message may bring what its person chose on the start screen. */
 		let untouched = false;
 
@@ -110,11 +123,41 @@ export default defineFacet((host, facet) => {
 			if (open === undefined || open.closing) return;
 			const kept = await open.durable.snapshot(ChosenDoc, context);
 			untouched = kept === undefined;
-			chosen.set(kept ?? NOTHING_CHOSEN);
+			chosen.set(kept === undefined ? NOTHING_CHOSEN : { mode: kept.mode, models: { ...kept.models } });
 		};
-		const orchestrates = (conversation: HookApi["conversationId"]) =>
-			chosen.value?.on === true && conversationKey(conversation) === main();
-		const modelOf = (role: Role): ModelChoice | undefined => chosen.value?.roles[role] ?? defaults()?.[role];
+		/** What the main agent is told; `undefined` for one that works alone. */
+		const instructionsIn = (conversation: HookApi["conversationId"]) =>
+			conversationKey(conversation) === main() ? INSTRUCTIONS[chosen.value?.mode ?? "solo"] : undefined;
+		const modelOf = (slot: Slot): ModelChoice => {
+			const model = chosen.value?.models[slot] ?? defaults()?.[slot];
+			if (model === undefined) throw invalid("args", "orchestrate: the models are not known yet");
+			return model;
+		};
+
+		/** The subagent that each call under way starts or wakes. Until the call ends, nothing else shows that it works. */
+		const admitted = new Map<HookApi["taskId"], string>();
+		/** Whether subagent `name` may work beside those at work; one that works already may be told more. */
+		const admit = async (name: string, api: HookApi, context: Context): Promise<boolean> => {
+			const now = settings.value;
+			if (now?.known !== true) return true;
+			// In this order: a message under way ends as a carrier, and a carrier as a run.
+			const starting = [...admitted.values()];
+			const carried = await carriedTo(harness.value!.durable, context);
+			// Archived ones too: a message brings one back before the settings say so.
+			const others = [...now.conversations].filter(([key]) => key !== main());
+			const live = await Promise.all(
+				others.map(async ([key, each]) =>
+					carried.has(conversationId(key)) ||
+					(await api.snapshot(LiveDoc, conversationId(key), context))?.run !== undefined
+						? [each.name]
+						: [],
+				),
+			);
+			const atWork = new Set([...live.flat(), ...starting, ...admitted.values()]);
+			if (!atWork.has(name) && atWork.size >= AT_ONCE) return false;
+			admitted.set(api.taskId, name);
+			return true;
+		};
 
 		const change: Engine["change"] = async (next, context) => {
 			const open = (await until(harness, (now) => now !== undefined && !now.closing, context))!;
@@ -122,18 +165,25 @@ export default defineFacet((host, facet) => {
 			const changed = await open.durable.commit(async (tx) => {
 				const doc = await tx.doc(ChosenDoc);
 				// A copy: the draft and all in it end with the commit.
-				const before = JSON.parse(JSON.stringify(doc)) as Chosen;
-				const after = next(before);
-				doc.on = after.on;
-				doc.roles = { ...after.roles } as Kept["roles"];
-				return { switched: before.on !== after.on, after };
+				const { mode, models } = JSON.parse(JSON.stringify(doc)) as Chosen;
+				const { before, ...after } = next({ mode, models });
+				if (before !== undefined) doc.before = { ...before };
+				doc.mode = after.mode;
+				doc.models = { ...after.models } as Kept["models"];
+				return { switched: mode !== after.mode, after };
 			}, context);
 			untouched = false;
 			chosen.set(changed.after);
 			if (!changed.switched) return;
 			const conversation = await open.durable.conversation(conversationId(main()!), context);
 			await conversation?.submit(
-				{ type: "write", entry: { kind: Switched.kind, data: { on: changed.after.on } } },
+				{
+					type: "write",
+					entry: {
+						kind: Switched.kind,
+						data: { on: changed.after.mode !== "solo", mode: changed.after.mode },
+					},
+				},
 				context,
 			);
 		};
@@ -149,7 +199,7 @@ export default defineFacet((host, facet) => {
 		thingHarness(self, OrchestrationKind, (things) => {
 			const held = things.at(-1);
 			const use = held === undefined ? undefined : withTicks(held.ref, "read");
-			defaults = () => use?.roles.value;
+			defaults = () => use?.models.value;
 			const taker = held === undefined ? undefined : withTicks(held.ref, "use");
 			takeNext = taker && ((person, context) => chord((ctx) => taker.takeNext({ person }, ctx), context));
 			return {};
@@ -160,7 +210,7 @@ export default defineFacet((host, facet) => {
 				sections: [
 					{
 						key: SECTION,
-						render: ({ conversationId: at }) => (orchestrates(at) ? INSTRUCTIONS : undefined),
+						render: ({ conversationId: at }) => instructionsIn(at),
 					},
 				],
 				hooks: [
@@ -173,17 +223,36 @@ export default defineFacet((host, facet) => {
 								await takeOver(api, context).catch((error: unknown) =>
 									reportError("orchestrate: taking over the start screen's choice", error, context),
 								);
-							if (!orchestrates(api.conversationId) || instructed(messages)) return undefined;
-							const sections = { [SECTION]: INSTRUCTIONS };
+							const instructions = instructionsIn(api.conversationId);
+							if (instructions === undefined || told(messages) === instructions) return undefined;
+							const sections = { [SECTION]: instructions };
 							return {
 								messages: [...messages, { role: "system", content: "", sections, timestamp: api.now() }],
 							};
 						},
 					}),
 					hook(ToolTask, {
-						beforeTool: async (call, api) => {
-							if (!orchestrates(api.conversationId)) return undefined;
-							return call.name === SPAWN ? briefed(call.arguments, modelOf) : undefined;
+						beforeTool: async (call, api, context) => {
+							// After a restart, a subagent can go on before the main agent does.
+							if (chosen.value === null) await load(context);
+							if ((chosen.value?.mode ?? "solo") === "solo") return undefined;
+							const refused =
+								refusePolling(call) ?? (await heldToRole(call, api, roleOf, { settings, harness }, context));
+							if (refused !== undefined || instructionsIn(api.conversationId) === undefined) return refused;
+							if (call.name === SPAWN) {
+								const made = briefed(call.arguments as Parameters<typeof asHelper>[0], modelOf);
+								if (made.block !== undefined) return made;
+								return (await admit(String(call.arguments.name), api, context)) ? made : { block: FULL };
+							}
+							if (call.name === SEND)
+								return (await admit(String(call.arguments.to), api, context)) ? undefined : { block: FULL };
+							const role = roleOf(call.arguments.name);
+							if (call.name !== UPDATE || role === undefined) return undefined;
+							return { arguments: asUpdate(call.arguments as Parameters<typeof asHelper>[0], role) };
+						},
+						afterTool: (_call, _result, { taskId }) => {
+							admitted.delete(taskId);
+							return undefined;
 						},
 					}),
 				],
@@ -209,23 +278,34 @@ export default defineFacet((host, facet) => {
 
 const FIRST_ENTRIES = 10;
 
-const instructed = (messages: readonly Message[]): boolean =>
-	messages.reduce((told, message) => {
+const AT_ONCE = 3;
+const FULL = `${AT_ONCE} subagents work already, and no more may work at once. Go on with other work, or end your turn: the next answer wakes you, and then there is room.`;
+
+/** The conversations a message is on its way to. Its carrier is a task of Pi's subagents plugin, found by its stored name. */
+async function carriedTo(durable: OpenHarness["durable"], context: Context): Promise<ReadonlySet<unknown>> {
+	const { tasks } = await durable.inspect(context);
+	return new Set(
+		tasks.flatMap(({ record: { kind, input, state } }) => {
+			if (kind !== "pi.subagents.reporter" || !("checkpoint" in state)) return [];
+			const { phase } = state.checkpoint as { readonly phase: string };
+			return ["setup", "deliver", "ask"].includes(phase) ? [(input as { readonly to: number }).to] : [];
+		}),
+	);
+}
+
+const told = (messages: readonly Message[]): string | undefined =>
+	messages.reduce<string | undefined>((before, message) => {
 		const section = message.role === "system" ? message.sections?.[SECTION] : undefined;
-		return section === undefined ? told : section !== null;
-	}, false);
+		return section === undefined ? before : (section ?? undefined);
+	}, undefined);
 
-const roleIn = (name: unknown): Role | undefined =>
-	typeof name === "string" ? ROLES.find((role) => name === role || name.startsWith(`${role}-`)) : undefined;
-
-/** A spawn with its role's model, whatever model the call named, and what every brief says. */
-function briefed(args: ToolHookCall["arguments"], modelOf: (role: Role) => ModelChoice | undefined) {
-	const role = roleIn(args.name);
+/** A spawn with its role's model and tools, whatever the call named, never a fork, and what every brief says. */
+function briefed(args: Parameters<typeof asHelper>[0], modelOf: (slot: Slot) => ModelChoice) {
+	const role = roleOf(args.name);
 	if (role === undefined)
 		return {
-			block: `Orchestration mode is on: begin the subagent's name with its role (${ROLES.join(", ")}), as in worker-building-csv-export. The role decides its model.`,
+			block: `Orchestration is on: begin the subagent's name with its role (${Object.keys(ROLES).join(", ")}), as in worker-building-csv-export. The role decides its model.`,
 		};
-	const model = modelOf(role);
-	if (model === undefined) throw invalid("args", "orchestrate: the roles' models are not known yet");
-	return { arguments: { ...args, model, task: briefOf(role, String(args.task ?? "")) } };
+	const { context: _fresh, ...given } = asHelper(args, role, modelOf);
+	return { arguments: { ...given, task: briefOf(role, String(args.task ?? "")) } };
 }

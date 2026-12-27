@@ -73,11 +73,13 @@ const ASKING = {
 	gdezan__antigravity__models: "configure refresh start_fresh",
 	gdezan__favorite_models__favorites: "add remove",
 	gdezan__gd_ui__folders: "add cancel clone dismiss remove retry",
+	gdezan__gd_ui__identity: "images preview read reset set",
 	gdezan__gd_ui__look: "configure snooze wake",
 	gdezan__git__commits: "commit configure draft split",
 	gdezan__git__worktrees: "cleanup configure create remove restore",
-	gdezan__orchestrate__mode: "configure",
-	gdezan__provider_usage__usage: "arm_auto_resume cancel_auto_resume refresh resume_now set_auto_resume_default",
+	gdezan__orchestrate__mode: "configure read_git remove_preset save_preset",
+	gdezan__provider_usage__usage:
+		"arm_auto_resume cancel_all_auto_resume cancel_auto_resume refresh resume_all resume_now set_auto_resume_default",
 	gdezan__subagent_threads__lines: "all_well check_in",
 	gdezan__text_generator__settings: "configure regenerate_name",
 	pi__agent_to_agent__messages: "answer make send stop switch",
@@ -352,7 +354,7 @@ it("lets an agent that orchestrates edit as its settings say", async () => {
 	]);
 	const { session } = await newSession(world);
 	await as(world, async (ctx) => {
-		await withTicks(await ctx.get(SessionOrchestration, { session }), "send")!.switch({ on: true }, ctx);
+		await withTicks(await ctx.get(SessionOrchestration, { session }), "send")!.choose({ mode: "team" }, ctx);
 	});
 	await say(world, session, "Write them.");
 	const view = await idle(world, session);

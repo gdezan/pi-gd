@@ -1,19 +1,19 @@
 import { Stack } from "@earendil-works/elanor-react";
 import { ErrorLine, NotAvailable, RowNote, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, type SessionModelsHold } from "@earendil-works/pi-roam/v1/web/providers";
-import { ROLES, type RoleModels, type RoleModelsChange } from "./contract.ts";
+import { SLOTS, type SlotModels, type SlotModelsChange } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./orchestrate.module.css";
 
-/** Each role and its model, with Pi Roam's own picker. */
-export function RoleRows({
-	roles,
+/** Each slot and its model, with Pi Roam's own picker. */
+export function SlotRows({
+	chosen,
 	models,
 	onChange,
 }: {
-	readonly roles: RoleModels;
+	readonly chosen: SlotModels;
 	readonly models: SessionModelsHold;
-	readonly onChange: ((change: RoleModelsChange) => void) | undefined;
+	readonly onChange: ((change: SlotModelsChange) => void) | undefined;
 }) {
 	const { t } = useMessages(messages);
 	if (models.kind === "failed")
@@ -31,17 +31,17 @@ export function RoleRows({
 		);
 	return (
 		<ul className={styles.roles}>
-			{ROLES.map((role) => (
-				<li data-orchestrate-role={role} key={role}>
+			{SLOTS.map((slot) => (
+				<li data-orchestrate-slot={slot} key={slot}>
 					<span className={styles.role}>
-						{t(role)}
-						<small>{t(`${role}Does`)}</small>
+						{t(slot)}
+						<small>{t(`${slot}Does`)}</small>
 					</span>
 					<ModelPicker
 						models={models.kind === "ready" ? models.rows : undefined}
-						value={roles[role]}
+						value={chosen[slot]}
 						variant="ghost"
-						{...(onChange === undefined ? {} : { onChange: (choice) => onChange({ [role]: choice }) })}
+						{...(onChange === undefined ? {} : { onChange: (choice) => onChange({ [slot]: choice }) })}
 					/>
 				</li>
 			))}

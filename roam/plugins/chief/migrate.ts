@@ -15,6 +15,7 @@ import {
 	union,
 } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { type OldRoles, slotsOf } from "../orchestrate/migrate.ts";
 import type { Board, OwnRules, Ticket } from "./contract.ts";
 
 // Pi Roam reads a stored value only with the schema it was written with. So nothing below ever changes, and it takes
@@ -153,7 +154,7 @@ export function fromOld({ chiefs, tasks, childLeadModel, autoPull, ...kept }: Ol
 	const model = state?.childLeadModel ?? childLeadModel;
 	const rules: OwnRules = {
 		...(autoPull === false ? { start: "hand" } : {}),
-		...(model === null ? {} : { levels: { standard: model } }),
+		...(model === null ? {} : { models: { lead: model } }),
 	};
 	const held = new Set(Object.values(chiefs).flatMap(({ heldTaskIds }) => heldTaskIds));
 	return {
@@ -196,9 +197,60 @@ function ticketOf({
 }: OldTask): Ticket {
 	return {
 		...kept,
-		level: "standard",
-		team: orchestrate,
+		slot: "lead",
+		mode: orchestrate ? "team" : "solo",
 		...(kept.workState === "ready" ? { shipAs: "ask" } : {}),
 		...(acceptedAt === null ? {} : { shipped: { how: "none", at: acceptedAt } }),
 	};
 }
+
+type Levels = Readonly<Record<"light" | "standard" | "heavy", ModelChoice>>;
+type LeveledRules = Omit<OwnRules, "models"> & {
+	readonly levels?: Partial<Levels>;
+	readonly helpers?: Partial<OldRoles>;
+};
+type LeveledTicket = Omit<Ticket, "slot" | "slotWhy" | "mode"> & {
+	readonly level: keyof Levels;
+	readonly levelWhy?: string;
+	readonly team: boolean;
+};
+/** A board from while each ticket had one of three levels and each helper role a model. */
+export type LeveledBoard = Omit<Board, "rules" | "tasks"> & {
+	readonly rules: LeveledRules;
+	readonly tasks: Readonly<Record<string, LeveledTicket>>;
+};
+export type Before = Pick<LeveledRules, "levels" | "helpers">;
+
+/** `before`: the models as they were, since two that became one slot can differ. */
+export function fromLevels({ rules, tasks, ...kept }: LeveledBoard): Board & { before?: Before } {
+	const { levels, helpers, ...ways } = rules;
+	// What ran whole tickets comes before what helped in them.
+	const models = {
+		...slotsOf(helpers ?? {}),
+		...(levels?.standard === undefined ? {} : { lead: levels.standard }),
+		...(levels?.light === undefined ? {} : { worker: levels.light }),
+	};
+	const before: Before = {
+		...(levels === undefined ? {} : { levels }),
+		...(helpers === undefined ? {} : { helpers }),
+	};
+	return {
+		...kept,
+		rules: {
+			...ways,
+			...(Object.keys(models).length === 0 ? {} : { models }),
+			...(levels?.heavy === undefined ? {} : { heavy: levels.heavy }),
+		},
+		tasks: Object.fromEntries(Object.entries(tasks).map(([id, ticket]) => [id, slotted(ticket)])),
+		...(Object.keys(before).length === 0 ? {} : { before }),
+	};
+}
+
+/** Heavy work that has not started keeps its model, which can be the one every project shares. */
+const slotted = ({ level, levelWhy, team, ...kept }: LeveledTicket): Ticket => ({
+	...kept,
+	slot: level === "light" ? "worker" : "lead",
+	...(levelWhy === undefined ? {} : { slotWhy: levelWhy }),
+	mode: team ? "team" : "solo",
+	...(level === "heavy" && kept.model === null ? { heavy: true } : {}),
+});

@@ -3,7 +3,7 @@
 	"name": "gdezan.orchestrate",
 	"version": "0.1.0",
 	"title": "Orchestrate",
-	"description": "An orchestration mode for a session: its agent briefs subagents, a model for each role, and accepts or sends back their work instead of doing it itself.",
+	"description": "How a session's agent works: solo, with a team of subagents, or in a relay of fresh ones. Three models do the work, and a preset sets them at once.",
 	"icon": "lan",
 	"requires": ["pi.subagents"]
 }

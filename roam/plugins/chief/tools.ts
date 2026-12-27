@@ -41,13 +41,20 @@ import {
 	type SessionObjects,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ShipHow, ShipRefusal, WorktreesKind } from "../gd-git/worktrees/contract.ts";
-import { checkOffered, defaultRoles, setDefaultRoles } from "../orchestrate/contract.worker.ts";
+import { Mode, OrchestrationKind, type SlotModelsChange } from "../orchestrate/contract.ts";
+import {
+	checkOffered,
+	defaultsOf,
+	presetNamed,
+	presetOf,
+	presetsOf,
+	setDefaults,
+} from "../orchestrate/contract.worker.ts";
 import {
 	BRIEFING_MAX,
 	CHECK_MAX,
 	ChiefKind,
 	ExecutionState,
-	Level,
 	Live,
 	NewTicket,
 	OwnRules,
@@ -62,6 +69,7 @@ import {
 	ThreadSnapshot,
 	Ticket,
 	TicketChange,
+	TicketSlot,
 	TicketState,
 	VISUALS_MAX,
 } from "./contract.ts";
@@ -81,10 +89,10 @@ const MODELS = `\`provider\` and \`model\` from a row of ${agentTool(ModelProvid
 const BRIEF =
 	"Its thread starts without your conversation, so the brief must stand alone: `goal` (the outcome), and where there is " +
 	"something to say `context`, `constraints`, `done` (when it is finished) and `proof` (what shows it). `title`: 3 to 6 " +
-	"words, a verb first. `level` picks the model: `light` for one place and a clear fix, `standard` for most work, `heavy` " +
-	"for many parts or a costly mistake; `levelWhy`: a few words on why. `team`: off by default at every level. " +
-	"Honor the person's choice. Otherwise use a team only for independent parts or a separate investigation or review. " +
-	"Say why in the brief. " +
+	"words, a verb first. `slot` picks the model: `lead` (Default) for most work, `worker` (Simple) for a clear fix in one place, a " +
+	"lookup or settled steps; `slotWhy`: a few words on why. `mode`: `solo` when left out, and right for almost all work. " +
+	"Honor the person's choice. Otherwise `team` only for two or more truly independent parts, named in the brief, and " +
+	"`relay` for work that is stuck, has phases or needs many tries. " +
 	`\`model\` (${MODELS}) only when the person names one. \`ship\` only when this ticket differs from the ` +
 	"project's rule. Use a worktree for every code change. Set `useWorktree: false` for read-only work. " +
 	"A `requestId` sent again adds nothing twice.";
@@ -97,8 +105,8 @@ const NOW = {
 	title: str(),
 	workState: described(TicketState, "`ready`: its thread is done, and Chief or the person has to act"),
 	execution: described(ExecutionState, "What its thread does"),
-	level: Level,
-	team: bool(),
+	slot: TicketSlot,
+	mode: Mode,
 	updatedAt: EpochMs,
 	childSession: described(union([SessionId, nul()]), "Its thread"),
 	branch: union([str(), nul()]),
@@ -132,7 +140,7 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 			description:
 				"Changes a ticket: the fields you give change, the others stay. Once a thread has it, only `title` and the brief " +
 				`can change, and the thread is not told: Chief tells it with ${named("send-to-child")}. null takes away \`model\` ` +
-				"(then its level's), `ship` (then the project's rule) or `dependsOn`. `holdQueue: true` keeps it from starting by " +
+				"(then its slot's), `ship` (then the project's rule) or `dependsOn`. `holdQueue: true` keeps it from starting by " +
 				`itself. ${TICKET} ${REVISION}`,
 			parameters: TicketChange,
 			act: (board, args, ctx) => {
@@ -360,7 +368,7 @@ function overview(here: Here) {
 	return defineTool({
 		name: "overview",
 		description:
-			"Reads the project's tickets, each with its brief, level, thread, attempts, latest report, review and how it shipped, " +
+			"Reads the project's tickets, each with its brief, slot, mode, thread, attempts, latest report, review and how it shipped, " +
 			"and the project's decisions and linked documents. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets. ` +
 			"`closed: false` leaves out resolved and cancelled " +
@@ -437,9 +445,11 @@ const RulesNow = obj({
 		Rules,
 		"What applies there. `ship`, once work passed review: `ask` shows it to the person and merges when they accept, " +
 			"`pull` opens a pull request, `merge` merges at once. `threads`: how many work at the same time when tickets start " +
-			"by themselves. `start`: `self` starts queued tickets in turn, `hand` waits for the person. `levels`: the model of " +
-			"each level. `helpers`: the models of a thread's subagents, by role. `chiefModel`: Chief's own",
+			"by themselves. `start`: `self` starts queued tickets in turn, `hand` waits for the person. `models`: `lead` " +
+			"(Default) does normal tickets, leads, research and design, `worker` (Simple) simple tickets and settled or " +
+			"side-by-side parts, `reviewer` the reviews. `chiefModel`: Chief's own",
 	),
+	preset: described(union([str(), nul()]), "The preset with exactly these three models"),
 	own: described(OwnRules, "Those chosen in this very place. A project's others follow the shared rules"),
 	cannotShip: described(
 		arr(obj({ ship: Ship, why: str() })),
@@ -466,37 +476,41 @@ function rules(here: Here) {
 			'Reads the rules Chief works by, or with `change` sets them first: only when the person asks. `for: "project"` ' +
 			'(when left out) is this project\'s own rules, `for: "every"` the shared ones. The fields given change, the ' +
 			"others stay, and null goes back to the shared rule. A rule counts for tickets that start, and `ship` for work " +
-			`that is reported, from then on. Models: ${MODELS}. The shared \`helpers\` are Orchestrate's own setting, for every ` +
-			"session, and have no null.",
-		parameters: obj({ change: opt(RulesChange), for: opt(oneOf("project", "every")) }),
+			`that is reported, from then on. Models: ${MODELS}. \`preset\`, a name from ` +
+			`${agentTool(OrchestrationKind.name, "status")}, sets all three \`models\`; those in \`change\` go over it. The ` +
+			"shared `models` are Orchestrate's own setting, for every session, and have no null.",
+		parameters: obj({ change: opt(RulesChange), preset: opt(str()), for: opt(oneOf("project", "every")) }),
 		structuredOutputSchema: RulesNow,
-		execute: async ({ change, for: whose = "project" }, _api, context) =>
+		execute: async ({ change: given, preset, for: whose = "project" }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
 					const place = whose === "every" ? "shared" : "project";
-					if (change !== undefined) {
+					const ofPreset = preset === undefined ? undefined : (await presetNamed(here, preset, ctx)).models;
+					if (given !== undefined || ofPreset !== undefined) {
 						const board = await opened(here, "edit", place, ctx);
-						const { helpers = {}, ...others } = change;
-						if (whose === "project") await board.setRules(change, ctx);
+						const models = { ...ofPreset, ...given?.models };
+						if (whose === "project") await board.setRules({ ...given, models }, ctx);
 						else {
-							const shared = Object.entries(helpers);
-							if (shared.some(([, model]) => model === null))
-								throw invalid("args", "chief: the shared helpers have nothing to go back to; give a model");
-							const roles = helpers as Rules["helpers"];
-							await checkOffered(here, roles, ctx);
-							await board.setRules(others, ctx);
-							if (shared.length > 0) await setDefaultRoles(here, roles, ctx);
+							if (Object.values(models).includes(null))
+								throw invalid("args", "chief: the shared models have nothing to go back to; give a model");
+							const shared = models as SlotModelsChange;
+							await checkOffered(here, shared, ctx);
+							// One that is still in the rules, from before they were Orchestrate's, would hide the new one.
+							const old = Object.fromEntries(Object.keys(shared).map((slot) => [slot, null]));
+							await board.setRules({ ...given, models: old }, ctx);
+							await setDefaults(here, shared, ctx);
 						}
 					}
-					const [shared, board, helpers, cannotShip] = await Promise.all([
+					const [shared, board, defaults, presets, cannotShip] = await Promise.all([
 						opened(here, "read", "shared", ctx),
 						opened(here, "read", whose === "every" ? "shared" : "any", ctx),
-						defaultRoles(here, ctx),
+						defaultsOf(here, ctx),
+						presetsOf(here, ctx),
 						refusedWays(here, ctx),
 					]);
 					const own = board.project.value.rules;
-					const applies = rulesOf(shared.project.value.rules, whose === "every" ? {} : own);
-					return { rules: { ...applies, helpers: { ...helpers, ...applies.helpers } }, own, cannotShip };
+					const rules = rulesOf(defaults, shared.project.value.rules, whose === "every" ? {} : own);
+					return { rules, preset: presetOf(presets, rules.models)?.name ?? null, own, cannotShip };
 				}, context),
 			),
 	});

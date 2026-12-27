@@ -2,6 +2,7 @@
 
 .button,
 .panel,
+.presets,
 .roles {
 	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	--text: var(--gd-text, var(--semantic-color-text-primary));
@@ -37,26 +38,33 @@
 	color: var(--quiet);
 }
 
-.button[data-orchestrate="on"] {
+.button:not([data-orchestrate="solo"]) {
 	background: var(--active);
 	color: var(--text);
 }
 
 .button:focus-visible,
 .agent:focus-visible,
-.act:focus-visible {
+.act:focus-visible,
+.presets input:focus-visible {
 	outline: 2px solid var(--semantic-color-focus-ring);
 	outline-offset: 1px;
+}
+
+.preset > button:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
 }
 
 @media (hover: hover) {
 	.button:hover,
 	.agent:not(:disabled):hover,
+	.preset > button:not(:disabled):hover,
 	.act:not(:disabled):hover {
 		background: var(--hover);
 	}
 
-	.button[data-orchestrate="on"]:hover {
+	.button:not([data-orchestrate="solo"]):hover {
 		background: var(--active);
 	}
 }
@@ -70,8 +78,6 @@
 	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
 	color: var(--text);
 	font: 400 calc(13 * var(--u)) / calc(20 * var(--u)) var(--ui);
-
-	--semantic-color-background-switch-selected: var(--text);
 }
 
 .head {
@@ -85,6 +91,120 @@
 .title.title {
 	margin: 0;
 	font: 500 calc(13 * var(--u)) / calc(20 * var(--u)) var(--ui);
+}
+
+.mode {
+	display: grid;
+	gap: 6px;
+	padding: 12px 14px;
+	border-block-end: 1px solid var(--line);
+}
+
+.mode > small {
+	color: var(--quiet);
+	font-size: calc(12 * var(--u));
+	line-height: calc(16 * var(--u));
+}
+
+.segments.segments {
+	display: flex;
+	gap: 0;
+	padding: 2px;
+	border-radius: 8px;
+	background: var(--active);
+}
+
+.segments.segments [data-orchestrate-mode] {
+	min-block-size: max(24px, calc(24 * var(--u)));
+	flex: 1;
+	padding: 0 8px;
+	border-radius: 6px;
+	background: none;
+	color: var(--quiet);
+	font: 400 calc(12 * var(--u)) / calc(18 * var(--u)) var(--ui);
+}
+
+.segments.segments [data-orchestrate-mode][data-pressed] {
+	background: light-dark(oklch(100% 0 0), oklch(37% 0 0));
+	box-shadow: 0 0 0 1px var(--line);
+	color: var(--text);
+}
+
+.presets {
+	display: grid;
+	gap: 8px;
+	color: var(--text);
+	font: 400 calc(13 * var(--u)) / calc(20 * var(--u)) var(--ui);
+}
+
+.panel .presets {
+	padding: 12px 14px 4px;
+}
+
+.presets > fieldset,
+.presets > form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.preset {
+	display: inline-flex;
+	max-inline-size: 100%;
+	border: 1px solid var(--line-strong);
+	border-radius: 7px;
+	overflow: hidden;
+}
+
+.preset[data-used] {
+	background: var(--active);
+}
+
+.preset > button {
+	display: inline-grid;
+	place-items: center;
+	min-inline-size: 28px;
+	min-block-size: max(26px, calc(26 * var(--u)));
+	padding: 0 10px;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	transition: background-color 120ms ease;
+}
+
+.preset > button:disabled {
+	color: var(--quiet);
+	opacity: 0.6;
+	cursor: default;
+}
+
+.preset > button + button {
+	padding: 0 6px;
+	color: var(--quiet);
+}
+
+.preset > button + button > svg {
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.presets input {
+	flex: 1;
+	min-inline-size: 0;
+	block-size: max(28px, calc(28 * var(--u)));
+	padding-inline: 8px;
+	border: 1px solid var(--line-strong);
+	border-radius: 7px;
+	background: none;
+	color: inherit;
+	font: inherit;
 }
 
 .running {
@@ -157,5 +277,20 @@
 @media (width < 48rem) {
 	.role > small {
 		display: none;
+	}
+
+	.segments.segments [data-orchestrate-mode],
+	.preset > button,
+	.presets input,
+	.act {
+		min-block-size: 36px;
+	}
+
+	.preset > button {
+		min-inline-size: 36px;
+	}
+
+	.presets input {
+		font-size: 16px;
 	}
 }

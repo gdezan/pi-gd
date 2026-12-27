@@ -62,6 +62,9 @@ export function ship(ticket: Ticket): void {
 	ticket.workState = "shipping";
 }
 
+const AFTER_CONFLICT =
+	"Check in proportion: after a trivial conflict (a changelog, a README, lines that don't overlap) run the project's quick check, such as `npm run check`, and the tests that cover the files in conflict. Your work was verified before, so don't run the whole browser or test suite again. If the merge changed how your code behaves, run the suites it touches, on a remote host if the machine's instructions name one that is on.";
+
 /** Ships a ticket that is `shipping`. Safe to repeat: `gdezan.git` finds a merge or pull request it made before. */
 export async function shipOut(side: BoardSide, id: string, root: Call): Promise<void> {
 	const ticket = ticketIn(side.board.value.value, id);
@@ -90,7 +93,7 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 		const work = { worktreeId, commit, how, ...base, ticket: id, title, body: latestReport!.outcome } as const;
 		result = await worktrees.ship(work, root);
 		if (result.kind === "conflict") {
-			const text = `Your work passed review, but it can't merge: ${baseBranch ?? "the default branch"} changed the same lines in ${result.files.join(", ")}. Get its newest commit, merge it into your branch and resolve the conflicts. Then commit, run your checks again and report the new commit.`;
+			const text = `Your work passed review, but it can't merge: ${baseBranch ?? "the default branch"} changed the same lines in ${result.files.join(", ")}. Get its newest commit, merge it into your branch and resolve the conflicts. Then commit, check that commit and report it. ${AFTER_CONFLICT}`;
 			await sendTo(side, childSession!, { text, requestId: `chief-conflict:${id}:${review!.at}` }, root);
 		}
 	} catch (error) {

@@ -7,9 +7,10 @@ import { afterEach, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, sleep, until, withTicks } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { callAnswer, within } from "@earendil-works/pi-roam/v1/testing";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { GH } from "../../gd-git/test/fake-gh.ts";
 import { standInGh } from "../../gd-git/test/world.ts";
-import { OrchestrationKind, SessionOrchestration } from "../../orchestrate/contract.ts";
+import { type Chosen, OrchestrationKind, SessionOrchestration } from "../../orchestrate/contract.ts";
 import type { NewTicket, ProjectDecision, Rules, ThreadSnapshot, Ticket } from "../contract.ts";
 import { ChiefCheckpoint, ChiefDigest, ChiefDispatch } from "../entry.ts";
 import { agentOf, presenceOf } from "../thread.ts";
@@ -73,7 +74,7 @@ const countOf = (kinds: readonly string[], wanted: string) => kinds.filter((kind
 /** What Chief was told, once it was `count` times. */
 const told = async (count: number) =>
 	(await heardOnce(w.h.session, ({ kinds }) => countOf(kinds, ChiefDigest.kind) >= count)).inputs;
-const orchestrationOf = (session: SessionId, done: (chosen: { on: boolean }) => boolean = () => true) =>
+const orchestrationOf = (session: SessionId, done: (chosen: Chosen) => boolean = () => true) =>
 	w.person(async (_board, ctx) => {
 		const { chosen } = withTicks(await ctx.get(SessionOrchestration, { session }), "read")!;
 		return until(chosen, (now) => now !== null && done(now), within("the session's choice", ctx));
@@ -127,13 +128,85 @@ it("starts one Chief for the project, and gives each session the tools of what i
 });
 
 it("keeps Orchestrate off in Chief's session", async () => {
-	await w.script("return tools.gdezan.orchestrate.mode.configure({ on: true });");
+	await w.script('return tools.gdezan.orchestrate.mode.configure({ mode: "team" });');
 	await w.lead();
-	const isOn = async () => (await w.script<{ on: boolean }>("return tools.gdezan.orchestrate.mode.status({});")).on;
+	const isOn = async () =>
+		(await w.script<Chosen>("return tools.gdezan.orchestrate.mode.status({});")).mode !== "solo";
 	for (const waits = within("Orchestrate to go off", context); await isOn(); ) await sleep(50, waits);
-	await w.script("return tools.gdezan.orchestrate.mode.configure({ on: true });");
+	await w.script('return tools.gdezan.orchestrate.mode.configure({ mode: "team" });');
 	for (const waits = within("Orchestrate to go off again", context); await isOn(); ) await sleep(50, waits);
 	assert.equal(w.h.sections().has("chief"), true);
+});
+
+it("gives Chief's own subagents no way to write, and lets neither Chief nor a thread poll", async () => {
+	const doer = await w.model("Doer", [
+		runs('return tools.bash({ command: "sleep 60; tail -5 build.log" }).then(() => "slept", String);'),
+		"Refused.",
+	]);
+	await w.lead();
+	const { given, poll, ticket } = await w.script<{ given: string[][]; poll: string; ticket: Ticket }>(`
+		const given = [];
+		for (const name of ["reviewer-notes", "worker-notes", "look-at-notes"])
+			given.push((await tools.pi__subagents__tools__spawn({ name, task: "Read it.", tools: ["bash", "write"] })).tools);
+		const [ticket] = ${adding({ title: "Watch the build", model: doer })};
+		return { given, ticket, poll: await failed(tools.bash({ command: "sleep 60; tail -5 build.log" })) };`);
+	for (const tools of given) {
+		assert.ok(tools.includes("gdezan__orchestrate__mode"), String(tools));
+		for (const writes of ["bash", "write", "edit"]) assert.equal(tools.includes(writes), false, writes);
+	}
+	assert.match(poll, /Don't sleep 20 seconds or more/);
+	const { childSession } = await w.ticket(ticket.id, ({ childSession }) => childSession !== null);
+	const thread = await heardOnce(childSession!, ({ answers }) => answers.includes("Refused."));
+	assert.match(thread.results[0]!, /Don't sleep 20 seconds or more/);
+});
+
+it("holds subagents to their role in Chief's session and in a team's thread", async () => {
+	const failed = 'const failed = (call) => call.then(() => "done", String);';
+	const says = (text: string) => fauxAssistantMessage([fauxText(text)]);
+	const calls = (code: string) =>
+		fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" });
+	w.h.respond([
+		calls('return tools.pi__subagents__tools__spawn({ name: "reviewer-old", task: "Read it.", wait: true });'),
+		says("Read it."),
+		says("Done."),
+	]);
+	await w.h.ask("Have it read.", context);
+	await w.lead();
+	let given = "";
+	w.h.respond([
+		calls('return tools.pi__subagents__tools__send({ to: "reviewer-old", message: "Again.", wait: true });'),
+		calls(
+			'return "has" + ["bash", "write", "edit", "pi__docs__tools__make", "read"].filter((name) => name in tools);',
+		),
+		({ messages }) => {
+			given = js(messages.at(-1));
+			return says("Read it again.");
+		},
+		says("Done."),
+	]);
+	assert.equal((await w.h.ask("Have it read again.", context)).status, "done");
+	assert.match(given, /hasread\b/, "Chief's reviewer from before it led can't write");
+
+	const helper = await w.model("Helper", [
+		callAnswer("codemode", {
+			code: `${failed} const configure = tools.pi__sessions__session__configure;
+				return { model: await failed(configure({ model: ${js(w.quiet)} })), level: await failed(configure({ thinking: "high" })), location: await failed(configure({ location: null })) };`,
+		}),
+		"Tried.",
+	]);
+	const lead = await w.model("Lead", [
+		runs('return tools.pi__subagents__tools__spawn({ name: "worker-export", task: "Export it.", wait: true });'),
+		"Reported.",
+	]);
+	const [ticket] = await w.script<Ticket[]>(`
+		await board.rules({ change: { models: { worker: ${js(helper)} } } });
+		return ${adding({ title: "Export notes", model: lead, mode: "team" })};`);
+	const { childSession } = await w.ticket(ticket!.id, (now) => now.childSession !== null);
+	await heardOnce(childSession!, ({ answers }) => answers.includes("Reported."));
+	const { results } = await w.heard(childSession!, "worker-export");
+	const tried = JSON.parse(results[0]!.slice(results[0]!.indexOf("Output:") + 7)) as Record<string, string>;
+	for (const each of [tried.model, tried.level]) assert.match(each!, /Your role decides your model/);
+	assert.equal(tried.location, "done");
 });
 
 it("ships by each rule what Chief reviewed, for the person only with their words, and takes a merge back", async () => {
@@ -148,7 +221,7 @@ it("ships by each rule what Chief reviewed, for the person only with their words
 	const [merge, ask, pull] = await w.script<Ticket[]>(`
 		await board.rules({ change: { ship: "merge" } });
 		return ${adding(
-			{ title: "Merge it", level: "heavy", useWorktree: true, branch: "merge-it", model: await thread("merge.txt") },
+			{ title: "Merge it", useWorktree: true, branch: "merge-it", model: await thread("merge.txt") },
 			{ title: "Ask me", useWorktree: true, branch: "ask-me", ship: "ask", model: await thread("ask.txt") },
 			{
 				title: "Pull it",
@@ -159,11 +232,7 @@ it("ships by each rule what Chief reviewed, for the person only with their words
 			},
 		)};`);
 	const mergedThread = await ready(merge!.id);
-	assert.equal(
-		(await orchestrationOf(mergedThread.childSession!))?.on,
-		false,
-		"even heavy work in a worktree starts solo",
-	);
+	assert.equal((await orchestrationOf(mergedThread.childSession!))?.mode, "solo", "work in a worktree starts solo");
 	await ready(ask!.id);
 	await ready(pull!.id);
 
@@ -264,34 +333,43 @@ it("ships the other way where the first is refused", async () => {
 	assert.equal(shipped!.how, "merge");
 });
 
-it("reads and changes the rules of the project and the shared ones, and gives a Team thread its helpers", async () => {
+it("reads and changes the rules of the project and the shared ones, by preset too, and gives a thread its mode and models", async () => {
 	const [one, two] = [await w.model("One", ["Hello."]), await w.model("Two", ["Hello.", "Hello."])];
-	type Answer = { readonly rules: Rules; readonly own: Partial<Rules> };
+	type Answer = { readonly rules: Rules; readonly own: Partial<Rules>; readonly preset: string | null };
 	await w.person((board, ctx) => board.tell({ text: "Hello." }, ctx));
 	const changed = await w.script<Record<string, Answer & string>>(`
-		const every = await board.rules({ for: "every", change: { threads: 2, helpers: { reviewer: ${js(one)} } } });
-		const own = await board.rules({ change: { threads: 5, start: "hand", chiefModel: ${js(two)}, levels: { heavy: ${js(two)} }, helpers: { worker: ${js(two)} } } });
+		const every = await board.rules({ for: "every", change: { threads: 2, models: { reviewer: ${js(one)} } } });
+		const own = await board.rules({ change: { threads: 5, start: "hand", chiefModel: ${js(two)}, models: { lead: ${js(two)} } } });
+		const mode = tools.gdezan.orchestrate.mode;
+		await mode.save_preset({ name: "Fleet", models: { lead: ${js(one)}, worker: ${js(two)}, reviewer: ${js(one)} } });
+		const fleet = await board.rules({ preset: "fleet" });
 		return {
 			every,
 			own,
+			fleet,
+			lead: await board.rules({ change: { models: { lead: ${js(two)}, worker: null, reviewer: null } } }),
+			unknown: await failed(board.rules({ preset: "none" })),
 			back: await board.rules({ change: { threads: null, start: null } }),
 			none: await failed(board.rules({ change: { chiefModel: { provider: "none", model: "none", thinking: "off" } } })),
-			nothing: await failed(board.rules({ for: "every", change: { helpers: { reviewer: null } } })),
+			nothing: await failed(board.rules({ for: "every", change: { models: { reviewer: null } } })),
 		};`);
-	const { every, own, back } = changed;
-	assert.deepEqual([every!.rules.threads, every!.rules.helpers.reviewer], [2, one]);
-	assert.partialDeepStrictEqual(own!.rules, { threads: 5, start: "hand", helpers: { reviewer: one, worker: two } });
+	const { every, own, back, fleet, lead } = changed;
+	assert.deepEqual([every!.rules.threads, every!.rules.models.reviewer], [2, one]);
+	assert.partialDeepStrictEqual(own!.rules, { threads: 5, start: "hand", models: { reviewer: one, lead: two } });
+	assert.deepEqual([fleet!.preset, fleet!.own.models], ["Fleet", { lead: one, worker: two, reviewer: one }]);
+	assert.deepEqual(lead!.own.models, { lead: two });
+	assert.match(changed.unknown!, /there is no preset none; there are Tiered, DeepSeek, Fleet/);
 	assert.deepEqual([back!.rules.threads, back!.rules.start, back!.own.threads], [2, "self", undefined]);
 	assert.match(changed.none!, /none is not available here/);
 	assert.match(changed.nothing!, /nothing to go back to/);
-	const roles = await w.person(async (_board, ctx) => {
+	const defaults = await w.person(async (_board, ctx) => {
 		const { inEffectAt } = await import("@earendil-works/pi-roam/v1/worker/harness");
 		const { Workspace } = await import("@earendil-works/pi-roam/v1");
 		const here = await ctx.get(Workspace, { workspace: w.project });
 		const thing = (await inEffectAt(here, w.project, OrchestrationKind, ctx))!;
-		return until(withTicks(thing, "read")!.roles, () => true, ctx);
+		return until(withTicks(thing, "read")!.models, () => true, ctx);
 	});
-	assert.deepEqual(roles.reviewer, one, "the shared helpers are Orchestrate's own setting");
+	assert.deepEqual(defaults.reviewer, one, "the shared models are Orchestrate's own setting");
 
 	const session = (await w.board()).chief.session!;
 	const modelOf = () =>
@@ -302,22 +380,25 @@ it("reads and changes the rules of the project and the shared ones, and gives a 
 		}, context);
 	for (const waits = within("Chief's model", context); js(await modelOf()) !== js(two); ) await sleep(50, waits);
 
-	const [{ id } = { id: "" }, light] = await w.script<Ticket[]>(
-		`return ${adding({ title: "Move the store", level: "heavy", team: true, levelWhy: "Many parts" }, { title: "Fix a word", level: "light" })};`,
+	const [{ id } = { id: "" }, simple] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Move the store", mode: "relay", slotWhy: "It got stuck" }, { title: "Fix a word", slot: "worker" })};`,
 	);
-	const heavy = await w.ticket(id, ({ workState }) => workState === "working");
-	assert.deepEqual([heavy.model, heavy.team, light!.team], [two, true, false]);
-	assert.deepEqual(await orchestrationOf(heavy.childSession!, ({ on }) => on), { on: true, roles: { worker: two } });
+	const relay = await w.ticket(id, ({ workState }) => workState === "working");
+	assert.deepEqual([relay.model, relay.slot, simple!.mode, simple!.slot], [two, "lead", "solo", "worker"]);
+	assert.partialDeepStrictEqual(await orchestrationOf(relay.childSession!, ({ mode }) => mode !== "solo"), {
+		mode: "relay",
+		models: { lead: two, reviewer: one },
+	});
 });
 
 it("queues, changes, orders, deletes and starts tickets, and names what only a hold keeps", async () => {
 	await w.lead();
 	const result = await w.script<Record<string, Ticket[] & Ticket & string & { taskIds: string[] }>>(`
 		await board.rules({ change: { start: "hand" } });
-		const tickets = ${adding({ title: "One", team: true }, { title: "Two" }, { title: "Three" }, { title: "Four" })};
+		const tickets = ${adding({ title: "One", mode: "team" }, { title: "Two" }, { title: "Three" }, { title: "Four" })};
 		const [one, two, three, four] = tickets;
 		const seen = { taskId: one.id, expectedRevision: one.updatedAt };
-		const changed = await board.set_ticket({ ...seen, title: "First", team:false, done: "It is done.", level: "light", levelWhy: "One place", ship: "pull", holdQueue: true });
+		const changed = await board.set_ticket({ ...seen, title: "First", mode: "solo", done: "It is done.", slot: "worker", slotWhy: "One place", ship: "pull", holdQueue: true });
 		const cycle = [
 			await failed(board.set_ticket({ taskId: one.id, dependsOn: one.id })),
 			await board.set_ticket({ taskId: two.id, dependsOn: one.id }),
@@ -335,7 +416,7 @@ it("queues, changes, orders, deletes and starts tickets, and names what only a h
 		};`);
 	const [one, two, three] = result.tickets!.map(({ id }) => id);
 	assert.deepEqual(new Set(result.tickets!.map(({ workState }) => workState)), new Set(["queued"]));
-	assert.partialDeepStrictEqual(result.changed, { title: "First", level: "light", holdQueue: true });
+	assert.partialDeepStrictEqual(result.changed, { title: "First", slot: "worker", holdQueue: true });
 	for (const refusal of [result.cycle![0], result.cycle![2]]) assert.match(String(refusal), /would wait on itself/);
 	assert.match(result.old!, /the ticket changed/);
 	assert.match(result.nothing!, /at least one field/);
@@ -346,14 +427,14 @@ it("queues, changes, orders, deletes and starts tickets, and names what only a h
 		result.overview!.map(({ title }) => title),
 		["Three", "Two", "First"],
 	);
-	assert.partialDeepStrictEqual(result.overview![2], { done: "It is done.", levelWhy: "One place", ship: "pull" });
+	assert.partialDeepStrictEqual(result.overview![2], { done: "It is done.", slotWhy: "One place", ship: "pull" });
 
 	await w.script("return board.rules({ change: { start: null } });");
 	await w.ticket(three!, ({ workState }) => workState === "working");
 	await w.script("return {};");
 	const now = w.h.sections().get("chief-context")!;
 	assert.match(now, new RegExp(`Only 1 of 3 threads work, and nothing but a hold keeps these: \`${one}\`\\.`));
-	assert.match(now, new RegExp(`Two \\| standard, solo \\| waits on \`${one}\``));
+	assert.match(now, new RegExp(`Two \\| default, solo \\| waits on \`${one}\``));
 	const started = await w.script<Record<string, Ticket & string>>(`
 		await board.rules({ change: { threads: 1 } });
 		const [five] = ${adding({ title: "Five" })};
@@ -361,13 +442,13 @@ it("queues, changes, orders, deletes and starts tickets, and names what only a h
 			five,
 			now: await board.start_queued({ taskId: ${js(one)} }),
 			twice: await failed(board.start_queued({ taskId: ${js(one)} })),
-			plan: await failed(board.set_ticket({ taskId: ${js(one)}, level: "heavy" })),
+			plan: await failed(board.set_ticket({ taskId: ${js(one)}, slot: "lead" })),
 			gone: await failed(board.delete_queued({ taskId: ${js(one)} })),
 		};`);
 	assert.equal(started.five!.workState, "queued", "Chief keeps to the threads the rules allow");
 	assert.equal(started.now!.workState, "launching", "a person may ask for one more");
 	const manual = await w.ticket(one!, ({ workState }) => workState === "working");
-	assert.equal((await orchestrationOf(manual.childSession!))?.on, false, "a manual start honors the edited choice");
+	assert.equal((await orchestrationOf(manual.childSession!))?.mode, "solo", "a manual start honors the edited choice");
 	for (const refusal of [started.twice, started.gone]) assert.match(refusal!, /the ticket is not queued/);
 	assert.match(started.plan!, /only its title and brief can change/);
 });
@@ -461,7 +542,7 @@ it("answers a thread and takes the answer back, then opens work without a commit
 
 it("closes and stops threads, starts a failed one again, and holds what is done", async () => {
 	await w.lead();
-	const busy = await w.model("Busy", [callAnswer("bash", { command: "sleep 60" }), "Late."]);
+	const busy = await w.model("Busy", [callAnswer("bash", { command: "tail -f /dev/null" }), "Late."]);
 	const fails = await w.model("Fails", [
 		reports({ status: "failed", outcome: "No disk." }),
 		"Failed.",
@@ -526,7 +607,9 @@ it("keeps the project's decisions and documents", async () => {
 
 it("shows what a thread and its subagents do now", async () => {
 	await w.lead();
-	const helper = await w.model("Helper", [callAnswer("bash", { command: `echo ${"long ".repeat(100)}; sleep 60` })]);
+	const helper = await w.model("Helper", [
+		callAnswer("bash", { command: `echo ${"long ".repeat(100)}; tail -f /dev/null` }),
+	]);
 	const parked = await w.model("Parked", [
 		callAnswer("ask_user_question", { context: "There are two.", questions: [{ question: "Which map?" }] }),
 		"Late.",
@@ -535,7 +618,7 @@ it("shows what a thread and its subagents do now", async () => {
 		callAnswer("codemode", {
 			code: `await tools.pi__subagents__tools__spawn({ name: "map-reader", task: "Read the map.", model: ${js(helper)} });`,
 		}),
-		callAnswer("bash", { command: "sleep 61" }),
+		callAnswer("bash", { command: "tail -f /dev/null" }),
 		"Late.",
 	]);
 	const [draws, asks] = await w.script<Ticket[]>(
@@ -551,7 +634,7 @@ it("shows what a thread and its subagents do now", async () => {
 	assert.partialDeepStrictEqual(now, {
 		workState: "working",
 		execution: "busy",
-		main: { run: "busy", args: js({ command: "sleep 61" }) },
+		main: { run: "busy", args: js({ command: "tail -f /dev/null" }) },
 		subagents: [{ name: "map-reader", state: "busy", endedAt: 0 }],
 	});
 	assert.equal(now.subagents[0]!.args!.length, 240, "a long command is cut");
@@ -570,7 +653,7 @@ async function chiefOf(...script: readonly string[]): Promise<SessionId> {
 }
 
 it("wakes Chief at a check-in with what the thread does, and ends the turn silently where all is well", async () => {
-	const busy = await w.model("Busy", [callAnswer("bash", { command: "sleep 60" }), "Late."]);
+	const busy = await w.model("Busy", [callAnswer("bash", { command: "tail -f /dev/null" }), "Late."]);
 	const session = await chiefOf(
 		runs(`const [{ id }] = ${adding({ title: "Import everything", model: busy })};
 			await board.check_in({ taskId: id, minutes: 200 });

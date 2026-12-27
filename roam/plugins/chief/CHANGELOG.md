@@ -4,6 +4,13 @@
 
 - The panel button at the top right hides the tickets so the conversation and composer have more room. Press it again
   to bring the tickets back at their previous width.
+- Three models instead of seven: **Default**, **Simple** and **Reviewer**, for tickets and helpers alike. **Rules** has
+  presets that set all three at once. Your old choices move over, and a queued heavy ticket keeps its model.
+- A ticket is done **solo**, with a **team** or in **relay**, where a fresh agent takes over at each step.
+- Chief's own subagents only read. Chief and its threads can't sleep in the shell to look again. After a trivial merge
+  conflict, a thread runs only the checks of what it touched.
+- Agent tools: `slot`, `slotWhy` and `mode` replace `level`, `levelWhy` and `team`, and `rules` takes `preset`.
+
 - A finished ticket leads with a short briefing in plain words and with proof you can see: screenshots, before and after
   pairs, GIFs and videos, which open large and play. Checks, evidence and commits are folded under **Technical details**.
   Pi keeps its own copy of each file. Agent tools: `report` takes `briefing` and `visuals`, and `save_proof` gets a copy.

@@ -235,7 +235,7 @@ it(
 		assert.equal((await rows()).length, before.length, "nor after a reload");
 		await browser.click("[data-coding-session] [data-orchestrate]");
 		await browser.settled("[data-orchestrate-panel]");
-		await browser.click("[data-orchestrate-panel] [data-orchestrate-switch]");
+		await browser.click('[data-orchestrate-panel] [data-orchestrate-mode="team"]');
 		await browser.wait(`document.querySelector('[data-orchestrate-marker]') !== null`);
 		assert.equal((await rows()).length, before.length + 1, "a marker after it shows alone");
 		await page.open(address);

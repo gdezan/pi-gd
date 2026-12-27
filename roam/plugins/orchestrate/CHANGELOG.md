@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Three modes instead of a switch: **Solo**, **Team** and **Relay**, which hands stuck or long work to a fresh agent.
+- Three models instead of four roles: **Default**, **Simple** and **Reviewer**. Your old choices move over.
+- Presets set all three models at once: **Tiered**, **DeepSeek** and those you save.
+  A name that is taken is refused, so saving never replaces a preset.
+- Subagents that research or review can't write, also those from before. The main agent has three subagents at work at
+  most, and a long `sleep` in the shell is refused.
+- Agent tools: `configure` takes `mode`, `preset` and `models` instead of `on` and `roles`. New: `save_preset`,
+  `remove_preset` and `read_git`.
+
 - The default model of each role is also under **Rules** on Chief's page, as the helpers of a team. A project can have its
   own there, for its tickets' threads.
 - Another plugin can keep the button and its menu out of a message box whose agent never orchestrates, with

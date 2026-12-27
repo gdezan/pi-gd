@@ -143,7 +143,7 @@ export async function world({ stallMs, usage }: { readonly stallMs?: number; rea
 	const quiet = await model("Quiet", ["Hello."]);
 	await asOwner(async (ctx) =>
 		(await edit(pi, ctx)).setRules(
-			{ chiefModel: quiet, levels: { light: quiet, standard: quiet, heavy: quiet } },
+			{ chiefModel: quiet, models: { lead: quiet, worker: quiet, reviewer: quiet } },
 			ctx,
 		),
 	);
@@ -201,10 +201,10 @@ export async function world({ stallMs, usage }: { readonly stallMs?: number; rea
 			if (status !== "done" || !text.startsWith("Script completed")) throw new Error(text);
 			return JSON.parse(text.slice(text.indexOf("Output:") + 7)) as T;
 		},
-		/** Everything session `session` was told so far, by the server's own worker of it. */
-		heard: (session: SessionId): Promise<Heard> =>
+		/** Everything session `session`, or its subagent `name`, was told so far, by the server's own worker of it. */
+		heard: (session: SessionId, name?: string): Promise<Heard> =>
 			asOwner(async (ctx) => {
-				const conversation = withTicks(await mainOf(session, ctx), "read")!;
+				const conversation = withTicks(await conversationOf(session, name, ctx), "read")!;
 				const { items } = await conversation.entries({ limit: 100, order: "ascending" }, ctx);
 				const entries = items as readonly { readonly kind?: string; readonly model?: readonly Message[] }[];
 				const messages = entries.flatMap(({ model = [] }) => model);
@@ -252,10 +252,12 @@ const textOf = (message: Message): string =>
 		? String("content" in message ? message.content : "")
 		: message.content.map((part) => ("text" in part ? part.text : "")).join("\n");
 
-async function mainOf(session: SessionId, ctx: Call) {
+async function conversationOf(session: SessionId, name: string | undefined, ctx: Call) {
 	const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
 	const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the agent", ctx))).rows;
 	const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
 	const main = (await until(agent.main, (key) => key !== null, within("the main conversation", ctx)))!;
-	return ctx.get(AgentConversation, { session, conversation: main });
+	const { rows } = name === undefined ? { rows: [] } : await until(agent.subagents, () => true, ctx);
+	const conversation = rows.find((each) => each.name === name)?.conversation ?? main;
+	return ctx.get(AgentConversation, { session, conversation });
 }

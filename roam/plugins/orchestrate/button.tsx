@@ -1,6 +1,6 @@
-// The message box's button, an icon lit while orchestration is on, and the menu it opens to switch and set it up. The
+// The message box's button, an icon lit while the agent doesn't work alone, and the menu it opens to choose how. The
 // menu is a part of its own below the box: a phone may put the button behind its More, which unmounts it once pressed.
-import { Switch } from "@earendil-works/elanor-react";
+import { SegmentedControl } from "@earendil-works/elanor-react";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
@@ -18,14 +18,16 @@ import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { type Chosen, hasRoles, type RoleModelsChange } from "./contract.ts";
+import { type Chosen, MODES, type Mode, type SlotModelsChange } from "./contract.ts";
 import { OrchestrateIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
+import { MODE_WORDS } from "./mode-words.ts";
 import { useOpenByCommand } from "./open-by-command.ts";
 import styles from "./orchestrate.module.css";
 import { useDefaults, useNext, useOrchestration } from "./page-state.ts";
 import { orchestratePlugin } from "./plugin.ts";
-import { RoleRows } from "./role-rows.tsx";
+import { Presets } from "./presets-row.tsx";
+import { SlotRows } from "./slot-rows.tsx";
 
 /** Opens the menu. */
 export const OpenOrchestration: Command = {
@@ -118,12 +120,12 @@ function Beside({ children }: { readonly children: ReactNode }) {
 
 function StartButton({ handle }: { readonly handle: Handle }) {
 	const next = useNext();
-	return next === undefined ? null : <Trigger handle={handle} on={next.chosen.on} />;
+	return next === undefined ? null : <Trigger handle={handle} mode={next.chosen.mode} />;
 }
 
 function SessionButton({ handle, session }: { readonly handle: Handle; readonly session: SessionId }) {
 	const mode = useSessionMode(session);
-	return mode === undefined ? null : <Trigger handle={handle} on={mode.chosen.on} running={mode.running.length} />;
+	return mode === undefined ? null : <Trigger handle={handle} mode={mode.chosen.mode} running={mode.running.length} />;
 }
 
 /** On the start screen, what is chosen waits for the session that is started next. */
@@ -140,9 +142,9 @@ function BeforeSession({ handle, workspace }: { readonly handle: Handle; readonl
 			error={action.error}
 			handle={handle}
 			models={offered}
-			onReset={() => choose({ ...chosen, roles: {} })}
-			onRoles={(change) => choose({ ...chosen, roles: { ...chosen.roles, ...change } })}
-			onSwitch={(on) => choose({ ...chosen, on })}
+			onMode={(mode) => choose({ ...chosen, mode })}
+			onModels={(change) => choose({ ...chosen, models: { ...chosen.models, ...change } })}
+			onReset={() => choose({ ...chosen, models: {} })}
 		/>
 	);
 }
@@ -157,7 +159,7 @@ function useSessionMode(session: SessionId) {
 		agent.kind === "ready" ? agent.held.data.subagents.rows.filter(({ run }) => run.kind === "busy") : [];
 	const send = held?.can.send;
 	const chosen = held?.data.chosen;
-	if (chosen === undefined || chosen === null || (send === undefined && !chosen.on)) return undefined;
+	if (chosen === undefined || chosen === null || (send === undefined && chosen.mode === "solo")) return undefined;
 	return { held, send, chosen, running };
 }
 
@@ -176,9 +178,9 @@ function InSession({ handle, session }: { readonly handle: Handle; readonly sess
 			{...(send === undefined
 				? {}
 				: {
-						onReset: () => void action.overlap((ctx) => send.resetRoles({}, ctx)),
-						onRoles: (change) => void action.overlap((ctx) => send.setRoles(change, ctx)),
-						onSwitch: (on) => void action.overlap((ctx) => send.switch({ on }, ctx)),
+						onMode: (to) => void action.overlap((ctx) => send.choose({ mode: to }, ctx)),
+						onModels: (models) => void action.overlap((ctx) => send.choose({ models }, ctx)),
+						onReset: () => void action.overlap((ctx) => send.choose({ models: null }, ctx)),
 					})}
 		>
 			{(close) => <Running onOpen={close} rows={running} />}
@@ -192,23 +194,24 @@ type MenuProps = {
 	readonly models: SessionModelsHold;
 	readonly error?: string | undefined;
 	/** Each is left out where the reader may not change it. */
-	readonly onSwitch?: (on: boolean) => void;
-	readonly onRoles?: (change: RoleModelsChange) => void;
+	readonly onMode?: (mode: Mode) => void;
+	readonly onModels?: (change: SlotModelsChange) => void;
 	readonly onReset?: () => void;
 	readonly children?: (close: () => void) => ReactNode;
 };
 
-/** The menu where orchestration is switched and the roles get their models. */
-function OrchestrationMenu({ handle, chosen, models, error, onSwitch, onRoles, onReset, children }: MenuProps) {
+/** The menu where the mode and the models are chosen. */
+function OrchestrationMenu({ handle, chosen, models, error, onMode, onModels, onReset, children }: MenuProps) {
 	const { t } = useMessages(messages);
 	// Held here, so the menu opens at its full height.
 	const defaults = useDefaults();
 	const saving = useAction(defaults);
 	const popup = usePopup();
 	useCommand(OpenOrchestration, useOpenByCommand(popup));
-	const { on } = chosen;
-	const own = hasRoles(chosen.roles);
+	const { mode } = chosen;
+	const own = Object.keys(chosen.models).length > 0;
 	const edit = defaults?.can.edit;
+	const now = defaults && { ...defaults.data.models, ...chosen.models };
 	return (
 		<Popover.Root handle={handle} popup={popup}>
 			<Popover.Portal>
@@ -216,31 +219,39 @@ function OrchestrationMenu({ handle, chosen, models, error, onSwitch, onRoles, o
 					<Popover.Popup className={styles.panel} data-orchestrate-panel="">
 						<header className={styles.head}>
 							<Popover.Title className={styles.title}>{t("title")}</Popover.Title>
-							<Switch.Root
-								aria-label={t("title")}
-								checked={on}
-								data-orchestrate-switch=""
-								disabled={onSwitch === undefined}
-								onCheckedChange={(to) => onSwitch?.(to)}
-							>
-								<Switch.Thumb />
-							</Switch.Root>
 						</header>
-						{on ? children?.(() => popup.onOpenChange(false)) : null}
-						{defaults === undefined ? null : (
+						<div className={styles.mode}>
+							<SegmentedControl.Root<Mode>
+								aria-label={t("modeLabel")}
+								className={styles.segments}
+								data-orchestrate-modes=""
+								density="compact"
+								disabled={onMode === undefined}
+								onValueChange={([next]) => {
+									if (next !== undefined) onMode?.(next);
+								}}
+								value={[mode]}
+							>
+								{MODES.map((id) => (
+									<SegmentedControl.Item data-orchestrate-mode={id} key={id} value={id}>
+										{t(MODE_WORDS[id][0])}
+									</SegmentedControl.Item>
+								))}
+							</SegmentedControl.Root>
+							<small aria-live="polite">{t(MODE_WORDS[mode][1])}</small>
+						</div>
+						{mode === "solo" ? null : children?.(() => popup.onOpenChange(false))}
+						{defaults === undefined || now === undefined ? null : (
 							<>
-								<RoleRows
-									models={models}
-									onChange={onRoles}
-									roles={{ ...defaults.data.roles, ...chosen.roles }}
-								/>
+								<Presets models={models} now={now} onChange={onModels} />
+								<SlotRows chosen={now} models={models} onChange={onModels} />
 								<footer className={styles.foot}>
 									<button
 										className={styles.act}
 										data-orchestrate-save=""
 										disabled={!own || edit === undefined || onReset === undefined || saving.pending}
 										onClick={async () => {
-											const saved = await saving.run((ctx) => edit!.setRoles(chosen.roles, ctx));
+											const saved = await saving.run((ctx) => edit!.setModels(chosen.models, ctx));
 											if (saved.kind === "done") onReset!();
 										}}
 										type="button"
@@ -269,26 +280,21 @@ function OrchestrationMenu({ handle, chosen, models, error, onSwitch, onRoles, o
 
 function Trigger({
 	handle,
-	on,
+	mode,
 	running = 0,
 }: {
 	readonly handle: Handle;
-	readonly on: boolean;
+	readonly mode: Mode;
 	readonly running?: number;
 }) {
 	const { t } = useMessages(messages);
-	const label = !on ? t("off") : running === 0 ? t("on") : t("onWith", running);
+	const name = t(MODE_WORDS[mode][0]);
+	const label = running === 0 ? `${t("title")}: ${name}` : t("withRunning", name, running);
 	return (
 		<Popover.Trigger
 			handle={handle}
 			render={
-				<button
-					aria-label={label}
-					className={styles.button}
-					data-orchestrate={on ? "on" : "off"}
-					title={label}
-					type="button"
-				/>
+				<button aria-label={label} className={styles.button} data-orchestrate={mode} title={label} type="button" />
 			}
 		>
 			<OrchestrateIcon />

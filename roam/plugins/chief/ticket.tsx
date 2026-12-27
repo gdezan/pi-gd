@@ -25,6 +25,8 @@ import {
 	useState,
 } from "react";
 import type { ShipWays } from "../gd-git/worktrees/contract.ts";
+import { MODES } from "../orchestrate/contract.ts";
+import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
 import styles from "./chief.module.css";
 import type { DecisionOption, Rules, Ship, Ticket, TicketReport } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -43,9 +45,8 @@ import {
 	Act,
 	BranchChip,
 	Brief,
-	LEVEL_WORDS,
-	LEVELS,
 	Main,
+	MODE_SAYS,
 	OpenThread,
 	Pop,
 	passesFocus,
@@ -53,13 +54,16 @@ import {
 	REFUSAL_WORDS,
 	SHIP_WORDS,
 	Sign,
+	SLOT_WORDS,
 	StateSign,
+	TICKET_SLOTS,
 	TicketTime,
 	useShipChoices,
 	useStandingWords,
 	Words,
 } from "./parts.tsx";
 import { queuedIn, wouldCycle } from "./queue.ts";
+import { modelOf, namedModel } from "./rules.ts";
 import { Visuals } from "./visuals.tsx";
 
 type TicketProps = { readonly ticket: Ticket; readonly held: HeldChief };
@@ -441,14 +445,14 @@ function Review({ ticket, held }: TicketProps) {
 /** How a ticket that has started is done, which is settled now. */
 function Settled({ ticket, setup: { rules, models } }: { readonly ticket: Ticket; readonly setup: Setup }) {
 	const { t } = useMessages(messages);
-	const model = ticket.model ?? rules?.levels[ticket.level];
+	const model = ticket.model ?? (rules && modelOf(ticket, rules));
 	return (
 		<p className={styles.fact} data-chief-fixed="">
 			{t(
 				"setWhenStarted",
-				t(LEVEL_WORDS[ticket.level][0]),
+				t(SLOT_WORDS[ticket.slot][0]),
 				model === undefined ? "" : models.nameOf(model),
-				ticket.team,
+				t(MODE_SAYS[ticket.mode]),
 			)}
 		</p>
 	);
@@ -881,36 +885,38 @@ function SetupSentence({
 	readonly change: (patch: TicketChanges) => void;
 }) {
 	const { t } = useMessages(messages);
-	const level = fields.level ?? ticket.level;
-	const why = (fields.levelWhy ?? ticket.levelWhy ?? "").replace(/\.$/, "");
-	const named = fields.model === undefined ? ticket.model : fields.model;
-	const team = fields.team ?? ticket.team;
+	const { t: tOrchestrate } = useMessages(orchestrateMessages);
+	const chosen = fields.slot ?? ticket.slot;
+	const why = (fields.slotWhy ?? ticket.slotWhy ?? "").replace(/\.$/, "");
+	const heavy = fields.slot === undefined && ticket.heavy;
+	const named = fields.model === undefined ? (namedModel({ ...ticket, heavy }, rules) ?? null) : fields.model;
+	const mode = fields.mode ?? ticket.mode;
 	const ship = (fields.ship === undefined ? ticket.ship : fields.ship) ?? undefined;
 	const waitsOn = (fields.dependsOn === undefined ? ticket.dependsOn : fields.dependsOn) ?? undefined;
-	const model = named ?? rules.levels[level];
+	const model = named ?? rules.models[chosen];
 	const ships = useShipChoices(ways);
 	const says = SHIP_WORDS[ship ?? rules.ship][2];
 	const open = Object.values(board.tasks).filter(
 		({ id, workState }) =>
 			id === waitsOn || (workState !== "resolved" && workState !== "cancelled" && !wouldCycle(board, ticket.id, id)),
 	);
-	const LevelWord = (
+	const SlotWord = (
 		<Pop
-			key="level"
-			label={t("level")}
-			name="level"
-			trigger={named === null ? t(LEVEL_WORDS[level][0]) : models.nameOf(model)}
+			key="slot"
+			label={t("slot")}
+			name="slot"
+			trigger={named === null ? t(SLOT_WORDS[chosen][0]) : models.nameOf(model)}
 		>
 			<Radios
-				choices={LEVELS.map((id) => ({
+				choices={TICKET_SLOTS.map((id) => ({
 					id,
-					name: t(LEVEL_WORDS[id][0]),
-					does: `${t(LEVEL_WORDS[id][1])} · ${models.nameOf(rules.levels[id])}`,
+					name: t(SLOT_WORDS[id][0]),
+					does: `${t(SLOT_WORDS[id][1])} · ${models.nameOf(rules.models[id])}`,
 				}))}
-				chosen={named === null ? level : undefined}
-				label={t("level")}
-				name="level"
-				onChoose={(id) => change({ level: id, levelWhy: "", model: null })}
+				chosen={named === null ? chosen : undefined}
+				label={t("slot")}
+				name="slot"
+				onChoose={(id) => change({ slot: id, slotWhy: "", model: null })}
 			/>
 			<div className={styles.otherModel} data-chief-model="">
 				<span>{t("otherModel")}</span>
@@ -923,25 +929,28 @@ function SetupSentence({
 			</div>
 		</Pop>
 	);
-	const TeamWord = (
-		<button
-			className={styles.word}
-			data-chief-team={team ? "team" : "solo"}
-			key="team"
-			onClick={() => change({ team: !team })}
-			title={t("changeTeam")}
-			type="button"
-		>
-			{t(team ? "withTeam" : "alone")}
-		</button>
+	const ModeWord = (
+		<Pop key="mode" label={t("mode")} name="mode" trigger={t(MODE_SAYS[mode])}>
+			<Radios
+				choices={MODES.map((id) => ({
+					id,
+					name: tOrchestrate(MODE_WORDS[id][0]),
+					does: tOrchestrate(MODE_WORDS[id][1]),
+				}))}
+				chosen={mode}
+				label={t("mode")}
+				name="mode"
+				onChoose={(id) => change({ mode: id })}
+			/>
+		</Pop>
 	);
 	return (
 		<p className={styles.sentence} data-chief-setup="">
 			<Sentence
-				slots={[LevelWord, TeamWord]}
+				slots={[SlotWord, ModeWord]}
 				text={
 					named === null
-						? t("setupLevel", slot(0), why, models.nameOf(model), slot(1))
+						? t("setupSlot", slot(0), why, models.nameOf(model), slot(1))
 						: t("setupNamed", slot(0), slot(1))
 				}
 			/>{" "}

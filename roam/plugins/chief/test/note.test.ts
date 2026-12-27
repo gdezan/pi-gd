@@ -133,7 +133,7 @@ async function opened(
 	const quiet = await model("Threads'", ["Fine."]);
 	await asOwner(
 		(shared, ctx) =>
-			shared.setRules({ chiefModel: chief, levels: { light: quiet, standard: quiet, heavy: quiet } }, ctx),
+			shared.setRules({ chiefModel: chief, models: { lead: quiet, worker: quiet, reviewer: quiet } }, ctx),
 		shop.pi,
 	);
 	await open(shop.sessions[GAPS]!);

@@ -1,16 +1,20 @@
 // The agents' side of the message box's button: what orchestration is set to, and changing it.
 import {
 	agentTool,
+	arr,
 	bool,
 	type Ctx,
 	described,
 	forbidden,
 	invalid,
+	nul,
 	obj,
 	oneOf,
 	opt,
 	type PiRoamPrincipal,
 	sessionOf,
+	str,
+	union,
 	until,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -24,26 +28,45 @@ import {
 	ROLE_FIX,
 	type SessionObjects,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { OrchestrationKind, ROLES, RoleModels, RoleModelsChange, SessionOrchestration } from "./contract.ts";
+import {
+	MODES,
+	Mode,
+	OrchestrationKind,
+	PRESET_NAME_MAX,
+	Preset,
+	SessionOrchestration,
+	SLOTS,
+	SlotModels,
+	SlotModelsChange,
+} from "./contract.ts";
+import { BUILT_IN, isNamed, presetOf } from "./presets.ts";
+import { readGit } from "./read-git.ts";
 
 type Here = SessionObjects["here"];
+type Scope = Ctx<PiRoamPrincipal>;
 
 const Status = obj({
-	on: bool(),
-	roles: described(RoleModels, "The model each role gets in this session"),
-	defaults: described(RoleModels, "The model each role gets where a session chose no other"),
+	mode: described(
+		Mode,
+		"`solo`: one agent. `team`: independent parts at once. `relay`: fresh legs, one after another",
+	),
+	models: described(SlotModels, "The models in this session. `lead`: Default. `worker`: Simple. `reviewer`: Reviewer"),
+	preset: described(union([str(), nul()]), "The preset with exactly these models"),
+	defaults: described(SlotModels, "The models where a session chose no other"),
+	presets: described(arr(Preset), "Every preset, the saved ones last"),
 });
 
 export const orchestrationTools: KindToolsDeclaration = {
 	description:
-		"Orchestration mode: whether this session's agent delegates to subagents by role, and the model of each role; read and change.",
-	tools: ({ here }) => [status(here), configure(here)],
+		"Orchestration: how this session's agent works (solo, team or relay), its three models (Default, Simple, Reviewer) " +
+		"and the presets that set them; read and change. Also git that only reads.",
+	tools: ({ here }) => [status(here), configure(here), savePreset(here), removePreset(here), readGit()],
 };
 
 function status(here: Here) {
 	return defineTool({
 		name: "status",
-		description: "Reads whether orchestration is on in your session, and the roles' models.",
+		description: "Reads your session's mode, its three models, the default ones and the presets.",
 		parameters: obj({}),
 		structuredOutputSchema: Status,
 		replay: "safe",
@@ -51,38 +74,93 @@ function status(here: Here) {
 	});
 }
 
+const MODELS = `\`provider\` and \`model\` from a row of ${agentTool(ModelProvider.name, "models")}`;
+
 function configure(here: Here) {
 	return defineTool({
 		name: "configure",
+		scope: "main",
 		description:
-			"Changes orchestration as the message box's Orchestration menu does, and answers the new status: `on` switches " +
-			"your session's mode, only when the person asks; `roles` gives roles a model (`provider` and `model` from a row " +
-			`of ${agentTool(ModelProvider.name, "models")}); \`reset\` drops the models your session chose. A subagent ` +
+			`Changes how your session works, as the message box's menu does, and answers the new status. \`mode\` (${MODES.join(", ")}): ` +
+			"only when the person asks. `preset`: the name of one from `status`, which sets all three models; `models` sets " +
+			`those given (${MODELS}), over the preset's. \`reset\` first drops the models your session chose. A subagent ` +
 			"already started keeps its model.",
 		parameters: obj({
-			on: opt(bool()),
-			roles: opt(RoleModelsChange),
+			mode: opt(Mode),
+			preset: opt(str()),
+			models: opt(SlotModelsChange),
 			for: opt(
 				described(
 					oneOf("session", "default"),
-					"Whose `roles`: this session's (when left out), or the default of every session",
+					"Whose models: this session's (when left out), or the default of every session",
 				),
 			),
 			reset: opt(bool()),
 		}),
 		structuredOutputSchema: Status,
-		execute: async ({ on, roles, for: whose = "session", reset }, _api, context) =>
+		execute: async ({ mode, preset, models: given, for: whose = "session", reset }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
-					if (on === undefined && roles === undefined && reset !== true)
-						throw invalid("args", "orchestrate: give `on`, `roles` or `reset`");
-					if (roles !== undefined) await checkOffered(here, roles, ctx);
+					if (mode === undefined && preset === undefined && given === undefined && reset !== true)
+						throw invalid("args", "orchestrate: give `mode`, `preset`, `models` or `reset`");
+					const models =
+						preset === undefined ? given : { ...(await presetNamed(here, preset, ctx)).models, ...given };
+					if (models !== undefined) await checkOffered(here, models, ctx);
 					const session = withTicks(await sessionAt(here, ctx), "send");
 					if (session === undefined) throw refused("change");
-					if (reset === true) await session.resetRoles({}, ctx);
-					if (roles !== undefined)
-						await (whose === "default" ? setDefaultRoles(here, roles, ctx) : session.setRoles(roles, ctx));
-					if (on !== undefined) await session.switch({ on }, ctx);
+					if (reset === true) await session.choose({ models: null }, ctx);
+					if (models !== undefined && whose === "default") await setDefaults(here, models, ctx);
+					await session.choose(
+						{
+							...(mode === undefined ? {} : { mode }),
+							...(models === undefined || whose === "default" ? {} : { models }),
+						},
+						ctx,
+					);
+					return read(here, ctx);
+				}, context),
+			),
+	});
+}
+
+function savePreset(here: Here) {
+	return defineTool({
+		name: "save-preset",
+		scope: "main",
+		description:
+			"Saves three models under a name, for every session and project, and answers the status. A name " +
+			`that is taken is refused. \`models\` (${MODELS}): one left out is this session's now.`,
+		parameters: obj({ name: str({ min: 1, max: PRESET_NAME_MAX }), models: opt(SlotModelsChange) }),
+		structuredOutputSchema: Status,
+		execute: async ({ name, models = {} }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					await checkOffered(here, models, ctx);
+					const now = await read(here, ctx);
+					const thing = await thingWith(here, "edit", ctx);
+					await thing.savePreset({ name, models: { ...now.models, ...models } }, ctx);
+					return read(here, ctx);
+				}, context),
+			),
+	});
+}
+
+function removePreset(here: Here) {
+	return defineTool({
+		name: "remove-preset",
+		scope: "main",
+		description:
+			"Deletes a saved preset and answers the status. The models it set stay. Only when the person asks. Those every Pi " +
+			"has can't be deleted.",
+		parameters: obj({ name: str() }),
+		structuredOutputSchema: Status,
+		execute: async ({ name }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const thing = await thingWith(here, "edit", ctx);
+					if (!thing.presets.value.some((preset) => isNamed(preset, name)))
+						throw invalid("args", `orchestrate: there is no saved preset ${name}`);
+					await thing.removePreset({ name }, ctx);
 					return read(here, ctx);
 				}, context),
 			),
@@ -91,49 +169,61 @@ function configure(here: Here) {
 
 const refused = (what: string) => forbidden(`orchestrate: you may not ${what} orchestration (${ROLE_FIX})`);
 
-const sessionAt = (here: Here, ctx: Ctx<PiRoamPrincipal>) =>
+const sessionAt = (here: Here, ctx: Scope) =>
 	ctx.get(SessionOrchestration, { session: sessionOf(here.info.value.workspace) });
 
-async function thingAt(here: Here, ctx: Ctx<PiRoamPrincipal>) {
-	const thing = await inEffectAt(here, undefined, OrchestrationKind, ctx);
-	if (thing === undefined) throw refused("read");
+async function thingWith<T extends "read" | "edit">(here: Here, tick: T, ctx: Scope) {
+	const thing = withTicks(await inEffectAt(here, undefined, OrchestrationKind, ctx), tick);
+	if (thing === undefined) throw refused(tick === "edit" ? "change" : "read");
 	return thing;
 }
 
-/** The model each role gets in every session that chose no other. */
-export async function defaultRoles(here: Here, ctx: Ctx<PiRoamPrincipal>): Promise<RoleModels> {
-	const thing = withTicks(await thingAt(here, ctx), "read");
-	if (thing === undefined) throw refused("read");
-	return thing.roles.value;
+/** The models of every session and project that chose no other. */
+export const defaultsOf = async (here: Here, ctx: Scope): Promise<SlotModels> =>
+	(await thingWith(here, "read", ctx)).models.value;
+
+export async function setDefaults(here: Here, models: SlotModelsChange, ctx: Scope): Promise<void> {
+	await (await thingWith(here, "edit", ctx)).setModels(models, ctx);
 }
 
-export async function setDefaultRoles(here: Here, roles: RoleModelsChange, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
-	const thing = withTicks(await thingAt(here, ctx), "edit");
-	if (thing === undefined) throw refused("change");
-	await thing.setRoles(roles, ctx);
+export const presetsOf = async (here: Here, ctx: Scope): Promise<readonly Preset[]> => [
+	...BUILT_IN,
+	...(await thingWith(here, "read", ctx)).presets.value,
+];
+
+/** The preset an agent names. */
+export async function presetNamed(here: Here, name: string, ctx: Scope): Promise<Preset> {
+	const all = await presetsOf(here, ctx);
+	const found = all.find((preset) => isNamed(preset, name));
+	if (found === undefined)
+		throw invalid(
+			"args",
+			`orchestrate: there is no preset ${name}; there are ${all.map((preset) => preset.name).join(", ")}`,
+		);
+	return found;
 }
 
-async function read(here: Here, ctx: Ctx<PiRoamPrincipal>) {
-	const defaults = await defaultRoles(here, ctx);
+async function read(here: Here, ctx: Scope) {
+	const thing = await thingWith(here, "read", ctx);
 	const session = withTicks(await sessionAt(here, ctx), "read");
 	if (session === undefined) throw refused("read");
-	const { on, roles } = (await until(session.chosen, (now) => now !== null, ctx))!;
-	return { on, roles: { ...defaults, ...roles }, defaults };
+	const { mode, models: chosen } = (await until(session.chosen, (now) => now !== null, ctx))!;
+	const defaults = thing.models.value;
+	const presets = [...BUILT_IN, ...thing.presets.value];
+	const models = { ...defaults, ...chosen };
+	return { mode, models, preset: presetOf(presets, models)?.name ?? null, defaults, presets };
 }
 
 /** Refuses a model that the session's agents can't use. */
-export async function checkOffered(here: Here, roles: RoleModelsChange, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+export async function checkOffered(here: Here, chosen: SlotModelsChange, ctx: Scope): Promise<void> {
 	const models = await ctx.get(SessionModels, { workspace: here.info.value.workspace, agents: "own" });
 	await until(models.complete, (complete) => complete, ctx);
 	const rows = await withTicks(models, "worker")!.list({}, ctx);
-	for (const role of ROLES) {
-		const choice = roles[role];
+	for (const slot of SLOTS) {
+		const choice = chosen[slot];
 		if (choice === undefined) continue;
 		const row = rows.find(({ provider }) => provider === choice.provider);
 		if (!row?.models.some(({ model }) => model === choice.model))
-			throw invalid(
-				"args",
-				`orchestrate: ${choice.model} is not offered here (\`provider\` and \`model\` come from ${agentTool(ModelProvider.name, "models")})`,
-			);
+			throw invalid("args", `orchestrate: ${choice.model} is not offered here (${MODELS})`);
 	}
 }

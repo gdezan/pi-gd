@@ -2,7 +2,7 @@
 export const CHECK_NAME = "Subagent checkpoint";
 
 /** What a subagent may be, as orchestration begins its names: `reviewer-csv-export-1`. */
-const TYPES: ReadonlySet<string> = new Set(["specialist", "designer", "worker", "reviewer"]);
+const TYPES: ReadonlySet<string> = new Set(["specialist", "designer", "researcher", "worker", "reviewer"]);
 
 /** `csv-writer` as words. */
 export function wordsOf(name: string): string {

@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
 	arr,
+	bool,
 	BACKGROUND_CONTEXT as context,
 	defineFacet,
 	EpochMs,
+	int,
 	map,
 	nul,
 	obj,
@@ -18,14 +20,17 @@ import {
 	viewer,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { ids, kindServer } from "@earendil-works/pi-roam/v1/testing";
+import { STARTING_MODELS } from "../../orchestrate/presets.ts";
 import { OldValue, StoredBoard } from "../board-store.ts";
-import { type Board, ChiefKind, Ticket, TicketReport } from "../contract.ts";
+import { BOARD, ChiefKind, Ship, Ticket, TicketReport } from "../contract.ts";
 import { messages } from "../messages.ts";
-import { EMPTY_OLD_BOARD, fromOld, OldBoard, OldTask, Report } from "../migrate.ts";
+import { EMPTY_OLD_BOARD, fromOld, type LeveledBoard, OldBoard, OldTask, Report } from "../migrate.ts";
 import { chiefPlugin } from "../plugin.ts";
-import { type ChiefThingId, ProjectValue } from "../project-board.ts";
+import { BoardValue, type ChiefThingId, ProjectValue } from "../project-board.ts";
+import { modelOf, rulesOf } from "../rules.ts";
 import server from "../server.ts";
 
 const at = ids.epochMs(123);
@@ -125,11 +130,14 @@ const oldServer = defineFacet((host) => {
 const Inspection = chiefPlugin.local("test-inspection", {
 	version: 1,
 	params: { thing: str<ChiefThingId>() },
-	members: { stored: StoredBoard },
+	members: { stored: StoredBoard, project: ProjectValue },
 });
 const inspectable = defineFacet((host, self) => {
 	server.setup(host, self);
-	host.serve(Inspection, ({ thing }, self) => ({ stored: OldValue.at(self, thing).value }));
+	host.serve(Inspection, ({ thing }, self) => ({
+		stored: OldValue.at(self, thing).value,
+		project: BoardValue.at(self, thing).value,
+	}));
 });
 
 it("opens a version 3 board, keeping archived reports, decisions and docs through the next write", async () => {
@@ -183,57 +191,101 @@ it("opens a version 3 board, keeping archived reports, decisions and docs throug
 	}
 });
 
-// The board's version 1 schema: a report without its briefing and visuals.
-const {
-	briefing: _briefing,
-	visuals: _visuals,
-	...oldReportFields
-} = TicketReport.properties as Record<string, Schema>;
-const [ofProject, none] = ProjectValue.anyOf as [Schema, Schema];
-const firstTicket = {
-	...Ticket,
-	properties: {
-		...(Ticket.properties as object),
-		latestReport: union([{ ...TicketReport, properties: oldReportFields }, nul()]),
-	},
+// The board's version 2 schema: three levels of tickets and a model for each helper role.
+const without = (
+	{ properties, required, ...schema }: Schema,
+	gone: readonly string[],
+	added: Parameters<typeof obj>[0],
+) => {
+	const fields = obj(added);
+	return {
+		...schema,
+		properties: {
+			...Object.fromEntries(Object.entries(properties as object).filter(([name]) => !gone.includes(name))),
+			...(fields.properties as object),
+		},
+		required: [
+			...(required as string[]).filter((name) => !gone.includes(name)),
+			...((fields.required as string[] | undefined) ?? []),
+		],
+	} as unknown as Schema;
 };
-const firstProject = {
-	...ProjectValue,
-	anyOf: [{ ...ofProject, properties: { ...(ofProject.properties as object), tasks: map(firstTicket) } }, none],
-} as Schema<Board | null>;
-const firstKind = chiefPlugin.thing("board", {
-	version: 4,
-	state: { project: firstProject },
-	methods: {},
-	ticks: { read: { label: messages.message("tickRead"), gives: ["project"], atLeast: viewer } },
+const leveledTicket = without(Ticket, ["slot", "slotWhy", "mode", "heavy"], {
+	level: oneOf("light", "standard", "heavy"),
+	levelWhy: opt(str()),
+	team: bool(),
 });
-const firstValue = chiefPlugin.thingValue(firstKind, "project", { version: 1, schema: firstProject, empty: null });
-const firstServer = defineFacet((host) => {
-	thingServer(host, firstKind, {
-		values: [firstValue],
-		implement: ({ self, thing }) => ({ project: () => firstValue.at(self, thing).value }),
+const leveledRules = obj({
+	ship: opt(Ship),
+	threads: opt(int({ min: 1, max: 6 })),
+	start: opt(oneOf("self", "hand")),
+	chiefModel: opt(ModelChoice),
+	levels: opt(obj({ light: opt(ModelChoice), standard: opt(ModelChoice), heavy: opt(ModelChoice) })),
+	helpers: opt(
+		obj({
+			specialist: opt(ModelChoice),
+			designer: opt(ModelChoice),
+			worker: opt(ModelChoice),
+			reviewer: opt(ModelChoice),
+		}),
+	),
+});
+const leveledWith = (ticket: Schema) =>
+	union([obj({ ...BOARD, rules: leveledRules, tasks: map(ticket) }), nul()]) as unknown as Schema<LeveledBoard | null>;
+/** Chief as it was with `project` stored by version `version`, in `schema`. */
+const chiefOf = (version: number, schema: Schema<LeveledBoard | null>) => {
+	const kind = chiefPlugin.thing("board", {
+		version: version + 3,
+		state: { project: schema },
+		methods: {},
+		ticks: { read: { label: messages.message("tickRead"), gives: ["project"], atLeast: viewer } },
 	});
-});
+	const value = chiefPlugin.thingValue(kind, "project", { version, schema, empty: null });
+	const server = defineFacet((host) => {
+		thingServer(host, kind, {
+			values: [value],
+			implement: ({ self, thing }) => ({ project: () => value.at(self, thing).value }),
+		});
+	});
+	return { value, server };
+};
+const secondProject = leveledWith(leveledTicket);
+const second = chiefOf(2, secondProject);
 
+// Version 1: also a report without its briefing and visuals.
+const firstProject = leveledWith({
+	...leveledTicket,
+	properties: {
+		...(leveledTicket.properties as object),
+		latestReport: union([without(TicketReport, ["briefing", "visuals"], {}), nul()]),
+	},
+} as unknown as Schema);
+const first = chiefOf(1, firstProject);
+
+/** `fromOld(board)` as it was while tickets had levels. */
+const leveled = (changes: Partial<LeveledBoard["tasks"][string]>, rules: LeveledBoard["rules"] = {}): LeveledBoard => {
+	const { slot: _slot, mode: _mode, ...ticket } = fromOld(board).tasks.t!;
+	return {
+		...fromOld(board),
+		rules,
+		tasks: { t: { ...ticket, level: "standard", team: true, ...changes } },
+	};
+};
 it("opens a board whose reports have only text, and keeps every word of it through the next write", async () => {
 	assert.equal(schemaFingerprint(firstProject, "project"), "1c1170fcab672507");
-	const stored: Board = {
-		...fromOld(board),
-		tasks: {
-			t: {
-				...fromOld(board).tasks.t!,
-				latestReport: {
-					...report,
-					notVerified: "Not on Windows.",
-					commit: "87d29b9",
-					checks: [{ command: "npm test", passed: true, detail: "38 tests" }],
-				},
-				review: { commit: "87d29b9", pass: true, at },
-			},
+	const old = leveled({
+		latestReport: {
+			...report,
+			notVerified: "Not on Windows.",
+			commit: "87d29b9",
+			checks: [{ command: "npm test", passed: true, detail: "38 tests" }],
 		},
-	};
+		review: { commit: "87d29b9", pass: true, at },
+	});
+	const { level: _level, team: _team, ...ticket } = old.tasks.t!;
+	const stored = { ...old, tasks: { t: { ...ticket, slot: "lead", mode: "team" } } };
 	const k = await kindServer(
-		{ name: chiefPlugin.name, root: import.meta.dirname, server: firstServer },
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: first.server },
 		ChiefKind,
 		context,
 	);
@@ -241,7 +293,7 @@ it("opens a board whose reports have only text, and keeps every word of it throu
 		const project = await k.workspace(ids.session("project"));
 		const person = await k.person("Ann", project);
 		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => firstValue.start(thing, stored, ctx), context);
+		await k.host.root((ctx) => first.value.start(thing, old, ctx), context);
 		await k.world.reload(chiefPlugin.name, context, server);
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			const current = withTicks(ref, "use")!;
@@ -254,6 +306,79 @@ it("opens a board whose reports have only text, and keeps every word of it throu
 			assert.deepEqual(now.tasks, stored.tasks);
 			assert.equal(now.revision, stored.revision + 1);
 		});
+	} finally {
+		await k.close();
+	}
+});
+
+it("moves levels and helper roles to the three models, and keeps what two of them chose", async () => {
+	assert.equal(schemaFingerprint(secondProject, "project"), "d07f35c31d30e790");
+	const model = (name: string) =>
+		({ provider: "p" as ModelChoice["provider"], model: ids.model(name), thinking: "high" }) satisfies ModelChoice;
+	const levels = { light: model("light"), standard: model("standard"), heavy: model("heavy") };
+	const helpers = { specialist: model("specialist"), worker: model("worker"), reviewer: model("reviewer") };
+	const { t } = leveled({}).tasks;
+	const queued = {
+		...t!,
+		workState: "queued",
+		execution: "idle",
+		team: false,
+		model: null,
+		childSession: null,
+	} as const;
+	const old: LeveledBoard = {
+		...leveled({}, { ship: "merge", threads: 2, levels, helpers }),
+		tasks: {
+			light: { ...queued, id: "light", level: "light", levelWhy: "One place" },
+			standard: { ...queued, id: "standard", level: "standard" },
+			heavy: { ...queued, id: "heavy", level: "heavy", team: true },
+			named: { ...queued, id: "named", level: "heavy", model: model("named") },
+		},
+	};
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: second.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const project = await k.workspace(ids.session("project"));
+		const person = await k.person("Ann", project);
+		const thing = await k.thingIn(project);
+		await k.host.root((ctx) => second.value.start(thing, old, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		await k.holding(person, project, thing, async (ref, ctx) => {
+			const now = (await until(withTicks(ref, "read")!.project, () => true, ctx))!;
+			assert.deepEqual(now.rules, {
+				ship: "merge",
+				threads: 2,
+				models: { lead: levels.standard, worker: levels.light, reviewer: helpers.reviewer },
+				heavy: levels.heavy,
+			});
+			assert.deepEqual(
+				Object.values(now.tasks).map(({ id, slot, slotWhy, mode, model, heavy }) => [
+					id,
+					slot,
+					slotWhy,
+					mode,
+					model?.model,
+					heavy,
+				]),
+				[
+					["light", "worker", "One place", "solo", undefined, undefined],
+					["standard", "lead", undefined, "solo", undefined, undefined],
+					["heavy", "lead", undefined, "team", undefined, true],
+					["named", "lead", undefined, "solo", "named", undefined],
+				],
+			);
+			const inherited = rulesOf(STARTING_MODELS, now.rules, {});
+			assert.equal(modelOf(now.tasks.heavy!, inherited).model, "heavy", "also where only the shared rules named it");
+			assert.equal("before" in now, false);
+			await withTicks(ref, "use")!.attachDoc({ thingId: "next", title: "Next" }, ctx);
+		});
+		await k.host.root(async (ctx) => {
+			const { project: stored } = await ctx.get(Inspection, { thing });
+			assert.deepEqual(stored.value?.before, { levels, helpers }, "the next write keeps them too");
+		}, context);
 	} finally {
 		await k.close();
 	}

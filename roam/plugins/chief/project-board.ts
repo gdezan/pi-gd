@@ -9,9 +9,13 @@ import {
 	type IdOf,
 	idOf,
 	invalid,
+	map,
 	nul,
+	obj,
+	opt,
 	type PiRoamPrincipal,
 	type Self,
+	type Static,
 	ThingPlace,
 	ThingsList,
 	union,
@@ -22,29 +26,47 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { listOffers } from "@earendil-works/pi-roam/v1/server/providers";
+import { OrchestrationKind, type SlotModels } from "../orchestrate/contract.ts";
+import { STARTING_MODELS } from "../orchestrate/presets.ts";
 import { OldValue } from "./board-store.ts";
-import { type AttemptRecord, Board, ChiefKind, type Rules, type RulesChange, type Ticket } from "./contract.ts";
+import {
+	type AttemptRecord,
+	BOARD,
+	type Board,
+	ChiefKind,
+	type Rules,
+	type RulesChange,
+	type Ticket,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
-import { EMPTY_OLD_BOARD, fromOld } from "./migrate.ts";
+import { EMPTY_OLD_BOARD, fromLevels, fromOld, type LeveledBoard } from "./migrate.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { changeRules, rulesOf } from "./rules.ts";
 
 export type Call = Ctx<PiRoamPrincipal>;
 export type ChiefThingId = IdOf<typeof ChiefKind>;
 
-export const ProjectValue = union([Board, nul()]);
+const Models = opt(map(ModelChoice));
+export const ProjectValue = union([
+	obj({
+		...BOARD,
+		/** The models of the levels and helper roles from before the three slots, kept as they were. */
+		before: opt(obj({ levels: Models, helpers: Models })),
+	}),
+	nul(),
+]);
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 2,
+	version: 3,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`.
-	migrate: (old) => old as Board | null,
+	migrate: (old) => (old === null ? null : (fromLevels(old as LeveledBoard) as Static<typeof ProjectValue>)),
 });
 
 const { rules: _rules, revision: _revision, ...NOTHING_KEPT } = fromOld(EMPTY_OLD_BOARD);
@@ -83,7 +105,12 @@ export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPi
 		board: {
 			// Pi's own can still hold what the Chiefs of sessions in no project left. It stays stored, and nothing acts on it.
 			value: self.derive([stored.value, old.value, isPis], ([now, before, only]) => {
-				const { rules, revision, ...kept } = now ?? fromOld(before.board);
+				const {
+					rules,
+					revision,
+					before: _levels,
+					...kept
+				} = now ?? { ...fromOld(before.board), before: undefined };
 				return { ...(only ? NOTHING_KEPT : kept), rules, revision };
 			}),
 			setRules: (change, ctx) =>
@@ -210,9 +237,18 @@ export async function rulesAt({ thing, board }: BoardSide, root: Call): Promise<
 	const { rows } = await until(things.list, () => true, root);
 	const above = rows.findLast(({ from }) => from !== null);
 	const own = board.value.value.rules;
-	if (above === undefined) return rulesOf(own);
+	const defaults = await defaultModels(workspace, root);
+	if (above === undefined) return rulesOf(defaults, own);
 	const shared = await root.get(ChiefKind.contract, { workspace, thing: idOf(ChiefKind, above)! });
-	return rulesOf((await until(withTicks(shared, "read")!.project, () => true, root)).rules, own);
+	return rulesOf(defaults, (await until(withTicks(shared, "read")!.project, () => true, root)).rules, own);
+}
+
+async function defaultModels(workspace: WorkspaceId, root: Call): Promise<SlotModels> {
+	const things = await root.get(ThingsList, { workspace, kind: OrchestrationKind.name, from: "" });
+	const nearest = (await until(things.list, () => true, root)).rows.at(-1);
+	if (nearest === undefined) return STARTING_MODELS;
+	const held = await root.get(OrchestrationKind.contract, { workspace, thing: idOf(OrchestrationKind, nearest)! });
+	return until(withTicks(held, "read")!.models, () => true, root);
 }
 
 /** Refuses a model that no new session at the board's place could use. */
@@ -228,7 +264,7 @@ export async function checkOffered(
 	for (const model of asked)
 		if (!(await listOffers(offers, model, root)))
 			throw refused(
-				`the model ${model.model} is not available here; choose another one for the ticket or its level`,
+				`the model ${model.model} is not available here; choose another one for the ticket or in the rules`,
 				"errorNoModel",
 			);
 }

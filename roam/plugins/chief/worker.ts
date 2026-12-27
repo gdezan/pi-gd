@@ -10,7 +10,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { defineDoc, type HookApi, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import { chord, defineDoc, type HookApi, hook, ToolTask, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
 	type KnownSettings,
@@ -19,7 +19,17 @@ import {
 	thingHarness,
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { SessionOrchestration } from "../orchestrate/contract.ts";
+import { NOTHING_CHOSEN, ROLES, SessionOrchestration } from "../orchestrate/contract.ts";
+import {
+	asHelper,
+	asUpdate,
+	defaultsOf,
+	heldToRole,
+	refusePolling,
+	SPAWN,
+	subagentRole,
+	UPDATE,
+} from "../orchestrate/contract.worker.ts";
 import { allWellHooks, EndQuietly } from "./all-well.ts";
 import { type Board, ChiefKind } from "./contract.ts";
 import { ChiefDispatch } from "./entry.ts";
@@ -34,6 +44,7 @@ import {
 	ticketOf,
 } from "./instructions.ts";
 import { chiefPlugin } from "./plugin.ts";
+import { rulesOf } from "./rules.ts";
 import { roleTools, SHARED_TOOLS } from "./tools.ts";
 import { type ArmedResume, type ProviderCooldown, ProviderUsageKind } from "./usage-contract.ts";
 
@@ -128,7 +139,26 @@ export default defineFacet((host, facet) => {
 								: undefined,
 					),
 				],
-				hooks: allWellHooks,
+				hooks: [
+					...allWellHooks,
+					hook(ToolTask, {
+						beforeTool: async (call, api, context) => {
+							if (own === "session") return undefined;
+							const refused =
+								refusePolling(call) ??
+								(own === "chief"
+									? await heldToRole(call, api, readerRole, { settings, harness }, context)
+									: undefined);
+							if (refused !== undefined || own !== "chief" || !isMain(api.conversationId)) return refused;
+							const args = call.arguments as Arguments;
+							if (call.name === UPDATE) return { arguments: asUpdate(args, readerRole(args.name)) };
+							if (call.name !== SPAWN) return undefined;
+							const defaults = await chord((ctx) => defaultsOf(here, ctx), context);
+							const { models } = rulesOf(defaults, shared.value.rules, nearest.value.rules);
+							return { arguments: asHelper(args, readerRole(args.name), (slot) => models[slot]) };
+						},
+					}),
+				],
 				tasks: [EndQuietly],
 				// Before its first message, which would bring what its person chose for another session.
 				...(own === "chief"
@@ -168,7 +198,7 @@ export default defineFacet((host, facet) => {
 				const { chosen } = withTicks(orchestration, "read")!;
 				for (;;) {
 					await until(role, (now) => now === "chief", ctx);
-					await until(chosen, (now) => now?.on === true, ctx);
+					await until(chosen, (now) => now !== null && now.mode !== NOTHING_CHOSEN.mode, ctx);
 					if (role.value === "chief") await orchestrateOff(orchestration, ctx);
 				}
 			}, ctx),
@@ -178,8 +208,15 @@ export default defineFacet((host, facet) => {
 
 type Orchestration = Reference<typeof SessionOrchestration>;
 const orchestrateOff = async (held: Orchestration, ctx: Context) => {
-	await withTicks(held, "send")!.switch({ on: false }, ctx);
+	await withTicks(held, "send")!.choose({ mode: NOTHING_CHOSEN.mode }, ctx);
 };
+
+type Arguments = Parameters<typeof asHelper>[0];
+/** Chief changes nothing, so neither do its subagents, whatever their names say. */
+function readerRole(name: unknown) {
+	const role = subagentRole(name);
+	return role !== undefined && ROLES[role].readOnly ? role : "researcher";
+}
 
 const startedIn = ({ tasks }: Board, role: Role): string | undefined =>
 	role === "chief"

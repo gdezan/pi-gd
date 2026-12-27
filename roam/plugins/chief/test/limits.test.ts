@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
+import { STARTING_MODELS } from "../../orchestrate/presets.ts";
 import { ProviderUsageKind as ServedUsageKind } from "../../provider-usage/contract.ts";
 import { chiefContext } from "../instructions.ts";
 import { addTicket, takeReady } from "../launch.ts";
@@ -32,7 +33,7 @@ it("does not treat a failed thread waiting for a limit reset as stalled", () => 
 it("defers auto-pull while the provider of the next task is in cooldown", () => {
 	const board = empty();
 	const task = addTicket(board, { title: "Write the export", goal: "Write it.", model });
-	const rules = rulesOf({});
+	const rules = rulesOf(STARTING_MODELS, {});
 	takeReady(board, rules, { [model.provider]: (Date.now() + 60000) as EpochMs });
 	assert.equal(task.workState, "queued");
 	takeReady(board, rules, { [model.provider]: Date.now() as EpochMs });

@@ -1,31 +1,79 @@
-import { defineFacet, forbidden } from "@earendil-works/pi-roam/v1";
+import { arr, defineFacet, forbidden, invalid, obj, opt, type Static } from "@earendil-works/pi-roam/v1";
+import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
-import { hasRoles, NextSessions, OrchestrationKind, RoleModels } from "./contract.ts";
+import { NextSessions, NOTHING_CHOSEN, OrchestrationKind, Preset, SlotModels } from "./contract.ts";
+import { messages } from "./messages.ts";
+import { chosenOf, type OldChosen, type OldRoles, slotsOf } from "./migrate.ts";
 import { orchestratePlugin } from "./plugin.ts";
-import { STARTING_ROLES } from "./starting-roles.ts";
+import { isBuiltIn, isNamed, STARTING_MODELS } from "./presets.ts";
 
-const Stored = orchestratePlugin.thingValue(OrchestrationKind, "roles", {
-	version: 1,
-	schema: RoleModels,
-	empty: STARTING_ROLES,
+export const StoredModels = obj({
+	models: SlotModels,
+	/** The four roles' models from before the three slots, kept as they were. */
+	before: opt(obj({ specialist: ModelChoice, designer: ModelChoice, worker: ModelChoice, reviewer: ModelChoice })),
 });
-const Next = orchestratePlugin.thingValue(OrchestrationKind, "next", { version: 1, schema: NextSessions, empty: {} });
+
+// Its name is from when it held a model for each role.
+export const Models = orchestratePlugin.thingValue(OrchestrationKind, "roles", {
+	version: 2,
+	schema: StoredModels,
+	empty: { models: STARTING_MODELS },
+	migrate: (old): Static<typeof StoredModels> => {
+		const before = old as OldRoles;
+		return { models: { ...STARTING_MODELS, ...slotsOf(before) }, before };
+	},
+});
+const Presets = orchestratePlugin.thingValue(OrchestrationKind, "presets", {
+	version: 1,
+	schema: arr(Preset),
+	empty: [],
+});
+export const Next = orchestratePlugin.thingValue(OrchestrationKind, "next", {
+	version: 2,
+	schema: NextSessions,
+	empty: {},
+	migrate: (old) =>
+		Object.fromEntries(
+			Object.entries(old as Record<string, OldChosen>).map(([person, chosen]) => [person, chosenOf(chosen)]),
+		),
+});
+
+const taken = (name: string) =>
+	invalid("args", `orchestrate: there is a preset ${name} already; choose another name`, {
+		message: messages.message("nameTaken"),
+	});
 
 export default defineFacet((host) => {
 	thingServer(host, OrchestrationKind, {
-		values: [Stored, Next],
+		values: [Models, Presets, Next],
 		implement: ({ thing, self }) => {
-			const stored = Stored.at(self, thing);
+			const stored = Models.at(self, thing);
+			const presets = Presets.at(self, thing);
 			const next = Next.at(self, thing);
 			return {
-				roles: () => stored.value,
-				setRoles: (change, ctx) => stored.update((now) => ({ ...now, ...change }), ctx),
+				models: () => self.derive([stored.value], ([{ models }]) => models),
+				setModels: (change, ctx) => stored.update((now) => ({ ...now, models: { ...now.models, ...change } }), ctx),
+				presets: () => presets.value,
+				savePreset: ({ name: given, models }, ctx) => {
+					const name = given.trim();
+					if (name === "")
+						throw invalid("args", "orchestrate: a preset needs a name", { message: messages.message("noName") });
+					if (isBuiltIn(name)) throw taken(name);
+					return presets.update((now) => {
+						if (now.some((each) => isNamed(each, name))) throw taken(name);
+						return [...now, { name, models }];
+					}, ctx);
+				},
+				removePreset: ({ name }, ctx) => presets.update((now) => now.filter((each) => !isNamed(each, name)), ctx),
 				next: () => next.value,
 				setNext: async (chosen, ctx) => {
 					const { principal } = ctx;
 					if (principal?.kind !== "person") throw forbidden("orchestrate: only a person starts with a choice");
-					await next.update(({ [principal.person]: _before, ...others }) => {
-						return chosen.on || hasRoles(chosen.roles) ? { ...others, [principal.person]: chosen } : others;
+					const isNothing = JSON.stringify(chosen) === JSON.stringify(NOTHING_CHOSEN);
+					await next.update(({ [principal.person]: old, ...others }) => {
+						const before = old?.before;
+						if (isNothing && before === undefined) return others;
+						return { ...others, [principal.person]: { ...chosen, ...(before === undefined ? {} : { before }) } };
 					}, ctx);
 					return null;
 				},

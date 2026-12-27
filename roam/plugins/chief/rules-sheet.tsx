@@ -4,21 +4,21 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
 import { useState } from "react";
-import { ROLES } from "../orchestrate/contract.ts";
-import { orchestrateMessages } from "../orchestrate/contract.web.ts";
+import { SLOTS, type SlotModelsChange } from "../orchestrate/contract.ts";
+import { orchestrateMessages, Presets, useDefaults } from "../orchestrate/contract.web.ts";
 import styles from "./chief.module.css";
 import type { OwnRules, RulesChange } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { type HeldChief, type useModels, useShared, useSharedHelpers } from "./page-state.ts";
-import { LEVEL_WORDS, LEVELS, Radios, Segments, SHIP_WORDS, useShipChoices } from "./parts.tsx";
+import { type HeldChief, type useModels, useShared } from "./page-state.ts";
+import { Radios, Segments, SHIP_WORDS, useShipChoices } from "./parts.tsx";
 import { rulesOf } from "./rules.ts";
 import type { Setup } from "./ticket.tsx";
 
 const THREADS = ["1", "2", "3", "4", "5", "6"] as const;
 
 /** How many values a project has of its own. */
-export const ownCount = ({ levels, helpers, ...own }: OwnRules) =>
-	[own, levels ?? {}, helpers ?? {}].reduce((count, group) => count + Object.keys(group).length, 0);
+export const ownCount = ({ models, heavy: _heavy, ...own }: OwnRules) =>
+	Object.keys(own).length + Object.keys(models ?? {}).length;
 
 type Scope = "here" | "every";
 type Models = ReturnType<typeof useModels>;
@@ -37,17 +37,18 @@ export function RulesSheet({
 	const { t } = useMessages(messages);
 	const { t: tOrchestrate } = useMessages(orchestrateMessages);
 	const shared = useShared();
-	const helpers = useSharedHelpers();
+	const defaults = useDefaults();
 	const saving = useAction();
 	const ships = useShipChoices(ways);
 	const [scope, setScope] = useState<Scope>("here");
-	if (shared === undefined || helpers === undefined) return <p className={styles.quiet}>{t("loading")}</p>;
+	if (shared === undefined || defaults === undefined) return <p className={styles.quiet}>{t("loading")}</p>;
 	// A project without a board is seen through Pi's own, which holds no rules of the project's.
 	const own = project?.held.data.lead.used ? project : undefined;
 	const here = own !== undefined && scope === "here" ? own : undefined;
 	const ownRules = own?.held.data.project.rules ?? {};
-	const sharedRules = rulesOf(shared.held.data.project.rules);
-	const rules = here === undefined ? sharedRules : rulesOf(shared.held.data.project.rules, ownRules);
+	const sharedRules = rulesOf(defaults.data.models, shared.held.data.project.rules);
+	const rules =
+		here === undefined ? sharedRules : rulesOf(defaults.data.models, shared.held.data.project.rules, ownRules);
 	const target = here?.held ?? shared.held;
 	const { edit } = target.can;
 	const change =
@@ -92,7 +93,21 @@ export function RulesSheet({
 		</li>
 	);
 	const count = ownCount(ownRules);
-	const editHelpers = helpers.edit;
+	const { edit: editDefaults } = defaults.can;
+	const old = shared.held.data.project.rules.models ?? {};
+	// The shared ones are Orchestrate's own setting. One still in the rules, from before, would hide the new one.
+	const changeShared =
+		change === undefined || editDefaults === undefined
+			? undefined
+			: (models: SlotModelsChange) =>
+					void saving.overlap(async (ctx) => {
+						const hides = SLOTS.filter((slot) => models[slot] !== undefined && old[slot] !== undefined);
+						if (hides.length > 0)
+							await edit!.setRules({ models: Object.fromEntries(hides.map((slot) => [slot, null])) }, ctx);
+						await editDefaults.setModels(models, ctx);
+					});
+	const changeModels =
+		here === undefined ? changeShared : change && ((models: SlotModelsChange) => change({ models }));
 	return (
 		<div className={styles.rules} data-chief-rules={here === undefined ? "every" : "here"}>
 			{own === undefined ? null : (
@@ -128,16 +143,18 @@ export function RulesSheet({
 			{standing(ownRules.ship !== undefined, t(SHIP_WORDS[sharedRules.ship][0]), { ship: null })}
 
 			<h3>{t("models")}</h3>
+			<Presets models={models.offered} now={rules.models} onChange={changeModels} />
 			<ul className={styles.ruleRows}>
-				{LEVELS.map((level) =>
+				{SLOTS.map((slot) =>
 					row(
-						level,
-						t("levelWork", t(LEVEL_WORDS[level][0])),
-						t(LEVEL_WORDS[level][1]),
-						rules.levels[level],
-						sharedRules.levels[level],
-						ownRules.levels?.[level] !== undefined,
-						(model) => ({ levels: { [level]: model } }),
+						slot,
+						tOrchestrate(slot),
+						tOrchestrate(`${slot}Does`),
+						rules.models[slot],
+						sharedRules.models[slot],
+						ownRules.models?.[slot] !== undefined,
+						(model) => ({ models: { [slot]: model } }),
+						changeModels && ((model) => changeModels({ [slot]: model })),
 					),
 				)}
 			</ul>
@@ -166,25 +183,6 @@ export function RulesSheet({
 			{standing(ownRules.start !== undefined, t(sharedRules.start === "self" ? "startSelf" : "startHand"), {
 				start: null,
 			})}
-
-			<h3>{t("helpers")}</h3>
-			<ul className={styles.ruleRows}>
-				{ROLES.map((role) =>
-					row(
-						role,
-						tOrchestrate(role),
-						tOrchestrate(`${role}Does`),
-						(here === undefined ? undefined : ownRules.helpers?.[role]) ?? helpers.roles[role],
-						helpers.roles[role],
-						ownRules.helpers?.[role] !== undefined,
-						(model) => ({ helpers: { [role]: model } }),
-						// The shared ones are Orchestrate's own setting.
-						here !== undefined || editHelpers === undefined
-							? undefined
-							: (model) => void saving.overlap((ctx) => editHelpers.setRoles({ [role]: model }, ctx)),
-					),
-				)}
-			</ul>
 
 			<h3>{t("chiefItself")}</h3>
 			<ul className={styles.ruleRows}>

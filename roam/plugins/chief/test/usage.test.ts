@@ -43,12 +43,12 @@ it("holds automatic starts on the resolved provider until its limit resets", asy
 			const cooldowns = await until(usage.cooldowns, (now) => !!now[provider], within("the cooldown", root));
 			return cooldowns[provider]!.resetAt;
 		}, context);
-		await w.person((board, ctx) => board.setRules({ levels: { heavy: model } }, ctx));
-		const [level, named, other] = await w.person((board, ctx) =>
+		await w.person((board, ctx) => board.setRules({ models: { worker: model } }, ctx));
+		const [simple, named, other] = await w.person((board, ctx) =>
 			board.add(
 				{
 					tickets: [
-						{ ...ticket, level: "heavy" },
+						{ ...ticket, slot: "worker" },
 						{ ...ticket, model },
 						{ ...ticket, model: w.quiet },
 					],
@@ -56,14 +56,14 @@ it("holds automatic starts on the resolved provider until its limit resets", asy
 				ctx,
 			),
 		);
-		assert.deepEqual([level!.workState, named!.workState, other!.workState], ["queued", "queued", "launching"]);
+		assert.deepEqual([simple!.workState, named!.workState, other!.workState], ["queued", "queued", "launching"]);
 		assert.deepEqual(await w.script("return { ok: true };"), { ok: true });
 		const prompt = w.h.sections().get("chief-context")!;
 		assert.match(prompt, /## Provider limits in effect/);
 		assert.ok(prompt.includes(new Date(resetAt).toISOString()));
 		await w.person((board, ctx) => board.checkIn({ taskId: first!.id, minutes: 0 }, ctx));
 		await w.ticket(first!.id, ({ checkAt }) => checkAt != null && checkAt > resetAt);
-		const started = await w.ticket(level!.id, ({ workState }) => workState !== "queued");
+		const started = await w.ticket(simple!.id, ({ workState }) => workState !== "queued");
 		assert.ok(started.attempts[0]!.startedAt >= resetAt);
 		assert.equal((await w.board()).tasks[first!.id]!.stalledNudges, 0);
 	} finally {

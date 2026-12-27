@@ -18,7 +18,7 @@ const FIELD = "[data-composer-field]";
 const PROMPT = `${FIELD} [data-message]`;
 const BUTTON = "[data-orchestrate]";
 const PANEL = "[data-orchestrate-panel]";
-const SWITCH = `${PANEL} [data-orchestrate-switch]`;
+const modeButton = (mode: "solo" | "team") => `${PANEL} [data-orchestrate-mode="${mode}"]`;
 const NOTE = "[data-chief-note]";
 const USE = "[data-next-prompt-accept]";
 const MENU = "[data-command-menu]";
@@ -52,8 +52,8 @@ async function stays(selector: string): Promise<void> {
 const errors = () => shop.page.browser.errors.filter((text) => !text.startsWith("chord page: Object { kind: host"));
 const written = () => shop.page.browser.text(PROMPT);
 /** The menu shows that it is `mode`, and the button in the message box does too. */
-async function chosen(mode: "off" | "on"): Promise<void> {
-	await shows(`${SWITCH}[aria-checked="${mode === "on"}"]`);
+async function chosen(mode: "solo" | "team"): Promise<void> {
+	await shows(`${modeButton(mode)}[aria-pressed="true"]`);
 	await shows(`${FIELD} [data-orchestrate="${mode}"]`);
 }
 /** The grey text of the empty message box. */
@@ -95,10 +95,10 @@ it("opens and switches orchestration from the message box", { skip: BROWSER_SKIP
 	await tap(browser, `${FIELD} ${BUTTON}`);
 	await browser.settled(PANEL);
 	await shot("2-orchestrate");
-	await tap(browser, SWITCH);
-	await chosen("on");
-	await tap(browser, SWITCH);
-	await chosen("off");
+	await tap(browser, modeButton("team"));
+	await chosen("team");
+	await tap(browser, modeButton("solo"));
+	await chosen("solo");
 	await tap(browser, `${FIELD} ${BUTTON}`);
 	await gone(PANEL);
 	await tap(browser, "[data-composer] [data-providers-model-trigger]");
@@ -190,12 +190,12 @@ it("keeps orchestration in reach behind another plugin's buttons", { skip: BROWS
 	await gone("[data-composer-more-popup]");
 	await browser.settled(PANEL);
 	await shot("5-behind-more");
-	await tap(browser, SWITCH);
-	await shows(`${SWITCH}[aria-checked="true"]`);
+	await tap(browser, modeButton("team"));
+	await shows(`${modeButton("team")}[aria-pressed="true"]`);
 	await browser.escape();
 	await gone(PANEL);
 	await tap(browser, "[data-composer-more]");
-	await shows(`[data-composer-more-popup] [data-orchestrate="on"]`);
+	await shows(`[data-composer-more-popup] [data-orchestrate="team"]`);
 	await browser.escape();
 	await gone(PANEL);
 	await run("Orchestrate");

@@ -27,7 +27,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ShipHow, ShipRefusal } from "../gd-git/worktrees/contract.ts";
-import { RoleModelsChange } from "../orchestrate/contract.ts";
+import { Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
 import { messages } from "./messages.ts";
 import { chiefPlugin } from "./plugin.ts";
 
@@ -217,8 +217,9 @@ export type ProjectDecision = Static<typeof ProjectDecision>;
 export const ProjectDocLink = obj({ thingId: str(), title: str(), note: opt(str()), addedAt: EpochMs });
 export type ProjectDocLink = Static<typeof ProjectDocLink>;
 
-export const Level = oneOf("light", "standard", "heavy");
-export type Level = Static<typeof Level>;
+/** Which model does a ticket: `lead` for normal work, `worker` for simple work. */
+export const TicketSlot = oneOf("lead", "worker");
+export type TicketSlot = Static<typeof TicketSlot>;
 
 /** What happens to finished work once it passed review. `ask`: a person accepts it, and then it merges. */
 export const Ship = oneOf("ask", "pull", "merge");
@@ -235,20 +236,24 @@ const RULES = {
 };
 export const Rules = obj({
 	...RULES,
-	levels: obj({ light: ModelChoice, standard: ModelChoice, heavy: ModelChoice }),
-	/** The project's own subagent models. A role left out follows Orchestrate's setting, which every project shares. */
-	helpers: RoleModelsChange,
+	/** Of tickets, their helpers and Chief's reviewer. */
+	models: SlotModels,
+	/** Of tickets that are `heavy`. */
+	heavy: ModelChoice,
 });
 export type Rules = Static<typeof Rules>;
 
-/** The rules one place chose. In a project, one left out follows the shared rules; in those, `STARTING_RULES`. */
+/**
+ * The rules one place chose. In a project, one left out follows the shared rules; in those, `STARTING_RULES`, and for the
+ * models Orchestrate's setting.
+ */
 export const OwnRules = obj({
 	ship: opt(RULES.ship),
 	threads: opt(RULES.threads),
 	start: opt(RULES.start),
 	chiefModel: opt(ModelChoice),
-	levels: opt(obj({ light: opt(ModelChoice), standard: opt(ModelChoice), heavy: opt(ModelChoice) })),
-	helpers: opt(RoleModelsChange),
+	models: opt(SlotModelsChange),
+	heavy: opt(ModelChoice),
 });
 export type OwnRules = Static<typeof OwnRules>;
 
@@ -259,8 +264,7 @@ export const RulesChange = obj({
 	threads: opt(union([RULES.threads, nul()])),
 	start: opt(union([RULES.start, nul()])),
 	chiefModel: ModelBack,
-	levels: opt(obj({ light: ModelBack, standard: ModelBack, heavy: ModelBack })),
-	helpers: opt(obj({ specialist: ModelBack, designer: ModelBack, worker: ModelBack, reviewer: ModelBack })),
+	models: opt(obj({ lead: ModelBack, worker: ModelBack, reviewer: ModelBack })),
 });
 export type RulesChange = Static<typeof RulesChange>;
 
@@ -317,12 +321,14 @@ export const Ticket = obj({
 	updatedAt: EpochMs,
 	goal: str(),
 	...BRIEF,
-	level: Level,
-	levelWhy: opt(str()),
-	/** Its thread starts with Orchestrate on. */
-	team: bool(),
-	/** Until it starts, the one named for it, and `null` is its level's; then the one its thread started with. */
+	slot: TicketSlot,
+	slotWhy: opt(str()),
+	/** How its thread works. */
+	mode: Mode,
+	/** Until it starts, the one named for it, and `null` is its slot's; then the one its thread started with. */
 	model: union([ModelChoice, nul()]),
+	/** Queued as heavy work when there were levels: until its slot or model changes, it gets the rules' `heavy` model. */
+	heavy: opt(bool()),
 	/** Its own shipping rule; left out: the project's. */
 	ship: opt(Ship),
 	/** The rule it ships by, fixed when its thread reported `done`. */
@@ -371,7 +377,7 @@ export const Ticket = obj({
 export type Ticket = Static<typeof Ticket>;
 
 /** One project's Chief: its conversation and everything it keeps. */
-export const Board = obj({
+export const BOARD = {
 	chief: obj({
 		/** The conversation; `null` until the next message or report makes one. */
 		session: union([SessionId, nul()]),
@@ -392,7 +398,8 @@ export const Board = obj({
 	docs: arr(ProjectDocLink),
 	/** Goes up with every change. */
 	revision: int(),
-});
+};
+export const Board = obj(BOARD);
 export type Board = Static<typeof Board>;
 
 /** What a session does now. `asks`: it waits for a person's answer to a question of its own, not to a report. */
@@ -430,12 +437,12 @@ export const NewTicket = obj({
 	title: str({ min: 1 }),
 	goal: str({ min: 1 }),
 	...BRIEF,
-	/** Left out: `standard`. */
-	level: opt(Level),
-	levelWhy: opt(str()),
-	/** Left out: off, with or without a worktree. */
-	team: opt(bool()),
-	/** Left out: the level's. */
+	/** Left out: `lead`. */
+	slot: opt(TicketSlot),
+	slotWhy: opt(str()),
+	/** Left out: `solo`. */
+	mode: opt(Mode),
+	/** Left out: the slot's. */
 	model: opt(ModelChoice),
 	/** Left out: the project's rule. */
 	ship: opt(Ship),
@@ -459,10 +466,10 @@ export const TicketChange = obj({
 	title: opt(str({ min: 1 })),
 	goal: opt(str({ min: 1 })),
 	...BRIEF,
-	level: opt(Level),
-	levelWhy: opt(str()),
-	team: opt(bool()),
-	/** `null`: the level's. */
+	slot: opt(TicketSlot),
+	slotWhy: opt(str()),
+	mode: opt(Mode),
+	/** `null`: the slot's. */
 	model: opt(union([ModelChoice, nul()])),
 	/** `null`: the project's rule. */
 	ship: opt(union([Ship, nul()])),
@@ -485,7 +492,7 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 5,
+	version: 6,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {

@@ -60,7 +60,7 @@ function moved(old: OldBoard): Board {
 it("keeps the exact schemas of both stored boards", () => {
 	// Pi Roam refuses to read a value whose schema has another fingerprint at its version.
 	assert.equal(schemaFingerprint(StoredBoard, "board-data"), "3e2bbd7e64d836cd");
-	assert.equal(schemaFingerprint(ProjectValue, "project"), "d07f35c31d30e790");
+	assert.equal(schemaFingerprint(ProjectValue, "project"), "a671590a32580893");
 });
 
 it("reads an empty board as a Chief nobody used, with no rules of its own", () => {
@@ -107,16 +107,16 @@ it("keeps one Chief's conversation, its closed tickets and what it knows, and tu
 	const { chief: now, rules, tasks, ...kept } = moved(old);
 	assert.deepEqual(old, before, "the old board stays as it was, for a rollback");
 	assert.deepEqual([now.session, now.heldTaskIds, now.lastWakeAt, now.lastDigestBatchId], [FIRST, [], at(3), "b1"]);
-	assert.deepEqual(rules, { start: "hand", levels: { standard: model("own") } });
+	assert.deepEqual(rules, { start: "hand", models: { lead: model("own") } });
 	assert.deepEqual(kept, { decisions: [], docs: [], revision: 7 });
 	const { accepted, closed } = tasks;
 	assert.deepEqual(
-		[accepted!.level, accepted!.team, accepted!.queueOrder, accepted!.shipped],
-		["standard", true, 0, { how: "none", at: at(4) }],
+		[accepted!.slot, accepted!.mode, accepted!.queueOrder, accepted!.shipped],
+		["lead", "team", 0, { how: "none", at: at(4) }],
 	);
 	for (const gone of ["ownerChief", "ownerChiefName", "orchestrate", "priority", "acceptedAt", "previousWorkState"])
 		assert.equal(gone in accepted!, false, gone);
-	assert.deepEqual([closed!.team, closed!.shipped, closed!.resolvedReason], [false, undefined, "Not needed."]);
+	assert.deepEqual([closed!.mode, closed!.shipped, closed!.resolvedReason], ["solo", undefined, "Not needed."]);
 });
 
 it("gives the Chief woken last the other one's running thread and every report it was not told of", () => {

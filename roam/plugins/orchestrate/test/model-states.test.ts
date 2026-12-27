@@ -43,7 +43,11 @@ WebSocket.prototype.send = function (data) {
 			await open(`${path}?app=pi.coding.app`);
 			await browser.click("[data-orchestrate]");
 			await check("[data-orchestrate-panel]", name);
-			await assertButtonsReached(browser, "[data-orchestrate-panel] header", ["[data-orchestrate-switch]"]);
+			await assertButtonsReached(browser, "[data-orchestrate-panel]", ['[data-orchestrate-mode="team"]']);
+			assert.ok(
+				await browser.evaluate(`document.querySelector('[data-orchestrate-preset="Tiered"]').disabled`),
+				"a preset needs to know the models offered",
+			);
 		}
 		await open(`/w/${shop.pi}/settings`);
 		for (const [category, title] of [

@@ -19,7 +19,7 @@ import { type SessionModelsHold, useSessionModels } from "@earendil-works/pi-roa
 import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type ShipWays, WorktreesKind } from "../gd-git/worktrees/contract.ts";
-import { OrchestrationKind } from "../orchestrate/contract.ts";
+import { useDefaults } from "../orchestrate/contract.web.ts";
 import {
 	type AttemptRecord,
 	type Board,
@@ -42,7 +42,6 @@ export type HeldChief = Held<typeof ChiefKind.contract, typeof READ>;
 const INFO = ["info"] as const;
 const NOTHING = [] as const;
 const BOARD_READ = ["project"] as const;
-const ROLES_READ = ["roles"] as const;
 
 /** Pi's own id, which a thing's params need in place of `PI_WORKSPACE`. */
 export function usePi(): WorkspaceId | undefined {
@@ -87,17 +86,11 @@ export function useShared() {
 /** What applies in a project whose own rules are `own`; `undefined` while the shared ones load. */
 export function useRules(own: OwnRules): Rules | undefined {
 	const shared = useShared()?.held.data.project.rules;
-	return useMemo(() => (shared === undefined ? undefined : rulesOf(shared, own)), [shared, own]);
-}
-
-/** Orchestrate's own setting, the subagent models every project shares; `undefined` while it loads. */
-export function useSharedHelpers() {
-	const at = usePi();
-	const listed = useThings(PI_WORKSPACE, { kind: OrchestrationKind, from: "here" });
-	const row = listed.kind === "ready" ? listed.rows[0] : undefined;
-	const thing = at === undefined || row === undefined ? undefined : idOf(OrchestrationKind, row);
-	const hold = useThing(OrchestrationKind, at ?? PI_WORKSPACE, thing, ROLES_READ);
-	return hold.kind === "ready" ? { roles: hold.held.data.roles, edit: hold.held.can.edit } : undefined;
+	const defaults = useDefaults()?.data.models;
+	return useMemo(
+		() => (shared === undefined || defaults === undefined ? undefined : rulesOf(defaults, shared, own)),
+		[defaults, shared, own],
+	);
 }
 
 /** Which ways to ship can't work in a project, and why; `undefined` until its machine has answered. */

@@ -121,7 +121,7 @@ export async function world() {
 		as(owner, async (ctx) => run(await held(at, ctx), ctx));
 	await person(
 		(shared, ctx) =>
-			shared.setRules({ chiefModel: quiet, levels: { light: quiet, standard: quiet, heavy: quiet } }, ctx),
+			shared.setRules({ chiefModel: quiet, models: { lead: quiet, worker: quiet, reviewer: quiet } }, ctx),
 		pi,
 	);
 	const board = (done: (board: Board) => boolean = () => true) =>
