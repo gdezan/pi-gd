@@ -14,7 +14,16 @@ import {
 	usePopup,
 } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ReactNode, type RefObject, useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+	type ReactNode,
+	type RefObject,
+	useCallback,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import type { ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
 import type { Mode } from "../orchestrate/contract.ts";
 import type { PausedSession, UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
@@ -359,14 +368,22 @@ export function BranchChip({ branch }: { readonly branch: string }) {
 export function Fold({ open, children }: { readonly open: boolean; readonly children: ReactNode }) {
 	const [drawn, setDrawn] = useState(open);
 	if (open && !drawn) setDrawn(true);
+	const box = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		// With no motion, no transition ends.
+		if (!open && box.current!.getAnimations().length === 0) setDrawn(false);
+	}, [open]);
 	return (
 		<div
 			className={styles.fold}
 			data-open={open ? "" : undefined}
 			inert={!open}
 			onTransitionEnd={(event) => {
-				if (event.target === event.currentTarget && !open) setDrawn(false);
+				// The shorter fade ends before it has folded.
+				if (event.target === event.currentTarget && event.propertyName === "grid-template-rows" && !open)
+					setDrawn(false);
 			}}
+			ref={box}
 		>
 			<div>{drawn ? children : null}</div>
 		</div>

@@ -71,11 +71,28 @@ Examples to match: the command menu (`command-menu.module.css`), the Commit dial
 
 ## On a phone
 
-Below 48rem, Pi Roam's phone width:
+Below 48rem, Pi Roam's phone width, and on a wider screen whose main pointer is a finger. `layout.ts` alone decides:
+TypeScript asks `useTouch`, and styles follow `:root[data-gd-touch]`. Don't write the media query again.
 
-- **Surfaces:** the bar and the drawer are ground, and one sheet with 14 px top corners fills the rest.
+- **Surfaces:** the bar is ground, and one sheet with 14 px top corners fills the rest. The sessions list is a page on
+  the ground from edge to edge, with no dim, edge or corners of its own.
+- **Two pages:** the list and the chat move as one, the chat's left edge on the list's right one, in the time of Pi Roam's
+  drawer. A finger moves both. With reduced motion, or Motion off, one replaces the other at once.
+- **The list's head:** one line, 48 px high. Its title is 20 px at weight 500. What needs you is a pill, 36 px high,
+  in the information color on 18% of it.
 - **The bar:** one line, 44 px high, that holds everything over a session. The name takes the room before the machine, its next
   Git step and the view count. The controls on the right have 40 to 42 px targets.
+- **A project's heading:** 52 px high, on the ground, under the list's head while its project scrolls. Its name is
+  15.5 px at weight 600. The fold and + are 40 by 44 px. Folded, what needs you is a count on the pill's colors.
+- **A project's lead:** its line and its tickets are 57 px high. A line under the lead's icon ties the tickets to it. What
+  unfolds takes 200 ms and pushes only what is below it.
+- **Two columns:** from 600 px to 48rem, each project is a card: the card color, a hairline, 14 px corners, 12 px
+  between cards. Its heading sticks inside it.
+- **Beside the chat:** the list is one column of 320 px on the ground, with no cards. The pill keeps its number alone
+  where the sidebar is under 330 px.
+- **A row's swipe** (`row-touch.tsx`): the words follow the finger over a strip in the panel's active color that says what
+  letting go does. From 88 px, or with a flick, it acts, and its words turn from quiet to full. It settles in 120 to
+  220 ms, at once with reduced motion or Motion off, and can be caught on its way back.
 - **Rows:** 40 px high, a session's two lines 57 px. Names are 15 px, facts 13 px.
 - **Controls:** 34 to 40 px, and never under 24 px. What a pointer reveals stays in sight, or goes in a row's ⋯.
 - **Fields:** text of 16 px or more, as a phone zooms in on less. On iOS gd-ui holds that at every chosen size.

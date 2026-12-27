@@ -305,22 +305,22 @@ for (const [screen, viewport] of [
 		const { browser } = opens.page;
 		await browser.size(viewport);
 		const row = await opened(sessions);
-		await browser.wait(`document.querySelectorAll('${LIST} [data-gd-machine]').length === 5`);
+		await browser.wait(`document.querySelectorAll('${LIST} [data-gd-machine]').length === 4`);
 		await browser.wait("document.querySelector('[data-gd-shared]') !== null");
 		await shot(`touch-${viewport.width}`);
 		for (const name of [CERTIFICATES, STORAGE, OUTAGES, EXPORT])
-			await assertButtonsReached(browser, row(name), ["[data-gd-snooze]", "[data-coding-more]"]);
+			await assertButtonsReached(browser, row(name), ["[data-coding-more]"]);
 		await assertButtonsReached(browser, place(shop), [
-			"[data-gd-hosts]",
+			"[data-gd-fold]",
 			"[data-gd-new-in]",
 			"[data-gd-shared]",
 			"[data-coding-more]",
 		]);
-		await assertButtonsReached(browser, place(notes), ["[data-gd-hosts]", "[data-gd-new-in]", "[data-coding-more]"]);
+		await assertButtonsReached(browser, place(notes), ["[data-gd-fold]", "[data-gd-new-in]", "[data-coding-more]"]);
 		assert.deepEqual(await unseenTaps(), []);
 		assert.equal(
 			await browser.evaluate(`(() => {
-				const button = [...document.querySelectorAll('${LIST} [data-gd-snooze]')].at(-1);
+				const button = [...document.querySelectorAll('${LIST} [data-coding-more]')].at(-1);
 				const middle = (element) => {
 					const { x, y, width, height } = element.getBoundingClientRect();
 					return [x + width / 2, y + height / 2];
@@ -333,11 +333,11 @@ for (const [screen, viewport] of [
 			"a row's button scrolled under New session takes no tap there",
 		);
 
-		for (const project of [shop, notes]) await tap(browser, `${place(project)} [data-coding-fold]`);
-		await browser.wait(`document.querySelector('[data-gd-project="${shop}"] [data-gd-sign="asks"]') !== null`);
+		for (const project of [shop, notes]) await tap(browser, `${place(project)} [data-gd-fold]`);
+		await browser.wait(`document.querySelector('[data-gd-project="${shop}"] [data-gd-needs="1"]') !== null`);
 		await shot(`touch-${viewport.width}-folded`);
 		await assertButtonsReached(browser, place(shop), [
-			"[data-gd-hosts]",
+			"[data-gd-fold]",
 			"[data-gd-new-in]",
 			"[data-gd-shared]",
 			"[data-coding-more]",
@@ -348,21 +348,10 @@ for (const [screen, viewport] of [
 			questions: [{ question: "Keep?", options }],
 		});
 		for (let n = 1; n <= 5; n++) await opens.start(notes, `Station ${n}`, "here", [asking, "Done."]);
-		await browser.wait(`document.querySelectorAll('${place(notes)} [data-gd-sign="asks"]').length === 5`);
+		await browser.wait(`document.querySelector('${place(notes)} [data-gd-needs="5"]') !== null`);
 		await shot(`touch-${viewport.width}-five`);
-		const name = await browser.evaluate<{ width: number; under: number }>(`(() => {
-			const head = document.querySelector('${place(notes)}');
-			const name = head.querySelector("[data-coding-row-name]").getBoundingClientRect();
-			const under = [...head.querySelectorAll("[data-gd-sign]")].filter((sign) => {
-				const { left, right, top, bottom } = sign.getBoundingClientRect();
-				return left < name.right && right > name.left && top < name.bottom && bottom > name.top;
-			});
-			return { width: Math.round(name.width), under: under.length };
-		})()`);
-		assert.equal(name.under, 0, "no sign covers the name");
-		assert.ok(name.width > 120, `the name keeps ${name.width}px`);
-		await assertButtonsReached(browser, place(notes), ["[data-gd-hosts]", "[data-gd-new-in]", "[data-coding-more]"]);
-		for (const project of [shop, notes]) await tap(browser, `${place(project)} [data-coding-fold]`);
+		await assertButtonsReached(browser, place(notes), ["[data-gd-fold]", "[data-gd-new-in]", "[data-coding-more]"]);
+		for (const project of [shop, notes]) await tap(browser, `${place(project)} [data-gd-fold]`);
 
 		for (const each of [`[data-gd-pinned] [data-gd-session="${sessions[CERTIFICATES]}"]`, row(OUTAGES)]) {
 			await tap(browser, `${each} [data-coding-more]`);
@@ -372,9 +361,12 @@ for (const [screen, viewport] of [
 			await browser.wait(`document.querySelector('${each}') !== null`);
 		}
 
-		await tap(browser, `${row(GAPS)} [data-gd-snooze]`);
-		await browser.settled("[role=menuitem]");
-		await choose("Tomorrow");
+		await tap(browser, `${row(GAPS)} [data-coding-more]`);
+		await choose("Snooze…");
+		await browser.settled("[data-gd-snooze-sheet]");
+		await browser.evaluate(
+			`[...document.querySelectorAll("[data-gd-snooze-sheet] button")].find((each) => each.textContent.startsWith("Tomorrow")).click()`,
+		);
 		await browser.wait(`document.querySelector('[data-gd-shelf="${shop}"]')?.textContent.includes("1 snoozed")`);
 		// The undo bar lies over the end of a short list until it leaves, which it doesn't under a pointer.
 		await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: 700, y: 100 });
@@ -384,8 +376,9 @@ for (const [screen, viewport] of [
 		// The row fades in.
 		await browser.evaluate(`document.querySelector('${row(GAPS)}').scrollIntoView({ block: "center" })`);
 		await browser.settled(row(GAPS));
-		await assertButtonsReached(browser, row(GAPS), ["[data-gd-wake]", "[data-coding-more]"]);
-		await tap(browser, `${row(GAPS)} [data-gd-wake]`);
+		await assertButtonsReached(browser, row(GAPS), ["[data-coding-more]"]);
+		await tap(browser, `${row(GAPS)} [data-coding-more]`);
+		await choose("Wake now");
 		await browser.wait(`document.querySelector('${row(GAPS)}')?.dataset.gdStanding === "recent"`);
 
 		await ahead(30 * 3_600_000);

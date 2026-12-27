@@ -35,6 +35,7 @@ import { FolderDialogs } from "./folders/dialogs.tsx";
 import { FoldersCommandHold, foldersAction, foldersCommand, shownProject } from "./folders/entries.tsx";
 import "./ground.module.css";
 import "./text.module.css";
+import { FollowLayout } from "./layout.ts";
 import { FollowLook, lookNow, watchLook } from "./look.tsx";
 import { HeldComposer, KeepComposer, OpenSessionHold, ownComposer, thinkingMode } from "./machine-in-use.tsx";
 import { messages } from "./messages.ts";
@@ -66,6 +67,7 @@ export default defineFacet((host, self) => {
 	composerPart(self, { slot: "below", part: gdUiPlugin.id("composer"), component: ComposerHold });
 	pageHold(self, PressWatch);
 	pageHold(self, FollowLook);
+	pageHold(self, FollowLayout);
 	pageHold(self, CommandMenuHold);
 	pageHold(self, KeepLocationCommand);
 	pageHold(self, KeepComposer);

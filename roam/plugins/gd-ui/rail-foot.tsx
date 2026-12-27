@@ -4,6 +4,7 @@ import type { RailFootModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { useEffect, useLayoutEffect } from "react";
 import { RailAccount } from "./account.tsx";
 import { drawer } from "./drawer.ts";
+import { useTouch } from "./layout.ts";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import styles from "./rail.module.css";
@@ -20,11 +21,13 @@ export function RailFoot({ model }: { readonly model: RailFootModel }) {
 	const close = inDrawer ? frame.close : undefined;
 	const nameInMenu = useSharedPhoneBar();
 	const compact = frame.kind === "sidebar" && frame.collapsed;
+	const roomy = useTouch() && !compact;
 	const side = compact ? "inline-end" : "top";
 	const turn = TURN[things.shown];
 	const account = useShows("account");
-	// A phone has no Ctrl+K, so Inbox stays with its switch off.
-	const inboxShown = useShows("inbox") || inDrawer;
+	const home = useShows("home");
+	// A finger has no Ctrl+K, so Inbox stays with its switch off.
+	const inboxShown = useShows("inbox") || roomy;
 	const thingsShown = useShows("things");
 	const UsageButtonView = useComponent(UsageButton);
 	const { shown, show } = things;
@@ -40,9 +43,10 @@ export function RailFoot({ model }: { readonly model: RailFootModel }) {
 			className={styles.foot}
 			data-coding-rail-foot=""
 			data-compact={compact ? "" : undefined}
-			data-drawer={inDrawer ? "" : undefined}
+			data-roomy={roomy ? "" : undefined}
 		>
 			{compact ? null : <UndoBar />}
+			{roomy && home ? <HomeMark side="top" /> : null}
 			{account && !compact && !nameInMenu ? <RailAccount compact={false} /> : null}
 			<span className={styles.gap} />
 			{UsageButtonView === undefined ? null : <UsageButtonView side={side} />}

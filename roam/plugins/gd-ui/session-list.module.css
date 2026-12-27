@@ -360,6 +360,42 @@
 	}
 }
 
+/* What a swipe does, on the part of the row that its words have left (row-touch.tsx) */
+.swipe {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-inline: 16px;
+	border-radius: inherit;
+	background: var(--gd-panel-active);
+	color: var(--gd-text-quiet);
+	font: 500 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	pointer-events: none;
+}
+
+.swipe[data-gd-swipe=""] {
+	display: none;
+}
+
+.swipe[data-gd-swipe="left"] {
+	justify-content: flex-end;
+}
+
+.swipe[data-acts] {
+	color: var(--gd-text);
+}
+
+.swipe > svg {
+	inline-size: 20px;
+	block-size: 20px;
+}
+
+.item:has(> .swipe:not([data-gd-swipe=""])) {
+	overflow: clip;
+}
+
 /* Signs */
 .sign {
 	display: grid;
@@ -557,34 +593,41 @@
 	}
 }
 
-@media (hover: hover) and (width >= 48rem) {
-	.list .item.item.item:is(:hover, :has([data-popup-open], :focus-visible)) .corner {
-		opacity: 0;
-		pointer-events: none;
-		transition: none;
-	}
+@media (hover: hover) {
+	:where(:root:not([data-gd-touch])) {
+		.list .item.item.item:is(:hover, :has([data-popup-open], :focus-visible)) .corner {
+			opacity: 0;
+			pointer-events: none;
+			transition: none;
+		}
 
-	/* A badge must stay under the pointer when the actions replace the time. */
-	.list .item.item.item:is(:hover, :has([data-popup-open], :focus-visible)) > div:first-child > :last-child,
-	.list .item:has(.hosts) .corner {
-		min-inline-size: 74px;
-		justify-content: flex-end;
-	}
+		/* A badge must stay under the pointer when the actions replace the time. */
+		.list .item.item.item:is(:hover, :has([data-popup-open], :focus-visible)) > div:first-child > :last-child,
+		.list .item:has(.hosts) .corner {
+			min-inline-size: 74px;
+			justify-content: flex-end;
+		}
 
-	.list .item.item.item:not(:has(.hosts)):is(:hover, :has([data-popup-open], :focus-visible)) > div:first-child > a {
-		justify-self: stretch;
-		inline-size: 100%;
-		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
-		mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
-	}
+		.list
+			.item.item.item:not(:has(.hosts)):is(:hover, :has([data-popup-open], :focus-visible))
+			> div:first-child
+			> a {
+			justify-self: stretch;
+			inline-size: 100%;
+			-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+			mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+		}
 
-	.list .item.item.item:not(:has(.hosts)):is(:hover, :has([data-popup-open], :focus-visible)) [data-coding-row-name] {
-		text-overflow: clip;
+		.list
+			.item.item.item:not(:has(.hosts)):is(:hover, :has([data-popup-open], :focus-visible))
+			[data-coding-row-name] {
+			text-overflow: clip;
+		}
 	}
 }
 
 /* Where nothing hovers there is nothing to reveal the buttons with, so they stay. Archive is also in the row's ⋯. */
-@media (hover: none), (width < 48rem) {
+@media (hover: none), (width < 48rem), (pointer: coarse) {
 	.head .add,
 	.acts {
 		opacity: 1;
@@ -631,7 +674,13 @@
 }
 
 /* A phone's drawer: rows for a finger, whose ⋯ holds every act of a session. */
-@media (width < 48rem) {
+:where(:root[data-gd-touch]) {
+	.item {
+		touch-action: pan-y;
+		-webkit-touch-callout: none;
+		user-select: none;
+	}
+
 	.project + .project,
 	.rows + .places {
 		margin-block-start: 6px;
@@ -641,14 +690,8 @@
 		margin-block-end: 6px;
 	}
 
-	.needYou {
-		block-size: calc(40 * var(--gd-u));
-		font-size: calc(15 * var(--gd-u));
-	}
-
 	.label,
-	.shelfFold,
-	.list .head.head.head.head > div:first-child > a {
+	.shelfFold {
 		font-size: calc(13.5 * var(--gd-u));
 	}
 
@@ -679,11 +722,6 @@
 		block-size: 40px;
 	}
 
-	.end {
-		inset-inline-end: 44px;
-	}
-
-	.end .button,
 	.shelf .button {
 		inline-size: 36px;
 		block-size: 36px;
@@ -696,18 +734,6 @@
 
 	.shelf:has(> .acts) > .shelfFold {
 		padding-inline-end: 46px;
-	}
-
-	.head[data-coding-item] {
-		--gd-buttons-room: 7rem;
-	}
-
-	.head[data-coding-item]:has([data-gd-shared]) {
-		--gd-buttons-room: 9.5rem;
-	}
-
-	.head > .end {
-		block-size: calc(40 * var(--gd-u));
 	}
 
 	.pick > input {
@@ -821,13 +847,13 @@
 }
 
 /* The name ends before the buttons. A badge must stay under the pointer when they show, so it keeps their room at rest. */
-@media (hover: hover) and (width >= 48rem) {
-	.led:is(:hover, :has(.hosts, :focus-visible, [data-popup-open])) {
+@media (hover: hover) {
+	:where(:root:not([data-gd-touch])) .led:is(:hover, :has(.hosts, :focus-visible, [data-popup-open])) {
 		padding-inline-end: 84px;
 	}
 }
 
-@media (hover: none), (width < 48rem) {
+@media (hover: none) {
 	.led > .leadActs {
 		opacity: 1;
 		pointer-events: auto;
@@ -841,35 +867,6 @@
 	.led > .signs {
 		flex-basis: 100%;
 		order: 1;
-	}
-}
-
-@media (width < 48rem) {
-	.led {
-		min-block-size: calc(46 * var(--gd-u));
-		padding-inline-end: 108px;
-	}
-
-	.list .led.led.led.led > div:first-child > a {
-		font-size: calc(15.5 * var(--gd-u));
-	}
-
-	.led > .leadActs {
-		inset-block-end: auto;
-		inset-inline-end: 36px;
-		block-size: calc(46 * var(--gd-u));
-		gap: 0;
-	}
-
-	.leadActs > .button {
-		inline-size: 36px;
-		block-size: 40px;
-	}
-
-	.list .led.led.led [data-coding-more] {
-		inset-block: calc((46 * var(--gd-u) - 40px) / 2) auto;
-		inset-inline-end: 4px;
-		margin-block: 0;
 	}
 }
 
@@ -917,16 +914,6 @@
 
 .list .item.item.item.thread > div:first-child > a {
 	font-size: calc(13 * var(--gd-u));
-}
-
-@media (width < 48rem) {
-	.list .item.item.item.item.thread > div:first-child {
-		min-block-size: max(40px, calc(40 * var(--gd-u)));
-	}
-
-	.list .item.item.item.thread [data-coding-more] {
-		inset-block-start: calc(50% - 20px);
-	}
 }
 
 .when {
@@ -1290,9 +1277,13 @@
 	min-inline-size: 28px;
 }
 
-@media (width < 48rem) {
+:where(:root[data-gd-touch]) {
 	.list .item.item.item:has(> .facts:empty) > div:first-child {
 		min-block-size: max(44px, calc(44 * var(--gd-u)));
+	}
+
+	.list .item.item.item:has(> .facts:empty) [data-coding-more] {
+		inset-block-start: max(2px, calc(22 * var(--gd-u) - 20px));
 	}
 
 	.head:has(.hosts) [data-coding-fold] {
@@ -1308,13 +1299,13 @@
 	}
 }
 
-@media (hover: none), (width < 48rem) {
+@media (hover: none), (width < 48rem), (pointer: coarse) {
 	.list .led.led.led.led > div:first-child:has(.hosts) {
 		min-block-size: 32px;
 	}
 }
 
-@media (width < 48rem) {
+:where(:root[data-gd-touch]) {
 	.list .led.led.led.led > div:first-child:has(.hosts) {
 		min-block-size: 40px;
 	}
@@ -1387,9 +1378,50 @@
 	}
 }
 
-@media (width < 48rem) {
+:where(:root[data-gd-touch]) {
 	.hosts {
 		font-size: calc(12 * var(--gd-u));
 		line-height: calc(19 * var(--gd-u));
+	}
+}
+
+/* A phone wide enough for two columns has a card for each project. */
+.places > ul:empty {
+	display: none;
+}
+
+.places[data-gd-columns] {
+	--gd-card: light-dark(oklch(100% 0 0), oklch(21% 0 0));
+
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-items: start;
+	gap: 12px;
+
+	& > ul {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 12px;
+	}
+
+	& > ul > .project {
+		--semantic-color-background-canvas: var(--gd-card);
+
+		overflow: clip;
+		margin: 0;
+		padding: 0 4px 6px;
+		border: 1px solid var(--gd-line);
+		border-radius: 14px;
+		background: var(--gd-card);
+	}
+
+	& > ul > .project > [data-gd-sticks] {
+		margin-inline: -4px;
+		padding-inline: 4px 48px;
+	}
+
+	/* Over the row menus below it. */
+	& > ul > .project > [data-gd-sticks] [data-coding-more][data-coding-more] {
+		inset-inline-end: 0;
 	}
 }

@@ -30,7 +30,8 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
   and Share says who may see it, in place of the lock.
 - **Machine badges**: beside a session or thread name is the machine where it runs. A project's badge includes the machines
   of its folders and sessions. Matching initials get a number. Press the badge to read the full names, including any
-  behind a + count. This does not change where a session runs.
+  behind a + count. This does not change where a session runs. On a phone only sessions have one, and only in a project
+  whose sessions run on more than one machine.
 - **One project on several machines**: a branch shows where it isn't the main one, a triangle says that two copies changed
   the same file. While a machine is offline its sessions offer to continue on another one; so does the project's name in
   the session's header.
@@ -93,7 +94,13 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
   end under the pointer or the keyboard's focus, and always on a touch screen.
 - **Header**: over a session of the project, the project's name opens the page and `waiting` is counted beside it. Where
   the session works stays in the session's card.
-- **Phone**: a button with the count calls `openNote`. Over one of the lead's `threads`, a way back to the page stands
+- **Phone's list**: the project's name folds it, as in every project. `Outline`, a component of yours, stands under the
+  heading in place of `threads`: the way to the page, and the lead's work. It is drawn while the project is unfolded,
+  also while the list is closed. Give its rows `data-gd-slides`, so that they move with the list's, and draw `Machine`
+  beside a session for its badge. The heading's + has `noteTitle`, which calls `openNote`. Folded, the heading counts
+  `waiting` and shows whether something is `working`. The list's "2 need you" counts `waiting` too. Mark each row that
+  waits with `data-gd-waits`: a press on the count scrolls to it and presses it, or its first button.
+- **Phone's bar**: a button with the count calls `openNote`. Over one of the lead's `threads`, a way back to the page stands
   before the name instead. The bar over the page itself has the project's name.
 - **Sessions**: `hidden` ones have no row and count nowhere. `threads` branch from the heading, one line each, before
   documents and ordinary sessions. Hover for the activity you give. They stay out of the ordinary counts.
@@ -102,14 +109,28 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
 
 ## On a phone
 
-- **Drawer**: the same list. A row's ⋯ holds everything for that session: Snooze or Wake first, then Pi Roam's own
-  items, with an Archive you can undo. Undo shows in the drawer, or under the bar once it is closed. Back in a chat
-  opens the list over that chat, also when you opened it from a link, and Back again closes it. It never returns to an
-  earlier chat.
+- **Sessions, a page of its own**: the same list, over the whole screen. The chat moves beside it: swipe right in a chat,
+  or press the bar's menu button, and the list comes in as the chat leaves; choose a session, or swipe left beside the
+  sessions' rows, and it goes back. Its head is one line: how many sessions and tickets need you, which shows the next
+  one, New session and Search. Home is at its foot, with your name, Inbox and Settings.
+- **A project's heading** is one line that stays at the top while its sessions scroll by. Press the name or the arrow to
+  fold the project. **+** starts a session. With a Chief it first asks: a new session, or a word to Chief. Folded, the
+  line says how many sessions and tickets need you, whether something works, and whether something is unread.
+- **Chief and its tickets** stand under the heading of a project that uses [Chief](../chief/README.md).
+- **Where it opens**: Coding without a session shows the list, and a link to a session shows that session.
+- **Back** in a chat opens the list over that chat, also when you opened it from a link, and never returns to an earlier
+  chat. Back from a new session, or from a screen you opened from the list, returns to the list. Back over a menu or a
+  dialog of the list closes only that. Back on the list leaves Coding. Where nothing comes before Coding, as in the
+  installed app, it shows the start screen first, and the next Back leaves: a page can't close its own app.
+- **Swipe a session** to the right to archive it, or to the left to snooze it until tomorrow at 9, or to wake it. Both
+  ways out can be undone.
+- **A row's ⋯**, or a long press on the row, holds everything for that session: Snooze or Wake first, then Pi Roam's own
+  items, with an Archive you can undo. Undo shows at the list's foot, or under the bar once a chat is shown.
 - **One bar** over a session, in place of a bar and a header:
   - How many other sessions need you, which opens the next one.
-  - The session's name. Its menu starts with the project and branch, which open where the session works, then has Rename,
-    Share, Settings and Archive. With another view open, that view's name stands first: "Files · Buffer readings".
+  - The session's name. Its menu starts with the rest of the project: Chief, its threads and sessions but the quiet ones,
+    and a new session there. Then come the project and branch, which open where the session works, Rename, Share,
+    Settings and Archive. Over Chief's page, the project's name has the first part. With another view open, that view's name stands first: "Files · Buffer readings".
   - The card's button, naming the machine, and the next step as its icon. Push keeps its word: it runs at once. The
     card shows the lines changed, and opens and closes the diff.
   - The number of open views, with a dot for something new. It opens the list of views: show one, close one or all, or add
@@ -117,18 +138,26 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
     row in **Add** until you open it, then among the open views. **Keep** holds on to a file that the next one you open would replace. Back also returns to the chat.
   - A long machine name is cut short. Where the bar is narrow or its text large, an icon stands for it. The bar shared with Radius keeps its
     height, so text in it grows less.
-- **Your name** is at the drawer's foot.
 - **One sheet** under the bar in place of several, and **one message box**, whose text is large enough that a phone
   doesn't zoom in on it.
 - **The card** has rows for a finger, and scrolls where it is taller than the screen. A narrow window keeps the machine
   and the next step's icon on the button.
-- **Clones and folders**: a clone's notice over the message box, its row under the project in the drawer and its card.
+- **Clones and folders**: a clone's notice over the message box, its row under the project in the list and its card.
   "Folders…" in a project's ⋯ and Add to another machine open as sheets from the bottom.
 
 In the bar shared with Radius the same parts stand beside that bar's own menu, which keeps your profile and the Inbox.
 
-Where nothing hovers, as on a tablet or a phone on its side, a session's row shows Snooze or Wake, and Archive is in its
-⋯.
+### Unfolded, and on a tablet
+
+- **From 600 px wide**, the projects stand as cards in two columns. Each goes to the shorter column when the list opens,
+  and stays there while you fold it or work in it. Pinned sessions go across both. One project keeps one column.
+- **From 48rem wide, under a finger**, the sidebar is the same list in one column beside the chat, 320 px wide until you
+  drag its edge. **Collapse** stands beside Search. The row of the open session, or of Chief's page, is marked.
+- What decides is the screen's main pointer, not its size: with a mouse, a window as wide has the computer's sidebar.
+- Folding and unfolding keep the open session, your place in the list, the folds, and the words in the message box and in
+  a ticket. From side by side to a narrower screen, the chat shows and the list is one press away.
+
+With the "Sidebar" or "Activity" piece off, a wide touch screen has the computer's sidebar.
 
 ## Settings screen
 
@@ -178,10 +207,9 @@ size back after you confirm; the question names what goes back. Someone who may 
 ## Text size
 
 Settings → gd-ui → **Text size** is one table of three sizes, each with a value for a computer and one for a phone (a
-screen under 48rem); "this screen" marks the one in use. Both can be changed from either, by − and +; ↺ brings back the
+screen under 48rem, or a wider one that a finger works with the "Activity" piece on); "this screen" marks the one in use. Both can be changed from either, by − and +; ↺ brings back the
 design's size and shows only while it differs. A preview under them shows the screen whose value you changed last. Open
-pages follow at once, and a reload starts at the chosen size. Sizes are the whole Pi's, and a wide screen such as a
-tablet counts as a computer.
+pages follow at once, and a reload starts at the chosen size. Sizes are the whole Pi's.
 
 | Size | What it covers | Computer | Phone | Limits |
 | --- | --- | --- | --- | --- |

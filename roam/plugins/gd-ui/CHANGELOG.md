@@ -2,8 +2,32 @@
 
 ## [Unreleased]
 
+- On phones, the sessions list is a page that fills the screen, and the chat moves beside it, also under your finger.
+  Its head is one line, "Sessions", with how many need you, New session and Search. Home moved to its foot.
+- On phones, Coding opens on the list, and Back from a new session returns to it. Back on the list leaves Coding instead
+  of returning to the chat, and Back over a dialog of the list closes only the dialog.
+- On phones, a project's heading stays at the top of the list while its sessions scroll by. Its name now folds the
+  project, also where Chief leads it. **+** offers a new session or a word to Chief. A folded heading says how many
+  sessions and tickets need you, whether something works, and whether something is unread.
+- On phones, Chief and its tickets stand under the project's name, in place of the lines of its threads. A lead gives
+  them as `Outline` in `ProjectLeadHooks`, with `noteTitle` and `working`.
+- On phones, a session shows its machine only in a project whose sessions run on more than one.
+- On an unfolded phone or a small tablet held upright, the projects of the sessions list are cards in two columns. A
+  project stays in its column while you fold it or work in it.
+- On a wide screen that a finger works, such as an unfolded phone on its side or a tablet, the sidebar is the phone's
+  list beside the chat, 320 px wide until you drag its edge. The controls around it are as large as on a phone. With a
+  mouse the sidebar is as before.
+- On touch screens, ⋯ stands level with the name of a session whose row has one line.
+- On touch screens, swipe a session to the right to archive it, or to the left to snooze it until tomorrow. Both can be
+  undone. A long press opens its menu.
+- On touch screens, the menu of a session's name, and of the project's name over Chief's page, goes to Chief and to the
+  project's other sessions, and starts a new one there.
+- On touch screens, "2 need you" over the sessions list counts the tickets that wait for you too, and opens them in place.
+- A tap on a session right after a swipe opened the list no longer leaves the list standing for a second.
+- Folding or unfolding the phone keeps your place in the list, what is folded or open there, and what you are writing.
+
 - Choose **Project icon…** in a project's ⋯ menu to put an icon or picture beside its name in the sidebar. The default
-  is a folder. The project name still opens Chief.
+  is a folder. On a computer the project name still opens Chief.
 - **From project…** searches the project folder for images, including on another machine. The icon stays visible
   when that machine is offline. Agents can search with `identity.images`, preview with `identity.preview` and save
   with `identity.set` by relative path.

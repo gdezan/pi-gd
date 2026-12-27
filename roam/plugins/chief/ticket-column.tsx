@@ -6,9 +6,10 @@ import styles from "./chief.module.css";
 import { messages } from "./messages.ts";
 
 const page = plugin("gdezan.chief");
-const Shown = page.pageSlot<boolean>("tickets-shown", {
-	initial: true,
-	stored: { version: 1, schema: bool() },
+/** `null`: as the room allows. */
+const Shown = page.pageSlot<boolean | null>("tickets-shown", {
+	initial: null,
+	stored: { version: 1, schema: nullable(bool()) },
 });
 const Width = page.pageSlot<number | null>("ticket-width", {
 	initial: null,
@@ -17,11 +18,13 @@ const Width = page.pageSlot<number | null>("ticket-width", {
 
 const MIN_TICKETS = 224;
 const MIN_TALK = 256;
+/** The least width where both stand beside each other for a finger, unless asked for. */
+const MIN_BOTH = 640;
 
 /** Use the two tabs when even the smallest split won't fit beside the app's sidebar. */
 export function useTicketColumn(root: RefObject<HTMLElement | null>, workspace: WorkspaceId) {
 	const id = useId();
-	const [shown, setShown] = usePageSlot(Shown, workspace);
+	const [asked, setAsked] = usePageSlot(Shown, workspace);
 	const phone = useNarrowViewport();
 	const [width, setWidth] = useState(0);
 	useLayoutEffect(() => {
@@ -33,7 +36,8 @@ export function useTicketColumn(root: RefObject<HTMLElement | null>, workspace: 
 		return () => observer.disconnect();
 	}, [root]);
 	const room = phone || width < MIN_TICKETS + MIN_TALK ? undefined : width;
-	return { id, workspace, room, hidden: room !== undefined && !shown, toggle: () => setShown(!shown) };
+	const shown = asked ?? (width >= MIN_BOTH || !matchMedia("(pointer: coarse)").matches);
+	return { id, workspace, room, hidden: room !== undefined && !shown, toggle: () => setAsked(!shown) };
 }
 
 type Column = ReturnType<typeof useTicketColumn>;

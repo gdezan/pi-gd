@@ -37,6 +37,25 @@ You can answer there or beside it: both show the same board.
 see the list, stop work or clear finished subagents. Expand a report in the conversation or press a name to open that
 subagent in a drawer. A ticket's subagents stay in its thread.
 
+On a touch screen the page opens on the conversation where both would be under 640 px wide, and **Show tickets** brings
+them beside it.
+
+## In a phone's list of sessions
+
+With [gd-ui](../gd-ui/README.md), a phone's list shows a project's Chief under the project's name, once Chief was used
+there. The first line says how Chief stands and opens its page. Below it are the tickets that wait for you, those at work,
+and two folded lines: how many are next and how many shipped.
+
+- A ticket at work opens its thread, and so does one whose thread asks you something there.
+- Any other ticket unfolds in place, one at a time, with all that the board has for it: the choices of a question,
+  **Accept** and **Return for fixes**, what to do about a failure, or the sentence and buttons of a queued ticket.
+- The sidebar of a wide touch screen has the same, beside the page. What you write in a ticket stays when the phone folds.
+- "2 need you" at the list's head counts these tickets, and opens them one after another.
+- **Undo** stands there for eight seconds after an answer, as on the board.
+- A shipped ticket opens its receipt, with **Take it back**.
+
+These are the board's own controls, so the agent tools for the board cover them.
+
 ## The board
 
 | Section | What it has |

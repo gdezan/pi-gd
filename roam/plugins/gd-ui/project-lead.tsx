@@ -2,8 +2,7 @@
 // heading, a session's header, a phone's bar. Its hook is asked once for each project and answers into a store, so that
 // what draws a project's sessions follows only which of them have no row, and not each change of the lead's words.
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ArrowBackIcon, useLinks, useLocate, useRegistry } from "@earendil-works/pi-roam/v1/web";
-import { TitleBarTitle } from "@earendil-works/pi-roam/v1/web/chrome";
+import { ArrowBackIcon, useLinks, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import { cell } from "./cell.ts";
 import { type ProjectLead, type ProjectLeadHook, ProjectLeadHooks } from "./contract.web.ts";
@@ -92,6 +91,10 @@ export function useHidden(): (session: string) => boolean {
 	return (session) => [...(leads?.values() ?? [])].some((lead) => lead?.hidden.has(session as never));
 }
 
+/** Each project whose lead has something waiting for the person, with how much. */
+export const useWaitingLeads = (): readonly (readonly [place: string, waiting: number])[] =>
+	[...(known.use() ?? [])].flatMap(([place, lead]) => (lead?.waiting ? [[place, lead.waiting] as const] : []));
+
 /** What the lead says about a thread on hover. */
 export const ThreadLine = ({ place, session }: { readonly place: WorkspaceId; readonly session: string }) =>
 	useLead(place)?.threads.get(session as never);
@@ -134,14 +137,3 @@ export const LeadButton = ({ lead }: { readonly lead: ProjectLead }) => (
 		{lead.waiting === 0 ? null : <span>{lead.waiting}</span>}
 	</button>
 );
-
-/** The window's title over the lead's own page: the project's name. */
-export function LeadTitle({ lead, place }: { readonly lead: ProjectLead; readonly place: WorkspaceId }) {
-	const located = useLocate({ kind: "workspace", workspace: place });
-	return (
-		<TitleBarTitle
-			icon={<span className={styles.titleIcon}>{lead.icon}</span>}
-			title={<span data-gd-lead-title="">{located.kind === "ready" ? located.row.name : ""}</span>}
-		/>
-	);
-}

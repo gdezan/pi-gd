@@ -15,7 +15,6 @@ import {
 	useMe,
 	useMessages,
 	useMessageText,
-	useNarrowViewport,
 	useRegistry,
 	useThing,
 	ValueRow,
@@ -32,6 +31,7 @@ import { useModalRouteHref } from "@earendil-works/pi-roam/v1/web/kit";
 import { type PreferenceView, PreferenceViews, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { RemoveIcon } from "../icons.tsx";
+import { useTouch } from "../layout.ts";
 import { messages } from "../messages.ts";
 import { PIECES } from "../pieces.ts";
 import { type Device, SIZES } from "../sizes.ts";
@@ -246,7 +246,7 @@ function ConversationSize({
 	readonly entries: readonly Entry[];
 }) {
 	const { t } = useMessages(messages);
-	const device: Device = useNarrowViewport() ? "phone" : "computer";
+	const device: Device = useTouch() ? "phone" : "computer";
 	const { held } = useLookValues(workspace, entries);
 	const edit = held?.can.edit;
 	const action = useAction(held);

@@ -1,6 +1,9 @@
+import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { Popover, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useLayoutEffect } from "react";
+import { cell, put } from "./cell.ts";
 import type { ProjectFolders } from "./folders/use-folders.tsx";
+import { useTouch } from "./layout.ts";
 import { useCheckoutWords } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import { checkouts, keyOf, LocationFeed, locations, machines } from "./session-feeds.tsx";
@@ -28,11 +31,30 @@ export function ProjectBadge() {
 	);
 }
 
-export function SessionBadge({ session }: { readonly session: string }) {
+/** The places whose sessions run on more than one machine. */
+const spread = cell<ReadonlyMap<string, true>>(new Map());
+
+/** Follows whether the sessions of `place` run on more than one machine, for the badges of a phone's rows. */
+export function SpreadFeed({ place, sessions }: { readonly place: string; readonly sessions: readonly SessionId[] }) {
+	const where = locations.use();
+	const several = new Set(sessions.flatMap((session) => where.get(session)?.machine ?? [])).size > 1;
+	useLayoutEffect(() => {
+		put(spread, place, several ? true : undefined);
+		return () => put(spread, place, undefined);
+	}, [place, several]);
+	return sessions.map((session) => <LocationFeed key={session} session={session} />);
+}
+
+/** On a phone, only where the sessions of its `place` run on several machines. */
+export function SessionBadge({ session, place }: { readonly session: string; readonly place: string | undefined }) {
+	const touch = useTouch();
+	const several = spread.use().has(place ?? "");
 	const at = locations.use().get(session);
 	const checkout = checkouts.use().get(at === undefined ? "" : keyOf(at));
 	const words = useCheckoutWords();
-	return at === undefined ? null : <MachineBadge ids={[at.machine]} session detail={checkout && words(checkout)} />;
+	return at === undefined || (touch && !several) ? null : (
+		<MachineBadge ids={[at.machine]} session detail={checkout && words(checkout)} />
+	);
 }
 
 function MachineBadge({

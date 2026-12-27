@@ -1,0 +1,148 @@
+// On a phone, a project's heading in the sessions list: one line that stays at the list's top while its project
+// scrolls by. A press folds the project, whoever leads it.
+import { AddIcon, EditSquareIcon, KeyboardArrowDownIcon, Menu, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { type RailModel, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
+import { type ReactNode, useMemo, useRef } from "react";
+import { flushSync } from "react-dom";
+import type { ProjectLead } from "./contract.web.ts";
+import { messages } from "./messages.ts";
+import styles from "./project-head.module.css";
+import { type SessionRowOf, UnreadSign, WorkingSign } from "./session-row.tsx";
+
+/** What a folded project says of what it holds. */
+export type Folded = { readonly needs: number; readonly works: boolean; readonly unread: boolean };
+
+export function ProjectHead({
+	row,
+	model,
+	open,
+	onFold,
+	folded,
+	signs,
+	startAt,
+	lead,
+}: {
+	readonly row: SessionRowOf;
+	readonly model: RailModel;
+	readonly open: boolean;
+	readonly onFold: () => void;
+	readonly folded: Folded;
+	/** What shows beside the name, folded or not. */
+	readonly signs: ReactNode;
+	readonly startAt: string;
+	readonly lead: ProjectLead | null | undefined;
+}) {
+	const { t } = useMessages(messages);
+	const place = row.workspace;
+	const head = useRef<HTMLDivElement>(null);
+	const own = useMemo<RailModel>(
+		() => ({ ...model, look: (row) => ({ ...model.look(row), lead: "icon", mark: undefined }) }),
+		[model],
+	);
+	const fold = () => {
+		const bar = head.current!;
+		const before = bar.getBoundingClientRect().top;
+		flushSync(onFold);
+		// Folded while it stood at the list's top, it would leave with the rows that scrolled past it.
+		const moved = bar.getBoundingClientRect().top - before;
+		if (open && moved < 0) bar.closest("[data-coding-rail-scroll]")!.scrollTop += moved;
+	};
+	const present = row.presence.kind === "present";
+	return (
+		<div
+			className={styles.head}
+			data-coding-item={place}
+			data-coding-item-of="place"
+			data-gd-slides={`place ${place}`}
+			data-gd-sticks=""
+			onClickCapture={(event) => {
+				if (!present || (event.target as Element).closest(`a[data-coding-row="${place}"]`) === null) return;
+				event.preventDefault();
+				event.stopPropagation();
+				fold();
+			}}
+			ref={head}
+		>
+			<RailRowView model={own} row={row} />
+			{signs}
+			{open ? null : (
+				<>
+					{folded.needs === 0 ? null : (
+						<span
+							aria-label={t("needYou", folded.needs)}
+							className={styles.needs}
+							data-gd-needs={folded.needs}
+							role="img"
+						>
+							{folded.needs}
+						</span>
+					)}
+					{folded.works ? <WorkingSign /> : null}
+					{folded.unread ? <UnreadSign /> : null}
+				</>
+			)}
+			{present ? (
+				<>
+					<button
+						aria-expanded={open}
+						aria-label={t(open ? "hideSessions" : "showSessions", row.name)}
+						className={styles.button}
+						data-gd-fold=""
+						onClick={fold}
+						type="button"
+					>
+						<KeyboardArrowDownIcon />
+					</button>
+					{lead ? (
+						<StartMenu href={startAt} lead={lead} name={row.name} />
+					) : (
+						<a
+							aria-label={t("newSessionIn", row.name)}
+							className={styles.button}
+							data-gd-new-in=""
+							href={startAt}
+						>
+							<AddIcon />
+						</a>
+					)}
+				</>
+			) : null}
+		</div>
+	);
+}
+
+/** The + of a project that has a lead: a session, or a word to the lead. */
+function StartMenu({
+	name,
+	href,
+	lead: { icon, noteTitle, openNote },
+}: {
+	readonly name: string;
+	readonly href: string;
+	readonly lead: ProjectLead;
+}) {
+	const { t } = useMessages(messages);
+	return (
+		<Menu.Root>
+			<Menu.Trigger
+				render={
+					<button aria-label={t("startInPlace", name)} className={styles.button} data-gd-new-in="" type="button" />
+				}
+			>
+				<AddIcon />
+			</Menu.Trigger>
+			<Menu.Portal>
+				<Menu.Positioner align="end" side="bottom" sideOffset={4}>
+					<Menu.Popup className={styles.menu} data-gd-start-menu={name}>
+						<Menu.LinkItem closeOnClick data-gd-start-session="" href={href} icon={<EditSquareIcon />}>
+							{t("newSession")}
+						</Menu.LinkItem>
+						<Menu.Item data-gd-start-note="" icon={icon} onClick={openNote}>
+							{noteTitle}
+						</Menu.Item>
+					</Menu.Popup>
+				</Menu.Positioner>
+			</Menu.Portal>
+		</Menu.Root>
+	);
+}

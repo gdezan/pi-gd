@@ -1,0 +1,135 @@
+/* A project's heading on a phone. Only gd-ui's own list draws it, so it needs no width of its own. */
+
+.head {
+	/* The list's head over it: its line and the room below, less what that head stands above the list's edge. */
+	--gd-under-top: calc(max(48px, calc(48 * var(--gd-u))) + 2px);
+
+	position: sticky;
+	inset-block-start: var(--gd-under-top);
+	/* Over the rows and their buttons, under the list's head. */
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	min-block-size: max(52px, calc(52 * var(--gd-u)));
+	padding-inline-end: 44px;
+	background: var(--semantic-color-background-canvas);
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+}
+
+/* The whole line is the name's link, so the row takes no box of its own. */
+[data-gd-sessions] .head.head.head.head.head > div:first-child {
+	position: static;
+	display: grid;
+	flex: 1 1 0;
+	grid-template-columns: 20px minmax(0, 1fr);
+	align-self: stretch;
+	align-content: center;
+	column-gap: 10px;
+	min-inline-size: 0;
+	min-block-size: 0;
+	padding: 0 0 0 10px;
+	background: none;
+}
+
+[data-gd-sessions] .head.head.head.head.head > div:first-child > a {
+	color: var(--gd-text);
+	font: 600 calc(15.5 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+	letter-spacing: normal;
+}
+
+.head > div:first-child > :first-child {
+	color: var(--gd-text-quiet);
+}
+
+.head [data-gd-project-icon],
+.head [data-gd-project-icon] > * {
+	inline-size: 20px;
+	block-size: 20px;
+}
+
+[data-gd-sessions] .head.head.head [data-coding-more] {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-end: -4px;
+	inline-size: 48px;
+	block-size: 44px;
+	margin: auto 0;
+}
+
+.head > :not(:first-child) {
+	position: relative;
+	z-index: 1;
+	flex: none;
+}
+
+.head > [data-gd-sign],
+.needs {
+	margin-inline-start: 8px;
+	pointer-events: none;
+}
+
+.needs {
+	box-sizing: border-box;
+	min-inline-size: 22px;
+	padding-inline: 6px;
+	border-radius: 11px;
+	background: color-mix(in oklab, var(--semantic-color-icon-information) 18%, transparent);
+	color: var(--semantic-color-icon-information);
+	font: 600 calc(13 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+
+.button {
+	display: grid;
+	place-items: center;
+	inline-size: 40px;
+	block-size: 44px;
+	padding: 0;
+	border: 0;
+	border-radius: 9px;
+	background: none;
+	color: var(--semantic-color-icon-secondary);
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.button > svg {
+	inline-size: 20px;
+	block-size: 20px;
+}
+
+.button[data-gd-fold] > svg {
+	transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.button[aria-expanded="false"][data-gd-fold] > svg {
+	transform: rotate(-90deg);
+}
+
+.button:is(:active, [data-popup-open]) {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.button:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.menu {
+	min-inline-size: 190px;
+}
+
+.menu [role="menuitem"] {
+	min-block-size: 44px;
+}
+
+:root:not([data-gd-ui~="motion"]) .button[data-gd-fold] > svg {
+	transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.button[data-gd-fold] > svg {
+		transition: none;
+	}
+}

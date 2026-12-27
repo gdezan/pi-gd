@@ -8,6 +8,8 @@ const FAR = 56;
 /** How long the lists may take to fill a page that opens. */
 const SETTLING_MS = 1500;
 
+type Place = { readonly top: number; readonly left: number; readonly width: number };
+
 const idOf = (row: HTMLElement) => row.dataset.gdSlides ?? "archive";
 
 function drift(row: HTMLElement): number {
@@ -25,8 +27,8 @@ export function useSlides(list: RefObject<HTMLElement | null>): void {
 		if (!browse) return;
 		const drawer = browse.closest("[data-coding-drawer-kept]");
 		const opened = performance.now();
-		let places: Map<string, number> | undefined;
-		const update = () => {
+		let places: Map<string, Place> | undefined;
+		const update = (slides = true) => {
 			// The closed drawer stays mounted. Its zero offsets would slide every row on the first visible update.
 			if ((drawer && !drawer.hasAttribute("data-coding-drawer")) || browse.getClientRects().length === 0) {
 				places = undefined;
@@ -36,22 +38,37 @@ export function useSlides(list: RefObject<HTMLElement | null>): void {
 			const base = browse.getBoundingClientRect().top;
 			const seen = rows.map((row) => {
 				const drifted = drift(row);
-				return { row, id: idOf(row), drifted, top: row.getBoundingClientRect().top - base - drifted };
+				const { left, width, top: at } = row.getBoundingClientRect();
+				const top = at - base - drifted;
+				const common = { row, id: idOf(row), drifted, left, width };
+				if (!("gdSticks" in row.dataset)) return { ...common, top, stuck: false };
+				// Where it stands in the list, also while the scroll holds it elsewhere.
+				const own = row.parentElement!.getBoundingClientRect().top - base;
+				return { ...common, top: own, stuck: Math.abs(top - own) > 1 };
 			});
 			const before = places;
-			places = new Map(seen.map(({ id, top }) => [id, top]));
-			if (!before || !moves() || document.hidden || keyedLately() || performance.now() - opened < SETTLING_MS)
+			places = new Map(seen.map((row) => [row.id, row]));
+			if (
+				!slides ||
+				!before ||
+				!moves() ||
+				document.hidden ||
+				keyedLately() ||
+				performance.now() - opened < SETTLING_MS
+			)
 				return;
 			const still = stillness();
-			for (const { row, id, drifted, top } of seen) {
+			for (const { row, id, drifted, top, left, width, stuck } of seen) {
 				const was = before.get(id);
 				if (was === undefined) {
 					// By then the rows that make room for it have passed.
 					row.animate([{ opacity: 0 }, {}], { delay: 60, duration: 140, easing: EASE_OUT, fill: "backwards" });
 					continue;
 				}
-				const by = was + drifted - top;
-				if (still || was === top || Math.abs(by) < 1) continue;
+				const by = was.top + drifted - top;
+				// Another width or column comes of the screen or of the projects, and nothing a person moved.
+				if (was.left !== left || was.width !== width) continue;
+				if (still || stuck || was.top === top || Math.abs(by) < 1) continue;
 				for (const running of row.getAnimations()) if (running.id === "gd-slide") running.cancel();
 				const from = Math.max(-FAR, Math.min(FAR, by));
 				row.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], {
@@ -62,9 +79,17 @@ export function useSlides(list: RefObject<HTMLElement | null>): void {
 			}
 		};
 		update();
-		const changes = new MutationObserver(update);
+		const changes = new MutationObserver(() => update());
+		// What unfolds with a transition of its own has moved the rows below it already.
+		const unfolded = ({ propertyName }: TransitionEvent) => {
+			if (propertyName === "grid-template-rows") update(false);
+		};
+		browse.addEventListener("transitionend", unfolded);
 		changes.observe(browse, { childList: true, subtree: true });
 		if (drawer) changes.observe(drawer, { attributeFilter: ["data-coding-drawer"] });
-		return () => changes.disconnect();
+		return () => {
+			changes.disconnect();
+			browse.removeEventListener("transitionend", unfolded);
+		};
 	}, [list]);
 }

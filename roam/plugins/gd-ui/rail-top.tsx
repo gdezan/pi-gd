@@ -14,24 +14,30 @@ import { CommandMenuButton } from "@earendil-works/pi-roam/v1/web/commands";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useOpenCommands } from "./command-menu.tsx";
 import { drawer, PhoneBack } from "./drawer.ts";
+import { useTouch } from "./layout.ts";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import styles from "./rail.module.css";
 import { Collapse, HomeMark, RailButton } from "./rail-controls.tsx";
 import { START } from "./session-acts.ts";
+import { needYou } from "./session-list.tsx";
 
-/** The sidebar's head: home, search and collapse, then New session; in a phone's drawer all on one line. */
+/** The sidebar's head: home, search and collapse, then New session; for a finger one line that titles the list. */
 export function RailTop({ model }: { readonly model: RailModel }) {
 	const home = useShows("home");
 	const search = useShows("search");
-	if (useNarrowViewport())
+	const { t } = useMessages(messages);
+	const phone = useNarrowViewport();
+	if (useTouch())
 		return (
 			<div className={`${styles.head} ${styles.line}`} data-gd-rail-top="">
-				<PhoneBack />
-				{home ? <HomeMark side="bottom" /> : null}
+				{phone ? <PhoneBack /> : null}
+				<h2 className={styles.title}>{t("sessions")}</h2>
+				<NeedYou />
 				<NewSession model={model} />
 				{/* A phone has no Ctrl+K, so Search stays with its switch off. */}
 				<Search />
+				{phone ? null : <Collapse collapsed={false} />}
 			</div>
 		);
 	return (
@@ -44,6 +50,24 @@ export function RailTop({ model }: { readonly model: RailModel }) {
 			</div>
 			<NewSession model={model} />
 		</div>
+	);
+}
+
+/** How many sessions and tickets wait for you; a press shows the next one. */
+function NeedYou() {
+	const { t } = useMessages(messages);
+	const waiting = needYou.use();
+	if (waiting === undefined) return null;
+	return (
+		<button
+			aria-label={t("needYou", waiting.count)}
+			className={styles.needYou}
+			data-gd-need-you={waiting.count}
+			onClick={waiting.next}
+			type="button"
+		>
+			<span>{t("needYou", waiting.count)}</span>
+		</button>
 	);
 }
 
@@ -74,15 +98,17 @@ function NewSession({ model }: { readonly model: RailModel }) {
 	const place = path.findLast((row) => row.kind !== SessionWorkspace.name)?.workspace ?? model.root;
 	const starting = route.kind !== "unknown" && route.piece[0] === START;
 	const href = useLinkHref();
+	const touch = useTouch();
 	return (
 		<a
 			aria-current={starting ? "page" : undefined}
+			aria-label={touch ? t("newSession") : undefined}
 			className={styles.new}
 			data-gd-new=""
 			href={href(homePath([START, place], CodingApp))}
 		>
 			<EditSquareIcon />
-			{t("newSession")}
+			{touch ? null : t("newSession")}
 		</a>
 	);
 }

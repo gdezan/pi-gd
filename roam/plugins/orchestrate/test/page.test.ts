@@ -73,6 +73,11 @@ async function opened(viewport: Viewport, colorScheme: "dark" | "light") {
 		);
 	}, context);
 	await page.open("/?app=pi.coding.app");
+	// A phone opens on the list, and the start screen slides in beside it.
+	if (viewport === PHONE) {
+		await page.browser.click("[data-coding-drawer] [data-gd-new]");
+		await page.browser.wait(`document.querySelector("[data-coding-drawer-kept]")?.checkVisibility() === false`);
+	}
 	await page.browser.wait(
 		`document.querySelector('${START}') !== null && document.querySelector('${place}${BUTTON}') !== null`,
 	);

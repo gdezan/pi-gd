@@ -1,7 +1,8 @@
 import type { TitleBarViewProps } from "@earendil-works/pi-roam/v1/web/chrome";
 import type { CodingScreenTitleProps } from "@earendil-works/pi-roam/v1/web/coding";
 import { useAccountInRail } from "./account.tsx";
-import { LeadTitle, useLead } from "./project-lead.tsx";
+import { useLead } from "./project-lead.tsx";
+import { LeadTitle } from "./project-switcher.tsx";
 
 /** The built-in bar, without the account while the sidebar shows it. */
 export function TitleBar(model: TitleBarViewProps) {

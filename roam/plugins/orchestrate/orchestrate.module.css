@@ -278,7 +278,9 @@
 	.role > small {
 		display: none;
 	}
+}
 
+@media (width < 48rem), (pointer: coarse) {
 	.segments.segments [data-orchestrate-mode],
 	.preset > button,
 	.presets input,

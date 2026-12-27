@@ -28,6 +28,7 @@ import { ChiefKind, type Lead } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import styles from "./note.module.css";
+import { Outline } from "./outline.tsx";
 import { usePi, useProjectName } from "./page-state.ts";
 import { usePausedSessions } from "./parts.tsx";
 
@@ -83,6 +84,17 @@ export function leadNote(
 	return { text: t(live === "busy" ? "atWork" : "quiet"), tone: "quiet" };
 }
 
+/** Whether the page shows Chief's page of `project`. */
+export function useAtChief(project: WorkspaceId, thing: string | undefined): boolean {
+	const route = useRoute();
+	return (
+		route.kind === "target" &&
+		route.target.kind === "thing" &&
+		route.target.workspace === project &&
+		route.target.thing === thing
+	);
+}
+
 /** The project whose Chief the quick note is open for. */
 const NoteFor = plugin("gdezan.chief").pageSlot<WorkspaceId | "">("note", { initial: "" });
 export const useNoteFor = () => usePageSlot(NoteFor);
@@ -108,13 +120,8 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 	const [, setNote] = useNoteFor();
 	// A phone raises its keyboard only for a field that takes the focus within the press.
 	const openNote = useCallback(() => flushSync(() => setNote(project)), [setNote, project]);
-	const route = useRoute();
 	const thing = chief?.thing;
-	const selected =
-		route.kind === "target" &&
-		route.target.kind === "thing" &&
-		route.target.workspace === project &&
-		route.target.thing === thing;
+	const selected = useAtChief(project, thing);
 	// The board also changes for what stands nowhere here, which must not draw the sidebar again.
 	const told = chief && JSON.stringify(chief.held.data.lead);
 	const lead = useMemo((): ProjectLead | undefined => {
@@ -128,6 +135,7 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 			label: t("chiefIn", name ?? "", note.text + waits),
 			selected,
 			waiting: now.waiting,
+			working: now.live === "busy" || now.working > 0,
 			hidden: new Set<SessionId>(now.session === null ? now.past : [now.session, ...now.past]),
 			threads: new Map(
 				now.threads.map(({ session, workState, line, waits }) => [
@@ -138,6 +146,8 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 				]),
 			),
 			openNote,
+			noteTitle: t("tellChiefShort"),
+			Outline: now.used ? Outline : undefined,
 		};
 	}, [bySession, told, thing, selected, name, project, openNote, t]);
 	if (pi === undefined || chief === null) return null;

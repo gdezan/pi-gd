@@ -216,6 +216,11 @@ for (const [width, viewport] of [
 		async () => {
 			await opened(viewport, "dark", ["Done."]);
 			const { browser } = page;
+			// A phone opens on the list, and the start screen slides in beside it.
+			if (width === "narrow") {
+				await browser.click("[data-coding-drawer] [data-gd-new]");
+				await browser.wait(`document.querySelector("[data-coding-drawer-kept]")?.checkVisibility() === false`);
+			}
 			await browser.wait(`document.querySelector('${START}') !== null`);
 			await started("Water the plants");
 			await browser.wait(`document.querySelector("[data-transcript-answer=final]") !== null`);

@@ -469,7 +469,7 @@ it(
 		await fits();
 		await browser().escape();
 		await gone("[data-gd-clone-popup]");
-		await browser().back();
+		await browser().swipe(330, 500, 60, 505);
 		await gone("[data-coding-drawer]");
 
 		await at.hurry();

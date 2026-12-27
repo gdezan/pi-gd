@@ -101,6 +101,9 @@ it("lists the favorites alone until something is typed", { skip: BROWSER_SKIP },
 it("lists them on a phone, in a popover and in a settings sheet", { skip: BROWSER_SKIP }, async () => {
 	await opened(PHONE, "light");
 	const { browser } = page;
+	// A phone opens on the list, and the start screen slides in beside it.
+	await browser.click("[data-coding-drawer] [data-gd-new]");
+	await browser.wait(`document.querySelector("[data-coding-drawer-kept]")?.checkVisibility() === false`);
 	await browser.click(TRIGGER);
 	await count(6);
 	await browser.type(SEARCH, "faux");

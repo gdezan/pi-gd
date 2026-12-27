@@ -4,6 +4,9 @@ import { SegmentedControl } from "@earendil-works/elanor-react";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
+	Menu,
+	MoreHorizIcon,
+	RowSheet,
 	type ThingViewProps,
 	useAction,
 	useLinks,
@@ -20,20 +23,11 @@ import { Conversation } from "./conversation.tsx";
 import { ChiefIcon } from "./icon.tsx";
 import { Knowledge } from "./knowledge.tsx";
 import { messages } from "./messages.ts";
-import {
-	ChiefHere,
-	type HeldChief,
-	lastShown,
-	type READ,
-	useModels,
-	useOpened,
-	useProjectName,
-	useRules,
-	useShipWays,
-} from "./page-state.ts";
+import { ChiefHere, type HeldChief, lastShown, type READ, useOpened, useProjectName } from "./page-state.ts";
 import { Act, Drawer, Main, Pop, SHIP_WORDS, Sign, type SignName, useOpenThread } from "./parts.tsx";
 import { ownCount, RulesSheet } from "./rules-sheet.tsx";
 import { SideDrawer, type SideView, useSide } from "./side-view.tsx";
+import { type Setup, useSetup } from "./ticket.tsx";
 import { TicketColumn, TicketToggle, useTicketColumn } from "./ticket-column.tsx";
 import { Tickets } from "./tickets.tsx";
 
@@ -46,8 +40,7 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 	const { t } = useMessages(messages);
 	const { project: board, lead } = held.data;
 	const name = useProjectName(workspace) ?? "";
-	const models = useModels(workspace);
-	const setup = { rules: useRules(lead.used ? board.rules : NOTHING_OWN), ways: useShipWays(workspace), models };
+	const setup = useSetup(held, workspace);
 	const [tab, setTab] = useState<"talk" | "tickets">("talk");
 	const [last, setBeside] = useState<Beside>();
 	const sheet = useSheet();
@@ -128,24 +121,30 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 					</SegmentedControl.Item>
 				</SegmentedControl.Root>
 				<span className={styles.gap} />
-				{lead.used ? (
-					<Tool
-						data-chief-knows=""
-						expanded={beside === "knowledge"}
-						name={t("whatItKnows")}
-						onClick={() => show("knowledge")}
-						sign="knowledge"
-					/>
-				) : null}
-				{lead.session === null ? null : <StartFresh held={held} />}
-				<Tool
-					data-chief-rules-open=""
-					expanded={beside === "rules"}
-					fact={!lead.used ? undefined : own === 0 ? t("allShared") : t("onlyHereCount", own)}
-					name={t("rules")}
-					onClick={() => show("rules")}
-					sign="rules"
-				/>
+				{column.room === undefined ? (
+					<PageMenu held={held} show={show} />
+				) : (
+					<>
+						{lead.used ? (
+							<Tool
+								data-chief-knows=""
+								expanded={beside === "knowledge"}
+								name={t("whatItKnows")}
+								onClick={() => show("knowledge")}
+								sign="knowledge"
+							/>
+						) : null}
+						{lead.session === null ? null : <StartFresh held={held} />}
+						<Tool
+							data-chief-rules-open=""
+							expanded={beside === "rules"}
+							fact={!lead.used ? undefined : own === 0 ? t("allShared") : t("onlyHereCount", own)}
+							name={t("rules")}
+							onClick={() => show("rules")}
+							sign="rules"
+						/>
+					</>
+				)}
 				<button aria-label={t("back")} className={styles.tool} data-chief-back="" onClick={back} type="button">
 					<Sign name="back" />
 					<span>{t("back")}</span>
@@ -193,7 +192,7 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 					title={t(beside === "rules" ? "howChiefWorks" : "whatItKnows")}
 				>
 					{beside === "rules" ? (
-						<RulesSheet models={models} project={{ held, workspace, name }} ways={setup.ways} />
+						<RulesSheet models={setup.models} project={{ held, workspace, name }} ways={setup.ways} />
 					) : (
 						<Knowledge held={held} workspace={workspace} />
 					)}
@@ -203,7 +202,6 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 	);
 }
 
-const NOTHING_OWN = {};
 const OPEN = new Set(["queued", "launching", "working", "shipping", "needs_you", "ready", "failed"]);
 
 /** One of the page's own controls: with its name in the header, its sign alone on a phone. */
@@ -280,11 +278,7 @@ const useKept = (held: HeldChief) => {
 
 function StartFresh({ held }: { readonly held: HeldChief }) {
 	const { t } = useMessages(messages);
-	const action = useAction(held);
-	const kept = useKept(held);
-	const { use } = held.can;
-	if (use === undefined) return null;
-	return (
+	return held.can.use === undefined ? null : (
 		<Pop
 			className={styles.tool}
 			label={t("startFresh")}
@@ -299,26 +293,98 @@ function StartFresh({ held }: { readonly held: HeldChief }) {
 			{(close) => (
 				<div className={styles.fresh}>
 					<h3>{t("freshAsk")}</h3>
-					<p className={styles.quiet}>{t("freshLoses")}</p>
-					<p data-chief-kept="">{t("freshKeeps", kept)}</p>
-					<ErrorLine text={action.error} />
-					<div className={styles.acts}>
-						<Main
-							data-chief-fresh=""
-							onClick={async () => {
-								const result = await action.run((ctx) => use.startFresh({}, ctx));
-								if (result.kind === "done") close();
-							}}
-							pending={action.pending}
-						>
-							{t("startFresh")}
-						</Main>
-						<Act onClick={close}>{t("cancel")}</Act>
-					</div>
-					<Earlier held={held} />
+					<Fresh close={close} held={held} />
 				</div>
 			)}
 		</Pop>
+	);
+}
+
+/** What a new conversation leaves behind and what it keeps, before it starts. */
+function Fresh({ held, close }: { readonly held: HeldChief; readonly close: () => void }) {
+	const { t } = useMessages(messages);
+	const action = useAction(held);
+	const kept = useKept(held);
+	return (
+		<>
+			<p className={styles.quiet}>{t("freshLoses")}</p>
+			<p data-chief-kept="">{t("freshKeeps", kept)}</p>
+			<ErrorLine text={action.error} />
+			<div className={styles.acts}>
+				<Main
+					data-chief-fresh=""
+					onClick={async () => {
+						const result = await action.run((ctx) => held.can.use!.startFresh({}, ctx));
+						if (result.kind === "done") close();
+					}}
+					pending={action.pending}
+				>
+					{t("startFresh")}
+				</Main>
+				<Act onClick={close}>{t("cancel")}</Act>
+			</div>
+			<Earlier held={held} />
+		</>
+	);
+}
+
+const FreshSign = () => <Sign name="fresh" />;
+
+/** The page's controls where its header has room for the tabs alone. */
+function PageMenu({ held, show }: { readonly held: HeldChief; readonly show: (next: "rules" | "knowledge") => void }) {
+	const { t } = useMessages(messages);
+	const [asks, setAsks] = useState(false);
+	const { lead } = held.data;
+	return (
+		<>
+			<Menu.Root>
+				<Menu.Trigger
+					render={
+						<button aria-label={t("more")} className={styles.tool} data-chief-more="" type="button">
+							<MoreHorizIcon />
+						</button>
+					}
+				/>
+				<Menu.Portal>
+					<Menu.Positioner align="end" sideOffset={4}>
+						<Menu.Popup className={styles.menu} data-chief-menu="">
+							{lead.used ? (
+								<Menu.Item
+									data-chief-knows=""
+									icon={<Sign name="knowledge" />}
+									onClick={() => show("knowledge")}
+								>
+									{t("whatItKnows")}
+								</Menu.Item>
+							) : null}
+							<Menu.Item data-chief-rules-open="" icon={<Sign name="rules" />} onClick={() => show("rules")}>
+								{t("rules")}
+							</Menu.Item>
+							{lead.session === null || held.can.use === undefined ? null : (
+								<Menu.Item data-chief-pop="fresh" icon={<FreshSign />} onClick={() => setAsks(true)}>
+									{t("startFresh")}
+								</Menu.Item>
+							)}
+						</Menu.Popup>
+					</Menu.Positioner>
+				</Menu.Portal>
+			</Menu.Root>
+			{asks ? (
+				<RowSheet
+					data={{ "data-chief-fresh-sheet": "" }}
+					Icon={FreshSign}
+					line={null}
+					onClose={() => setAsks(false)}
+					title={t("freshAsk")}
+				>
+					{({ close }) => (
+						<div className={styles.fresh}>
+							<Fresh close={close} held={held} />
+						</div>
+					)}
+				</RowSheet>
+			) : null}
+		</>
 	);
 }
 
@@ -347,7 +413,7 @@ function NewConversation({
 }: {
 	readonly held: HeldChief;
 	readonly name: string;
-	readonly setup: { readonly rules: ReturnType<typeof useRules>; readonly models: ReturnType<typeof useModels> };
+	readonly setup: Setup;
 	readonly workspace: WorkspaceId;
 }) {
 	const { t } = useMessages(messages);

@@ -86,6 +86,9 @@ it(
 		await browser.size(PHONE);
 		await browser.colorScheme("light");
 		await page.open("/?app=pi.coding.app");
+		// A phone opens on the list, and the start screen slides in beside it.
+		await browser.click("[data-coding-drawer] [data-gd-new]");
+		await browser.wait(`document.querySelector("[data-coding-drawer-kept]")?.checkVisibility() === false`);
 		await astra();
 		await browser.settled(TRIGGER);
 		await menu(true);

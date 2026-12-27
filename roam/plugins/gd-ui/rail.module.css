@@ -34,7 +34,7 @@
 :root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-rail-actions] {
 	position: sticky;
 	inset-block-start: -4px;
-	z-index: 2;
+	z-index: 3;
 	background: var(--semantic-color-background-canvas);
 	padding-block-end: 6px;
 }
@@ -76,7 +76,8 @@
 
 .mark:focus-visible,
 .account:focus-visible,
-.new:focus-visible {
+.new:focus-visible,
+.needYou:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
 }
 
@@ -102,22 +103,73 @@
 	color: var(--semantic-color-icon-secondary);
 }
 
-/* The same on one line, for a phone. */
+/* One line for a finger. */
 .line {
+	container-type: inline-size;
 	display: flex;
 	align-items: center;
 	gap: 4px;
-	padding-block-start: 4px;
+	block-size: max(48px, calc(48 * var(--gd-u)));
+	padding-inline-start: 10px;
+}
+
+.title {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	margin: 0;
+	color: var(--gd-text);
+	font: 500 calc(20 * var(--gd-u)) / calc(28 * var(--gd-u)) var(--semantic-font-family-ui);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.needYou {
+	flex: none;
+	min-block-size: max(36px, calc(32 * var(--gd-u)));
+	padding-inline: 12px;
+	border: 0;
+	border-radius: 1000px;
+	background: color-mix(in oklab, var(--semantic-color-icon-information) 18%, transparent);
+	color: var(--semantic-color-icon-information);
+	font: 500 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+}
+
+/* Beside the chat there is room for the number alone. */
+@container (width < 330px) {
+	.line > .needYou {
+		min-inline-size: 40px;
+		min-block-size: 40px;
+	}
+
+	.line > .needYou > span {
+		display: none;
+	}
+
+	.line > .needYou::before {
+		content: attr(data-gd-need-you);
+	}
+}
+
+.needYou:active {
+	background: color-mix(in oklab, var(--semantic-color-icon-information) 28%, transparent);
 }
 
 .line > .new {
-	flex: 1;
-	block-size: calc(40 * var(--gd-u));
-	font-size: calc(15 * var(--gd-u));
+	flex: none;
+	justify-content: center;
+	padding: 0;
 }
 
-.line > .mark,
-.line > button {
+.line > .new:not([aria-current], :active) {
+	background: none;
+}
+
+.line > :is(.new, button:not(.needYou)) {
 	inline-size: 40px;
 	block-size: 40px;
 }
@@ -389,12 +441,17 @@
 	display: none;
 }
 
-.foot[data-drawer] {
+.foot[data-roomy] {
 	gap: 2px;
 	padding-inline: 16px 8px;
 }
 
-.foot[data-drawer] > button {
+/* Its glyph starts where the names of the rows do. */
+.foot[data-roomy] > .mark {
+	margin-inline-start: -9px;
+}
+
+.foot[data-roomy] > :is(.mark, button) {
 	inline-size: 40px;
 	block-size: 40px;
 }

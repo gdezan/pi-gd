@@ -12,12 +12,12 @@ import {
 	RowSheet,
 	SheetFrame,
 	useMessages,
-	useNarrowViewport,
 } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComponentProps, createContext, memo, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { AlarmIcon, AlarmOffIcon, ClockIcon, HelpIcon, SnoozeIcon } from "./icons.tsx";
+import { useTouch } from "./layout.ts";
 import { snoozing } from "./look.tsx";
 import { SessionBadge } from "./machine-badge.tsx";
 import { Where } from "./machine-words.tsx";
@@ -25,6 +25,7 @@ import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { ThreadLine } from "./project-lead.tsx";
 import { Tip } from "./rail-controls.tsx";
+import { RowTouch } from "./row-touch.tsx";
 import { howOf, type Listed, type Move, type SessionActs } from "./session-acts.ts";
 import { asks, LocationFeed, locations, machines, useLimitWaits, useNow } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
@@ -45,15 +46,50 @@ const Corner = createContext<
 	{ readonly standing: Standing; readonly touchedAt: EpochMs; readonly when: string | undefined } | undefined
 >(undefined);
 
+const Sign = ({
+	label,
+	name,
+	children,
+}: {
+	readonly label: string;
+	readonly name: string;
+	readonly children: ReactNode;
+}) => (
+	<span aria-label={label} className={styles.sign} data-gd-sign={name} role="img" title={label}>
+		{children}
+	</span>
+);
+
+export function WorkingSign() {
+	const { t } = useMessages(messages);
+	return (
+		<Sign label={t("working")} name="working">
+			<svg aria-hidden="true" className={styles.arc} viewBox="0 0 16 16">
+				<circle className={styles.arcTrack} cx="8" cy="8" r="5.5" />
+				<circle className={styles.arcSpin} cx="8" cy="8" r="5.5" />
+			</svg>
+		</Sign>
+	);
+}
+
+export function UnreadSign() {
+	const { t } = useMessages(messages);
+	return (
+		<Sign label={t("unread")} name="unread">
+			<span className={styles.dot} />
+		</Sign>
+	);
+}
+
 /** What a session needs, as a micro-sign; nothing for one that needs nothing, whose time shows alone. */
 export function StandingSign({ row, standing }: { readonly row: SessionRowOf; readonly standing: Standing }) {
 	const { t } = useMessages(messages);
 	const machine = machines.use().get(locations.use().get(row.workspace)?.machine ?? "");
 	const limitWait = useLimitWaits()[row.workspace];
 	const sign = (label: string, name: string, children: ReactNode) => (
-		<span aria-label={label} className={styles.sign} data-gd-sign={name} role="img" title={label}>
+		<Sign label={label} name={name}>
 			{children}
-		</span>
+		</Sign>
 	);
 	switch (standing) {
 		case "asks":
@@ -69,18 +105,9 @@ export function StandingSign({ row, standing }: { readonly row: SessionRowOf; re
 			return sign(long ? t("longWait") : t("waitingReset"), long ? "long-wait" : "waiting", <ClockIcon />);
 		}
 		case "working":
-			return machine?.off === true
-				? sign(t("paused", machine.name), "off", <CloudOffIcon />)
-				: sign(
-						t("working"),
-						standing,
-						<svg aria-hidden="true" className={styles.arc} viewBox="0 0 16 16">
-							<circle className={styles.arcTrack} cx="8" cy="8" r="5.5" />
-							<circle className={styles.arcSpin} cx="8" cy="8" r="5.5" />
-						</svg>,
-					);
+			return machine?.off === true ? sign(t("paused", machine.name), "off", <CloudOffIcon />) : <WorkingSign />;
 		case "unread":
-			return sign(t("unread"), standing, <span className={styles.dot} />);
+			return <UnreadSign />;
 		default:
 			return null;
 	}
@@ -89,7 +116,7 @@ export function StandingSign({ row, standing }: { readonly row: SessionRowOf; re
 function RowCorner({ row }: { readonly row: RailRow }) {
 	const corner = useContext(Corner);
 	if (row.kind !== "workspace") return null;
-	const badge = <SessionBadge session={row.workspace} />;
+	const badge = <SessionBadge place={row.path.at(-2)} session={row.workspace} />;
 	if (corner === undefined) return badge;
 	const { standing, touchedAt, when } = corner;
 	return (
@@ -157,17 +184,30 @@ export const SessionItem = memo(function SessionItem({
 			: undefined;
 	const call = standing === "asks" ? ask?.text : standing === "failed" ? reason : resumes;
 	const waitingWarm = standing === "waiting" && limitWait?.longWait === true;
-	const narrow = useNarrowViewport();
+	const touch = useTouch();
 	const [picksSnooze, setPicksSnooze] = useState(false);
 	const snooze = () => {
 		if (standing === "snoozed") acts.wake(id);
 		// The menu closes with this call, and would take a sheet opened over it along.
 		else setTimeout(() => setPicksSnooze(true));
 	};
-	const menu = useRowMenu(model, session, acts, move, narrow && snoozable ? snooze : undefined);
+	const swipeLeft =
+		standing === "snoozed"
+			? { label: t("wakeNow"), Icon: AlarmOffIcon, stays: true, run: () => acts.wake(id) }
+			: {
+					label: t("tomorrow"),
+					Icon: SnoozeIcon,
+					run: () => {
+						const { until } = presets(Date.now()).find(({ label }) => label === "tomorrow")!;
+						acts.snooze(session, until, "pointer");
+					},
+				};
+	const menu = useRowMenu(model, session, acts, move, touch && snoozable ? snooze : undefined);
 	const item = (
 		<li
 			className={thread ? `${styles.item} ${styles.thread}` : styles.item}
+			// The list's own swipe, which closes it, starts anywhere else.
+			data-base-ui-swipe-ignore={touch && snoozable ? "" : undefined}
 			data-coding-item={id}
 			data-coding-item-of="session"
 			data-gd-session={id}
@@ -205,7 +245,19 @@ export const SessionItem = memo(function SessionItem({
 					) : null}
 				</a>
 			)}
-			{narrow ? (
+			{touch ? (
+				<RowTouch
+					left={snoozable ? swipeLeft : undefined}
+					right={
+						move && {
+							label: t("archiveNow"),
+							Icon: ArchiveIcon,
+							run: () => acts.archive([session], move, standing === "working", "pointer"),
+						}
+					}
+				/>
+			) : null}
+			{touch ? (
 				picksSnooze && <SnoozeSheet acts={acts} onClose={() => setPicksSnooze(false)} session={session} />
 			) : (
 				<span className={styles.acts}>
@@ -252,14 +304,14 @@ function useRowMenu(
 	move: Move | undefined,
 	snooze: (() => void) | undefined,
 ): RailModel {
-	const narrow = useNarrowViewport();
+	const touch = useTouch();
 	const [hovers] = useState(() => matchMedia("(hover: hover)").matches);
 	const latest = useRef({ session, move, snooze });
 	latest.current = { session, move, snooze };
 	const snoozed = session.standing === "snoozed";
 	const snoozes = snooze !== undefined;
 	return useMemo<RailModel>(() => {
-		if (hovers && !narrow) return model;
+		if (hovers && !touch) return model;
 		const first: MenuItem = {
 			id: gdUiPlugin.id("snooze"),
 			title: messages.message(snoozed ? "wakeNow" : "snoozeMenu"),
@@ -290,7 +342,7 @@ function useRowMenu(
 				},
 			},
 		};
-	}, [hovers, narrow, model, acts, snoozed, snoozes]);
+	}, [hovers, touch, model, acts, snoozed, snoozes]);
 }
 
 type MenuItem = Extract<ReturnType<RailModel["menus"]["menu"]>, { kind: "ready" }>["items"][number];

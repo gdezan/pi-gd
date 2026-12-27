@@ -9,12 +9,10 @@
 	--gd-u: calc(0.0625rem * var(--gd-interface));
 }
 
-@media (width < 48rem) {
-	:root {
-		--gd-interface: var(--gd-interface-phone, 1);
-		--gd-conversation: var(--gd-conversation-phone, 1);
-		--gd-code: var(--gd-code-phone, 1);
-	}
+:root[data-gd-touch] {
+	--gd-interface: var(--gd-interface-phone, 1);
+	--gd-conversation: var(--gd-conversation-phone, 1);
+	--gd-code: var(--gd-code-phone, 1);
 }
 
 /* The sidebar or drawer, the headers, and what opens above the page. */
@@ -137,11 +135,15 @@
 		line-height: 1.5 !important;
 	}
 
-	@media (width < 48rem) {
-		:root:root
-			:is([data-coding-drawer], [data-coding-drawer-kept], [data-base-ui-portal], [data-composer])
-			:is(input, textarea) {
-			font-size: max(16px, 1em);
-		}
+	:root[data-gd-touch]
+		:is(
+			[data-coding-sidebar],
+			[data-coding-drawer],
+			[data-coding-drawer-kept],
+			[data-base-ui-portal],
+			[data-composer]
+		)
+		:is(input, textarea) {
+		font-size: max(16px, 1em);
 	}
 }

@@ -346,3 +346,14 @@
 		outline: 1px solid Highlight;
 	}
 }
+
+/* A finger's targets fill the head, which is as high with them. */
+:root[data-gd-touch]
+	.band
+	:is(.tab, .crumb, .add, [data-gd-lead-crumb], [data-gd-card], [data-gd-next], [data-icon-button])[class] {
+	min-block-size: 40px;
+}
+
+:root[data-gd-touch] .band [data-icon-button][data-icon-button] {
+	min-inline-size: 40px;
+}

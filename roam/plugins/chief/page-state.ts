@@ -225,6 +225,10 @@ export const useLastAnswered = () => usePageSlot(LastAnswered);
 const Opened = page.pageSlot<string>("opened", { initial: "" });
 export const useOpened = (project: WorkspaceId) => usePageSlot(Opened, project);
 
+/** The lines of tickets that are unfolded in the list of sessions, kept while a screen that folds takes another list. */
+const Unfolded = page.pageSlot<boolean>("outline-unfolded", { initial: false });
+export const useUnfolded = (line: string) => usePageSlot(Unfolded, line);
+
 let last: Target | undefined;
 /** Held by the page from its start: the last session or start screen shown, which Chief's Back leads to. */
 export function RememberLast() {

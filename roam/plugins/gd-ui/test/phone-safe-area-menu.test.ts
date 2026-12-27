@@ -58,7 +58,6 @@ it("keeps Search usable when a phone turns sideways and the keyboard opens", { s
 	t.after(close);
 	const { browser } = page;
 	await page.open("/?app=pi.coding.app");
-	await tap(browser, OPEN);
 	await tap(browser, `${DRAWER} [data-command-menu-button]`);
 	await browser.wait(`document.querySelector('${MENU}[data-swipe-direction] [role=option]')`);
 	await browser.settled(`${MENU} input`);

@@ -1,6 +1,6 @@
 // One ticket, wherever it is open: the question or the finished work that waits for the person, how one that waits in
 // the queue will be done, and what a thread at work was told.
-import { invalid } from "@earendil-works/pi-roam/v1";
+import { invalid, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import {
 	ArrowDownwardIcon,
@@ -38,7 +38,9 @@ import {
 	type TicketChanges,
 	useDraft,
 	useLastAnswered,
-	type useModels,
+	useModels,
+	useRules,
+	useShipWays,
 	useTicketDraft,
 } from "./page-state.ts";
 import {
@@ -74,6 +76,16 @@ export type Setup = {
 	readonly ways: ShipWays | undefined;
 	readonly models: ReturnType<typeof useModels>;
 };
+
+const NOTHING_OWN = {};
+
+export function useSetup({ data: { project, lead } }: HeldChief, workspace: WorkspaceId): Setup {
+	return {
+		rules: useRules(lead.used ? project.rules : NOTHING_OWN),
+		ways: useShipWays(workspace),
+		models: useModels(workspace),
+	};
+}
 
 /** A number answers an open question with that choice, but not while words are written. */
 function pickByNumber(event: KeyboardEvent<HTMLElement>) {
@@ -120,6 +132,8 @@ function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean
 	const { t } = useMessages(messages);
 	const asked = questionOf(ticket);
 	const [draft, setDraft] = useDraft(ticket.id);
+	/** Pressed here, or shown again: the same ticket can stand open in the list too, which must not take the focus. */
+	const began = useRef(draft.mode !== undefined);
 	const [, setAnswered] = useLastAnswered();
 	const action = useAction(held);
 	const { use } = held.can;
@@ -172,7 +186,10 @@ function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean
 						<button
 							className={styles.choice}
 							data-chief-in-words=""
-							onClick={() => setDraft({ mode: "answer", text: "" })}
+							onClick={() => {
+								began.current = true;
+								setDraft({ mode: "answer", text: "" });
+							}}
 							type="button"
 						>
 							<b>
@@ -191,7 +208,7 @@ function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean
 			)}
 			{inWords && use !== undefined ? (
 				<Words
-					focus={draft.mode === "answer"}
+					focus={draft.mode === "answer" && began.current}
 					hint={t("yourAnswer")}
 					onChange={(next) => setDraft({ ...draft, text: next })}
 					onSubmit={submitWords}
@@ -365,6 +382,7 @@ function Technical({
 function Review({ ticket, held }: TicketProps) {
 	const { t } = useMessages(messages);
 	const [draft, setDraft] = useDraft(ticket.id);
+	const began = useRef(draft.mode !== undefined);
 	const action = useAction(held);
 	const { use } = held.can;
 	const { shipProblem, shipAs } = ticket;
@@ -383,7 +401,7 @@ function Review({ ticket, held }: TicketProps) {
 			<Reported held={held} ticket={ticket} />
 			{returning && use !== undefined ? (
 				<Words
-					focus
+					focus={began.current}
 					hint={t("whatToFix")}
 					onChange={(next) => setDraft({ ...draft, text: next })}
 					onSubmit={() => void giveBack()}
@@ -431,7 +449,14 @@ function Review({ ticket, held }: TicketProps) {
 								</Act>
 							</>
 						)}
-						<Act data-chief-return="" look="line" onClick={() => setDraft({ mode: "return", text: "" })}>
+						<Act
+							data-chief-return=""
+							look="line"
+							onClick={() => {
+								began.current = true;
+								setDraft({ mode: "return", text: "" });
+							}}
+						>
 							{t("returnForFixes")}
 						</Act>
 					</>

@@ -170,7 +170,7 @@ it(
 		await browser.size(PHONE);
 		await tap(browser, "[data-coding-rail-open]");
 		await browser.settled("[data-coding-drawer]");
-		await stands("1 at work");
+		await says(`[data-gd-project="${shop.shop}"] [data-chief-open-page]`, "1 at work");
 		await browser.screenshot(join(SHOTS, "chief-heading-working-phone.png"));
 		await browser.size(DESKTOP);
 		await asThread(thread, "Which format?");

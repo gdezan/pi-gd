@@ -16,20 +16,24 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { type HeldLevel, type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { cell } from "./cell.ts";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { cell, put } from "./cell.ts";
 import { PINNED, PinnedSessions, RecentSessions } from "./contract.ts";
 import { CloneSign, needsSight } from "./folders/clone-body.tsx";
 import { CloneRows } from "./folders/clone-row.tsx";
 import type { Clone } from "./folders/contract.ts";
 import { useFolders as useProjectFolders } from "./folders/use-folders.tsx";
 import { ArrowForwardIcon } from "./icons.tsx";
+import { useKeptScroll } from "./kept-scroll.ts";
+import { useTouch } from "./layout.ts";
 import { snoozing } from "./look.tsx";
-import { ProjectBadge, ProjectMachines } from "./machine-badge.tsx";
+import { ProjectBadge, ProjectMachines, SessionBadge, SpreadFeed } from "./machine-badge.tsx";
 import { SharedFiles } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
-import { useIsLed, useLead, useListed, useUnlisted } from "./project-lead.tsx";
+import { ProjectColumns } from "./project-columns.tsx";
+import { ProjectHead } from "./project-head.tsx";
+import { useIsLed, useLead, useListed, useUnlisted, useWaitingLeads } from "./project-lead.tsx";
 import { howOf, leaving, leftFrom, type SessionActs, settle, useSessionActs, useShown } from "./session-acts.ts";
 import {
 	AsksFeed,
@@ -54,6 +58,8 @@ const FOLDED = "gdezan.gd-ui.folded";
 /** The screen of the sidebar's lists. By default each navigation would read them anew, and they would blink. */
 const PAGE = "pi.page";
 const folded = cell<ReadonlySet<string>>(rememberedFolds());
+/** The lines of quiet sessions that are open, by their part of the list. */
+const shelves = cell<ReadonlyMap<string, true>>(new Map());
 
 function rememberedFolds(): ReadonlySet<string> {
 	try {
@@ -68,6 +74,7 @@ function fold(place: string, open: boolean): void {
 	const next = new Set(folded.now());
 	if (open) next.delete(place);
 	else next.add(place);
+	put(shelves, place, undefined);
 	folded.set(next);
 	try {
 		localStorage.setItem(FOLDED, JSON.stringify([...next]));
@@ -76,8 +83,29 @@ function fold(place: string, open: boolean): void {
 	}
 }
 
+/** How long a project that unfolds may take to draw its lead's outline. */
+const OUTLINE_MS = 2000;
+
+/** Shows the `nth` of what waits in the outline of a project's lead, and opens it there. */
+function showWaiting(place: string, nth: number): void {
+	if (folded.now().has(place)) fold(place, true);
+	const until = performance.now() + OUTLINE_MS;
+	const look = () => {
+		const rows = document.querySelectorAll<HTMLElement>(`[data-gd-project="${place}"] [data-gd-waits]`);
+		const row = rows[nth];
+		if (row === undefined) {
+			if (performance.now() < until) requestAnimationFrame(look);
+			return;
+		}
+		row.scrollIntoView({ block: "center" });
+		const way = row.matches("a, button") ? row : row.querySelector<HTMLElement>("a, button");
+		if (way?.ariaExpanded !== "true") way?.click();
+	};
+	look();
+}
+
 /** How a session stands now, as everything the page knows of it tells. */
-function useStandingOf(): (id: string, facts: Facts) => Standing {
+export function useStandingOf(): (id: string, facts: Facts) => Standing {
 	const open = asks.use();
 	const { snoozes } = snoozing.use();
 	const waits = useLimitWaits();
@@ -87,6 +115,9 @@ function useStandingOf(): (id: string, facts: Facts) => Standing {
 		[open, snoozes, waits, now],
 	);
 }
+
+/** How much waits for you, for the head of a finger's list (rail-top.tsx), and what shows the next of it. */
+export const needYou = cell<{ readonly count: number; readonly next: () => void } | undefined>(undefined);
 
 /** How many sessions wait for you, wherever they are; a press opens them one after another. */
 export function NeedYou({ root, model }: SectionProps) {
@@ -100,19 +131,49 @@ function Waiting({ root }: { readonly root: WorkspaceId }) {
 	const shown = useShown();
 	const standing = useStandingOf();
 	const gone = leaving.use();
-	const narrow = useNarrowViewport();
+	const touch = useTouch();
+	const phone = useNarrowViewport();
 	const sessions = useSelection(RecentSessions, { workspace: root, screen: PAGE });
 	const rows = useListed(sessions.kind === "ready" ? sessions.rows : NONE);
 	const waiting = rows.filter((row) => !gone.has(row.row) && calls(standing(row.row, row)));
 	const others = waiting.filter(({ row }) => row !== shown);
+	const count = waiting.length;
+	const after = waiting[(waiting.findIndex(({ row }) => row === shown) + 1) % count]?.row as WorkspaceId | undefined;
+	const { show } = acts;
 	const next = () => {
-		const at = waiting.findIndex(({ row }) => row === shown);
-		acts.show(waiting[(at + 1) % waiting.length]!.row as WorkspaceId);
+		if (after !== undefined) show(after);
 	};
+	const leads = useWaitingLeads();
+	// Each stop with how many its project's lead has, `of`.
+	const stops = [
+		...waiting.map(({ row }) => ({ key: row, of: 1, go: () => show(row as WorkspaceId) })),
+		...leads.flatMap(([place, of]) =>
+			Array.from({ length: of }, (_, nth) => ({ key: `${place} ${nth}`, of, go: () => showWaiting(place, nth) })),
+		),
+	];
+	const last = useRef({ key: "", of: 0 });
+	const walk = useRef(() => {});
+	walk.current = () => {
+		const indexOf = (key: string | undefined) => stops.findIndex((stop) => stop.key === key);
+		const at = indexOf(last.current.key);
+		// One that was answered has left its place to the one after it.
+		const stop =
+			at >= 0 && stops[at]!.of < last.current.of
+				? stops[at]!
+				: stops[((at < 0 ? indexOf(shown) : at) + 1) % stops.length]!;
+		last.current = stop;
+		stop.go();
+	};
+	const total = stops.length;
+	useLayoutEffect(() => {
+		if (!touch || total === 0) return;
+		needYou.set({ count: total, next: () => walk.current() });
+		return () => needYou.set(undefined);
+	}, [touch, total]);
 	return (
 		<>
 			<AsksFeed />
-			{narrow && others.length > 0 ? (
+			{phone && others.length > 0 ? (
 				<TitleBarItem id={gdUiPlugin.id("waiting")}>
 					<button
 						aria-label={t("needYou", others.length)}
@@ -125,9 +186,9 @@ function Waiting({ root }: { readonly root: WorkspaceId }) {
 					</button>
 				</TitleBarItem>
 			) : null}
-			{waiting.length === 0 ? null : (
-				<button className={styles.needYou} data-gd-need-you={waiting.length} onClick={next} type="button">
-					{t("needYou", waiting.length)}
+			{touch || count === 0 ? null : (
+				<button className={styles.needYou} data-gd-need-you={count} onClick={next} type="button">
+					{t("needYou", count)}
 					<ArrowForwardIcon />
 				</button>
 			)}
@@ -159,10 +220,13 @@ function Projects({ root, model }: SectionProps) {
 		return () => listed.set(false);
 	}, []);
 	useSlides(list);
+	const touch = useTouch();
+	useKeptScroll(list, touch);
 	const shared = { acts, drawn, model, recent: rows };
 	return (
 		<nav aria-label={t("sessions")} className={styles.list} data-gd-sessions="" ref={list}>
 			<MachinesFeed root={root} />
+			{touch ? <SpreadFeed place={root} sessions={sessions.map(({ workspace }) => workspace as SessionId)} /> : null}
 			<ErrorLine text={acts.error} />
 			{pins.kind !== "ready" || pinned.length === 0 ? null : (
 				<Pinned {...shared} more={pins.moreAfter ? pins.more : undefined} pinned={pinned} />
@@ -170,7 +234,7 @@ function Projects({ root, model }: SectionProps) {
 			{level === undefined || sessions.length === 0 ? null : (
 				<Rows {...shared} place={root} rows={sessions as readonly SessionRowOf[]} />
 			)}
-			<Places {...shared} places={places} />
+			<Places {...shared} places={places} top />
 		</nav>
 	);
 }
@@ -187,8 +251,21 @@ type Shared = {
 };
 
 /** Places in alphabetical order, as Pi Roam lists them; sessions still sort inside each place. */
-function Places({ places, ...shared }: Shared & { readonly places: readonly RailRow[] }) {
+function Places({
+	places,
+	top = false,
+	...shared
+}: Shared & { readonly places: readonly RailRow[]; readonly top?: boolean }) {
+	const touch = useTouch();
 	if (places.length === 0) return null;
+	if (touch) {
+		const rows = new Map(places.flatMap((row) => (row.kind === "workspace" ? [[row.workspace as string, row]] : [])));
+		return (
+			<ProjectColumns ids={[...rows.keys()]} top={top}>
+				{(id) => <Project {...shared} row={rows.get(id)!} />}
+			</ProjectColumns>
+		);
+	}
 	return (
 		<ul className={styles.places}>
 			{places.map((row) =>
@@ -230,7 +307,9 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 	const place = row.workspace;
 	const present = row.presence.kind === "present";
 	const open = !folded.use().has(place) || !present;
-	const led = useIsLed(place) && present;
+	const touch = useTouch();
+	const lead = useLead(touch ? place : undefined);
+	const led = useIsLed(place) && present && !touch;
 	const standing = useStandingOf();
 	const gone = leaving.use();
 	const folders = useProjectFolders(place);
@@ -252,6 +331,37 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 					return hasSign(stands) ? [{ id: each.row as WorkspaceId, standing: stands, row: rowOf(each) }] : [];
 				});
 	const signed = <Signs clones={open ? NOTHING : clones} of={signs} />;
+	const level = open ? (
+		<Level {...shared} row={row}>
+			{folders !== undefined ? <CloneRows folders={folders} /> : null}
+		</Level>
+	) : null;
+	if (touch)
+		return (
+			<>
+				<SpreadFeed place={place} sessions={folders?.sessions ?? NOTHING} />
+				<ProjectHead
+					folded={{
+						needs: signs.filter((each) => calls(each.standing)).length + (lead?.waiting ?? 0),
+						works: lead?.working === true || signs.some((each) => each.standing === "working"),
+						unread: signs.some((each) => each.standing === "unread"),
+					}}
+					lead={lead}
+					model={model}
+					onFold={() => fold(place, !open)}
+					open={open}
+					row={row}
+					startAt={acts.startAt(place)}
+					signs={
+						<>
+							{open ? null : clones.map((clone) => <CloneSign clone={clone} key={clone.id} />)}
+							<SharedIn place={place} />
+						</>
+					}
+				/>
+				{level}
+			</>
+		);
 	return (
 		<li className={styles.project} data-gd-led={led ? "" : undefined} data-gd-project={place}>
 			<ProjectMachines value={folders}>
@@ -280,16 +390,21 @@ function Project({ row, ...shared }: Shared & { readonly row: SessionRowOf }) {
 					</div>
 				)}
 			</ProjectMachines>
-			{open ? (
-				<Level {...shared} row={row}>
-					{folders !== undefined ? <CloneRows folders={folders} /> : null}
-				</Level>
-			) : null}
+			{level}
 		</li>
 	);
 }
 
-const rowOf = ({ row, kind, name, parent, touchedAt, attention, summary, marks }: SelectionRow): SessionRowOf => ({
+export const rowOf = ({
+	row,
+	kind,
+	name,
+	parent,
+	touchedAt,
+	attention,
+	summary,
+	marks,
+}: SelectionRow): SessionRowOf => ({
 	kind: "workspace",
 	workspace: row as WorkspaceId,
 	workspaceKind: kind,
@@ -510,7 +625,8 @@ function Shelf({
 	readonly act?: ReactNode;
 	readonly children: (open: boolean) => ReactNode;
 }) {
-	const [open, setOpen] = useState(false);
+	const open = shelves.use().has(of);
+	const setOpen = (to: boolean) => put(shelves, of, to || undefined);
 	return (
 		<>
 			{words.length === 0 ? null : (
@@ -621,6 +737,7 @@ function Rows({
 	children,
 }: Shared & { readonly place: WorkspaceId; readonly rows: readonly SessionRowOf[]; readonly children?: ReactNode }) {
 	const { t } = useMessages(messages);
+	const touch = useTouch();
 	const unlisted = useUnlisted([place]);
 	const own = useMemo(
 		() => rows.filter((row) => !isPinned(row) && !unlisted(row.workspace, place)),
@@ -635,7 +752,11 @@ function Rows({
 		));
 	return (
 		<>
-			<Threads acts={acts} model={drawn} move={move} place={place} rows={rows} />
+			{touch ? (
+				<LeadOutline place={place} />
+			) : (
+				<Threads acts={acts} model={drawn} move={move} place={place} rows={rows} />
+			)}
 			{children}
 			<ul className={styles.rows}>
 				<FoldersFeed place={place} sessions={sessions} />
@@ -663,6 +784,16 @@ function Rows({
 			</ul>
 		</>
 	);
+}
+
+/** On a phone, the way to the lead and its work, which the lead draws itself. */
+function LeadOutline({ place }: { readonly place: WorkspaceId }) {
+	const { Outline } = useLead(place) ?? {};
+	const Machine = useCallback(
+		({ session }: { readonly session: SessionId }) => <SessionBadge place={place} session={session} />,
+		[place],
+	);
+	return Outline === undefined ? null : <Outline Machine={Machine} project={place} />;
 }
 
 /** The lead's threads, newest first, outside the ordinary session lists. */

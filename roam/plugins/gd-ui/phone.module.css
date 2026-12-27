@@ -1,5 +1,5 @@
-/* What a phone draws its own way (below 48rem): the bar, with the session's name and tools, and the drawer on the
- * ground, one sheet under the bar. The rest of gd-ui's sheets hold at every width. */
+/* What a phone draws its own way (below 48rem): the bar, with the session's name and tools, and the sessions list as a
+ * page on the ground, one sheet under the bar. The rest of gd-ui's sheets hold at every width. */
 
 /* Pi Roam leaves this room over a session without its own strip of tabs. */
 [data-coding-session]:has([data-gd-phone-strip]) {
@@ -142,10 +142,43 @@
 	}
 
 	:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept] {
-		--semantic-dimension-radius-small: 9px;
-		--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
-		--row-font: calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+		inline-size: 100%;
 		padding-block-end: max(6px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+		border: 0;
+		outline: none;
+	}
+
+	/* Past the screen's edge the chat would widen the whole page, which a phone then zooms out of. */
+	:root[data-gd-ui~="sidebar"]:has([data-coding-app="phone"]) [data-frame] {
+		overflow-x: clip;
+	}
+
+	/* The chat moves beside the list, so nothing dims it. */
+	:root[data-gd-ui~="sidebar"] :has(+ * > [data-coding-drawer-kept]) {
+		visibility: hidden;
+	}
+
+	/* Let go halfway, the list is out of the way before Pi Roam's timer ends the swipe: the chat takes the next tap. */
+	:root[data-gd-ui~="sidebar"] :has(> * > [data-coding-drawer-kept][style*="translateX(-"]) > [data-base-ui-inert] {
+		pointer-events: none;
+	}
+
+	:root[data-gd-ui~="sidebar"]:not([data-gd-ui~="motion"]) [data-coding-drawer-kept] {
+		/* biome-ignore lint/complexity/noImportantStyles: Pi Roam writes the transition after a swipe inline. */
+		transition: none !important;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept] {
+			/* biome-ignore lint/complexity/noImportantStyles: as above. */
+			transition: none !important;
+		}
+	}
+
+	:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept][data-gd-hold][data-gd-hold] {
+		display: flex;
+		transform: none;
+		transition: none;
 	}
 
 	/* Under a shared bar Pi Roam places the drawer below the host's own controls. */
@@ -157,30 +190,6 @@
 			var(--titlebar-area-height, 0px)
 		);
 		padding-left: var(--gd-inset-left);
-	}
-
-	:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept] [data-coding-item-of="place"] > div:first-child {
-		padding-inline-end: 4px;
-	}
-
-	:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept] [data-coding-item-of="place"] > div:first-child > a {
-		font-size: calc(13.5 * var(--gd-u));
-	}
-
-	:root[data-gd-ui~="sidebar"]
-		[data-coding-drawer-kept]
-		:is(
-			[data-coding-section="gdezan.gd-ui.need-you"],
-			[data-coding-section="gdezan.gd-ui.sessions"]
-		)[data-coding-section] {
-		margin-block-start: 0;
-	}
-
-	:root[data-gd-ui~="sidebar"]
-		[data-coding-drawer-kept]
-		[data-coding-item-of="place"]
-		> div:first-child:has(> [data-coding-fold]) {
-		min-block-size: calc(40 * var(--gd-u));
 	}
 
 	/* The menu's rows: a session keeps its project's name whole, and a phone presses no keys. */
@@ -197,10 +206,97 @@
 	[data-gd-menu] kbd {
 		display: none;
 	}
+}
 
-	/* Text under 16px would make a phone zoom in on the field. */
-	:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-message] {
-		--gd-message: calc(16 * var(--gd-u));
-		font: 400 var(--gd-message) / calc(24 * var(--gd-u)) var(--semantic-font-family-ui);
-	}
+/* The list for a finger: a phone's page, or the sidebar where a finger is the main pointer (layout.ts). */
+:root[data-gd-touch][data-gd-ui~="sidebar"]
+	[data-coding-app]
+	[data-coding-sidebar][data-coding-sidebar][data-coding-sidebar],
+:root[data-gd-touch][data-gd-ui~="sidebar"] [data-coding-drawer-kept] {
+	--semantic-dimension-radius-small: 9px;
+	--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
+	--row-font: calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+}
+
+:root[data-gd-touch][data-gd-ui~="sidebar"] [data-coding-sidebar]:not([data-collapsed], [style*="--rail-width"]) {
+	--rail-width: 320px;
+}
+
+:root[data-gd-touch][data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-item-of="place"]
+	> div:first-child {
+	padding-inline-end: 4px;
+}
+
+:root[data-gd-touch][data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-item-of="place"]
+	> div:first-child
+	> a {
+	font-size: calc(13.5 * var(--gd-u));
+}
+
+:root[data-gd-touch][data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	:is(
+		[data-coding-section="gdezan.gd-ui.need-you"],
+		[data-coding-section="gdezan.gd-ui.sessions"]
+	)[data-coding-section] {
+	margin-block-start: 0;
+}
+
+:root[data-gd-touch][data-gd-ui~="sidebar"]
+	:is([data-coding-sidebar], [data-coding-drawer-kept])
+	[data-coding-item-of="place"]
+	> div:first-child:has(> [data-coding-fold]) {
+	min-block-size: calc(40 * var(--gd-u));
+}
+
+/* Text under 16px would make a phone zoom in on the field. */
+:root[data-gd-touch][data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-message] {
+	--gd-message: calc(16 * var(--gd-u));
+	font: 400 var(--gd-message) / calc(24 * var(--gd-u)) var(--semantic-font-family-ui);
+}
+
+/* Beside the chat a finger meets what else a computer draws for a pointer. */
+:root[data-gd-touch][data-gd-ui~="sidebar"] [data-coding-sidebar][data-collapsed] :is(button, a) {
+	min-inline-size: 40px;
+	min-block-size: 40px;
+}
+
+:root[data-gd-touch][data-gd-ui~="sidebar"] [data-coding-sidebar] [data-account] {
+	min-block-size: 40px;
+}
+
+:root[data-gd-touch][data-gd-ui~="sidebar"] [data-coding-sidebar][data-collapsed] [data-account] {
+	justify-content: center;
+}
+
+:root[data-gd-touch][data-gd-ui~="sidebar"] [data-coding-splitter]::before {
+	inset-inline: -4px -16px;
+}
+
+:root[data-gd-touch]:has([data-coding-app="desktop"]) [data-base-ui-portal] [role="menuitem"] {
+	min-block-size: 40px;
+}
+
+:root[data-gd-touch][data-gd-ui~="box"] [data-coding-app="desktop"] [data-composer][data-composer] {
+	--gd-composer-button: 40px;
+}
+
+:root[data-gd-touch]
+	[data-coding-app="desktop"]
+	:is([data-coding-where], [data-gd-run-on], [data-git-start-where], [data-coding-start-reset]) {
+	min-block-size: 40px;
+}
+
+:root[data-gd-touch]
+	[data-coding-app="desktop"]
+	[data-coding-sidebar]
+	:is(input, textarea):not([type="checkbox"], [type="radio"]),
+:root[data-gd-touch]:has([data-coding-app="desktop"])
+	[data-base-ui-portal]
+	:is(input, textarea):not([type="checkbox"], [type="radio"]) {
+	font-size: max(16px, 1em);
 }

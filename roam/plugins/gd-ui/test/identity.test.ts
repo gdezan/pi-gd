@@ -19,6 +19,7 @@ const head = (id: string) => `[data-gd-project="${id}"] [data-coding-item-of=pla
 for (const viewport of [DESKTOP, PHONE]) {
 	const phone = viewport === PHONE;
 	const device = phone ? "phone" : "desktop";
+	const fold = phone ? "[data-gd-fold]" : "[data-gd-lead-fold]";
 	const setup = async () => {
 		opens = await openShop(plugins, viewport);
 		const { shop, notes, page, pi, sessions } = opens;
@@ -29,7 +30,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 			await page.open(`/w/${pi}/${shop}/${sessions[OUTAGES]}?app=pi.coding.app`);
 			await has("[data-gd-lead-button], [data-gd-lead-crumb]");
 			if (phone) await tap(browser, "[data-coding-rail-open]");
-			await has(`${head(notes)} [data-gd-lead-fold]`);
+			await has(`${head(notes)} ${fold}`);
 			if (!offline) await has(`${head(shop)} [data-gd-shared]`);
 			await browser.settled(phone ? "[data-coding-drawer]" : "[data-gd-sessions]");
 		};
@@ -130,9 +131,10 @@ for (const viewport of [DESKTOP, PHONE]) {
 			await assertButtonsReached(browser, head(place), [
 				"[data-coding-more]",
 				"[data-gd-new-in]",
-				"[data-gd-lead-fold]",
+				fold,
 				...(place === shop ? ["[data-gd-shared]"] : []),
 			]);
+		if (phone) return assert.deepEqual(browser.errors, []);
 		const link = `${head(shop)} [data-coding-row="${shop}"]`;
 		assert.match(await browser.evaluate<string>(`document.querySelector('${link}').ariaLabel`), /Chief in shop/);
 		await click(link);

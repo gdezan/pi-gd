@@ -2,7 +2,9 @@
    gd-ui the colors are Elanor's. */
 
 .page,
+.outline,
 .pop,
+.fresh,
 .ask,
 .news,
 .rules {
@@ -60,14 +62,15 @@
 }
 
 /* Only what Chief draws: the conversation and an opened file keep the styles of their text. */
-:is(.head, .first, .anew, .side, .shelf, .pop, .ask, .news, .rules) :is(h1, h2, h3, h4, p, ul, dl, dd) {
+:is(.head, .outline, .first, .anew, .side, .shelf, .pop, .fresh, .ask, .news, .rules)
+	:is(h1, h2, h3, h4, p, ul, dl, dd) {
 	margin: 0;
 	padding: 0;
 	font: inherit;
 	list-style: none;
 }
 
-:is(.head, .first, .anew, .side, .shelf, .pop, .ask, .news, .rules) :is(strong, b, em) {
+:is(.head, .outline, .first, .anew, .side, .shelf, .pop, .fresh, .ask, .news, .rules) :is(strong, b, em) {
 	font-style: normal;
 	font-weight: 500;
 }
@@ -630,8 +633,8 @@
 	white-space: nowrap;
 }
 
-.page .ticket:not([data-calls]) > .ticketMain > strong,
-.page .shipped > strong {
+:is(.page, .outline) .ticket:not([data-calls]) > .ticketMain > strong,
+:is(.page, .outline) .shipped > strong {
 	font-weight: 400;
 }
 
@@ -709,7 +712,7 @@
 	white-space: nowrap;
 }
 
-.page .shipped > em {
+:is(.page, .outline) .shipped > em {
 	flex: none;
 	font-size: calc(12 * var(--u));
 	font-weight: 400;
@@ -820,6 +823,14 @@
 .radios {
 	display: grid;
 	margin-inline: -10px;
+}
+
+.menu.menu {
+	min-inline-size: 190px;
+}
+
+.menu [role="menuitem"] {
+	min-block-size: 44px;
 }
 
 .pop > .radios {
@@ -1626,7 +1637,7 @@
 		padding: 0;
 	}
 
-	.tool > .icon {
+	.tool > svg {
 		inline-size: 20px;
 		block-size: 20px;
 	}
@@ -1643,7 +1654,7 @@
 	}
 }
 
-@media (width < 48rem) {
+@media (width < 48rem), (pointer: coarse) {
 	.ticketMain {
 		min-block-size: 57px;
 	}
@@ -1707,7 +1718,9 @@
 	.input {
 		font-size: 16px;
 	}
+}
 
+@media (width < 48rem) {
 	.drawer {
 		padding: 0 16px 24px;
 		border: 0;
@@ -1722,6 +1735,24 @@
 	}
 }
 
+@media (width >= 48rem) and (pointer: coarse) {
+	.tool,
+	.choice,
+	.picked.picked button {
+		min-block-size: 40px;
+	}
+
+	.tool {
+		justify-content: center;
+		min-inline-size: 40px;
+	}
+
+	.divider {
+		inline-size: 24px;
+		margin-inline: -12px;
+	}
+}
+
 @container (width < 370px) {
 	.tabs.tabs button {
 		padding-inline: 5px;
@@ -1729,7 +1760,164 @@
 	}
 }
 
+/* Chief under its project's heading, in the list of sessions for a finger */
+
+.outline {
+	margin-block-end: 6px;
+	color: var(--text);
+	font: var(--body);
+	-webkit-tap-highlight-color: transparent;
+
+	& :is(a, button) {
+		touch-action: manipulation;
+	}
+
+	& :is(.ticketMain, .shipped, .outlineChief, .outlineShelf):active {
+		background: var(--active);
+	}
+
+	/* The badge is a button of its own, so it stands in the row's grid, whose columns the line shares: sign, title, badge, time. */
+	& .ticket {
+		display: grid;
+		grid-template-columns: 36px minmax(0, auto) auto 1fr;
+	}
+
+	& :is(.ticketMain, .fold) {
+		grid-column: 1 / -1;
+	}
+
+	& .ticketMain {
+		grid-row: 1;
+		grid-template-columns: subgrid;
+		align-content: start;
+		align-items: start;
+		gap: 0;
+		padding-block: calc((57px - 39 * var(--u)) / 2);
+	}
+
+	/* On the title's first line, however many it takes. */
+	& .ticketMain > .icon {
+		margin-block-start: calc(11 * var(--u) - 8px);
+	}
+
+	& .ticketMain > .time {
+		grid-column: 4;
+		justify-self: end;
+		margin-inline-start: 10px;
+		line-height: calc(22 * var(--u));
+	}
+
+	& .ticket > [data-gd-hosts] {
+		grid-row: 1;
+		grid-column: 3;
+		align-self: start;
+		margin-block-start: calc((57px - 39 * var(--u)) / 2 + 11 * var(--u) - 12px);
+		margin-inline-start: 8px;
+	}
+
+	& .body {
+		padding-inline-end: 6px;
+	}
+
+	& .fold {
+		grid-column: 1 / -1;
+	}
+
+	& .undo {
+		margin: 4px 0;
+	}
+
+	& .undo > .act {
+		min-block-size: 40px;
+	}
+
+	& .more {
+		min-block-size: 40px;
+	}
+}
+
+.outlineChief {
+	display: grid;
+	grid-template-columns: 20px minmax(0, 1fr);
+	align-items: center;
+	align-content: center;
+	gap: 0 10px;
+	min-block-size: 57px;
+	padding: 4px 10px;
+	border-radius: 9px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.outlineChief > svg {
+	inline-size: 20px;
+	block-size: 20px;
+	color: var(--quiet);
+}
+
+.outlineChief > strong {
+	font-size: calc(15 * var(--u));
+	line-height: calc(22 * var(--u));
+}
+
+.outlineChief[aria-current],
+[data-coding-sidebar] .outline .ticketMain[aria-current] {
+	background: var(--active);
+}
+
+.outline .outlineChief:focus-visible,
+.outlineShelf:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+/* The line starts under Chief's icon and ends beside the last row. */
+.outlineTickets {
+	position: relative;
+	padding-inline-start: 26px;
+}
+
+.outlineTickets::before {
+	position: absolute;
+	inset: -6px auto 20px 20px;
+	border-inline-start: 1px solid var(--line-strong);
+	content: "";
+}
+
+.outlineShelf {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	inline-size: 100%;
+	min-block-size: max(40px, calc(40 * var(--u)));
+	padding-inline: 10px;
+	border: 0;
+	border-radius: 9px;
+	background: none;
+	color: var(--quiet);
+	font: 400 calc(13.5 * var(--u)) / calc(20 * var(--u)) var(--ui);
+	text-align: start;
+}
+
+.outlineShelf > svg {
+	inline-size: 16px;
+	block-size: 16px;
+	transition: transform 160ms var(--out);
+}
+
+.outlineShelf[aria-expanded="false"] > svg {
+	transform: rotate(-90deg);
+}
+
+:root[data-gd-ui]:not([data-gd-ui~="motion"])
+	.outline
+	:is(.fold, .undo, .outlineShelf > svg, .spin, .beat circle, .details > summary > svg) {
+	transition: none;
+	animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+	.outlineShelf > svg,
 	.fold,
 	.spin,
 	.beat circle,

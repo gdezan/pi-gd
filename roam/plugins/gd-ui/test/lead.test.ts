@@ -208,30 +208,52 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	await browser().wait("window.notes === 1");
 
 	await touch("[data-coding-rail-open]");
-	await has(`${head(shop)} [data-gd-lead-fold]`);
+	const outline = (id: string) => `${project(id)} [data-lead-outline]`;
+	const way = `${outline(shop)} a`;
+	await has(way);
 	await browser().settled("[data-coding-drawer]");
-	await readsOnlyNames(shop, notes);
-	const buttons = ["[data-gd-new-in]", "[data-gd-lead-fold]", "[data-coding-more]"];
-	await assertButtonsReached(browser(), head(shop), [...buttons, "[data-gd-shared]"]);
-	await assertButtonsReached(browser(), head(notes), buttons);
-	await assertButtonsReached(browser(), session(GAPS), ["[data-coding-more]"]);
-	const height = (name: string) =>
-		browser().evaluate<number>(`document.querySelector('${session(name)}').offsetHeight`);
-	assert.ok((await height(GAPS)) < (await height(OUTAGES)));
+	assert.equal(await count(`${project(shop)} [data-gd-thread]`), 0);
+	assert.equal(await count(`${outline(shop)} [data-lead-thread]`), 2);
+	assert.deepEqual(await names(project(shop)), [STORAGE, OUTAGES]);
 	await shot("3-drawer");
 	await browser().colorScheme("light");
 	await browser().settled(LIST);
 	await shot("3-drawer-light");
 	await browser().colorScheme("dark");
-	await touch(link(shop));
+	await touch(way);
 	await atLead();
 	await browser().wait(`document.querySelector("[data-gd-lead-title]")?.textContent === "shop"`);
 	await gone("[data-coding-drawer]:not([data-ending-style])");
 	await browser().settled("[data-gd-lead-title]");
 	await shot("3-page");
+	const menu = "[data-gd-project-menu]";
+	const title = "[data-title-bar-title] button";
+	assert.deepEqual(
+		await browser().evaluate(`(() => {
+			const button = document.querySelector('${title}');
+			const words = button.querySelector("[data-gd-lead-title]");
+			const { x, y, width, height } = button.getBoundingClientRect();
+			const bar = document.querySelector("[data-title-bar]").getBoundingClientRect();
+			const middle = y + height / 2;
+			return {
+				whole: words.scrollWidth <= words.clientWidth,
+				level: Math.abs(middle - bar.y - bar.height / 2) <= 2,
+				tall: [-18, 18].every((by) => button.contains(document.elementFromPoint(x + width / 2, middle + by))),
+			};
+		})()`),
+		{ whole: true, level: true, tall: true },
+	);
+	await touch(title);
+	await has(`${menu} [data-gd-to-session="${sessions[GAPS]}"]`);
+	assert.equal(await count(`${menu} [data-gd-to-lead]`), 0);
+	await browser().settled(menu);
+	await shot("3-switcher");
+	await browser().escape();
+	await gone(menu);
 
-	await touch("[data-coding-rail-open]");
-	await touch(`${session(GAPS)} [data-coding-row]`);
+	await browser().evaluate(
+		`history.pushState(null, "", ${JSON.stringify(at(GAPS))}), dispatchEvent(new PopStateEvent("popstate"))`,
+	);
 	await has("[data-gd-lead-back]");
 	assert.equal(await count("[data-gd-lead-button]"), 0);
 	await shot("3-thread");
@@ -239,11 +261,86 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	await atLead();
 
 	await browser().size({ width: 820, height: 1180, phone: true });
+	const buttons = ["[data-gd-new-in]", "[data-gd-fold]", "[data-coding-more]"];
 	await has(`${head(shop)} [data-gd-shared]`);
 	await assertButtonsReached(browser(), head(shop), [...buttons, "[data-gd-shared]"]);
 	await assertButtonsReached(browser(), head(notes), buttons);
-	await assertButtonsReached(browser(), session(GAPS), ["[data-coding-more]"]);
+	assert.equal(await count(`${outline(shop)} [data-lead-thread]`), 2);
+	await assertButtonsReached(browser(), session(OUTAGES), ["[data-coding-more]"]);
 	await shot("4-tablet");
+	assert.deepEqual(browser().errors, []);
+});
+
+it("heads each project on a phone with one line that stays, folds and starts", { skip: BROWSER_SKIP }, async () => {
+	const { shop, notes } = await world({ ...PHONE, height: 320 });
+	await browser().call("Page.addScriptToEvaluateOnNewDocument", {
+		source: `window.lead = ${JSON.stringify({ [shop]: { ...CALLS, working: true } })}`,
+	});
+	const touch = (selector: string) => tap(browser(), selector);
+	await opens.page.open(at(OUTAGES));
+	await touch("[data-coding-rail-open]");
+	await has(`${project(shop)} [data-lead-outline]`);
+	await browser().settled("[data-coding-drawer]");
+	await has(`${head(shop)} [data-gd-shared]`);
+	const buttons = ["[data-gd-fold]", "[data-gd-new-in]", "[data-coding-more]"];
+	await assertButtonsReached(browser(), head(shop), [...buttons, "[data-gd-shared]"]);
+	await assertButtonsReached(browser(), head(notes), buttons);
+	for (const id of [shop, notes])
+		assert.equal(await browser().evaluate(`document.querySelector('${head(id)}').offsetHeight`), 52);
+
+	// It stays right under the list's own head while its sessions scroll by, and folding it there keeps it in sight.
+	const top = (selector: string) =>
+		browser().evaluate<number>(`Math.round(document.querySelector('${selector}').getBoundingClientRect().top)`);
+	const under = () =>
+		browser().evaluate<number>(
+			`Math.round(document.querySelector("[data-coding-drawer] [data-coding-rail-actions]").getBoundingClientRect().bottom)`,
+		);
+	await browser().evaluate(`(() => {
+		const scroller = document.querySelector("[data-coding-drawer] [data-coding-rail-scroll]");
+		const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+		scroller.scrollTop += box('${project(shop)}').top - box("[data-coding-drawer] [data-coding-rail-actions]").bottom + 60;
+	})()`);
+	assert.ok((await top(project(shop))) < (await under()));
+	assert.equal(await top(head(shop)), await under());
+	await browser().settled(link(shop));
+	await shot("5-sticky");
+	// All of the line that has no button is the name's.
+	assert.equal(
+		await browser().evaluate(`(() => {
+			const { left, top, bottom } = document.querySelector('${head(shop)}').getBoundingClientRect();
+			return [top + 3, bottom - 3].every((y) => document.elementFromPoint(left + 60, y).closest("a")?.matches('${link(shop)}'));
+		})()`),
+		true,
+	);
+	await touch(link(shop));
+	await gone(`${project(shop)} [data-lead-outline]`);
+	assert.deepEqual(await names(project(shop)), []);
+	await browser().settled(link(shop));
+	assert.ok((await top(head(shop))) >= (await under()));
+	// The lead's two, and the session that asks.
+	assert.equal(await text(`${head(shop)} [data-gd-needs]`), "3");
+	await has(`${head(shop)} [data-gd-sign=working]`);
+	await assertButtonsReached(browser(), head(shop), buttons);
+	await shot("5-folded");
+	await touch(`${head(shop)} [data-gd-fold]`);
+	await has(`${project(shop)} [data-lead-outline]`);
+	assert.equal(await count(`${head(shop)} [data-gd-needs]`), 0);
+
+	await touch(`${head(shop)} [data-gd-new-in]`);
+	await browser().settled("[data-gd-start-menu]");
+	await shot("5-start");
+	await touch("[data-gd-start-note]");
+	await browser().wait("window.notes === 1");
+	await gone("[data-gd-start-menu]");
+	await browser().size(PHONE);
+	await touch(`${head(shop)} [data-gd-new-in]`);
+	await touch("[data-gd-start-session]");
+	await has(`[data-coding-start-composer="${shop}"]`);
+	await gone("[data-coding-drawer]:not([data-ending-style])");
+	// Without a lead, + starts a session at once.
+	await touch("[data-coding-rail-open]");
+	await touch(`${head(notes)} [data-gd-new-in]`);
+	await has(`[data-coding-start-composer="${notes}"]`);
 	assert.deepEqual(browser().errors, []);
 });
 
@@ -276,6 +373,19 @@ it("distinguishes similar machine names beside projects and sessions", { skip: B
 		}
 		await has(`${head(shop)} [data-gd-shared]`);
 		await browser().settled(LIST);
+		if (screen === "phone") {
+			const badge = `${session(STORAGE)} [data-gd-hosts]`;
+			assert.equal(await text(badge), "ae2");
+			assert.equal(await count(`:is(${head(shop)}, ${project(notes)}) [data-gd-hosts]`), 0);
+			await assertButtonsReached(browser(), session(STORAGE), ["[data-gd-hosts]", "[data-coding-more]"]);
+			await shot("hosts-phone");
+			const url = await browser().evaluate("location.href");
+			await tap(browser(), badge);
+			await browser().settled("[data-gd-host-names]");
+			assert.equal(await text("[data-gd-host-names] bdi"), "atlas-edge");
+			assert.equal(await browser().evaluate("location.href"), url);
+			continue;
+		}
 		await away();
 		await readsOnlyNames(shop, notes);
 		await shot(`hosts-${screen}`);
@@ -292,15 +402,12 @@ it("distinguishes similar machine names beside projects and sessions", { skip: B
 			"On atlas-east, atlas-edge",
 		);
 		const url = await browser().evaluate("location.href");
-		if (screen === "phone") await tap(browser(), both);
-		else {
-			assert.equal(await clickRestingBadge(session(EXPORT), true), "atlas-east");
-			assert.equal(await clickRestingBadge(session(CERTIFICATES)), "atlas-east");
-			assert.equal(await clickRestingBadge(session(STORAGE)), "atlas-edge");
-			assert.equal(await clickRestingBadge(head(notes)), "atlas-east");
-			await browser().evaluate(`document.querySelector('${both}').focus()`);
-			await browser().enter();
-		}
+		assert.equal(await clickRestingBadge(session(EXPORT), true), "atlas-east");
+		assert.equal(await clickRestingBadge(session(CERTIFICATES)), "atlas-east");
+		assert.equal(await clickRestingBadge(session(STORAGE)), "atlas-edge");
+		assert.equal(await clickRestingBadge(head(notes)), "atlas-east");
+		await browser().evaluate(`document.querySelector('${both}').focus()`);
+		await browser().enter();
 		await browser().settled(names);
 		assert.match((await text(names))!, /ae1 atlas-east.*ae2 atlas-edge/);
 		await shot(`hosts-${screen}-names`);
@@ -313,12 +420,12 @@ it("distinguishes similar machine names beside projects and sessions", { skip: B
 		await assertButtonsReached(browser(), session(EXPORT), [
 			badge,
 			"[data-coding-more]",
-			...(screen === "phone" ? [] : ["[data-gd-archive]", "[data-gd-snooze]"]),
+			"[data-gd-archive]",
+			"[data-gd-snooze]",
 		]);
 		await shot(`hosts-${screen}-actions`);
 		const target = `${session(EXPORT)} [data-coding-row]`;
-		if (screen === "phone") await tap(browser(), target);
-		else await browser().click(target);
+		await browser().click(target);
 		await browser().wait(`location.pathname.includes('${opens.sessions[EXPORT]}')`);
 	}
 	assert.deepEqual(browser().errors, []);

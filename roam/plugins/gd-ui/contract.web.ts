@@ -130,12 +130,29 @@ export type ProjectLead = {
 	readonly selected: boolean;
 	/** How many things there wait for the person. */
 	readonly waiting: number;
+	/** Something there works, which a phone's folded heading tells. */
+	readonly working: boolean;
 	/** Sessions that never have a row, nor count anywhere. */
 	readonly hidden: ReadonlySet<SessionId>;
 	/** Sessions shown as branches under the heading, each with its activity on hover. */
 	readonly threads: ReadonlyMap<SessionId, ReactNode>;
 	/** Opens the box for a quick note, which the phone's button does. */
 	readonly openNote: () => void;
+	/** What `openNote` does, in the menu of a phone's heading, such as "Tell Chief…". */
+	readonly noteTitle: string;
+	/**
+	 * On a phone, what stands under the heading in place of `threads`: the way to the lead's page and its work. It is
+	 * drawn while the project is unfolded, also in the closed list. An element with `data-gd-slides`, a name of its own in
+	 * the list, moves with the list's rows. One with `data-gd-waits` is among the `waiting`: "2 need you" scrolls to it
+	 * and presses it, or the first button or link in it. Without `Outline`, only the ordinary sessions show.
+	 */
+	readonly Outline: ComponentType<LeadOutlineProps> | undefined;
+};
+
+export type LeadOutlineProps = {
+	readonly project: WorkspaceId;
+	/** The badge of the machine a session runs on: a button, or nothing where all of the project's run on one. */
+	readonly Machine: ComponentType<{ readonly session: SessionId }>;
 };
 
 export type ProjectLeadHook = {

@@ -128,8 +128,6 @@ it("moves to the title bar while gd-ui's sidebar is off", { skip: BROWSER_SKIP }
 it("opens on a tap in a phone's drawer", { skip: BROWSER_SKIP }, async () => {
 	await opened(PHONE, "dark");
 	const { browser } = page;
-	await browser.wait(`document.querySelector('[data-coding-rail-open]') !== null`);
-	await browser.click("[data-coding-rail-open]");
 	await browser.wait(shown(BUTTON));
 	await browser.settled("[data-coding-drawer]");
 	const { x, y, width, height } = await browser.box(BUTTON);

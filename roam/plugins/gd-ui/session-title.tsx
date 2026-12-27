@@ -20,8 +20,11 @@ import { useOpenCommandMenu } from "@earendil-works/pi-roam/v1/web/commands";
 import { PlacePage, SessionLocation, usePlaceActs } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useState } from "react";
 import { ContinueOn } from "./continue-on.tsx";
+import { useTouch } from "./layout.ts";
 import { messages } from "./messages.ts";
+import leadStyles from "./project-lead.module.css";
 import { LeadCrumb, useLead } from "./project-lead.tsx";
+import { ProjectItems } from "./project-switcher.tsx";
 import { useSessionName, useSessionPlace } from "./session-name.tsx";
 import styles from "./view-tabs.module.css";
 
@@ -92,8 +95,8 @@ function PlaceFacts({ session, branch, children }: PlaceProps & { readonly child
 }
 
 /**
- * The session's name, opening what can be done with it. `view` is said before it; `withPlace` starts the menu with the
- * session's project, which opens where it works.
+ * The session's name, opening what can be done with it, after the rest of its project for a finger. `view` is said before
+ * it; `withPlace` adds the session's project, which opens where it works.
  */
 export function SessionMenu({
 	session,
@@ -110,6 +113,8 @@ export function SessionMenu({
 }) {
 	const { t } = useMessages(messages);
 	const { name = fallback, place } = useSessionName(session);
+	const project = useSessionPlace(session);
+	const touch = useTouch();
 	const [placed, setPlaced] = useState(false);
 	const acts = usePlaceActs(session);
 	const menu = useOpenCommandMenu();
@@ -141,7 +146,13 @@ export function SessionMenu({
 				/>
 				<Menu.Portal>
 					<Menu.Positioner align="start" sideOffset={6}>
-						<Menu.Popup data-gd-session-menu="">
+						<Menu.Popup className={leadStyles.menu} data-gd-session-menu="">
+							{touch && project !== undefined && place !== undefined ? (
+								<>
+									<ProjectItems name={place} place={project} shown={session} />
+									<Menu.Separator />
+								</>
+							) : null}
 							{withPlace ? (
 								<>
 									<Menu.Item data-gd-place="" icon={<FolderIcon />} onClick={() => setPlaced(true)}>

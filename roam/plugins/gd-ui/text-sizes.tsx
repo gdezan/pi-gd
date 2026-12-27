@@ -1,8 +1,9 @@
 // Settings' Text size table: each size for a computer and for a phone, both changeable from either, and a preview.
 import { IconButton } from "@earendil-works/elanor-react";
-import { AddIcon, RestartAltIcon, useMessages, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
+import { AddIcon, RestartAltIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { startTransition, useOptimistic, useState } from "react";
 import { RemoveIcon } from "./icons.tsx";
+import { useTouch } from "./layout.ts";
 import { messages } from "./messages.ts";
 import type { Look } from "./pieces.ts";
 import page from "./settings.module.css";
@@ -37,7 +38,7 @@ export function TextSizes({
 	readonly resize: Resize | undefined;
 }) {
 	const { t } = useMessages(messages);
-	const here: Device = useNarrowViewport() ? "phone" : "computer";
+	const here: Device = useTouch() ? "phone" : "computer";
 	const [previewed, setPreviewed] = useState<Device>();
 	const [shown, write] = useOptimisticSizes(sizes, resize);
 	const set =

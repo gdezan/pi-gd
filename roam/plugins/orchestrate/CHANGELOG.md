@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Three modes instead of a switch: **Solo**, **Team** and **Relay**, which hands stuck or long work to a fresh agent.
+- On a tablet, the menu's fields and buttons are as large as on a phone.
 - Three models instead of four roles: **Default**, **Simple** and **Reviewer**. Your old choices move over.
 - Presets set all three models at once: **Tiered**, **DeepSeek** and those you save.
   A name that is taken is refused, so saving never replaces a preset.

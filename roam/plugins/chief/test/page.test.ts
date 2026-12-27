@@ -30,7 +30,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { assertButtonsReached, tap } from "../../../test/pointer.ts";
-import { GAPS, openShop, type Shop } from "../../../test/shop.ts";
+import { GAPS, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
 import { GdUiKind } from "../../gd-ui/contract.ts";
 import { type Board, ChiefKind, type Ticket } from "../contract.ts";
 
@@ -540,8 +540,8 @@ it("shows Chief only at the project heading alongside project documents", { skip
 	await browser.settled("[data-coding-drawer]");
 	await tap(browser, '[data-coding-things-switch="none"]');
 	const project = `[data-gd-project="${shop.shop}"]`;
-	const heading = `${project} [data-coding-row="${shop.shop}"]`;
-	await shows(`${heading}[data-active]`);
+	const chief = `${project} [data-chief-open-page]`;
+	await shows(`${chief}[aria-current]`);
 	await says(project, "Release plan");
 	await shot("project-heading-phone");
 	assert.deepEqual(
@@ -550,7 +550,7 @@ it("shows Chief only at the project heading alongside project documents", { skip
 		),
 		["Release plan"],
 	);
-	await tap(browser, heading);
+	await tap(browser, chief);
 	await gone("[data-coding-drawer]:not([data-ending-style])");
 	await says(TALK, FIRST_WORDS);
 });
@@ -563,11 +563,24 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 	await gone(DIVIDER);
 	await assertButtonsReached(browser, `${PAGE} header`, [
 		'[data-chief-tab="tickets"]',
-		"[data-chief-knows]",
-		'[data-chief-pop="fresh"]',
-		"[data-chief-rules-open]",
+		"[data-chief-more]",
 		"[data-chief-back]",
 	]);
+	await tap(browser, "[data-chief-more]");
+	await shows("[data-chief-menu]");
+	await still();
+	await shot("5-menu-phone-dark");
+	await tap(browser, "[data-chief-knows]");
+	await shows('[data-chief-drawer="knowledge"]');
+	await browser.back();
+	await gone("[data-chief-drawer]");
+	await tap(browser, "[data-chief-more]");
+	await tap(browser, '[data-chief-pop="fresh"]');
+	await shows("[data-chief-fresh-sheet] [data-chief-kept]");
+	await still();
+	await shot("5-fresh-phone-dark");
+	await browser.back();
+	await gone("[data-chief-fresh-sheet]");
 	await tap(browser, '[data-chief-tab="tickets"]');
 	await waits(`document.querySelector(${js(TALK)}).offsetHeight === 0`);
 	await shot("5-tickets-phone-dark");
@@ -605,6 +618,7 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 	await browser.colorScheme("light");
 	await shot("6-question-phone-light");
 
+	await tap(browser, "[data-chief-more]");
 	await tap(browser, "[data-chief-rules-open]");
 	await shows('[data-chief-drawer="rules"]');
 	await still();
@@ -620,6 +634,275 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 	await gone(PAGE);
 	assertNoErrors();
 });
+
+const OUTLINE = "[data-coding-drawer] [data-chief-outline]";
+const outlined = ({ id }: Ticket) => `${OUTLINE} [data-chief-ticket="${id}"]`;
+const listShown = () => shop.page.browser.settled("[data-coding-drawer]");
+const listGone = () => gone("[data-coding-drawer]:not([data-ending-style])");
+const outlineTitles = () =>
+	shop.page.browser.evaluate<readonly string[]>(
+		`[...document.querySelectorAll(${js(`${OUTLINE} :is([data-chief-open-page], [data-chief-unfold]) > strong, ${OUTLINE} [data-chief-shelf]`)})].map((each) => each.textContent)`,
+	);
+
+it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, async () => {
+	const { asks, does } = await withTickets(PHONE);
+	const { browser } = shop.page;
+	const touch = (selector: string) => tap(browser, selector);
+	const later = titled(await boardWhen(() => true), LATER)!;
+	const last = titled(await boardWhen(() => true), LAST)!;
+	await touch("[data-chief-back]");
+	await gone(PAGE);
+	await touch("[data-coding-rail-open]");
+	await shows(outlined(asks));
+	await listShown();
+	assert.deepEqual(await outlineTitles(), ["Chief", ASKS, DOES, "2 next"]);
+	await shot("11-outline-dark");
+	// The pill counts the tickets too, and opens them one after another.
+	const pill = "[data-coding-drawer] [data-gd-need-you]";
+	await shows(`${pill}[data-gd-need-you="3"]`);
+	await touch(pill);
+	await listGone();
+	await says("[data-gd-phone-title]", STORAGE);
+	await touch("[data-coding-rail-open]");
+	await listShown();
+	await touch(pill);
+	await shows(`${outlined(asks)}[data-open]`);
+	await touch(pill);
+	await shows(`${outlined(does)}[data-open]`);
+	await still();
+	await touch(`${outlined(does)} [data-chief-unfold]`);
+	await shows(`${outlined(does)}:not([data-open])`);
+	await still();
+
+	/** The title, its machine and the time, in that order and on one line, as on a session's row. */
+	const assertLine = async (ticket: Ticket) => {
+		const [title, badge, time] = await browser.evaluate<{ left: number; right: number; middle: number }[]>(`(() => {
+			const row = document.querySelector(${js(outlined(ticket))});
+			const words = document.createRange();
+			words.selectNodeContents(row.querySelector("[data-chief-unfold] > strong"));
+			const time = row.querySelector("[data-chief-unfold] > strong + span");
+			return [words, row.querySelector("[data-gd-hosts]"), time].map((each) => {
+				const { left, right, top, height } = each.getClientRects()[0];
+				return { left, right, middle: top + height / 2 };
+			});
+		})()`);
+		assert.ok(title!.right <= badge!.left && badge!.right <= time!.left, js([title, badge, time]));
+		assert.ok(badge!.left - title!.right < 12, "the machine follows the title");
+		for (const { middle } of [badge!, time!])
+			assert.ok(Math.abs(middle - title!.middle) <= 1, js([title, badge, time]));
+	};
+	await assertLine(asks);
+	const heading = `[data-coding-drawer] [data-gd-project="${shop.shop}"] [data-gd-sticks]`;
+	await assertButtonsReached(browser, heading, ["[data-gd-fold]", "[data-gd-new-in]", "[data-coding-more]"]);
+
+	// One is open at a time: a question, then what waits in the queue.
+	await touch(`${outlined(asks)} [data-chief-unfold]`);
+	await shows(`${outlined(asks)}[data-open]`);
+	await still();
+	await assertButtonsReached(browser, outlined(asks), [
+		'[data-chief-option="1"]',
+		"[data-chief-in-words]",
+		"[data-chief-open]",
+	]);
+	await assertLine(asks);
+	await shot("12-outline-question");
+	await touch(`${outlined(does)} [data-chief-unfold]`);
+	await shows(`${outlined(does)}[data-open]`);
+	await gone(`${outlined(asks)}[data-open]`);
+	await still();
+	await assertButtonsReached(browser, outlined(does), [
+		"[data-chief-accept]",
+		"[data-chief-return]",
+		"[data-chief-open]",
+	]);
+	await shot("13-outline-review");
+
+	await touch(`${outlined(does)} [data-chief-return]`);
+	await browser.type(`${outlined(does)} [data-chief-words]`, "Say how long it keeps them.");
+	assert.equal(
+		await browser.evaluate(
+			`parseFloat(getComputedStyle(document.querySelector(${js(`${outlined(does)} [data-chief-words]`)})).fontSize) >= 16`,
+		),
+		true,
+		"a phone does not zoom in on the field",
+	);
+	await touch(`${outlined(does)} [data-chief-return-cancel]`);
+
+	await touch(`${OUTLINE} [data-chief-shelf="next"]`);
+	await touch(`${outlined(later)} [data-chief-unfold]`);
+	await shows(`${outlined(later)} [data-chief-setup]`);
+	await still();
+	await assertButtonsReached(browser, outlined(later), [
+		"[data-chief-start]",
+		"[data-chief-hold]",
+		"[data-chief-write]",
+		"[data-chief-down]",
+		"[data-chief-delete-ticket]",
+	]);
+	await shot("14-outline-queued");
+	await touch(`${outlined(later)} [data-chief-write]`);
+	await browser.type(`${outlined(later)} [data-chief-edit="goal"]`, " With their heights.");
+	await touch(`${outlined(later)} [data-chief-hold="off"]`);
+	await boardWhen(
+		({ tasks }) => tasks[later.id]!.holdQueue === true && tasks[later.id]!.goal.includes("With their heights."),
+	);
+	await touch(`${outlined(later)} [data-chief-down]`);
+	await boardWhen(({ tasks }) => tasks[later.id]!.queueOrder! > tasks[last.id]!.queueOrder!);
+
+	// A ticket that folds with no motion leaves the page as well.
+	const foldsAway = async (how: string) => {
+		await shows(`${outlined(later)}[data-open] [data-chief-setup]`);
+		await touch(`${outlined(later)} [data-chief-unfold]`);
+		await shows(`${outlined(later)}:not([data-open])`);
+		await still();
+		assert.equal(
+			await browser.evaluate(`document.querySelector(${js(`${outlined(later)} [data-chief-setup]`)}) === null`),
+			true,
+			how,
+		);
+	};
+	const reduced = (value: string) =>
+		browser.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+	await reduced("reduce");
+	await foldsAway("with reduced motion");
+	await reduced("no-preference");
+	const pieces = await browser.evaluate<string>("document.documentElement.dataset.gdUi");
+	const wear = (names: string) => browser.evaluate(`document.documentElement.dataset.gdUi = ${js(names)}`);
+	await wear(pieces.replace(/\bmotion\b/, ""));
+	await touch(`${outlined(later)} [data-chief-unfold]`);
+	await foldsAway("with the motion piece off");
+	await wear(pieces);
+
+	// An answer can be taken back, and the question is then still open.
+	await touch(`${outlined(asks)} [data-chief-unfold]`);
+	await touch(`${outlined(asks)} [data-chief-option="1"]`);
+	await boardWhen(({ tasks }) => tasks[asks.id]!.decisionAnswer?.choice === "CSV");
+	await shows(`${OUTLINE} [data-chief-undo]`);
+	await still();
+	await shot("15-outline-undo");
+	await touch(`${OUTLINE} [data-chief-undo]`);
+	await boardWhen(({ tasks }) => tasks[asks.id]!.workState === "needs_you");
+	await touch(`${outlined(asks)}[data-open] [data-chief-option="2"]`);
+	await boardWhen(({ tasks }) => tasks[asks.id]!.workState === "working");
+	await shows(`${outlined(asks)}[data-chief-state="working"]`);
+
+	await touch(`${outlined(does)} [data-chief-unfold]`);
+	await touch(`${outlined(does)} [data-chief-accept]`);
+	await boardWhen(({ tasks }) => tasks[does.id]!.workState === "resolved");
+	await touch(`${OUTLINE} [data-chief-shelf="shipped"]`);
+	await touch(`${OUTLINE} [data-chief-shipped] button`);
+	await says('[data-chief-popup="receipt"]', "Readings stay available offline");
+	await shows('[data-chief-popup="receipt"] [data-chief-take-back]');
+	await still();
+	await shot("16-outline-receipt");
+	await browser.escape();
+	await gone('[data-chief-popup="receipt"]');
+
+	// What was open is still open after a thread and after Chief's page.
+	await touch(`${outlined(last)} [data-chief-unfold]`);
+	await shows(`${outlined(last)}[data-open]`);
+	await still();
+	const scroller = 'document.querySelector("[data-coding-drawer] [data-coding-rail-scroll]")';
+	await touch(`${outlined(asks)} [data-chief-unfold]`);
+	await listGone();
+	await waits(`location.pathname.includes(${js(asks.childSession)})`);
+	await browser.back();
+	await listShown();
+	await shows(`${outlined(last)}[data-open]`);
+	await browser.evaluate(`${scroller}.scrollTop = 60`);
+	await touch(`${OUTLINE} [data-chief-open-page]`);
+	await listGone();
+	await shows(PAGE);
+	await browser.back();
+	await listShown();
+	await shows(`${outlined(last)}[data-open]`);
+	await browser.colorScheme("light");
+	await shot("17-outline-light");
+	assertNoErrors();
+});
+
+it(
+	"keeps the session, the draft, the folds and a ticket's words as a phone unfolds",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		const { does } = await withTickets(PHONE);
+		const { browser } = shop.page;
+		const touch = (selector: string) => tap(browser, selector);
+		const size = (width: number, height: number) => browser.size({ ...PHONE, width, height });
+		await size(816, 616);
+		await shows('[data-coding-sidebar] [data-chief-open-page][aria-current="page"]');
+		const tools = ["[data-chief-knows]", '[data-chief-pop="fresh"]', "[data-chief-rules-open]", "[data-chief-back]"];
+		await assertButtonsReached(browser, `${PAGE} header`, [...tools, "[data-chief-toggle-tickets]"]);
+		assert.deepEqual(
+			await browser.evaluate(
+				`[...document.querySelectorAll(${js(`${PAGE} header button`)})].filter((each) => each.checkVisibility() && Math.min(each.offsetWidth, each.offsetHeight) < 40).map((each) => each.ariaLabel || each.textContent)`,
+			),
+			[],
+			"a finger's buttons beside the list",
+		);
+		await touch("[data-chief-back]");
+		await gone(PAGE);
+		await size(416, 657);
+		const DRAFT = "Keep the units in the header.";
+		await browser.type("[data-composer-field] [role=textbox]", DRAFT);
+		const address = await browser.evaluate("location.pathname");
+		await touch("[data-coding-rail-open]");
+		await listShown();
+		await touch(`[data-gd-project="${shop.notes}"] [data-gd-fold]`);
+		await touch(`${outlined(does)} [data-chief-unfold]`);
+		await touch(`${outlined(does)} [data-chief-return]`);
+		const WORDS = "Say how long it keeps them.";
+		await browser.type(`${outlined(does)} [data-chief-words]`, WORDS);
+		await browser.evaluate(`(() => {
+		window.moved = [];
+		const look = () => {
+			for (const { effect, playState } of document.getAnimations())
+				if (playState === "running" && effect.getTiming().iterations !== Infinity && effect.target?.closest("[data-gd-sessions]"))
+					window.moved.push(effect.target.outerHTML.slice(0, 120));
+			requestAnimationFrame(look);
+		};
+		look();
+	})()`);
+		const row = `[data-chief-outline] [data-chief-ticket="${does.id}"]`;
+		const shown = (selector: string) =>
+			`[...document.querySelectorAll(${js(selector)})].find((each) => each.checkVisibility())`;
+		const kept = async (width: number, height: number, list: boolean) => {
+			await still();
+			await browser.evaluate("window.moved.length = 0");
+			await size(width, height);
+			const beside = width >= 768;
+			await waits(`document.querySelector('[data-coding-app="${beside ? "desktop" : "phone"}"]') !== null`);
+			if (list || beside) {
+				await waits(`${shown(`${row}[data-open] [data-chief-words]`)}?.value === ${js(WORDS)}`);
+				await waits(`(() => {
+				const { top, bottom } = ${shown(`${row} [data-chief-words]`)}.getBoundingClientRect();
+				return bottom > 60 && top < innerHeight - 40;
+			})()`);
+				assert.equal(
+					await browser.evaluate(
+						`${shown(`[data-gd-project="${shop.notes}"]`)}.querySelectorAll("[data-gd-session]").length`,
+					),
+					0,
+					`the project stays folded at ${width}`,
+				);
+			} else await gone("[data-coding-drawer]:not([data-ending-style], [data-coding-drawer-kept])");
+			await says("[data-composer-field] [role=textbox]", DRAFT);
+			assert.equal(await browser.evaluate("location.pathname"), address);
+			assert.deepEqual(await browser.evaluate("window.moved"), [], `nothing slides at ${width}`);
+		};
+		await kept(616, 816, true);
+		await assertButtonsReached(browser, row, ["[data-chief-return-send]", "[data-chief-return-cancel]"]);
+		await kept(816, 616, true);
+		await shot("20-unfolded-words");
+		await assertButtonsReached(browser, row, ["[data-chief-return-send]", "[data-chief-return-cancel]"]);
+		await kept(616, 816, false);
+		await kept(416, 657, false);
+		await touch("[data-coding-rail-open]");
+		await listShown();
+		await waits(`${shown(`${row}[data-open] [data-chief-words]`)}?.value === ${js(WORDS)}`);
+		assertNoErrors();
+	},
+);
 
 it("toggles the ticket column without disturbing the conversation", { skip: BROWSER_SKIP }, async () => {
 	const wide = { ...DESKTOP, width: 940, height: 620 };
@@ -694,7 +977,7 @@ it("toggles the ticket column without disturbing the conversation", { skip: BROW
 	await tap(browser, '[data-chief-tab="talk"]');
 	await waits(`document.querySelector(${js(TALK)}).offsetWidth === ${PHONE.width}`);
 	await says(TALK, draft);
-	await browser.size({ ...PHONE, width: 800, height: PHONE.width });
+	await browser.size({ ...PHONE, width: 816, height: PHONE.width });
 	await shows(open);
 	await gone(DIVIDER);
 	await assertButtonsReached(browser, `${PAGE} header`, header);

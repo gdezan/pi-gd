@@ -7,6 +7,7 @@ import {
 	type HTMLAttributes,
 	type KeyboardEvent,
 	type ReactNode,
+	type Ref,
 	useEffect,
 	useLayoutEffect,
 	useRef,
@@ -16,7 +17,7 @@ import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts"
 import styles from "./chief.module.css";
 import type { Ticket } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { type Group, groupsOf, type HeldChief, standingOf, useLastAnswered } from "./page-state.ts";
+import { type Group, groupsOf, type HeldChief, type Standing, standingOf, useLastAnswered } from "./page-state.ts";
 import {
 	Act,
 	Fold,
@@ -34,6 +35,7 @@ import { namedModel } from "./rules.ts";
 import {
 	Ask,
 	Reported,
+	type SaveTicket,
 	type Setup,
 	TicketEditor,
 	UnsavedTicket,
@@ -75,34 +77,29 @@ export function Tickets({ held, setup, opened, setOpened, toCard }: ListProps) {
 		...ready.map((ticket) => [ticket, "ready"] as const),
 	];
 	const toggle = (id: string) => void leave(opened === id ? "" : id);
-	const body = (ticket: Ticket, group: Group): ReactNode => {
-		if (group === "queued")
-			return (
-				<TicketEditor held={held} saveRef={opened === ticket.id ? saveRef : null} setup={setup} ticket={ticket} />
-			);
-		return (
-			<>
-				<UnsavedTicket ticket={ticket} />
-				{(group === "needs" && ticket.workState === "needs_you") || group === "ready" ? (
-					<Ask bare held={held} ticket={ticket} />
-				) : (
-					<Work held={held} setup={setup} ticket={ticket} />
-				)}
-			</>
-		);
-	};
+	const how = useHow(setup);
 	const rowOf = (ticket: Ticket, group: Group, onPress = () => toggle(ticket.id)) => (
 		<Row
-			drag={group === "queued" ? row(ticket) : undefined}
 			group={group}
-			held={held}
+			how={how(ticket, group)}
 			key={ticket.id}
+			marks={group === "queued" ? row(ticket) : undefined}
 			onPress={onPress}
 			open={opened === ticket.id}
-			setup={setup}
+			standing={group === "queued" ? standingOf(board, ticket, setup.rules?.start ?? "self") : undefined}
 			ticket={ticket}
 		>
-			{body(ticket, group)}
+			{isAnswered(ticket, group) ? (
+				<Answer held={held} ticket={ticket} />
+			) : (
+				<Todo
+					group={group}
+					held={held}
+					saveRef={opened === ticket.id ? saveRef : null}
+					setup={setup}
+					ticket={ticket}
+				/>
+			)}
 		</Row>
 	);
 	if (!lead.used) return <p className={styles.empty}>{t("ticketsAppear")}</p>;
@@ -143,6 +140,58 @@ export function Tickets({ held, setup, opened, setOpened, toCard }: ListProps) {
 	);
 }
 
+/** Whether a ticket waits for words or a yes, which needs nothing beside the board. */
+export const isAnswered = (ticket: Ticket, group: Group) =>
+	(group === "needs" && ticket.workState === "needs_you") || group === "ready";
+
+type OpenTicket = { readonly held: HeldChief; readonly ticket: Ticket };
+
+/** The inside of a row whose ticket `isAnswered`. */
+export const Answer = (props: OpenTicket) => (
+	<>
+		<UnsavedTicket ticket={props.ticket} />
+		<Ask bare {...props} />
+	</>
+);
+
+/** The inside of any other row. */
+export const Todo = ({
+	group,
+	saveRef,
+	...props
+}: OpenTicket & {
+	readonly group: Group;
+	readonly setup: Setup;
+	readonly saveRef: Ref<SaveTicket | null>;
+}) =>
+	group === "queued" ? (
+		<TicketEditor saveRef={saveRef} {...props} />
+	) : (
+		<>
+			<UnsavedTicket ticket={props.ticket} />
+			<Work {...props} />
+		</>
+	);
+
+/** Which model does a ticket and in which mode, where that is not what most tickets have. */
+function useHow({ rules, models }: Setup): (ticket: Ticket, group: Group) => string {
+	const { t } = useMessages(messages);
+	const { t: tOrchestrate } = useMessages(orchestrateMessages);
+	return (ticket, group) => {
+		if (group !== "queued" && group !== "working") return "";
+		const model = rules === undefined ? ticket.model : (namedModel(ticket, rules) ?? null);
+		// Its thread's own model stays on the ticket, also where that is only its slot's.
+		const common = rules?.models[ticket.slot];
+		const named = model !== null && (model.model !== common?.model || model.provider !== common.provider);
+		return [
+			named ? models.nameOf(model) : ticket.slot === "lead" ? "" : t(SLOT_WORDS[ticket.slot][0]),
+			ticket.mode === "solo" ? "" : tOrchestrate(MODE_WORDS[ticket.mode][0]),
+		]
+			.filter(Boolean)
+			.join(", ");
+	};
+}
+
 /** Shows the rest of `count` closed tickets. */
 export function MoreButton({
 	all,
@@ -169,44 +218,39 @@ const Head = ({ title, count, warm }: { readonly title: string; readonly count: 
 
 const passRowFocus = passesFocus("[data-chief-ticket]");
 
-function Row({
+/** A ticket in a list. */
+export function Row({
 	ticket,
 	group,
-	held,
-	setup,
+	standing,
+	how = "",
 	open,
+	current = false,
 	onPress,
-	drag,
+	marks,
+	beside,
 	children,
 }: {
 	readonly ticket: Ticket;
 	readonly group: Group;
-	readonly held: HeldChief;
-	readonly setup: Setup;
+	/** A queued ticket's. */
+	readonly standing: Standing | undefined;
+	readonly how?: string;
 	readonly open: boolean;
-	readonly onPress: () => void;
-	readonly drag: HTMLAttributes<HTMLElement> | undefined;
-	readonly children: ReactNode;
+	/** Whether the page shows its thread. */
+	readonly current?: boolean;
+	readonly onPress: (row: HTMLElement) => void;
+	/** What else its element has. */
+	readonly marks?: HTMLAttributes<HTMLElement> | undefined;
+	/** A control beside the title. */
+	readonly beside?: ReactNode;
+	/** What unfolds; none where a press leads elsewhere. */
+	readonly children?: ReactNode;
 }) {
-	const { t } = useMessages(messages);
-	const { t: tOrchestrate } = useMessages(orchestrateMessages);
 	const line = useTicketLine();
 	const standingWords = useStandingWords();
-	const standing =
-		group === "queued" ? standingOf(held.data.project, ticket, setup.rules?.start ?? "self") : undefined;
 	const calls = group === "needs" || group === "asks" || ticket.shipProblem !== undefined;
-	const model = setup.rules === undefined ? ticket.model : (namedModel(ticket, setup.rules) ?? null);
-	// Its thread's own model stays on the ticket, also where that is only its slot's.
-	const common = setup.rules?.models[ticket.slot];
-	const named = model !== null && (model.model !== common?.model || model.provider !== common.provider);
-	const how =
-		group === "queued" || group === "working"
-			? [
-					named ? setup.models.nameOf(model) : ticket.slot === "lead" ? "" : t(SLOT_WORDS[ticket.slot][0]),
-					ticket.mode === "solo" ? "" : tOrchestrate(MODE_WORDS[ticket.mode][0]),
-				]
-			: [];
-	const extra = how.filter(Boolean).join(", ");
+	const unfolds = children !== undefined;
 	return (
 		<article
 			className={styles.ticket}
@@ -216,13 +260,14 @@ function Row({
 			data-chief-ticket={ticket.id}
 			data-open={open ? "" : undefined}
 			ref={passRowFocus}
-			{...drag}
+			{...marks}
 		>
 			<button
-				aria-expanded={open}
+				aria-current={current ? "page" : undefined}
+				aria-expanded={unfolds ? open : undefined}
 				className={styles.ticketMain}
 				data-chief-unfold=""
-				onClick={onPress}
+				onClick={(event) => onPress(event.currentTarget)}
 				type="button"
 			>
 				{standing === undefined ? (
@@ -235,19 +280,22 @@ function Row({
 				{open && ticket.workState === "needs_you" ? null : (
 					<span className={styles.ticketFact} data-warm={calls ? "" : undefined}>
 						{standing === undefined ? line(ticket, group) : standingWords(standing)}
-						{extra === "" ? null : ` · ${extra}`}
+						{how === "" ? null : ` · ${how}`}
 					</span>
 				)}
 			</button>
-			<Fold open={open}>
-				<div className={styles.body}>{children}</div>
-			</Fold>
+			{beside}
+			{unfolds ? (
+				<Fold open={open}>
+					<div className={styles.body}>{children}</div>
+				</Fold>
+			) : null}
 		</article>
 	);
 }
 
 /** A closed ticket: what came of it on its line, and its receipt behind it. */
-function Receipt({ ticket, held }: { readonly ticket: Ticket; readonly held: HeldChief }) {
+export function Receipt({ ticket, held }: { readonly ticket: Ticket; readonly held: HeldChief }) {
 	const { t } = useMessages(messages);
 	const { shipped, workState } = ticket;
 	const takenBack = shipped?.how === "merge" ? shipped.takenBack : undefined;
@@ -353,7 +401,7 @@ export function ReceiptPop({
 }
 
 /** What was just answered, and its way back while its thread has not gone on for long. */
-function UndoBar({ held }: { readonly held: HeldChief }) {
+export function UndoBar({ held }: { readonly held: HeldChief }) {
 	const { t } = useMessages(messages);
 	const [answered, setAnswered] = useLastAnswered();
 	const action = useAction(held);
