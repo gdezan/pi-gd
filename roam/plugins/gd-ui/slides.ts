@@ -23,9 +23,15 @@ export function useSlides(list: RefObject<HTMLElement | null>): void {
 	useLayoutEffect(() => {
 		const browse = list.current?.closest<HTMLElement>("[data-coding-browse]");
 		if (!browse) return;
+		const drawer = browse.closest("[data-coding-drawer-kept]");
 		const opened = performance.now();
-		let places = new Map<string, number>();
+		let places: Map<string, number> | undefined;
 		const update = () => {
+			// The closed drawer stays mounted. Its zero offsets would slide every row on the first visible update.
+			if ((drawer && !drawer.hasAttribute("data-coding-drawer")) || browse.getClientRects().length === 0) {
+				places = undefined;
+				return;
+			}
 			const rows = [...browse.querySelectorAll<HTMLElement>(ROWS)];
 			const base = browse.getBoundingClientRect().top;
 			const seen = rows.map((row) => {
@@ -34,7 +40,8 @@ export function useSlides(list: RefObject<HTMLElement | null>): void {
 			});
 			const before = places;
 			places = new Map(seen.map(({ id, top }) => [id, top]));
-			if (!moves() || document.hidden || keyedLately() || performance.now() - opened < SETTLING_MS) return;
+			if (!before || !moves() || document.hidden || keyedLately() || performance.now() - opened < SETTLING_MS)
+				return;
 			const still = stillness();
 			for (const { row, id, drifted, top } of seen) {
 				const was = before.get(id);
@@ -57,6 +64,7 @@ export function useSlides(list: RefObject<HTMLElement | null>): void {
 		update();
 		const changes = new MutationObserver(update);
 		changes.observe(browse, { childList: true, subtree: true });
+		if (drawer) changes.observe(drawer, { attributeFilter: ["data-coding-drawer"] });
 		return () => changes.disconnect();
 	}, [list]);
 }

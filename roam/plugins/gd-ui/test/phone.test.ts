@@ -804,9 +804,31 @@ it("lists many projects, and every sign of a folded one under its name", { skip:
 	const asking = callAnswer("ask_user_question", { context: "Stuck.", questions: [{ question: "Keep?", options }] });
 	for (let each = 1; each <= 5; each += 1) await start(notes, `Station ${each}`, "here", [asking]);
 	await open(HOME);
-	await openDrawer();
+	const { browser } = page;
 	const place = `${DRAWER} [data-gd-project="${notes}"] [data-coding-item-of=place]`;
-	await press(`${place} [data-coding-fold]`);
+	// Open after the startup grace period, even on a fast machine.
+	await browser.evaluate(`addEventListener("click", () => {
+		const now = performance.now.bind(performance);
+		performance.now = () => now() + 3000;
+	}, { capture: true, once: true })`);
+	await openDrawer();
+	// A late list refresh, with no change of layout. Press immediately, without tap's wait for a still target.
+	const touchPoints = await browser.evaluate(`(async () => {
+		const head = document.querySelector('${place}');
+		head.append(document.createComment("refresh"));
+		await Promise.resolve();
+		delete performance.now;
+		const fold = head.querySelector("[data-coding-fold]");
+		const { x, y, width, height } = fold.getBoundingClientRect();
+		window.foldTap = [];
+		for (const type of ["pointerdown", "click"]) addEventListener(type, (event) => {
+			window.foldTap.push(fold.contains(event.target) ? type : event.target.tagName);
+		}, { capture: true, once: true });
+		return [{ x: x + width / 2, y: y + height / 2 }];
+	})()`);
+	await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+	await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+	assert.deepEqual(await browser.evaluate("window.foldTap"), ["pointerdown", "click"]);
 	await page.browser.wait(`document.querySelectorAll('${place} [data-gd-sign="asks"]').length === 5`);
 	await shot("12-many");
 	await assertButtonsReached(page.browser, place, ["[data-gd-new-in]", "[data-coding-more]"]);
