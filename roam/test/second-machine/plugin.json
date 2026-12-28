@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.test-second-machine",
+	"version": "0.1.0",
+	"title": "Second machine",
+	"description": "A machine beside This device for tests. Its commands run on this computer, with a home of their own.",
+	"icon": "dns",
+	"requires": ["pi.environments"]
+}

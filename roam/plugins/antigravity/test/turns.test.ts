@@ -82,6 +82,7 @@ const ASKING = {
 		"configure integrate_writer make_prototype read_git read_handoff record_leg remove_preset save_preset start_relay try_prototype",
 	gdezan__provider_usage__usage:
 		"arm_auto_resume cancel_all_auto_resume cancel_auto_resume refresh resume_all resume_now set_auto_resume_default",
+	gdezan__resources__machines: "release renew reserve set_limits",
 	gdezan__subagent_threads__lines: "all_well check_in",
 	gdezan__text_generator__settings: "configure regenerate_name",
 	pi__agent_to_agent__messages: "answer make send stop switch",
@@ -493,7 +494,7 @@ it("lets Pi's tools act on the computer only after the same question", async () 
 });
 
 it("asks for every tool of Pi and of our plugins but those that read, or write in Pi alone", async () => {
-	await begin(1, ["gd-ui", "text-generator", "gd-git", "provider-usage"].map(beside));
+	await begin(1, ["gd-ui", "text-generator", "gd-git", "provider-usage", "resources"].map(beside));
 	const { session } = await newSession(world);
 	await say(world, session, "Hi.");
 	await idle(world, session);

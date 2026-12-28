@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.resources",
+	"version": "0.1.0",
+	"title": "Machine resources",
+	"description": "Builds, browser tests, GPU jobs and emulators of every session take turns on each machine: agents reserve what they need, wait in a fair queue and are woken when it is their turn.",
+	"icon": "memory",
+	"requires": ["pi.sessions", "pi.environments"]
+}
