@@ -226,7 +226,7 @@ async function finish({ id }: Ticket, outcome: string, said: Said = {}): Promise
 		notVerified: "Not tried on a slow connection.",
 		testsPassed: 38,
 		commit,
-		checks: [{ command: "npm test", passed: true }],
+		checks: [{ command: "npm test", result: "passed" }],
 		...said,
 	});
 	await says(rowOf(tasks[id]!), "Chief reviews it");
@@ -1202,8 +1202,8 @@ const PROOF: Said = {
 	notVerified: "Not tried on a slow connection.",
 	followUps: ["Draw gaps in the weekly export too."],
 	checks: [
-		{ command: "npm test", passed: true },
-		{ command: LONG_COMMAND, passed: true, detail: "38 tests" },
+		{ command: "npm test", result: "passed" },
+		{ command: LONG_COMMAND, result: "passed", detail: "38 tests" },
 	],
 	diffAdded: 120,
 	diffRemoved: 14,
@@ -1264,7 +1264,13 @@ it("briefs the person on finished work, with pictures to open large", { skip: BR
 	const card = `${TALK} [data-chief-ask="${ticket.id}"]`;
 	await says(`${card} [data-chief-briefing]`, "where it showed zeros before.");
 	const closed = `${card} [data-chief-details] > summary`;
-	for (const fact of ["Technical details", "2 of 2 checks passed", "+120", "−14", "Not everything was checked"])
+	for (const fact of [
+		"Technical details",
+		"2 of 2 required checks passed",
+		"+120",
+		"−14",
+		"Not everything was checked",
+	])
 		await says(closed, fact);
 	assert.equal(await seen(`${card} [data-chief-detail="evidence"]`), false);
 	await loaded(card);
@@ -1385,6 +1391,126 @@ it("briefs the person on finished work, with pictures to open large", { skip: BR
 	assertNoErrors();
 });
 
+it("shows which checks count, and what a rerun replaced", { skip: BROWSER_SKIP }, async () => {
+	const ticket = await atWork(DESKTOP);
+	const { id: taskId } = ticket;
+	const { browser } = shop.page;
+	const fixture = "npm test -- readings-while-offline";
+	await report(ticket, {
+		status: "done",
+		outcome: "Added a gap rule.",
+		briefing: BRIEFING,
+		commit: git(ticket.worktreePath!, "rev-parse", "HEAD"),
+		checks: [
+			{ command: fixture, result: "failed", detail: "The fixture still had zeros for the outage." },
+			{ command: "npm run check", result: "failed", detail: "A type was missing." },
+			{ command: "npm run check", result: "passed", rerunOf: "npm run check" },
+			{ command: "npm run bench", result: "passed", purpose: "optional" },
+			{ command: "Replay the outage", result: "passed" },
+			{ command: "Read the export", result: "passed" },
+		],
+	});
+	const { chief } = await boardWhen((now) => now.tasks[taskId]!.workState === "ready");
+	const again = () =>
+		asAgent(chief.session!, (held, ctx) => held.returnForFixes({ taskId, note: "Fix the fixture." }, ctx));
+	await again();
+	const good = [
+		{ command: "npm test -- readings-with-gaps", result: "passed", rerunOf: fixture, detail: "38 tests" },
+		{ command: "npm run check", result: "passed" },
+		{
+			command: "Open the live station page",
+			result: "skipped",
+			purpose: "optional",
+			detail: "No station slept today.",
+		},
+		{
+			command: "Compare the page's size",
+			result: "failed",
+			purpose: "informational",
+			detail: "2 kB more than before.",
+		},
+	] as const;
+	await finish(ticket, "Added a gap rule to the series reader.", {
+		...PROOF,
+		visuals: [],
+		checks: [...good],
+		stillApplies: ["Replay the outage", "Read the export"].map((command) => ({
+			command,
+			why: "Only the fixture changed.",
+		})),
+	});
+	const card = `${TALK} [data-chief-ask="${taskId}"]`;
+	const summary = `${card} [data-chief-details] > summary`;
+	await says(summary, "4 of 4 required checks passed");
+	assert.equal(await browser.evaluate(`document.querySelector(${js(`${summary} [data-warm]`)})`), null);
+	await middle(summary);
+	await click(summary);
+	const runs = (within: string) =>
+		browser.evaluate(
+			`[...document.querySelectorAll(${js(`${within} [data-chief-check]`)})].map((each) => [each.querySelector("code").innerText, each.querySelector("span").innerText, each.querySelector("span[data-warm]") !== null])`,
+		);
+	assert.deepEqual(await runs(`${card} [data-chief-detail="checks"]`), [
+		[good[0].command, "Passed", false],
+		[fixture, "Superseded · Failed", false],
+		["npm run check", "Passed", false],
+		["npm run check", "Superseded · Passed", false],
+		["npm run check", "Superseded · Failed", false],
+		[good[2].command, "Optional · Skipped", false],
+		[good[3].command, "Informational · Failed", false],
+		["Replay the outage", "Passed earlier, still applies", false],
+		["Read the export", "Passed earlier, still applies", false],
+	]);
+	assert.deepEqual(await runs(`${card} [data-chief-detail="earlier-checks"]`), [
+		["npm run bench", "Optional · Passed", false],
+	]);
+	const checksInSight = () =>
+		browser.evaluate(
+			`document.querySelector(${js(`${card} [data-chief-detail="checks"]`)}).scrollIntoView({ block: "start", behavior: "instant" })`,
+		);
+	await checksInSight();
+	await bothThemes("checks");
+	await browser.size(PHONE);
+	await checksInSight();
+	await bothThemes("checks-phone");
+	await browser.size(DESKTOP);
+
+	await again();
+	await boardWhen((now) => now.tasks[taskId]!.workState === "working");
+	const loose = [{ command: "Open the archive", result: "passed" }] as const;
+	await report(ticket, { status: "done", outcome: "The archive looks right.", checks: [...loose] });
+	await boardWhen((now) => now.tasks[taskId]!.workState === "ready");
+	await again();
+	await boardWhen((now) => now.tasks[taskId]!.workState === "working");
+	writeFileSync(join(ticket.worktreePath!, "title.ts"), "new\n");
+	git(ticket.worktreePath!, "add", ".");
+	git(ticket.worktreePath!, "commit", "-qm", "Title");
+	await report(ticket, {
+		status: "done",
+		outcome: "Added a gap rule to the series reader.",
+		commit: git(ticket.worktreePath!, "rev-parse", "HEAD"),
+		checks: [
+			{ command: good[0].command, result: "failed", detail: "One reading is missing." },
+			{ command: "Install on a station", result: "skipped", detail: "No station is free." },
+			{ command: "npm run check", result: "passed" },
+		],
+		stillApplies: [{ command: "Replay the outage", why: "Only the title changed." }],
+	});
+	await boardWhen((now) => now.tasks[taskId]!.workState === "ready");
+	await asOwner((held, ctx) => held.resolve({ taskId, reason: "Not needed any more." }, ctx));
+	const receipt = `[data-chief-popup="receipt"]`;
+	await click(`${SIDE} [data-chief-shipped="${taskId}"] button`);
+	await says(`${receipt} [data-chief-details] > summary [data-warm]`, "2 of 6 required checks passed");
+	await click(`${receipt} [data-chief-details] > summary`);
+	assert.deepEqual(((await runs(`${receipt} [data-chief-detail="checks"]`)) as unknown[]).slice(0, 4), [
+		["Read the export", "Passed on another commit", true],
+		["Open the archive", "Passed without a commit", true],
+		[good[0].command, "Required · Failed", true],
+		[good[0].command, "Superseded · Passed", false],
+	]);
+	await bothThemes("checks-unmet");
+	assertNoErrors();
+});
+
 it("briefs the person on a phone", { skip: BROWSER_SKIP }, async () => {
 	const ticket = await atWork(PHONE);
 	const { browser } = shop.page;
@@ -1457,7 +1583,7 @@ it("shows an old report as words, and pictures beside a question", { skip: BROWS
 	const card = `[data-chief-ask="${does.id}"]`;
 	await says(`${card} [data-chief-briefing]`, "Readings stay available offline for seven days.");
 	await gone(`${card} [data-chief-visuals]`);
-	await says(`${card} [data-chief-details] > summary`, "1 of 1 check passed");
+	await says(`${card} [data-chief-details] > summary`, "1 of 1 required check passed");
 	await gone(`${card} [data-chief-detail="outcome"]`);
 	await bothThemes("briefing-old");
 
@@ -1469,7 +1595,7 @@ it("shows an old report as words, and pictures beside a question", { skip: BROWS
 	const long = Array.from({ length: 12 }, (_, at) => `${at + 1}. The reader keeps one more day of readings.`).join(
 		"\n",
 	);
-	await finish(does, long, { checks: [{ command: "npm test", passed: true }] });
+	await finish(does, long, { checks: [{ command: "npm test", result: "passed" }] });
 	await says(`${card} [data-chief-briefing]`, "1. The reader");
 	await still();
 	await middle(`${card} [data-chief-details] > summary`);

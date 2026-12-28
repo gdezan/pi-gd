@@ -612,7 +612,7 @@ it(
 				briefing: "Readings stay available offline for seven days.",
 				notVerified: "Not tried on a slow connection.",
 				commit: git(ticket.worktreePath!, "rev-parse", "HEAD"),
-				checks: [{ command: "npm test", passed: true }],
+				checks: [{ command: "npm test", result: "passed" }],
 			});
 
 		await asOwner((chief, ctx) => chief.tell({ text: "Keep the readings while offline." }, ctx));

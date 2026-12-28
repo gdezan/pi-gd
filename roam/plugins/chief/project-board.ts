@@ -55,6 +55,7 @@ import {
 	type LeveledBoard,
 	withDesigns,
 	withQuestions,
+	withResults,
 } from "./migrate.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { changeRules, rulesOf } from "./rules.ts";
@@ -76,21 +77,25 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 9,
+	version: 10,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
 	// version 4 a report's optional `prototype`, and version 5 a ticket's optional `history` and `untold`, and `sending`.
 	// Until version 7 a ticket had one question, in its report, and until version 8 it did not keep its design's choice.
 	// Version 8 lacks only a ticket's optional `answers`: the ones it has stay among the project's decisions, since
-	// nothing tells which of them were meant to last.
+	// nothing tells which of them were meant to last. Until version 10 a check only passed or failed.
 	migrate: (old, from) =>
-		old === null || from >= 8
-			? (old as Static<typeof ProjectValue>)
-			: (withDesigns(
-					from >= 7
+		old === null
+			? null
+			: (withResults(
+					from >= 8
 						? (old as Board)
-						: withQuestions(from >= 3 ? (old as AnsweredBoard) : fromLevels(old as LeveledBoard)),
+						: withDesigns(
+								from >= 7
+									? (old as Board)
+									: withQuestions(from >= 3 ? (old as AnsweredBoard) : fromLevels(old as LeveledBoard)),
+							),
 				) as Static<typeof ProjectValue>),
 });
 

@@ -242,6 +242,33 @@ function withDesign(ticket: Ticket): Ticket {
 	return { ...ticket, designChoice: { choice, ...words, by, at, questionId, prototype } };
 }
 
+/** A board from while a check only passed or failed. Each was required then, and none said what it took the place of. */
+export const withResults = <B extends Pick<Board, "tasks">>({ tasks, ...kept }: B) => ({
+	...kept,
+	tasks: Object.fromEntries(Object.entries(tasks).map(([id, ticket]) => [id, withResult(ticket)])),
+});
+
+type PassedCheck = { readonly command: string; readonly passed: boolean; readonly detail?: string };
+
+function withResult(ticket: Ticket): Ticket {
+	const { latestReport: report } = ticket;
+	if (report?.checks === undefined) return ticket;
+	const { attemptId, at, commit } = report;
+	const checks = (report.checks as unknown as readonly PassedCheck[]).map(
+		({ passed, ...check }, index) =>
+			({
+				id: `${at}:${index}`,
+				...check,
+				result: passed ? "passed" : "failed",
+				purpose: "required",
+				attemptId,
+				...(commit === undefined ? {} : { commit }),
+				at,
+			}) as const,
+	);
+	return { ...ticket, latestReport: { ...report, checks } };
+}
+
 /** The Chief that is on; of several, the one woken last. */
 function newestOn(chiefs: OldBoard["chiefs"]): readonly [SessionId, OldChief] | undefined {
 	const on = Object.entries(chiefs).filter(([, state]) => state.on) as [SessionId, OldChief][];

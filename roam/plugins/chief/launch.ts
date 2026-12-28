@@ -17,6 +17,7 @@ import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { type WorktreeRecord, WorktreesKind } from "../gd-git/contract.ts";
 import { SessionOrchestration } from "../orchestrate/contract.ts";
+import { keptChecks } from "./checks.ts";
 import type { Board, NewTicket, Rules, Ticket } from "./contract.ts";
 import { chiefPlugin } from "./plugin.ts";
 import {
@@ -104,6 +105,8 @@ export function take(board: Board, ticket: Ticket): void {
 		throw refused("the ticket is not queued", "errorNotQueued");
 	if (blockerOf(board, ticket) !== undefined)
 		throw refused("the ticket waits on one that is not resolved", "errorBlocked");
+	const checks = keptChecks(ticket);
+	if (checks.length > 0) ticket.earlierChecks = checks;
 	Object.assign(ticket, { workState: "launching", execution: "idle", latestReport: null, stalledNudges: 0 });
 	ticket.attempts.push({
 		id: uuidv7(),
@@ -279,7 +282,7 @@ async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 }
 
 const REPORT =
-	"When the work is done, commit it, run the checks on that commit, and report the commit with each check and whether it passed. Don't push, merge or open a pull request: Chief ships the commit once it passed review. Leave the commit out only if you changed no files.";
+	"When the work is done, commit it, run the checks on that commit, and report the commit with each check and its result. Don't push, merge or open a pull request: Chief ships the commit once it passed review. Leave the commit out only if you changed no files.";
 
 /** Where the project's work happens: with its Chief, which a person may have moved, else where new sessions start. */
 export async function locationIn(side: BoardSide, project: WorkspaceId, root: Call): Promise<Location | undefined> {

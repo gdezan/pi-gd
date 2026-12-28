@@ -248,7 +248,7 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 					description:
 						"Records your verdict on a `ready` ticket. `commit` is the exact commit of its `latestReport` that you or your " +
 						"reviewer read; null when it reported none. `pass: true` ships it by the project's rule, or shows it to the " +
-						`person first where the rule is \`ask\`. After \`pass: false\`, call ${named("return-for-fixes")}. ${TICKET}`,
+						`person first where the rule is \`ask\`. It is refused while a required check has not passed. After \`pass: false\`, call ${named("return-for-fixes")}. ${TICKET}`,
 					parameters: obj({ taskId: str(), commit: union([str(), nul()]), pass: bool(), note: opt(str()) }),
 					act: (board, args, ctx) => board.review(args, ctx),
 				}),
@@ -303,8 +303,13 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 									"Reports to Chief on the ticket your session works on, which wakes it. `taskId` and `attemptId` are in " +
 									`your instructions and in ${named("status")}. \`done\`: give \`briefing\`, \`visuals\`, \`outcome\`, ` +
 									"`evidence`, `notVerified`, " +
-									"the `commit` that holds all the work (left out only if you changed no files), and `checks`: each command " +
-									"you ran on that commit, and whether it passed. `needs_decision`: also `question`, `options` (each `label` once), " +
+									"the `commit` that holds all the work (left out only if you changed no files), and `checks`: each with its `command`, " +
+									"its `result` on that commit (`skipped`: not run, with the reason in `detail`) and its `purpose`. Only `required` ones, " +
+									"which is the default, decide whether the work can pass review: each has to pass, and work with a commit needs one. " +
+									"`optional` and `informational` ones (a comparison) are only shown. A rerun names the `command` of the run it replaces, " +
+									"above it or in an earlier report, as `rerunOf`; otherwise the same `command` in a later report is a rerun by itself. One run replaces one check. A required " +
+									"check that failed or was skipped counts until a rerun passes, also if later reports leave it out. One that passed on an earlier commit counts for " +
+									"the new one only if you run it again, or name it in `stillApplies` with `why` the changes since don't touch it. One reported without a commit has to run again. `needs_decision`: also `question`, `options` (each `label` once), " +
 									"`recommendedOption` (an option's `label`), `reason` and `holdsUp`, and `approval: true` where you need a yes to a " +
 									"destructive, costly or risky step, which only the person may give. For a design with a prototype, leave out " +
 									`\`recommendedOption\` and \`reason\`, and give its widget as \`prototype\`, from ${agentTool(OrchestrationKind.name, "make-prototype")}: the person ` +
@@ -419,6 +424,7 @@ function overview(here: Here) {
 			"and the project's decisions and linked documents. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
 			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
+			"A check with `supersededBy` was replaced by that later run, and `earlierChecks` has those of earlier reports. `applies` says for which later commits an earlier pass still counts, and why. " +
 			"`closed: false` leaves out resolved and cancelled " +
 			"tickets, `workStates` keeps those in these states, `taskId` only that one. Return only what you need of it.",
 		parameters: obj({ closed: opt(bool()), workStates: opt(arr(TicketState)), taskId: opt(str()) }),

@@ -111,13 +111,51 @@ const REPORT = {
 	diffRemoved: opt(int()),
 };
 
-/** What shipping needs to know of work that is `done`. */
-const SHIPS = {
-	/** The commit that holds the work; left out: it has none. */
-	commit: opt(str()),
-	/** What the thread ran on that commit. */
-	checks: opt(arr(obj({ command: str(), passed: bool(), detail: opt(str()) }))),
+/** The commit that holds work that is `done`; left out: it has none. */
+const COMMIT = opt(str());
+
+const CHECK = {
+	command: str(),
+	/** What came of it, as it was, whatever took its place later. `skipped`: it was not run. */
+	result: oneOf("passed", "failed", "skipped"),
+	detail: opt(str()),
 };
+/** What a check is for. Only a `required` one keeps work from passing review; `informational`: a comparison. */
+export const CheckPurpose = oneOf("required", "optional", "informational");
+export type CheckPurpose = Static<typeof CheckPurpose>;
+
+export const ReportedCheck = obj({
+	...CHECK,
+	/** Left out: `required`. */
+	purpose: opt(CheckPurpose),
+	/** The `command` of the check whose place it takes, above it or in an earlier report. */
+	rerunOf: opt(str()),
+});
+export type ReportedCheck = Static<typeof ReportedCheck>;
+
+/** A required check that passed on an earlier commit of the attempt, and was not run again. */
+export const StillApplies = obj({
+	command: str(),
+	/** Why the changes since then don't touch it. */
+	why: str({ min: 1 }),
+});
+export type StillApplies = Static<typeof StillApplies>;
+
+/** One run of a check, as a ticket keeps it. */
+export const TicketCheck = obj({
+	id: str(),
+	...CHECK,
+	purpose: CheckPurpose,
+	/** Of the report that gave it. */
+	attemptId: str(),
+	commit: COMMIT,
+	at: EpochMs,
+	/** The `id` of the run that took its place. */
+	supersededBy: opt(str()),
+	/** The later commits its thread said it still counts for, and why, the oldest first. */
+	applies: opt(arr(obj({ commit: str(), why: str(), at: EpochMs }))),
+});
+export type TicketCheck = Static<typeof TicketCheck>;
 
 export const DecisionAnswer = obj({
 	/** An option's `label`, or `""` where `customText` is the whole answer. */
@@ -387,7 +425,9 @@ export type RulesChange = Static<typeof RulesChange>;
 
 export const TicketReport = obj({
 	...REPORT,
-	...SHIPS,
+	commit: COMMIT,
+	/** What the thread ran on that commit. */
+	checks: opt(arr(TicketCheck)),
 	/** For the person: what the whole ticket changed for them, in plain words that need no earlier report. */
 	briefing: opt(str()),
 	visuals: opt(arr(ReportVisual)),
@@ -501,6 +541,8 @@ export const Ticket = obj({
 	worktreePath: union([str(), nul()]),
 	attempts: arr(AttemptRecord),
 	latestReport: union([TicketReport, nul()]),
+	/** The checks of the reports before it, the oldest first. */
+	earlierChecks: opt(arr(TicketCheck)),
 	/** The ticket is `needs_you` while one is open. */
 	questions: arr(TicketQuestion),
 	/** Those in force, the oldest first. One that was taken back is gone. */
@@ -658,7 +700,9 @@ export type TicketChange = Static<typeof TicketChange>;
 export const ReportTask = obj({
 	taskId: str(),
 	...REPORT,
-	...SHIPS,
+	commit: COMMIT,
+	checks: opt(arr(ReportedCheck)),
+	stillApplies: opt(arr(StillApplies)),
 	/** The question asks for a yes that only the person may give. */
 	approval: opt(bool()),
 	briefing: opt(str({ min: 1, max: BRIEFING_MAX })),
@@ -671,7 +715,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 14,
+	version: 15,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -704,8 +748,9 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		add: method(obj({ tickets: arr(NewTicket, { min: 1 }) }), arr(Ticket)),
 		setTicket: method(TicketChange, Ticket),
 		/**
-		 * Chief's verdict on the reported `commit`; `null`: the work has none. A `pass` is refused without checks that all
-		 * passed, and for work with no commit while its worktree has some. It then ships by itself, unless a person has to
+		 * Chief's verdict on the reported `commit`; `null`: the work has none. A `pass` is refused while a required
+		 * check failed, was skipped or passed only on another commit, also in an earlier report, for a commit without one, and
+		 * for work with no commit while its worktree has some. It then ships by itself, unless a person has to
 		 * accept it first.
 		 */
 		review: method(obj({ taskId: str(), commit: union([str(), nul()]), pass: bool(), note: opt(str()) }), Ticket),

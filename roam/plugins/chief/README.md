@@ -229,8 +229,8 @@ folder, so your project doesn't change until you choose. See [Orchestrate](../or
    An answer counts on its ticket only. See "Answers and decisions".
 4. **Report.** For a code change the thread commits, runs the checks on that commit and reports both. It also writes a
    briefing for you and attaches pictures of the work. See "A report". Its own "done" ships nothing.
-5. **Review.** Chief reviews the exact commit that was reported. The server refuses a pass on another commit, or with a
-   check that failed or is missing.
+5. **Review.** Chief reviews the exact commit that was reported. The server refuses a pass on another commit, or while a
+   required check failed, was skipped or is missing. See "Checks".
 6. **Ship.** See "Shipping". Then the thread is archived, which also happens when a ticket is closed or stopped.
 
 ### A report
@@ -255,6 +255,31 @@ when the worktree or a temporary folder goes. The next report of the ticket repl
 - Only the ticket's own thread can attach files, and only from a machine it may use. A link to a file is refused.
 - If one file can't be kept, the whole report is refused and says why.
 - Whoever may read the board sees the proof. Its address works for one person and a day, and it says nothing of the machine.
+
+### Checks
+
+Each check has a result, **Passed**, **Failed** or **Skipped**, and a purpose:
+
+- **Required** checks decide. Work passes review only once each of them passed, and a commit needs at least one that ran on it.
+- **Optional** ones, such as a live check nobody asked for, and **Informational** ones, such as a comparison, are only shown.
+
+A rerun takes the place of one run before it, in the same attempt. That run stays below it as **Superseded**, with its own result and commit. The
+same command in a later report is a rerun by itself, and a thread links any other. The rerun of a required check is
+required too. A required check that failed or was skipped still counts when a later report leaves it out.
+
+A required check that passed on an earlier commit does not vanish either. For a new commit the thread runs it again, or
+says why the changes since don't touch it. The check then shows as **Passed earlier, still applies**, with the commit it
+ran on and the reason. Without either it shows as **Passed on another commit** and holds the work up. So does one that
+was reported without a commit: it shows as **Passed without a commit** and has to run again. So a small change or a
+trivial conflict needs only the focused checks. When a ticket starts again as a new attempt, the checks of the earlier
+one stay visible and no longer count.
+
+**Technical details** shows the checks that count first, then those of earlier reports that were not run again. A ticket
+keeps the last 60 checks of earlier reports, and each required one of the current attempt. In a report from before this,
+each check is required.
+
+Agents give them with `report` and read them with `overview`: `latestReport.checks` and `earlierChecks`. `report` takes
+`stillApplies` for earlier passes, which stand in the `applies` of a check.
 
 ### Check-ins
 

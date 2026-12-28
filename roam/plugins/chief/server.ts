@@ -30,6 +30,7 @@ import { ServerRuntime, serveSelections, thingServer } from "@earendil-works/pi-
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { refusal } from "../questions/contract.ts";
 import { OldValue } from "./board-store.ts";
+import { applyChecks, keptChecks, linkChecks } from "./checks.ts";
 import {
 	type Board,
 	CHIEF,
@@ -414,7 +415,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				return null;
 			}, ctx);
 		},
-		report: async ({ taskId, visuals: asked = [], approval = false, ...report }, ctx) => {
+		report: async (
+			{ taskId, visuals: asked = [], checks: ran, stillApplies = [], approval = false, ...report },
+			ctx,
+		) => {
 			// Before the copy: of two reports at once, the one sent last stays, however long its files take.
 			const at = epochNow();
 			/** Whether a later report or attempt took its place, so that it changes nothing. */
@@ -465,7 +469,12 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					checkDesign(ticket, report);
 					const replaced = idsOf(ticket.latestReport?.visuals);
 					const { status } = report;
-					ticket.latestReport = plain({ ...report, visuals, at });
+					const { attemptId, commit } = report;
+					const earlier = keptChecks(ticket);
+					const checks = ran && linkChecks(earlier, ran, { attemptId, commit, at });
+					applyChecks(earlier, stillApplies, { attemptId, commit, at });
+					if (earlier.length > 0) ticket.earlierChecks = earlier;
+					ticket.latestReport = plain({ ...report, checks, visuals, at });
 					keepAsked(ticket, prototype && plain({ prototype, version }));
 					if (REPORTED[status] === "needs_you") askInReport(ticket, approval, at, version);
 					if (prototype !== undefined) holdDesign(ticket, "helpers");

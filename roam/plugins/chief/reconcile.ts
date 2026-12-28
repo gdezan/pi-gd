@@ -25,6 +25,7 @@ import {
 import { effectsOpen } from "@earendil-works/pi-roam/v1/server";
 import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
 import type { ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
+import { checksOf, heldUpBy, saidOf } from "./checks.ts";
 import { type Board, CHECK_NAME, ChiefKind, Live, type Shipped, type Ticket, type TicketQuestion } from "./contract.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
 import { tellChief } from "./home.ts";
@@ -686,20 +687,23 @@ function newsOf(task: Ticket): string {
 			],
 			["Outcome", report?.outcome],
 			["Commit", report?.commit],
-			[
-				"Checks",
-				report?.checks
-					?.map(({ command, passed, detail }) =>
-						[command, passed ? "passed" : "failed", detail && `(${detail})`].filter(Boolean).join(" "),
-					)
-					.join("; "),
-			],
+			["Checks", report ? checksSaid(task) : undefined],
+			["Keeps it from passing review", report?.status === "done" ? heldUpBy(task) : undefined],
 			["Evidence", report?.evidence],
 			["Not verified", report?.notVerified],
 			["Follow-ups", report?.followUps?.join("; ")],
 		],
 		"\n",
 	).concat(asked);
+}
+
+function checksSaid(task: Ticket): string | undefined {
+	const { current, replacedBy } = checksOf(task);
+	const commit = task.latestReport?.commit;
+	const said = current.map((check) =>
+		[saidOf(check, commit), ...replacedBy(check.id).map((run) => `superseded: ${saidOf(run, commit)}`)].join(", "),
+	);
+	return said.join("; ") || undefined;
 }
 
 const askedOf = ({

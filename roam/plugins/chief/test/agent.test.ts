@@ -43,7 +43,7 @@ const commits = (file: string, passed = true) =>
 		const { output } = await tools.bash({ command: "echo ${file} > ${file} && git add . && git commit -qm Work && git rev-parse HEAD" });
 		return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, status: "done",
 			outcome: "${file} is there.", briefing: "There is a new file.",
-			commit: output.trim(), checks: [{ command: "npm test", passed: ${passed} }] });`);
+			commit: output.trim(), checks: [{ command: "npm test", result: "${passed ? "passed" : "failed"}" }] });`);
 const DONE = {
 	status: "done",
 	outcome: "Notes export as CSV.",
@@ -261,7 +261,7 @@ it("ships by each rule what Chief reviewed, for the person only with their words
 		await board.return_for_fixes({ taskId: ${js(pull!.id)}, note: "The tests fail." });
 		return { other, failing, merge: await pass(${js(merge!.id)}), ask: await pass(${js(ask!.id)}) };`);
 	assert.match(reviewed.other!, /so review that/);
-	assert.match(reviewed.failing!, /this has failed: npm test/);
+	assert.match(reviewed.failing!, /npm test failed/);
 	assert.match(reviewed.merge!.output, /merge\.txt/);
 	assert.equal(reviewed.merge!.ticket.workState, "shipping");
 	const merged = await w.ticket(merge!.id, ({ workState }) => workState === "resolved");
@@ -1194,12 +1194,12 @@ it("keeps a review, a conflict and its retry on the ticket, and tells the person
 			await tools.bash({ command: ${js(`git clone -q ${w.remote} ${other} && cd ${other} && echo theirs > notes.ts && git commit -qam Theirs && git push -q origin main`)} });
 			const { output } = await tools.bash({ command: "echo ours > notes.ts && git commit -qam Ours && git rev-parse HEAD" });
 			return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, ...${js(DONE)},
-				commit: output.trim(), checks: [{ command: "npm test", passed: true }] });`),
+				commit: output.trim(), checks: [{ command: "npm test", result: "passed" }] });`),
 		"Reported.",
 		runs(`const { ticket } = await board.status({});
 			const { output } = await tools.bash({ command: "git fetch -q && git merge -q -X ours origin/main > /dev/null && git rev-parse HEAD" });
 			return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, ...${js(DONE)},
-				commit: output.trim(), checks: [{ command: "npm test", passed: true }] });`),
+				commit: output.trim(), checks: [{ command: "npm test", result: "passed" }] });`),
 		"Reported.",
 	]);
 	const passes = runs(`const { tickets: [{ id, latestReport: { commit } }] } = await board.overview({});
@@ -1241,7 +1241,7 @@ it("settles a thread's routine question in silence, and brings the person a real
 		runs(`const { ticket } = await board.status({});
 			const { output } = await tools.bash({ command: "echo ours > notes.ts && git commit -qam Ours && git rev-parse HEAD" });
 			return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, ...${js(DONE)},
-				commit: output.trim(), checks: [{ command: "npm test", passed: true }] });`),
+				commit: output.trim(), checks: [{ command: "npm test", result: "passed" }] });`),
 		"Reported.",
 	]);
 	const question = "Two stations have the number 12. Which one keeps it?";
@@ -1292,7 +1292,7 @@ const exports = (name: string) =>
 	runs(`const { ticket } = await board.status({});
 		const { output } = await tools.bash({ command: "echo ${name} > ${name}.ts && git add . && git commit -qm Work && git rev-parse HEAD" });
 		return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, ...${js(DONE)},
-			commit: output.trim(), checks: [{ command: "npm test", passed: true }] });`);
+			commit: output.trim(), checks: [{ command: "npm test", result: "passed" }] });`);
 const READY = `const { tickets: [{ id, latestReport: { commit } }] } = await board.overview({ workStates: ["ready"] });
 	const review = () => board.review({ taskId: id, commit, pass: true });`;
 

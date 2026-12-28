@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- A ticket's checks say whether each passed, failed or was skipped, and whether it is required, optional or informational.
+  Only required ones decide whether work passes review, and leaving out one that failed doesn't settle it. A rerun shows the
+  run it replaced below it, also from an earlier report. Agent tools: a check in `report` takes `result` in place of
+  `passed`, and `purpose` and `rerunOf`. A required pass on an
+  earlier commit counts for a new one only if it runs again or the thread says why it still applies: `stillApplies`. `overview` gives `earlierChecks`.
+
 - Search the project's earlier work above the tickets: tickets, closed ones too, and messages. A message opens its
   conversation at that place. You find only what you may read, and an archived conversation offers to be restored. Chief
   can search tickets, read the conversations its agent has a role in, and show you its **Sources**. Its tool calls and

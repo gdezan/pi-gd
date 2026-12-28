@@ -1188,6 +1188,11 @@
 	padding-block: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small));
 }
 
+.check[data-superseded] {
+	margin-inline-start: var(--gd-space-4, var(--semantic-dimension-space-padding-x-large));
+	color: var(--quiet);
+}
+
 .check > .icon {
 	margin-block-start: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small));
 }
@@ -1197,6 +1202,10 @@
 	color: var(--quiet);
 	font-size: calc(12 * var(--u));
 	line-height: calc(18 * var(--u));
+}
+
+.check span {
+	white-space: nowrap;
 }
 
 .check span[data-warm] {

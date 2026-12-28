@@ -2,6 +2,7 @@
 // makes of passed work, and taking it back. No agent ships anything itself.
 import { epochNow, invalid, until } from "@earendil-works/pi-roam/v1";
 import type { ShipResult } from "../gd-git/contract.ts";
+import { heldUpBy } from "./checks.ts";
 import type { Ticket } from "./contract.ts";
 import { locationIn, worktreesAt } from "./launch.ts";
 import { messages } from "./messages.ts";
@@ -25,19 +26,16 @@ export function inReview({ workState }: Ticket): void {
 	if (workState !== "ready") throw refused("the ticket has nothing to review", "errorNotReady");
 }
 
-/** Refuses a verdict on anything but the reported commit, and a pass the thread's own checks don't support. */
+/** Refuses a verdict on anything but the reported commit, and a pass that a required check doesn't support. */
 export function checkVerdict(ticket: Ticket, commit: string | null, pass: boolean): void {
 	inReview(ticket);
-	const { commit: reported = null, checks = [] } = ticket.latestReport!;
+	const { commit: reported = null } = ticket.latestReport!;
 	if (commit !== reported)
 		throw refused(`the thread reported ${reported ?? "no commit"}, so review that`, "errorOtherCommit");
-	if (!pass || commit === null) return;
-	const failed = checks.filter(({ passed }) => !passed).map(({ command }) => command);
-	if (checks.length === 0 || failed.length > 0)
-		throw refused(
-			`work passes with checks that all passed, and this has ${failed.length > 0 ? `failed: ${failed.join(", ")}` : "none"}; return it`,
-			"errorChecks",
-		);
+	if (!pass) return;
+	const why = heldUpBy(ticket);
+	if (why !== undefined)
+		throw refused(`work passes once each required check passed, and this is open: ${why}; return it`, "errorChecks");
 }
 
 /** Refuses to close work as having no commit while its worktree holds some: the thread's word is no proof. */
@@ -64,7 +62,7 @@ export function ship(ticket: Ticket): void {
 }
 
 const AFTER_CONFLICT =
-	"Check in proportion: after a trivial conflict (a changelog, a README, lines that don't overlap) run the project's quick check, such as `npm run check`, and the tests that cover the files in conflict. Your work was verified before, so don't run the whole browser or test suite again. If the merge changed how your code behaves, run the suites it touches, on a remote host if the machine's instructions name one that is on.";
+	"Check in proportion: after a trivial conflict (a changelog, a README, lines that don't overlap) run the project's quick check, such as `npm run check`, and the tests that cover the files in conflict. Your work was verified before, so don't run the whole browser or test suite again. If the merge changed how your code behaves, run the suites it touches, on a remote host if the machine's instructions name one that is on. Name each earlier required check that you don't run again in `stillApplies`, with why the merge doesn't touch it.";
 
 /** Ships a ticket that is `shipping`. Safe to repeat: `gdezan.git` finds a merge or pull request it made before. */
 export async function shipOut(side: BoardSide, id: string, root: Call): Promise<void> {

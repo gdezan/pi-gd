@@ -26,7 +26,8 @@ import {
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { callAnswer, callsAnswer, ids, person as newPerson } from "@earendil-works/pi-roam/v1/testing";
 import { ASK_TOOL } from "../../questions/contract.ts";
-import type { NewTicket, Ticket } from "../contract.ts";
+import { linkChecks } from "../checks.ts";
+import type { NewTicket, ReportedCheck, StillApplies, Ticket } from "../contract.ts";
 import { threadContext, threadInstructions } from "../instructions.ts";
 import { EMPTY_OLD_BOARD, type OldChief, type OldTask } from "../migrate.ts";
 import { within } from "../thread.ts";
@@ -42,7 +43,7 @@ const isAtWork = ({ workState }: Ticket) => workState === "working";
 const isReady = ({ workState }: Ticket) => workState === "ready";
 const refusal = (key: string) => (error: unknown) =>
 	isChordError(error, "invalid") && JSON.stringify(error).includes(key);
-const PASSED = [{ command: "npm test", passed: true }];
+const PASSED: readonly ReportedCheck[] = [{ command: "npm test", result: "passed" }];
 
 /** A ticket with a thread at work on it. */
 async function started(asked: Partial<NewTicket> = {}): Promise<Ticket> {
@@ -51,7 +52,12 @@ async function started(asked: Partial<NewTicket> = {}): Promise<Ticket> {
 	return w.ticket(made!.id, isAtWork);
 }
 /** Commits `text` as the thread's work and reports it. */
-async function reported({ id }: Ticket, text: string, checks = PASSED): Promise<string> {
+async function reported(
+	{ id }: Ticket,
+	text: string,
+	checks = PASSED,
+	stillApplies: readonly StillApplies[] = [],
+): Promise<string> {
 	const { childSession, worktreePath, attempts } = await w.ticket(id, isAtWork);
 	const commit = w.save(worktreePath!, "care.txt", text);
 	const report = {
@@ -60,7 +66,8 @@ async function reported({ id }: Ticket, text: string, checks = PASSED): Promise<
 		status: "done",
 		outcome: "Done.",
 		commit,
-		checks,
+		checks: checks.map((each) => ({ ...each })),
+		stillApplies: stillApplies.map((each) => ({ ...each })),
 	} as const;
 	await w.agent(childSession!, (board, ctx) => board.report(report, ctx));
 	return commit;
@@ -233,7 +240,7 @@ it("ships only what Chief reviewed, and takes it back from the remote", async ()
 		w.asChief((board, ctx) => board.review({ taskId, commit, pass }, ctx));
 	await w.person((board, ctx) => board.open({}, ctx));
 
-	const unchecked = await reported(ticket, "water\nsun daily\nsoil\n", [{ command: "npm test", passed: false }]);
+	const unchecked = await reported(ticket, "water\nsun daily\nsoil\n", [{ command: "npm test", result: "failed" }]);
 	await assert.rejects(review(from), refusal("errorOtherCommit"));
 	await assert.rejects(review(unchecked), refusal("errorChecks"));
 	await assert.rejects(
@@ -252,6 +259,8 @@ it("ships only what Chief reviewed, and takes it back from the remote", async ()
 	const attemptId = ticket.attempts.at(-1)!.id;
 	const nothing = { taskId, attemptId, status: "done", outcome: "Nothing to do." } as const;
 	await w.agent(own, (board, ctx) => board.report(nothing, ctx));
+	await assert.rejects(review(null), refusal("errorChecks"));
+	await w.agent(own, (board, ctx) => board.report({ ...nothing, checks: [...PASSED] }, ctx));
 	await assert.rejects(review(null), refusal("errorUnreported"));
 	assert.equal(onRemote("rev-parse", "main"), from);
 
@@ -268,6 +277,203 @@ it("ships only what Chief reviewed, and takes it back from the remote", async ()
 	assert.ok(back.shipped?.how === "merge" && back.shipped.takenBack !== undefined);
 	assert.equal(onRemote("rev-parse", "main"), back.shipped.takenBack.commit);
 	assert.equal(onRemote("show", "main:care.txt"), "water\nsun\nsoil");
+});
+
+it("holds work up on required checks alone, also of an earlier report, and links each rerun to what it replaced", async () => {
+	const ticket = await started({ ship: "ask" });
+	const { id: taskId } = ticket;
+	const { session: chief } = await w.person((board, ctx) => board.open({}, ctx));
+	const again = () => w.asChief((board, ctx) => board.returnForFixes({ taskId, note: "Run it again." }, ctx));
+	const now = () => w.ticket(taskId, () => true);
+
+	const failed = await reported(ticket, "one\n", [
+		{ command: "npm test", result: "failed", detail: "An old fixture" },
+		{ command: "live check", result: "skipped", purpose: "optional", detail: "Nobody signed in" },
+		{ command: "compare sizes", result: "failed", purpose: "informational", detail: "2 kB more" },
+	]);
+	await assert.rejects(passed(ticket, failed), refusal("errorChecks"));
+	const news = (await w.heard(chief, "Keeps it from passing review")).at(-1)!;
+	assert.match(news, /Keeps it from passing review: npm test failed \(An old fixture\)/);
+
+	// Leaving it out settles nothing, nor does a lesser check in its place.
+	await again();
+	const without = await reported(ticket, "two\n", [
+		{ command: "npm run check", result: "passed" },
+		{ command: "npm test", result: "passed", purpose: "informational" },
+	]);
+	await assert.rejects(passed(ticket, without), refusal("errorChecks"));
+	await again();
+	for (const [check, why] of [
+		[{ command: "npm test -- one", result: "passed", purpose: "optional", rerunOf: "npm test" }, /is required/],
+		[{ command: "npm test -- one", result: "passed", rerunOf: "npm tset" }, /names no check/],
+	] as const)
+		await assert.rejects(reported(ticket, `${check.rerunOf}\n`, [check]), why);
+	assert.equal((await now()).workState, "working");
+
+	const rerun = await reported(ticket, "three\n", [
+		{ command: "npm run check", result: "failed" },
+		{ command: "npm run check", result: "passed", rerunOf: "npm run check" },
+		{ command: "npm test -- new-fixture", result: "skipped", rerunOf: "npm test" },
+	]);
+	await assert.rejects(passed(ticket, rerun), refusal("errorChecks"));
+	await again();
+	const fixed = [{ command: "npm test -- new-fixture", result: "passed", rerunOf: "npm test" }] as const;
+	const good = await reported(ticket, "four\n", fixed, [{ command: "npm run check", why: "Only a fixture changed" }]);
+	await passed(ticket, good);
+	const { review, earlierChecks = [], latestReport } = await now();
+	assert.equal(review?.pass, true);
+	const all = [...earlierChecks, ...latestReport!.checks!];
+	const replacing = (id?: string) => {
+		const by = all.find((each) => each.id === id);
+		return by && `${by.command} ${by.result}`;
+	};
+	assert.deepEqual(
+		all.map(({ command, result, commit, supersededBy }) => [command, result, commit, replacing(supersededBy)]),
+		[
+			["npm test", "failed", failed, "npm test -- new-fixture skipped"],
+			["live check", "skipped", failed, undefined],
+			["compare sizes", "failed", failed, undefined],
+			["npm run check", "passed", without, "npm run check failed"],
+			["npm test", "passed", without, undefined],
+			["npm run check", "failed", rerun, "npm run check passed"],
+			["npm run check", "passed", rerun, undefined],
+			["npm test -- new-fixture", "skipped", rerun, "npm test -- new-fixture passed"],
+			["npm test -- new-fixture", "passed", good, undefined],
+		],
+	);
+});
+
+it("refuses a commit without a required check, and keeps an earlier attempt's checks without holding on to them", async () => {
+	const ticket = await started({ ship: "ask" });
+	const { id: taskId } = ticket;
+	const again = () => w.asChief((board, ctx) => board.returnForFixes({ taskId, note: "Run the checks." }, ctx));
+	for (const checks of [[], [{ command: "live check", result: "passed", purpose: "optional" }]] as const) {
+		const commit = await reported(ticket, `${checks.length}\n`, checks);
+		await assert.rejects(passed(ticket, commit), refusal("errorChecks"));
+		await again();
+	}
+	const { childSession, attempts } = await w.ticket(taskId, isAtWork);
+	const gaveUp = { taskId, attemptId: attempts.at(-1)!.id, status: "failed", outcome: "It hangs." } as const;
+	const checks = [{ command: "slow test", result: "failed" }] as const;
+	await w.agent(childSession!, (board, ctx) => board.report({ ...gaveUp, checks: [...checks] }, ctx));
+	await w.person((board, ctx) => board.startQueued({ taskId }, ctx));
+	const commit = await reported(ticket, "new\n");
+	await passed(ticket, commit);
+	const { review, earlierChecks } = await w.ticket(taskId, () => true);
+	assert.equal(review?.pass, true);
+	assert.partialDeepStrictEqual(earlierChecks?.at(-1), { command: "slow test", result: "failed" });
+});
+
+it("takes one run for one required check, and only of the same attempt", async () => {
+	const ticket = await started({ ship: "ask" });
+	const { id: taskId } = ticket;
+	const again = () => w.asChief((board, ctx) => board.returnForFixes({ taskId, note: "Run them again." }, ctx));
+	const linked = async () => {
+		const { earlierChecks = [], latestReport } = await w.ticket(taskId, () => true);
+		const all = [...earlierChecks, ...(latestReport?.checks ?? [])];
+		assert.equal(new Set(all.map(({ id }) => id)).size, all.length);
+		return all.map(({ command, result, supersededBy }) => [
+			command,
+			result,
+			all.findIndex(({ id }) => id === supersededBy),
+		]);
+	};
+	const failing = ["A", "B"].map((command) => ({ command, result: "failed" }) as const);
+	await reported(ticket, "one\n", failing);
+	await again();
+	const one = await reported(ticket, "two\n", [{ command: "B", result: "passed", rerunOf: "A" }]);
+	await assert.rejects(
+		passed(ticket, one),
+		(error) => refusal("errorChecks")(error) && /B failed/.test(String(error)),
+	);
+	assert.deepEqual(await linked(), [
+		["A", "failed", 2],
+		["B", "failed", -1],
+		["B", "passed", -1],
+	]);
+	await again();
+	const both = await reported(ticket, "three\n", [
+		{ command: "B", result: "passed", rerunOf: "A" },
+		{ command: "B", result: "passed" },
+	]);
+	await passed(ticket, both);
+	assert.deepEqual(await linked(), [
+		["A", "failed", 2],
+		["B", "failed", 4],
+		["B", "passed", 3],
+		["B", "passed", -1],
+		["B", "passed", -1],
+	]);
+	await again();
+	const { attempts, childSession } = await w.ticket(taskId, isAtWork);
+	const gaveUp = { taskId, attemptId: attempts.at(-1)!.id, status: "failed", outcome: "It hangs." } as const;
+	await w.agent(childSession!, (board, ctx) => board.report({ ...gaveUp, checks: failing }, ctx));
+	const before = await linked();
+
+	await w.person((board, ctx) => board.startQueued({ taskId }, ctx));
+	await assert.rejects(
+		reported(ticket, "four\n", [{ command: "C", result: "passed", rerunOf: "A" }]),
+		/names no check/,
+	);
+	const commit = await reported(ticket, "five\n", [{ command: "A", result: "passed" }]);
+	await passed(ticket, commit);
+	assert.deepEqual(await linked(), [...before, ["A", "passed", -1]]);
+});
+
+it("tells two reports of the same millisecond apart", () => {
+	const from = { attemptId: "a", at: 1 as EpochMs };
+	const first = linkChecks([], [{ command: "A", result: "failed" }], from);
+	const [second] = linkChecks(first, [{ command: "A", result: "passed" }], from);
+	assert.notEqual(first[0]!.id, second!.id);
+	assert.deepEqual([first[0]!.supersededBy, second!.supersededBy], [second!.id, undefined]);
+});
+
+it("lets no required check vanish on a new commit, and keeps the commit an earlier pass ran on", async () => {
+	const ticket = await started({ ship: "ask" });
+	const { id: taskId } = ticket;
+	const again = () => w.asChief((board, ctx) => board.returnForFixes({ taskId, note: "Fix the title." }, ctx));
+	const A = { command: "A", result: "passed" } as const;
+	const first = await reported(ticket, "one\n", [A, { command: "B", result: "passed" }]);
+	await again();
+	const silent = await reported(ticket, "two\n", [A]);
+	await assert.rejects(passed(ticket, silent), new RegExp(`B passed on ${first.slice(0, 7)}.*still applies`));
+	await again();
+	const why = "Only the title changed";
+	await assert.rejects(reported(ticket, "none\n", [A], [{ command: "C", why }]), /names no required check/);
+	const unrun = await reported(
+		ticket,
+		"three\n",
+		[],
+		["A", "B"].map((command) => ({ command, why })),
+	);
+	await assert.rejects(passed(ticket, unrun), /no required check ran/);
+	await again();
+	const commit = await reported(ticket, "four\n", [A], [{ command: "B", why }]);
+	await passed(ticket, commit);
+	const { review, earlierChecks = [] } = await w.ticket(taskId, () => true);
+	assert.equal(review?.pass, true);
+	const kept = earlierChecks.filter(({ command }) => command === "B");
+	assert.equal(kept.length, 1, "a word that it applies is no run");
+	assert.partialDeepStrictEqual(kept[0], { commit: first, applies: [{ commit: unrun }, { commit, why }] });
+	assert.equal(kept[0]!.supersededBy, undefined);
+});
+
+it("carries no earlier pass to a commit when it does not say which commit it ran on", async () => {
+	const ticket = await started({ ship: "ask" });
+	const { id: taskId, childSession, attempts } = ticket;
+	const again = () => w.asChief((board, ctx) => board.returnForFixes({ taskId, note: "Commit it." }, ctx));
+	const loose = { taskId, attemptId: attempts.at(-1)!.id, status: "done", outcome: "Looks right." } as const;
+	const [A, B] = (["A", "B"] as const).map((command) => ({ command, result: "passed" }) as const);
+	await w.agent(childSession!, (board, ctx) => board.report({ ...loose, checks: [B!] }, ctx));
+	await again();
+	const claim = [{ command: "B", why: "Nothing changed" }];
+	await assert.rejects(reported(ticket, "one\n", [A!], claim), /"B" passed without a commit/);
+	const silent = await reported(ticket, "two\n", [A!]);
+	await assert.rejects(passed(ticket, silent), /B passed without a commit/);
+	await again();
+	const commit = await reported(ticket, "three\n", [A!, B!]);
+	await passed(ticket, commit);
+	assert.equal((await w.ticket(taskId, () => true)).review?.pass, true);
 });
 
 it("merges once when Pi stops while it ships", async () => {

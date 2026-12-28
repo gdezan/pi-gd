@@ -28,8 +28,9 @@ import {
 import type { ShipWays } from "../gd-git/worktrees/contract.ts";
 import { MODES } from "../orchestrate/contract.ts";
 import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
+import { checksOf, lastApplied } from "./checks.ts";
 import styles from "./chief.module.css";
-import type { DecisionOption, Rules, Ship, Ticket, TicketQuestion, TicketReport } from "./contract.ts";
+import type { DecisionOption, Rules, Ship, Ticket, TicketCheck, TicketQuestion, TicketReport } from "./contract.ts";
 import { messages } from "./messages.ts";
 import {
 	groupOf,
@@ -312,7 +313,11 @@ export function Reported({ ticket, held, inPopup }: TicketProps & { readonly inP
 			<DesignChosen ticket={ticket} />
 			<Visuals held={held} inPopup={inPopup} ticket={ticket} />
 			{report && (
-				<Technical outcome={briefing !== undefined || clamped ? report.outcome : undefined} report={report} />
+				<Technical
+					outcome={briefing !== undefined || clamped ? report.outcome : undefined}
+					report={report}
+					ticket={ticket}
+				/>
 			)}
 			{shipProblem === undefined ? null : (
 				<p data-chief-ship-problem={shipProblem.reason} data-warm="">
@@ -326,16 +331,20 @@ export function Reported({ ticket, held, inPopup }: TicketProps & { readonly inP
 
 /** The thread's own account. Bad news shows on the closed line too. */
 function Technical({
+	ticket,
 	report,
 	outcome,
 }: {
+	readonly ticket: Ticket;
 	readonly report: NonNullable<TicketReport>;
 	readonly outcome: string | undefined;
 }) {
 	const { t } = useMessages(messages);
-	const { evidence, checks = [], notVerified, followUps = [], commit, commits, testsPassed } = report;
+	const { evidence, notVerified, followUps = [], commit, commits, testsPassed } = report;
 	const [added, removed] = [report.diffAdded ?? 0, report.diffRemoved ?? 0];
-	const passed = checks.filter((check) => check.passed).length;
+	const checks = checksOf(ticket);
+	const hasChecks = checks.current.length + checks.earlier.length > 0;
+	const lacksCheck = checks.lacksRun && report.status === "done";
 	const counts = [commits ? t("commits", commits) : "", testsPassed ? t("testsPassed", testsPassed) : ""];
 	const lines = added + removed > 0 && (
 		<span>
@@ -348,17 +357,18 @@ function Technical({
 		["notVerified", notVerified],
 	] as const;
 	const facts = commit !== undefined || counts.some(Boolean) || lines !== false;
-	if (texts.every(([, text]) => !text) && checks.length === 0 && followUps.length === 0 && !facts) return null;
+	if (texts.every(([, text]) => !text) && !hasChecks && followUps.length === 0 && !facts) return null;
 	return (
 		<details className={styles.details} data-chief-details="">
 			<summary>
 				<ChevronRightIcon />
 				<span className={styles.strong}>{t("technicalDetails")}</span>
-				{checks.length === 0 ? null : (
-					<span data-warm={passed < checks.length ? "" : undefined}>
-						{t("checksPassed", passed, checks.length)}
+				{checks.required === 0 ? null : (
+					<span data-warm={checks.unmet.length > 0 ? "" : undefined}>
+						{t("checksPassed", checks.passed, checks.required)}
 					</span>
 				)}
+				{lacksCheck ? <span data-warm="">{t("noRequiredCheck")}</span> : null}
 				{lines}
 				{notVerified ? <span data-chief-unchecked="">{t("notAllChecked")}</span> : null}
 			</summary>
@@ -371,22 +381,20 @@ function Technical({
 						</div>
 					) : null,
 				)}
-				{checks.length === 0 ? null : (
-					<div data-chief-detail="checks">
-						<dt>{t("checks")}</dt>
-						{checks.map((check) => (
-							<dd className={styles.check} key={check.command}>
-								<Sign name={check.passed ? "check" : "failed"} warm={!check.passed} />
-								<div>
-									<code>{check.command}</code>{" "}
-									<span data-warm={check.passed ? undefined : ""}>
-										{t(check.passed ? "checkPassed" : "checkFailed")}
-									</span>
-									{check.detail === undefined ? null : <p>{check.detail}</p>}
-								</div>
-							</dd>
-						))}
-					</div>
+				{(["current", "earlier"] as const).map((which) =>
+					checks[which].length === 0 ? null : (
+						<div data-chief-detail={which === "current" ? "checks" : "earlier-checks"} key={which}>
+							<dt>{t(which === "current" ? "checks" : "earlierChecks")}</dt>
+							{checks[which].map((check) => (
+								<dd key={check.id}>
+									<CheckRun check={check} commitNow={commit} holdsUp={checks.unmet.includes(check)} />
+									{checks.replacedBy(check.id).map((run) => (
+										<CheckRun check={run} key={run.id} />
+									))}
+								</dd>
+							))}
+						</div>
+					),
 				)}
 				{notVerified ? (
 					<div data-chief-not-verified="">
@@ -419,6 +427,56 @@ function Technical({
 				</p>
 			) : null}
 		</details>
+	);
+}
+
+const RESULT_WORDS = { passed: "checkPassed", failed: "checkFailed", skipped: "checkSkipped" } as const;
+const RESULT_SIGNS = { passed: "check", failed: "failed", skipped: "cancelled" } as const;
+const PURPOSE_WORDS = {
+	required: "checkRequired",
+	optional: "checkOptional",
+	informational: "checkInformational",
+} as const;
+
+/** One run. Only what keeps the work from passing review stands out. */
+function CheckRun({
+	check,
+	commitNow,
+	holdsUp = false,
+}: {
+	readonly check: TicketCheck;
+	/** The commit it is held against; left out for a run that no longer counts. */
+	readonly commitNow?: string | undefined;
+	readonly holdsUp?: boolean;
+}) {
+	const { t } = useMessages(messages);
+	const { command, result, purpose, detail, commit, supersededBy } = check;
+	const isSuperseded = supersededBy !== undefined;
+	const said = t(RESULT_WORDS[result]);
+	const isOfEarlier = commit !== undefined && (isSuperseded || (commitNow !== undefined && commit !== commitNow));
+	const applied = lastApplied(check);
+	const why = !isSuperseded && isOfEarlier && applied?.commit === commitNow ? applied?.why : undefined;
+	const words = () => {
+		if (isSuperseded) return t("checkSuperseded", said);
+		if (why !== undefined) return t("checkApplies");
+		if (holdsUp && result === "passed") return t(commit === undefined ? "checkNoCommit" : "checkNotConfirmed");
+		return purpose === "required" && result === "passed" ? said : t(PURPOSE_WORDS[purpose], said);
+	};
+	return (
+		<div className={styles.check} data-chief-check={result} data-superseded={isSuperseded ? "" : undefined}>
+			<Sign name={RESULT_SIGNS[result]} warm={holdsUp} />
+			<div>
+				<code>{command}</code> <span data-warm={holdsUp ? "" : undefined}>{words()}</span>
+				{isOfEarlier ? (
+					<span title={commit}>
+						{" · "}
+						{t("commit")} <code>{commit.slice(0, 7)}</code>
+					</span>
+				) : null}
+				{detail === undefined ? null : <p>{detail}</p>}
+				{why === undefined ? null : <p>{why}</p>}
+			</div>
+		</div>
 	);
 }
 
