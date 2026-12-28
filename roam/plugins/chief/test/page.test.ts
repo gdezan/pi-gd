@@ -10,6 +10,7 @@ import {
 	idOf,
 	type PiRoamPrincipal,
 	type SessionId,
+	sleep,
 	ThingsList,
 	until,
 	type WorkspaceId,
@@ -69,6 +70,13 @@ const still = () =>
 	waits(
 		"document.getAnimations().every((each) => each.playState !== 'running' || each.effect.getTiming().iterations === Infinity)",
 	);
+/** Until an element has stood at one place for half a second, whatever scrolls it. */
+const rests = (selector: string) =>
+	waits(`(() => {
+		const top = document.querySelector(${js(selector)}).getBoundingClientRect().top;
+		if (window.rested?.top !== top) window.rested = { top, since: performance.now() };
+		return performance.now() - window.rested.since > 500;
+	})()`);
 async function click(selector: string): Promise<void> {
 	await shows(selector);
 	await still();
@@ -190,7 +198,8 @@ const git = (cwd: string, ...args: readonly string[]) =>
 const MEDIA = join(PLUGIN, "test", "media");
 /** What a thread took of its work, put in the folder it works in. */
 const takePictures = (folder: string) => {
-	for (const name of readdirSync(MEDIA)) copyFileSync(join(MEDIA, name), join(folder, name));
+	for (const { name } of readdirSync(MEDIA, { withFileTypes: true }).filter((each) => each.isFile()))
+		copyFileSync(join(MEDIA, name), join(folder, name));
 };
 
 type Said = Omit<Parameters<typeof report>[1], "status" | "outcome">;
@@ -686,6 +695,8 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 			return [box(${js(BAR)}).bottom, box(${js(`${TALK} [data-chief-ask="${asks.id}"]`)}).top];
 		})()`);
 	await waits(`document.activeElement.closest(${js(`[data-chief-ask="${asks.id}"]`)}) !== null`);
+	// The transcript follows its end, and would pull the card back some frames after the focus arrived.
+	await rests(`${TALK} [data-chief-ask="${asks.id}"]`);
 	const [head, card] = await edges();
 	assert.ok(card! >= head! && card! < head! + 40, `the card starts at ${card}, below the header's ${head}`);
 	await browser.colorScheme("light");
@@ -1463,6 +1474,200 @@ it("shows an old report as words, and pictures beside a question", { skip: BROWS
 	await bothThemes("briefing-question");
 	assertNoErrors();
 });
+
+/** The sandboxed frame of the widget in sight, which the page itself can't look into. */
+async function widgetFrame() {
+	const { browser } = shop.page;
+	const at = "[data-chief-prototype-viewer] iframe";
+	let session: string | undefined;
+	/** A process of its own runs the frame, so an expression is sent there and posts its value to the page. */
+	const read = async <T>(expression: string): Promise<T | undefined> => {
+		if (session === undefined) {
+			const { targetInfos } = (await browser.call("Target.getTargets")) as {
+				targetInfos: { targetId: string; type: string; url: string }[];
+			};
+			const origin = await browser.evaluate<string>("location.origin");
+			const target = targetInfos.find(({ type, url }) => type === "iframe" && url.startsWith(origin));
+			if (target === undefined) return undefined;
+			({ sessionId: session } = (await browser.call("Target.attachToTarget", {
+				targetId: target.targetId,
+				flatten: false,
+			})) as { sessionId: string });
+			await browser.evaluate(
+				"window.frameSaid ??= (addEventListener('message', ({ data }) => { if (data?.test) window.frameSaid[data.test] = data; }), {}), 0",
+			);
+		}
+		const id = Date.now() * 1_000 + Math.floor(Math.random() * 1_000);
+		const said = `{ let value; try { value = ${expression}; } catch (error) { value = null; } parent.postMessage({ test: ${id}, value }, "*"); }`;
+		const params = { expression: said };
+		await browser.call("Target.sendMessageToTarget", {
+			sessionId: session,
+			message: js({ id: 1, method: "Runtime.evaluate", params }),
+		});
+		await waits(`window.frameSaid[${id}] !== undefined`);
+		return browser.evaluate<T>(`window.frameSaid[${id}].value`);
+	};
+	/** Where the middle of an element of the frame is on the page. */
+	const point = async (found: string) => {
+		const inside = (await read<{ x: number; y: number }>(
+			`(() => { const { x, y, width, height } = (${found}).getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2 }; })()`,
+		))!;
+		const { x, y } = await browser.evaluate<{ x: number; y: number }>(
+			`(({ x, y }) => ({ x, y }))(document.querySelector(${js(at)}).getBoundingClientRect())`,
+		);
+		return { x: x + inside.x, y: y + inside.y };
+	};
+	return {
+		until: async (expression: string) => {
+			for (const waits = within(expression, context); ; await sleep(50, waits)) {
+				if (await read<boolean>(`Boolean(${expression})`)) return;
+			}
+		},
+		read,
+		press: async (found: string, touch: boolean) => {
+			const spot = await point(found);
+			if (touch) {
+				await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [spot] });
+				await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+				return;
+			}
+			for (const type of ["mousePressed", "mouseReleased"])
+				await browser.call("Input.dispatchMouseEvent", { type, ...spot, button: "left", clickCount: 1 });
+		},
+	};
+}
+
+const DIRECTIONS = [
+	{ name: "Tabs", file: "tabs", axis: "One list at a time", wins: "A quick look", costs: "A press to compare" },
+	{ name: "Columns", file: "columns", axis: "All side by side", wins: "Comparing", costs: "Narrow on a phone" },
+	{ name: "Search", file: "search", axis: "Words first", wins: "Many decisions", costs: "You must know a word" },
+];
+
+for (const viewport of [DESKTOP, PHONE]) {
+	const device = viewport === DESKTOP ? "desktop" : "phone";
+	it(`prototypes a design ticket, and takes the choice on ${device}`, { skip: BROWSER_SKIP }, async () => {
+		const title = "Redesign the list of decisions";
+		await openFirst(viewport);
+		const { browser } = shop.page;
+		const makes = DIRECTIONS.map(({ file, ...direction }) => ({ ...direction, file: `${file}.html` }));
+		const designer = await modelFor("Designer", [
+			callAnswer("codemode", {
+				code: `
+					const { output } = await tools.bash({ command: ${js(`d=$(mktemp -d) && cp "${join(MEDIA, "directions")}"/*.html "$d" && echo "$d"`)} });
+					const directions = ${js(makes)}.map((each) => ({ ...each, file: output.trim() + "/" + each.file }));
+					return tools.gdezan.orchestrate.mode.make_prototype({ title: ${js(title)}, directions });`,
+			}),
+			"Three directions are in the widget.",
+		]);
+		const doer = await modelFor("Doer", [
+			callAnswer("codemode", {
+				code: `return tools.pi__subagents__tools__spawn({ name: "designer-prototyping-decisions", task: "Find a decision and see why it was made." });`,
+			}),
+			"The designer works.",
+			callAnswer("codemode", {
+				code: `
+					const board = tools.gdezan.chief.board;
+					const { ticket: { taskId, attemptId } } = await board.status({});
+					const widget = (await tools.pi__things__workspace__things({})).findLast(({ kind }) => kind === "pi__html_widgets__widget").thing;
+					const asks = { taskId, attemptId, status: "needs_decision", outcome: "Three directions work.", question: "Which direction should the list take?",
+						options: ${js(DIRECTIONS.map(({ name, wins, costs }) => ({ label: name, detail: `Best for: ${wins}. Cost: ${costs}.` })))} };
+					const refused = await board.report({ ...asks, prototype: "none" }).then(() => "", String);
+					if (!refused.includes("no widget")) throw new Error(refused);
+					return board.report({ ...asks, prototype: widget });`,
+			}),
+			"Asked.",
+			"Building it.",
+		]);
+		await sendFirst();
+		await asOwner((shared, ctx) => shared.setRules({ models: { lead: designer } }, ctx), shop.pi);
+		const state = () => [
+			git(shop.folder, "rev-parse", "HEAD"),
+			git(shop.folder, "status", "--porcelain", "--ignored"),
+			git(shop.folder, "diff"),
+		];
+		const before = state();
+		const design = { first: true, why: "Tabs, columns or a search." };
+		await asOwner((chief, ctx) =>
+			chief.add({ tickets: [{ title, goal: title, design, model: doer, useWorktree: false }] }, ctx),
+		);
+		const ticket = titled(await boardWhen((now) => titled(now, title)?.workState === "needs_you"), title)!;
+		assert.deepEqual(state(), before, "a prototype leaves the project as it was");
+
+		const ask = `[data-chief-ask="${ticket.id}"]`;
+		const opener = `${ask} [data-chief-prototype]`;
+		const viewer = "[data-chief-prototype-viewer]";
+		const touch = viewport === PHONE;
+		const press = touch ? (selector: string) => tap(browser, selector) : click;
+		await middle(opener);
+		await assertButtonsReached(browser, ask, ["[data-chief-prototype]"]);
+		await shot(`prototype-ask-${device}-dark`);
+		await press(opener);
+		await shows(`${viewer} iframe`);
+		await still();
+		const frame = await widgetFrame();
+		const picker = `document.querySelector("#prototype-chrome").shadowRoot`;
+		const shown = async (place: number) => {
+			const { name, file, wins, costs } = DIRECTIONS[place]!;
+			await frame.until(
+				`document.querySelectorAll("[data-direction]").length === 1 && document.querySelector('[data-direction="${file}"]') !== null`,
+			);
+			assert.deepEqual(
+				await frame.read(
+					`[${picker}.querySelector("[aria-current]").textContent, ...["name", "wins", "costs"].map((key) => ${picker}.querySelector("[data-" + key + "]").textContent)]`,
+				),
+				[name, name, wins, costs],
+			);
+			assert.equal(await frame.read("document.documentElement.scrollWidth <= innerWidth"), true);
+			await sleep(400, context);
+			await shot(`prototype-${place + 1}-${device}`);
+		};
+		const item = (place: number) => `${picker}.querySelectorAll(".proto-picker-item")[${place}]`;
+		await shown(0);
+		if (touch) {
+			for (const place of [1, 2]) {
+				await frame.press(item(place), true);
+				await shown(place);
+			}
+		} else {
+			// The frame has the focus as it opens, so the keys work at once.
+			await pressKey("ArrowRight", 39);
+			await shown(1);
+			await pressKey("3", 51);
+			await shown(2);
+			await pressKey("ArrowRight", 39);
+			await shown(0);
+			await pressKey("ArrowLeft", 37);
+			await shown(2);
+			await frame.press(item(1), false);
+			await shown(1);
+			await pressKey("3", 51);
+			await shown(2);
+		}
+		await frame.press(`document.querySelectorAll("[data-direction] nav button")[1]`, touch);
+		await frame.until(`document.querySelector("[data-direction] p").textContent === "Replaced is shown."`);
+		await frame.press(`document.querySelector("[data-direction] input")`, touch);
+		await frame.until(`document.activeElement.tagName === "INPUT"`);
+		await pressKey("1", 49);
+		assert.equal(await frame.read(`${picker}.querySelector("[aria-current]").textContent`), "Search");
+
+		if (touch) await browser.evaluate("history.back()");
+		else await press(`${viewer} button[aria-label="Close"]`);
+		await gone(viewer);
+		await holdsFocus(opener);
+		// It opens again on the direction that was left open.
+		await press(opener);
+		await shows(`${viewer} iframe`);
+		await (await widgetFrame()).until(`document.querySelector('[data-direction="search"]') !== null`);
+		await press(`${viewer} button[aria-label="Close"]`);
+		await gone(viewer);
+
+		await press(`${ask} [data-chief-option="2"]`);
+		const decided = await boardWhen(({ decisions }) => decisions.length > 0);
+		assert.equal(decided.decisions[0]!.choice, "Columns");
+		assert.deepEqual(state(), before);
+		assertNoErrors();
+	});
+}
 
 for (const viewport of [DESKTOP, PHONE]) {
 	const device = viewport === DESKTOP ? "desktop" : "phone";

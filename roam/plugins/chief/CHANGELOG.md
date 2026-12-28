@@ -7,6 +7,12 @@
   request its own ticket, also in a file that another ticket changes, and sends a correction to the ticket that has the
   work. Agent tool: `expedite`.
 
+- A **Design first** ticket asks with a prototype: **Try the directions** opens three working directions over the whole
+  page, one at a time, with their names and trade-offs. Switch by key, pointer or touch. Your project stays unchanged
+  until you choose. Agent tool: `report` takes `prototype`, and then no `recommendedOption`.
+- On a phone, a ticket's question in the conversation stays in view when you open it from the tickets. The conversation no
+  longer pulls it back behind the header.
+
 - Chief marks a ticket **Design first** when its layout or interaction is still open, and says why. Routine fixes and
   approved designs go straight to work. Your own word decides, in the conversation or on the queued ticket. Agent tools:
   `queue` and `set_ticket` take `design`.

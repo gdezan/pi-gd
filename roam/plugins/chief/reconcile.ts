@@ -561,6 +561,7 @@ function newsOf(task: Ticket): string {
 					)
 					.join("; "),
 			],
+			["Prototype", report?.prototype && `${report.prototype}, where the person tries the options on the ticket`],
 			["Recommended", report?.recommendedOption],
 			["Reason", report?.reason],
 			["Holds up", report?.holdsUp],

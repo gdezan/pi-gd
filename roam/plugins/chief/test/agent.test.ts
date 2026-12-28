@@ -554,6 +554,46 @@ it("keeps whether a ticket's design comes first, lets only the person's word cha
 	assert.deepEqual(design, { ...settled, asked: true }, "also once its thread has it");
 });
 
+it("has one designer prototype an open design in every mode, and no thread open a settled one", async () => {
+	await w.lead();
+	const modes = ["solo", "team", "relay"] as const;
+	const designs = {
+		open: { first: true, why: "Tabs or a drawer" },
+		settled: { first: false, why: "Tabs were chosen" },
+	};
+	const asked = modes.flatMap((mode) =>
+		(["open", "settled"] as const).map((is) => ({ title: `${mode}, ${is}`, mode, design: designs[is] })),
+	);
+	const tickets = await w.script<Ticket[]>(`
+		await board.rules({ change: { start: "hand" } });
+		const tickets = ${adding(...asked)};
+		for (const { id } of tickets) await board.start_queued({ taskId: id });
+		return tickets;`);
+	for (const [index, { id }] of tickets.entries()) {
+		const { title, mode, design } = asked[index]!;
+		const { childSession } = await w.ticket(id, ({ workState }) => workState === "working");
+		const { sections } = await heardOnce(childSession!, ({ sections }) => sections["chief-thread"] != null);
+		if (process.env.PROMPTS !== undefined)
+			writeFileSync(join(process.env.PROMPTS, `${title.replace(", ", "-")}.json`), js(sections));
+		const thread = sections["chief-thread"]!;
+		const lead = sections.orchestration ?? "";
+		if (design.first) {
+			assert.match(thread, /Start one subagent whose name begins with `designer-prototyping`/, title);
+			assert.match(thread, /With a `prototype`, leave out `recommendedOption`/, title);
+		} else {
+			assert.match(thread, /\*\*The design is settled:\*\* build what the brief says/, title);
+			assert.doesNotMatch(thread, /designer-prototyping/, title);
+		}
+		if (mode === "solo") assert.equal(lead, "", title);
+		else {
+			assert.match(lead, /start its one prototyping designer.*also when/, title);
+			assert.match(lead, /has settled is not open: build it/, title);
+		}
+		if (mode === "team") assert.match(lead, /If only one would run at a time, do the piece yourself\./, title);
+		if (mode === "relay") assert.match(lead, /work that one leg finishes, yourself\./, title);
+	}
+});
+
 it("gives a design-first thread the answers on its ticket, and forgets one that was taken back", async () => {
 	const asks = (question: string, ...labels: string[]) =>
 		reports({ status: "needs_decision", outcome: "Asked.", question, options: labels.map((label) => ({ label })) });

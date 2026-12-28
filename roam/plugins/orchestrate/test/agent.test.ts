@@ -1,7 +1,7 @@
 // What orchestration changes for the session's agent, called as the agent does: its prompt, its rules, its tools.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, it } from "node:test";
@@ -498,4 +498,60 @@ it("has the instructions in a new session's first request, and takes the choice 
 	h.respond([says("Fine.")]);
 	await h.ask("Still there?", context);
 	assert.equal(instructed(), false, "a session under way leaves the next one's choice alone");
+});
+
+it("puts directions from outside the project in one widget, and tells a prototyping designer how, also while it works solo", async () => {
+	const folder = mkdtempSync(join(tmpdir(), "directions-"));
+	const { output } = await script('return tools.bash({ command: "pwd" });');
+	const inProject = join(String(output).trim(), "in-the-project.html");
+	try {
+		writeFileSync(
+			join(folder, "tabs.html"),
+			"<style>:root { color: red }</style><p>Tabs</p><script>root.id</script>",
+		);
+		writeFileSync(join(folder, "loads.html"), '<script src="https://example.com/a.js"></script>');
+		writeFileSync(inProject, "<p>Drawer</p>");
+		const direction = (name: string, file: string) => ({ name, axis: "Layout", wins: "Few", costs: "Space", file });
+		const [tabs, drawer] = [
+			direction("Tabs", join(folder, "tabs.html")),
+			direction("Drawer", join(folder, "tabs.html")),
+		];
+		const made = await script(`${MINE}
+			const make = (directions, more) => mine.make_prototype({ title: "Navigation", directions, ...more });
+			const first = await make(${JSON.stringify([tabs, drawer])});
+			return {
+				first,
+				again: await make(${JSON.stringify([tabs, drawer])}, { widget: first.widget, picker: "top" }),
+				twice: await failed(make(${JSON.stringify([tabs, { ...tabs, name: "tabs" }])})),
+				loads: await failed(make(${JSON.stringify([tabs, direction("Drawer", join(folder, "loads.html"))])})),
+				project: await failed(make(${JSON.stringify([tabs, direction("Drawer", inProject)])})),
+				inside: await failed(make(${JSON.stringify([tabs, direction("Drawer", "in-the-project.html")])})),
+			};`);
+		const [first, again] = [made.first, made.again] as { widget: string; version: number; path: string }[];
+		assert.deepEqual([first!.version, again!.version, again!.widget], [1, 2, first!.widget]);
+		assert.match(readFileSync(first!.path, "utf8"), /"name":"Drawer"/);
+		assert.match(String(made.twice), /a name of its own/);
+		assert.match(String(made.loads), /not inline/);
+		for (const refused of [made.project, made.inside]) assert.match(String(refused), /is in the project/);
+	} finally {
+		rmSync(folder, { recursive: true });
+		rmSync(inProject);
+	}
+	const briefs: string[] = [];
+	const hears = (text: string) => (context: { messages: readonly unknown[] }) => {
+		briefs.push(JSON.stringify(context.messages));
+		return says(text);
+	};
+	const told = await script(
+		`${MINE} ${OFFERED}
+		await mine.configure({ models: { lead: model } });
+		return { prototype: await spawn({ name: "designer-prototyping-navigation", task: "Redesign it.", wait: true }),
+			other: await spawn({ name: "designer-navigation", task: "Look at it.", model, wait: true }) };`,
+		hears("Made."),
+		hears("Looked."),
+	);
+	assert.deepEqual(told, { prototype: { text: "Made." }, other: { text: "Looked." } });
+	const [prototype, other] = briefs;
+	assert.match(prototype!, /Redesign it\..*three working directions/s);
+	assert.doesNotMatch(other!, /How to prototype/);
 });

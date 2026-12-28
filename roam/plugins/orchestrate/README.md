@@ -28,7 +28,7 @@ every session starts.
 
 ## What it changes for the agent
 
-Solo, nothing. In a team and in a relay:
+Solo, nothing but the brief of a prototype. In a team and in a relay:
 
 - The main agent gets the mode's instructions (`instructions.ts`) with every request, a new session's first one included,
   so a compaction or handoff doesn't lose them.
@@ -53,6 +53,22 @@ Solo, nothing. In a team and in a relay:
 - Checks stay close to the change. After a trivial merge conflict on a branch that was verified, only the checks of the
   touched part run again.
 
+## Prototypes
+
+When a layout or an interaction is still open, a designer makes three working directions of it before anything is built. A
+[Chief](../chief/README.md) ticket marked **Design first** starts one by itself, whatever its mode.
+A team and a relay start this one designer also where they would do a single piece themselves. A settled design gets none.
+
+- A subagent whose name begins with `designer-prototyping` gets the instructions of `prototype.ts` with its brief, and the
+  Default model. They follow the `prototype` skill: look at the project first, give each direction an axis of its own,
+  real content and working controls, and try each one at desktop and phone size.
+- It writes one HTML file for each direction in a temporary folder. `make_prototype` refuses a file inside the project. The
+  server can't stop its shell from writing there, so the thread also checks `git status`.
+- `make_prototype` puts them in one widget (`prototype-page.ts`): one direction over the whole frame, its name, strength and
+  cost above it, and the skill's picker. 1 to 5, Left and Right switch, **R** plays an entrance again. Only the direction
+  in sight is in the page, so its styles and scripts can't reach another one.
+- The widget remembers for each person which direction was open. A correction is a new version of the same widget.
+
 ## Agent tools
 
 In a session's scripts, under `gdezan__orchestrate__mode__`:
@@ -67,6 +83,9 @@ In a session's scripts, under `gdezan__orchestrate__mode__`:
 | **Reset** | `configure` with `reset` |
 | **Save as preset** | `save_preset` |
 | Delete a preset | `remove_preset` |
+
+`make_prototype` has no control: a person asks the agent for a prototype. In the prototype, the picker is each person's own
+view.
 
 `read_git` has no control: it runs git commands that only read, for subagents without a shell.
 
@@ -105,6 +124,7 @@ setup steps.
 - A poll that hides its sleep, such as one in a script file, is not seen. Quoted text such as `echo "sleep 60"` is refused too.
 - The limit of three holds for what the main agent starts or wakes. A subagent, or a person, can still wake one more.
 - In a Gemini session, Antigravity asks you before each `read_git`.
+- A prototype's scripts are inline, 2 MB with everything, and hold no frames: Pi Roam's widgets allow no more.
 
 ## Moving over from the four roles
 

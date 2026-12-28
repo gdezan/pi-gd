@@ -983,7 +983,7 @@
 	text-wrap: pretty;
 }
 
-.ask > .chip {
+.ask > :is(.chip, .solid) {
 	justify-self: start;
 }
 

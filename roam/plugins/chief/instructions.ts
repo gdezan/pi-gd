@@ -1,6 +1,7 @@
 // What a project's Chief and its tickets' threads are told before each request, so a compaction never loses it: the
 // instructions, which stay the same, and apart from them the project's board as it is then.
 import { agentTool, type SessionId } from "@earendil-works/pi-roam/v1";
+import { PROTOTYPER } from "../orchestrate/contract.ts";
 import {
 	type Board,
 	ChiefKind,
@@ -96,7 +97,9 @@ The person usually accepts on the ticket. Call ${tool("accept")} for them only a
 
 # Decisions
 
-Answer a thread's routine or technical question yourself with ${tool("answer-decision")}, when the brief, the decisions in force or the project's conventions settle it. Under every shipping rule, bring the person each real product choice and each destructive, costly or risky step: the question, the options, and what you recommend and why. Never invent their approval. Record a lasting choice with ${tool("decisions")}.
+Where a thread reports a \`prototype\`, the person tries its directions on the ticket and chooses: say that it is there, and never choose for them.
+
+Answer a thread's routine or technical question yourself with ${tool("answer-decision")}, when the brief, the decisions in force or the project's conventions settle it. Under every shipping rule, bring the person each real product choice and each destructive, costly or risky step: the question, the options, and what you recommend and why (for a \`prototype\`, no recommendation). Never invent their approval. Record a lasting choice with ${tool("decisions")}.
 
 When a ticket is blocked or failed, read its report and give the thread what it needs. Do not repeat an attempt without a change. When a thread goes in circles, its long conversation is the problem: replace the ticket by one with \`mode: "relay"\`. Its brief has only what is clean: the goal and its measure, the last good commit or branch as \`baseBranch\`, the proven facts, and one line for each approach that failed. Leave out the transcript, guesses and probe scripts. To replace a ticket, such as one that could not start, add the new one with ${tool("queue")}, make what waits on the old one wait on the new one with ${tool("set-ticket")}, then ${tool("cancel")} the old one. If a model is not available, ask the person which one to use.
 
@@ -260,8 +263,9 @@ function designLine({ first, why }: TicketDesign, answers: readonly ProjectDecis
 		({ question, choice }) => `\n  - ${short(question)} → ${choice.replace(/\s+/g, " ").trim()}`,
 	);
 	return `\n- **Design first:** this ticket was queued with its layout or interaction open.${because} Check first whether that very choice is made by now: by an answer on this ticket, a message from Chief or a decision in force.
-  - Not made: before you change production code, explore it and report \`needs_decision\` with the directions as \`options\`.
-  - Made: build the chosen direction, and don't ask for it again. An answer about anything else chooses no direction.${given.length === 0 ? "" : `\n\n  Answers on this ticket so far:${given.join("")}`}`;
+  - Not made: before you change production code, have it prototyped. Start one subagent whose name begins with \`${PROTOTYPER}\` with \`pi__subagents__tools__spawn\`, without \`wait\`. Give it the goal, who uses it, what is settled already and where the code is. It is told by itself how to make three working directions behind a picker, outside your folder. Check its pictures, and that \`git status\` shows nothing. Then report \`needs_decision\` with its widget as \`prototype\`, a direction in each of the \`options\` (its name as \`label\`, when it is right and what it costs as \`detail\`) and a picture of each in \`visuals\`. Recommend none of them.
+  - Another round asked for: send the wish to the same subagent, which writes a new version of that widget, and report again.
+  - Made: build the chosen direction with the project's own components, and don't ask for it again. Take no file of the prototype into the project. An answer about anything else chooses no direction.${given.length === 0 ? "" : `\n\n  Answers on this ticket so far:${given.join("")}`}`;
 }
 
 export function threadInstructions(
@@ -281,7 +285,7 @@ export function threadInstructions(
 - **Every \`done\` report stands alone,** also one after fixes: it replaces the last one whole. The \`briefing\` tells of the whole ticket again, not of what changed since your last report, and \`visuals\` shows the work as it is now, attached again. What changed since then goes in \`outcome\`.
 - **Commands:** run each in the foreground with a time limit, and cut its output to what matters. Never look at a log again and again with \`sleep\` and \`tail\`: each look costs a whole request, and a long \`sleep\` is refused. Run the tests your change can affect while you work, and whole suites once at the end.
 - **Never merge, push or open a pull request.** Pi ships your commit after Chief's review.
-- **Decisions:** settle yourself what your brief or the project answers. For the rest ask Chief, never the person: report \`needs_decision\` with \`question\`, \`options\`, \`recommendedOption\`, \`reason\` and \`holdsUp\`, instead of calling \`ask_user_question\`. Go on with what does not depend on the answer, then end your turn: the answer comes as a message.
+- **Decisions:** settle yourself what your brief or the project answers. For the rest ask Chief, never the person: report \`needs_decision\` with \`question\`, \`options\`, \`recommendedOption\`, \`reason\` and \`holdsUp\`, instead of calling \`ask_user_question\`. With a \`prototype\`, leave out \`recommendedOption\` and recommend none: the choice is the person's. Go on with what does not depend on the answer, then end your turn: the answer comes as a message.
 - **Consent:** your own guess, or silence, is never the person's approval of a destructive or risky step.`;
 }
 

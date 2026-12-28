@@ -94,14 +94,24 @@ on it. If Chief itself is waiting for a reset, reports stay on the board until i
 Chief judges each ticket that changes what people see or do, apart from its model and mode, and says why:
 
 - **Design first**: the layout or interaction is still open, as in a redesign of the mobile navigation. The list says so,
-  and the open ticket gives the reason. The thread explores the design and asks which direction to build before it changes
-  production code. Once that choice is made, it builds it and doesn't ask again. An answer to another question doesn't
+  and the open ticket gives the reason. The thread has three working directions made before it changes production code,
+  and asks which one to build. See "Try the directions". Once that choice is made, it builds it and doesn't ask again. An answer to another question doesn't
   count as that choice.
 - **Straight to work**: the result is clear, as with a broken button, a label to remove or a mockup you approved.
 
 What you say goes over Chief's view. Tell Chief "just build it" or "show me options first", or choose it on the queued
 ticket. Agents can't change your choice without your word. The choice stays with the ticket, and its thread is told of it
 with every request.
+
+### Try the directions
+
+A question about a design has the button **Try the directions**, on a desktop and on a phone. It opens a prototype over the
+whole page: one working direction at a time, with its name, what it is best for and what it costs. Switch with the picker
+at the bottom, or with the keys 1 to 5, Left and Right. The widget remembers the direction you left open. Close it with the
+cross or a phone's Back, then choose a direction in the question, or answer in words to get another round.
+
+A designer subagent of the thread makes the prototype, in a widget of the thread's session. Its files stay in a temporary
+folder, so your project doesn't change until you choose. See [Orchestrate](../orchestrate/README.md), "Prototypes".
 
 ## A ticket, from queue to shipped
 
@@ -257,7 +267,8 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
 
 - `project`: the board. It has Chief's conversation and the earlier ones, the rules of the project, tickets, decisions
   and documents.
-  Version 2 added a report's briefing and proof, version 3 the three models and the modes, and version 4 the design step.
+  Version 2 added a report's briefing and proof, version 3 the three models and the modes, version 4 the design step,
+  and version 5 a report's prototype.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report. They go with the
   next report or with the project's Chief.
@@ -300,6 +311,7 @@ that directs its own ticket.
 | The four sections and their order, and all that a ticket or its receipt shows | `overview` | All |
 | The briefing, the captions of the proof and all of **Technical details** | `overview`, in `latestReport` | All |
 | A picture or video of the proof | `save_proof` puts a copy on the agent's machine | All |
+| **Try the directions** | `pi__things__workspace__open` with `latestReport.prototype` of `overview`. `pi__html_widgets__widget__read` has its source, with the names and trade-offs | With access to the thread |
 | Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | All |
 | Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | All |
 | Press a preset | `rules` with `preset` | All |
@@ -336,7 +348,7 @@ These have no control on the page:
 | `check_in`, `all_well` | See "Check-ins" | Chief |
 | `inspect_thread` | What a thread and its subagents do now. A person opens the thread | Chief |
 | `hold_updates` with `minutes` | Collects finished tickets into one message. A question or a failure still comes at once | Chief |
-| `report` | A thread reports on its own ticket, with a `briefing` for the person and `visuals` | A ticket's thread |
+| `report` | A thread reports on its own ticket, with a `briefing` for the person, `visuals` and, for a design, its `prototype` | A ticket's thread |
 
 The ticket column's width and visibility, the tabs, the drawers, **Back**, **Show more** and an open ticket are the
 person's own view, so they have no tool.
@@ -347,6 +359,8 @@ person's own view, so they have no tool.
 - The server can't check that a person said yes when an agent accepts for them, or that they asked for a start. The
   receipt shows the words the agent gave.
 - The proof of closed tickets stays in Pi's own data, and in its backup.
+- A prototype goes with its thread: once the thread is archived, the ticket no longer opens it.
+- While the prototype itself has the keyboard, Escape does not close it. Pi Roam's frame keeps its keys from the page.
 - A thread's checks and pictures are its own claim. Chief's review and **Take it back** make a false one less costly.
 - Two tickets can merge without a conflict and still break each other. The checks don't run again after a merge.
 - After a check-in woke Chief, the next one is Chief's to set. If it sets none, only a thread that rests is still noticed.

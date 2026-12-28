@@ -198,6 +198,7 @@ export const messages = chiefPlugin.messages({
 		pictureBroken: "This picture could not load.",
 		videoBroken: "This video could not load.",
 		videoUnplayable: "This browser can't play this video.",
+		tryPrototype: "Try the directions",
 		chiefsPick: "Chief's pick",
 		chiefsReason: (reason: string) => `Chief's reason: ${reason}`,
 		holdsUp: (what: string) => `Holds up ${what}`,

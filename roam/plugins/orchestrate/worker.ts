@@ -54,6 +54,7 @@ import { asHelper, asUpdate, heldToRole, refusePolling, roleOf, SEND, SPAWN, UPD
 import { briefOf, INSTRUCTIONS } from "./instructions.ts";
 import { chosenOf, type OldChosen } from "./migrate.ts";
 import { orchestratePlugin } from "./plugin.ts";
+import { isPrototyper, PROTOTYPING } from "./prototype.ts";
 import { orchestrationTools } from "./tools.ts";
 
 const SECTION = "orchestration";
@@ -235,7 +236,11 @@ export default defineFacet((host, facet) => {
 						beforeTool: async (call, api, context) => {
 							// After a restart, a subagent can go on before the main agent does.
 							if (chosen.value === null) await load(context);
-							if ((chosen.value?.mode ?? "solo") === "solo") return undefined;
+							// A design ticket is prototyped the same way, however its thread works.
+							if ((chosen.value?.mode ?? "solo") === "solo")
+								return call.name === SPAWN && isPrototyper(call.arguments.name)
+									? briefed(call.arguments as Parameters<typeof asHelper>[0], modelOf)
+									: undefined;
 							const refused =
 								refusePolling(call) ?? (await heldToRole(call, api, roleOf, { settings, harness }, context));
 							if (refused !== undefined || instructionsIn(api.conversationId) === undefined) return refused;
@@ -307,5 +312,6 @@ function briefed(args: Parameters<typeof asHelper>[0], modelOf: (slot: Slot) => 
 			block: `Orchestration is on: begin the subagent's name with its role (${Object.keys(ROLES).join(", ")}), as in worker-building-csv-export. The role decides its model.`,
 		};
 	const { context: _fresh, ...given } = asHelper(args, role, modelOf);
-	return { arguments: { ...given, task: briefOf(role, String(args.task ?? "")) } };
+	const task = `${args.task ?? ""}${isPrototyper(args.name) ? PROTOTYPING : ""}`;
+	return { arguments: { ...given, task: briefOf(role, task) } };
 }

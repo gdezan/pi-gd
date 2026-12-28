@@ -1,5 +1,5 @@
-/* The frames of a report's pictures and videos on a ticket's card, which takes the card's colors, and the viewer over the
-   page, which names its own. */
+/* The frames of a report's pictures and videos on a ticket's card, which takes the card's colors, and the viewers over
+   the page, which name their own. */
 
 .visuals {
 	display: grid;
@@ -305,6 +305,18 @@
 	block-size: 100%;
 	min-block-size: 0;
 	object-fit: contain;
+}
+
+.hosted {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+}
+
+.hosted > * {
+	flex: 1;
+	min-block-size: 0;
 }
 
 .foot {

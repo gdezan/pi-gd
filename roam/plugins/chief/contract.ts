@@ -26,6 +26,7 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ShipHow, ShipRefusal } from "../gd-git/worktrees/contract.ts";
 import { Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
 import { messages } from "./messages.ts";
@@ -86,12 +87,14 @@ const REPORT = {
 	question: opt(str()),
 	questionDetail: opt(str()),
 	options: opt(arr(DecisionOption)),
-	/** The `label` of one of `options`. */
+	/** The `label` of one of `options`; none with a `prototype`, whose choice is the person's. */
 	recommendedOption: opt(str()),
 	/** Why that option is recommended. */
 	reason: opt(str()),
 	/** What waits for the answer. */
 	holdsUp: opt(str()),
+	/** The widget in the thread's session where a person tries the `options`: working directions of an open design. */
+	prototype: opt(WidgetId),
 	commits: opt(int()),
 	testsPassed: opt(int()),
 	diffAdded: opt(int()),
@@ -507,7 +510,7 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 8,
+	version: 9,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {

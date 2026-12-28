@@ -5,5 +5,5 @@
 	"title": "Orchestrate",
 	"description": "How a session's agent works: solo, with a team of subagents, or in a relay of fresh ones. Three models do the work, and a preset sets them at once.",
 	"icon": "lan",
-	"requires": ["pi.subagents"]
+	"requires": ["pi.subagents", "pi.html-widgets"]
 }

@@ -180,7 +180,8 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 			name: "answer-decision",
 			description:
 				"Answers the question of a `needs_you` ticket, and tells its thread. `choice` is an option's `label` from its " +
-				"`latestReport`, or empty with the whole answer in `customText`. Never give the person's approval for them. " +
+				"`latestReport`, or empty with the whole answer in `customText`. Never give the person's approval for them, nor " +
+				"their choice where the report has a `prototype`. " +
 				TICKET,
 			parameters: obj({ taskId: str(), choice: str(), customText: opt(str()) }),
 			act: (board, args, ctx) => board.answerDecision(args, ctx),
@@ -277,7 +278,9 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 									"`evidence`, `notVerified`, " +
 									"the `commit` that holds all the work (left out only if you changed no files), and `checks`: each command " +
 									"you ran on that commit, and whether it passed. `needs_decision`: also `question`, `options`, " +
-									"`recommendedOption` (an option's `label`), `reason` and `holdsUp`. `blocked` or `failed`: say in " +
+									"`recommendedOption` (an option's `label`), `reason` and `holdsUp`. For a design with a prototype, leave out " +
+									`\`recommendedOption\` and give its widget as \`prototype\`, from ${agentTool(OrchestrationKind.name, "make-prototype")}: the person ` +
+									"opens it from the ticket, and each option's `label` is a direction's name. `blocked` or `failed`: say in " +
 									`\`outcome\` what you tried and what you need. \`briefing\` is for the person, at most ${BRIEFING_MAX} ` +
 									"characters: what the whole ticket changed for them, in plain words. It stands alone: no commits, " +
 									`files, commands or test counts, and nothing about an earlier report. \`visuals\`, up to ${VISUALS_MAX}: ` +
@@ -386,7 +389,8 @@ function overview(here: Here) {
 		description:
 			"Reads the project's tickets, each with its brief, slot, mode, design, thread, attempts, latest report, review and how it shipped, " +
 			"and the project's decisions and linked documents. " +
-			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets. ` +
+			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
+			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
 			"`closed: false` leaves out resolved and cancelled " +
 			"tickets, `workStates` keeps those in these states, `taskId` only that one. Return only what you need of it.",
 		parameters: obj({ closed: opt(bool()), workStates: opt(arr(TicketState)), taskId: opt(str()) }),

@@ -83,8 +83,13 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 		// The transcript goes to its end in the first frame it is shown in.
 		requestAnimationFrame(() =>
 			requestAnimationFrame(() => {
+				// Marked as Pi Roam marks its own way back to a place: unmarked, the transcript goes on following its end and
+				// pulls the card behind the header. It hears of the mark after this frame, so the mark stays until the next.
+				const scroller = card.closest<HTMLElement>("[data-follows-end]");
+				if (scroller !== null) scroller.dataset.restoring = "";
 				card.scrollIntoView({ block: "start" });
 				card.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+				requestAnimationFrame(() => delete scroller?.dataset.restoring);
 			}),
 		);
 		return true;

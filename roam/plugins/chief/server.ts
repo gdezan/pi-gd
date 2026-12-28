@@ -19,6 +19,7 @@ import {
 	type Self,
 	type SessionId,
 	type Source,
+	ThingsList,
 	until,
 	untilAborted,
 	uuidv7,
@@ -26,6 +27,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { InputAuthor } from "@earendil-works/pi-roam/v1/harness";
+import { type WidgetId, WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ServerRuntime, serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { OldValue } from "./board-store.ts";
@@ -362,6 +364,8 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			if (isLate(now)) return now;
 			if (asked.length > 0 && caller.kind !== "agent")
 				throw forbidden("chief: only the ticket's thread attaches files of its machine");
+			if (report.prototype !== undefined)
+				await host.root((root) => checkPrototype(threadOf(now), report.prototype!, root), ctx);
 			const [rules, branch] = await Promise.all([
 				host.root((root) => rulesAt(side, root), ctx),
 				host
@@ -562,6 +566,14 @@ function checkOpen(ticket: Ticket) {
 }
 
 const questionOf = ({ latestReport, title }: Ticket) => latestReport?.question ?? latestReport?.outcome ?? title;
+
+/** A person opens it from the ticket, so it is a widget that is there, of the thread's own making. */
+async function checkPrototype(session: SessionId, widget: WidgetId, root: Call): Promise<void> {
+	const things = await root.get(ThingsList, { workspace: session, kind: WidgetKind.name, from: "" });
+	const { rows } = await until(things.list, () => true, root);
+	if (!rows.some((row) => row.thing === widget))
+		throw invalid("args", "chief: `prototype` is no widget in the thread's session");
+}
 
 /** The ticket waits on its last report again. */
 function waitAgain(ticket: Ticket, workState: "ready" | "needs_you") {

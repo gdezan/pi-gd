@@ -1,0 +1,16 @@
+<style>
+:root { color-scheme: light dark; }
+main { box-sizing: border-box; padding: 24px; font: 15px/22px system-ui; }
+nav { display:block; }
+button { min-height: 44px; padding: 0 12px; font: inherit; }
+</style>
+<main data-direction="search">
+<h1>Decisions</h1>
+<nav><button type="button">In force</button><button type="button">Replaced</button><button type="button">Documents</button></nav>
+<p aria-live="polite">Nothing is chosen.</p>
+<label>Filter <input></label>
+</main>
+<script>
+for (const button of root.querySelectorAll("nav button"))
+	button.addEventListener("click", () => { root.querySelector("p").textContent = `${button.textContent} is shown.`; }, { signal });
+</script>

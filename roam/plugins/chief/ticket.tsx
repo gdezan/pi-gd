@@ -33,6 +33,7 @@ import { messages } from "./messages.ts";
 import {
 	groupOf,
 	type HeldChief,
+	openThreadOf,
 	questionOf,
 	standingOf,
 	type TicketChanges,
@@ -65,6 +66,7 @@ import {
 	useStandingWords,
 	Words,
 } from "./parts.tsx";
+import { Prototype } from "./prototype.tsx";
 import { queuedIn, wouldCycle } from "./queue.ts";
 import { modelOf, namedModel } from "./rules.ts";
 import { Visuals } from "./visuals.tsx";
@@ -139,6 +141,7 @@ function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean
 	const action = useAction(held);
 	const { use } = held.can;
 	const report = ticket.latestReport;
+	const session = openThreadOf(ticket);
 	const options = report?.options ?? [];
 	const inWords = options.length === 0 || draft.mode === "answer";
 	const picks = ({ label, recommended }: DecisionOption) =>
@@ -162,6 +165,9 @@ function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean
 				<p className={styles.quiet} data-selectable="">
 					{report.questionDetail}
 				</p>
+			)}
+			{report?.prototype === undefined || session === null ? null : (
+				<Prototype session={session} title={ticket.title} widget={report.prototype} />
 			)}
 			<Visuals held={held} ticket={ticket} />
 			{inWords ? null : (

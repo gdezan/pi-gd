@@ -47,6 +47,8 @@ export const ROLES = {
 	reviewer: { slot: "reviewer", readOnly: true },
 } as const satisfies Readonly<Record<string, { readonly slot: Slot; readonly readOnly: boolean }>>;
 export type Role = keyof typeof ROLES;
+/** How the name of a designer that makes a prototype begins: in every mode it is told how, and gets its role's model. */
+export const PROTOTYPER = "designer-prototyping";
 
 export const PRESET_NAME_MAX = 40;
 export const Preset = obj({ name: str({ min: 1, max: PRESET_NAME_MAX }), models: SlotModels });

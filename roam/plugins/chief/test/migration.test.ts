@@ -210,7 +210,11 @@ const without = (
 		],
 	} as unknown as Schema;
 };
-const leveledTicket = without(Ticket, ["slot", "slotWhy", "mode", "heavy", "design"], {
+// Versions before 5: a report without its `prototype`.
+const fourthTicket = without(Ticket, ["latestReport"], {
+	latestReport: union([without(TicketReport, ["prototype"], {}), nul()]),
+});
+const leveledTicket = without(fourthTicket, ["slot", "slotWhy", "mode", "heavy", "design"], {
 	level: oneOf("light", "standard", "heavy"),
 	levelWhy: opt(str()),
 	team: bool(),
@@ -257,7 +261,7 @@ const firstProject = leveledWith({
 	...leveledTicket,
 	properties: {
 		...(leveledTicket.properties as object),
-		latestReport: union([without(TicketReport, ["briefing", "visuals"], {}), nul()]),
+		latestReport: union([without(TicketReport, ["briefing", "visuals", "prototype"], {}), nul()]),
 	},
 } as unknown as Schema);
 const first = chiefOf(1, firstProject);
@@ -384,16 +388,44 @@ it("moves levels and helper roles to the three models, and keeps what two of the
 	}
 });
 
-// Version 3: a ticket without its `design`.
-const thirdProject = union([
-	obj({
-		...BOARD,
-		tasks: map(without(Ticket, ["design"], {})),
-		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
-	}),
-	nul(),
-]) as unknown as Schema<Board | null>;
+const modesWith = (ticket: Schema) =>
+	union([
+		obj({
+			...BOARD,
+			tasks: map(ticket),
+			before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+		}),
+		nul(),
+	]) as unknown as Schema<Board | null>;
+// Version 3: also a ticket without its `design`.
+const thirdProject = modesWith(without(fourthTicket, ["design"], {}));
 const third = chiefOf(3, thirdProject);
+const fourthProject = modesWith(fourthTicket);
+const fourth = chiefOf(4, fourthProject);
+
+it("opens a board from before a report could name its prototype as it was", async () => {
+	assert.equal(schemaFingerprint(fourthProject, "project"), "b26117f1d7f8a7c4");
+	const old = fromOld(board);
+	const design = { first: true, why: "Tabs or a drawer" };
+	const stored = { ...old, tasks: { t: { ...old.tasks.t!, design } } };
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: fourth.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const project = await k.workspace(ids.session("project"));
+		const person = await k.person("Ann", project);
+		const thing = await k.thingIn(project);
+		await k.host.root((ctx) => fourth.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, server);
+		await k.holding(person, project, thing, async (ref, ctx) => {
+			assert.deepEqual(await until(withTicks(ref, "read")!.project, () => true, ctx), stored);
+		});
+	} finally {
+		await k.close();
+	}
+});
 
 it("opens a board from before the design step as it was, and keeps a ticket's design from then on", async () => {
 	assert.equal(schemaFingerprint(thirdProject, "project"), "a671590a32580893");

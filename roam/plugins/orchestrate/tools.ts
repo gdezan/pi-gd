@@ -40,6 +40,7 @@ import {
 	SlotModelsChange,
 } from "./contract.ts";
 import { BUILT_IN, isNamed, presetOf } from "./presets.ts";
+import { makePrototype } from "./prototype.ts";
 import { readGit } from "./read-git.ts";
 
 type Here = SessionObjects["here"];
@@ -59,8 +60,15 @@ const Status = obj({
 export const orchestrationTools: KindToolsDeclaration = {
 	description:
 		"Orchestration: how this session's agent works (solo, team or relay), its three models (Default, Simple, Reviewer) " +
-		"and the presets that set them; read and change. Also git that only reads.",
-	tools: ({ here }) => [status(here), configure(here), savePreset(here), removePreset(here), readGit()],
+		"and the presets that set them; read and change. Also design prototypes behind a picker, and git that only reads.",
+	tools: ({ here }) => [
+		status(here),
+		configure(here),
+		savePreset(here),
+		removePreset(here),
+		makePrototype(here),
+		readGit(),
+	],
 };
 
 function status(here: Here) {
