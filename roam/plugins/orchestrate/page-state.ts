@@ -7,7 +7,7 @@ const INFO = ["info"] as const;
 const MODELS_READ = ["models"] as const;
 const PRESETS_READ = ["presets"] as const;
 const NEXT_READ = ["next"] as const;
-const CHOSEN = ["chosen"] as const;
+const CHOSEN = ["chosen", "paused"] as const;
 
 function useMode<const R extends Read<typeof OrchestrationKind.contract>>(read: R) {
 	const pi = useWorkspace(PI_WORKSPACE, INFO);

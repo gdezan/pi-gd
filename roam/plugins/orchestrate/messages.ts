@@ -12,8 +12,8 @@ export const messages = orchestratePlugin.messages({
 		orchestrate: "Orchestrate",
 		title: "How the agent works",
 		modeLabel: "Mode",
-		withRunning: (mode: string, count: number) =>
-			`${mode}, ${count === 1 ? "1 subagent" : `${count} subagents`} working`,
+		withRunning: (mode: string, count: number, waiting: number) =>
+			`${mode}, ${count === 1 ? "1 subagent" : `${count} subagents`} working${waiting === 0 ? "" : `, ${waiting} waiting`}`,
 		solo: "Solo",
 		soloDoes: "One agent does it all. Best for most work",
 		team: "Team",
@@ -40,5 +40,8 @@ export const messages = orchestratePlugin.messages({
 		saveDefault: "Save as default",
 		reset: "Reset",
 		openAgent: (name: string) => `Open ${name}`,
+		openPaused: (name: string, wait: string) => `Open ${name}. ${wait}`,
+		pausedUntil: (provider: string, time: string) => `Waits for ${provider} until ${time}`,
+		pausedForPlace: "Waits for a free place",
 	},
 });

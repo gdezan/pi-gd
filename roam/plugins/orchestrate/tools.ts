@@ -32,6 +32,7 @@ import {
 	MODES,
 	Mode,
 	OrchestrationKind,
+	Paused,
 	PRESET_NAME_MAX,
 	Preset,
 	SessionOrchestration,
@@ -58,6 +59,11 @@ const Status = obj({
 	preset: described(union([str(), nul()]), "The preset with exactly these models"),
 	defaults: described(SlotModels, "The models where a session chose no other"),
 	presets: described(arr(Preset), "Every preset, the saved ones last"),
+	paused: described(
+		arr(Paused),
+		"The subagents that wait for their provider's usage limit and go on by themselves. `resetAt`: when it resets, in " +
+			"milliseconds since 1970; `null`: it has, and the subagent waits for one at work to end",
+	),
 });
 
 export const orchestrationTools: KindToolsDeclaration = {
@@ -83,7 +89,8 @@ export const orchestrationTools: KindToolsDeclaration = {
 function status(here: Here) {
 	return defineTool({
 		name: "status",
-		description: "Reads your session's mode, its three models, the default ones and the presets.",
+		description:
+			"Reads your session's mode, its three models, the default ones, the presets and the paused subagents.",
 		parameters: obj({}),
 		structuredOutputSchema: Status,
 		replay: "safe",
@@ -228,7 +235,14 @@ async function read(here: Here, ctx: Scope) {
 	const defaults = thing.models.value;
 	const presets = [...BUILT_IN, ...thing.presets.value];
 	const models = { ...defaults, ...chosen };
-	return { mode, models, preset: presetOf(presets, models)?.name ?? null, defaults, presets };
+	return {
+		mode,
+		models,
+		preset: presetOf(presets, models)?.name ?? null,
+		defaults,
+		presets,
+		paused: [...session.paused.value],
+	};
 }
 
 /** Refuses a model that the session's agents can't use. */

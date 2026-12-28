@@ -24,6 +24,7 @@ import {
 	useOpenConversation,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactElement, useEffect, useId, useState } from "react";
+import type { PausedSubagents } from "../orchestrate/contract.web.ts";
 import type { UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import { type Line, SessionLines } from "./contract.ts";
 import { Findings, Verdict } from "./findings.tsx";
@@ -32,7 +33,7 @@ import { messages } from "./messages.ts";
 import { typedName, wordsOf } from "./names.ts";
 import { reviewIn } from "./review.ts";
 import styles from "./threads.module.css";
-import { type ArmedWait, armedKeyOf, resetTimeOf } from "./usage.ts";
+import { armedKeyOf, resetTimeOf, type Wait } from "./usage.ts";
 
 /** The subagent a call names. A long call keeps only its start as text, where the name comes first. */
 export function nameIn(args: CardArgs): string | undefined {
@@ -52,6 +53,14 @@ const UsageRecoverySlot = plugin("gdezan.provider-usage").pageSlot<UsageRecovery
 /** The recovery snapshot as provider-usage publishes it; empty while it isn't installed. */
 export function useUsageRecovery(): UsageRecoverySnapshot {
 	return usePageSlot(UsageRecoverySlot)[0];
+}
+
+const PausedSlot = plugin("gdezan.orchestrate").pageSlot<PausedSubagents>("paused", { initial: {} });
+
+/** The wait of each subagent of `session` that Orchestrate paused before it asked its provider; none without it. */
+export function usePaused(session: SessionId): (name: string) => Wait | undefined {
+	const [paused] = usePageSlot(PausedSlot, session);
+	return (name) => (paused[name] === undefined ? undefined : { resetAt: paused[name] });
 }
 
 export function ClockMark() {
@@ -177,12 +186,15 @@ type View = {
 export function LineView({ session, name, conversation, line, all = [], toolCall, entry }: View) {
 	const { t } = useMessages(messages);
 	const recovery = useUsageRecovery();
+	const pausedOf = usePaused(session);
 	const open = useOpenConversation();
 	const [shown, show] = useState(false);
 	const body = useId();
 	const armed = conversation === undefined ? undefined : recovery.armed[armedKeyOf(session, conversation)];
-	const waiting = line?.state === "failed" && armed !== undefined && armed.blocked !== true ? armed : undefined;
 	const working = line === undefined || line.state === "working" || line.state === "asks";
+	const paused = working && entry === undefined && line?.state !== "asks" ? pausedOf(name) : undefined;
+	const waiting: Wait | undefined =
+		paused ?? (line?.state === "failed" && armed !== undefined && armed.blocked !== true ? armed : undefined);
 	const begun = entry === undefined && !working && line.reported;
 	const state = waiting !== undefined ? "waiting" : begun ? "begun" : (line?.state ?? "working");
 	const { hidden, more } = useGroup(toolCall, begun ? "done" : (line?.state ?? "working"));
@@ -306,10 +318,11 @@ export function Model({ of: line, children }: { readonly of: Line | undefined; r
 	);
 }
 
-export function Now({ line, waiting }: { readonly line: Line | undefined; readonly waiting?: ArmedWait }) {
+export function Now({ line, waiting }: { readonly line: Line | undefined; readonly waiting?: Wait | undefined }) {
 	const { t, locale } = useMessages(messages);
 	const text = useMessageText();
 	const cards = useRegistry(ToolCards);
+	if (waiting?.resetAt === null) return t("waitingPlace");
 	if (waiting !== undefined)
 		return t(
 			waiting.longWait === true ? "waitingLong" : "waitingReset",

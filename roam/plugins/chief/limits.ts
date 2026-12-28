@@ -14,8 +14,8 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { ProviderUsageKind } from "../orchestrate/usage-contract.ts";
 import { chiefPlugin } from "./plugin.ts";
-import { ProviderUsageKind } from "./usage-contract.ts";
 
 /** Let provider-usage continue a paused conversation first. */
 export const DEFER_MS = 5_000;

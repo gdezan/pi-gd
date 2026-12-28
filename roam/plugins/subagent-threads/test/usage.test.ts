@@ -34,6 +34,7 @@ it("shows a failed subagent as waiting for a reset, not as failed", () => {
 it("keeps the working, asking, stopped and idle states", () => {
 	assert.equal(stateOf(row({ kind: "busy" }), line("asks"), undefined), "asks");
 	assert.equal(stateOf(row({ kind: "busy" }), line("working"), undefined), "working");
+	assert.equal(stateOf(row({ kind: "busy" }), line("working"), undefined, { resetAt: null }), "waiting");
 	assert.equal(stateOf(row({ kind: "stopped" }), undefined, undefined), "done");
 	assert.equal(stateOf(row({ kind: "idle" }, NO_TIME), undefined, undefined), "working");
 	assert.equal(stateOf(row({ kind: "idle" }), undefined, undefined), "done");

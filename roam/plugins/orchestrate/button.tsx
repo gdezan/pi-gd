@@ -11,14 +11,16 @@ import {
 	useAction,
 	useCommand,
 	useMessages,
+	usePageSlot,
 	usePopup,
 } from "@earendil-works/pi-roam/v1/web";
 import { type SessionModelsHold, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { type Chosen, MODES, type Mode, type SlotModelsChange } from "./contract.ts";
+import { type Chosen, MODES, type Mode, type Paused, type SlotModelsChange } from "./contract.ts";
+import { PausedSlot } from "./contract.web.ts";
 import { OrchestrateIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { MODE_WORDS } from "./mode-words.ts";
@@ -125,7 +127,14 @@ function StartButton({ handle }: { readonly handle: Handle }) {
 
 function SessionButton({ handle, session }: { readonly handle: Handle; readonly session: SessionId }) {
 	const mode = useSessionMode(session);
-	return mode === undefined ? null : <Trigger handle={handle} mode={mode.chosen.mode} running={mode.running.length} />;
+	return mode === undefined ? null : (
+		<Trigger
+			handle={handle}
+			mode={mode.chosen.mode}
+			running={mode.running.filter(({ name }) => !mode.paused.has(name)).length}
+			waiting={mode.paused.size}
+		/>
+	);
 }
 
 /** On the start screen, what is chosen waits for the session that is started next. */
@@ -160,15 +169,23 @@ function useSessionMode(session: SessionId) {
 	const send = held?.can.send;
 	const chosen = held?.data.chosen;
 	if (chosen === undefined || chosen === null || (send === undefined && chosen.mode === "solo")) return undefined;
-	return { held, send, chosen, running };
+	const paused = new Map(held!.data.paused.map((each) => [each.name, each]));
+	return { held, send, chosen, running, paused };
 }
 
 function InSession({ handle, session }: { readonly handle: Handle; readonly session: SessionId }) {
 	const mode = useSessionMode(session);
 	const action = useAction(mode?.held);
 	const offered = useSessionModels(session, "own");
+	const [, publish] = usePageSlot(PausedSlot, session);
+	const pauses = mode?.held?.data.paused;
+	useEffect(
+		() => publish(Object.fromEntries((pauses ?? []).map(({ name, resetAt }) => [name, resetAt]))),
+		[pauses, publish],
+	);
+	useEffect(() => () => publish({}), [publish]);
 	if (mode === undefined) return null;
-	const { send, chosen, running } = mode;
+	const { send, chosen, running, paused } = mode;
 	return (
 		<OrchestrationMenu
 			chosen={chosen}
@@ -183,7 +200,7 @@ function InSession({ handle, session }: { readonly handle: Handle; readonly sess
 						onReset: () => void action.overlap((ctx) => send.choose({ models: null }, ctx)),
 					})}
 		>
-			{(close) => <Running onOpen={close} rows={running} />}
+			{(close) => <Running onOpen={close} paused={paused} rows={running} />}
 		</OrchestrationMenu>
 	);
 }
@@ -282,14 +299,16 @@ function Trigger({
 	handle,
 	mode,
 	running = 0,
+	waiting = 0,
 }: {
 	readonly handle: Handle;
 	readonly mode: Mode;
 	readonly running?: number;
+	readonly waiting?: number;
 }) {
 	const { t } = useMessages(messages);
 	const name = t(MODE_WORDS[mode][0]);
-	const label = running === 0 ? `${t("title")}: ${name}` : t("withRunning", name, running);
+	const label = running + waiting === 0 ? `${t("title")}: ${name}` : t("withRunning", name, running, waiting);
 	return (
 		<Popover.Trigger
 			handle={handle}
@@ -302,29 +321,52 @@ function Trigger({
 	);
 }
 
-/** The subagents at work. */
-function Running({ rows, onOpen }: { readonly rows: readonly SubagentRow[]; readonly onOpen: () => void }) {
-	const { t } = useMessages(messages);
+type RunningProps = {
+	readonly rows: readonly SubagentRow[];
+	readonly paused: ReadonlyMap<string, Paused>;
+	readonly onOpen: () => void;
+};
+
+/** The subagents at work, and those that wait for their provider's limit. */
+function Running({ rows, paused, onOpen }: RunningProps) {
+	const { t, locale } = useMessages(messages);
 	const open = useOpenConversation();
+	const waitOf = (name: string) => {
+		const pause = paused.get(name);
+		if (pause === undefined) return undefined;
+		if (pause.resetAt === null) return t("pausedForPlace");
+		const at = new Date(pause.resetAt);
+		const isToday = at.toDateString() === new Date().toDateString();
+		const day = isToday ? {} : ({ weekday: "short", day: "numeric", month: "short" } as const);
+		return t(
+			"pausedUntil",
+			pause.providerName,
+			at.toLocaleString(locale, { ...day, hour: "numeric", minute: "2-digit" }),
+		);
+	};
 	return (
 		<div className={styles.running}>
-			{rows.map(({ conversation, name }) => (
-				<button
-					aria-label={t("openAgent", name)}
-					className={styles.agent}
-					data-orchestrate-agent={name}
-					disabled={open === undefined}
-					key={conversation}
-					onClick={() => {
-						onOpen();
-						open?.(conversation);
-					}}
-					type="button"
-				>
-					<WorkingMark working />
-					<span>{name}</span>
-				</button>
-			))}
+			{rows
+				.map(({ conversation, name }) => ({ conversation, name, wait: waitOf(name) }))
+				.map(({ conversation, name, wait }) => (
+					<button
+						aria-label={wait === undefined ? t("openAgent", name) : t("openPaused", name, wait)}
+						className={styles.agent}
+						data-orchestrate-agent={name}
+						data-orchestrate-paused={wait === undefined ? undefined : ""}
+						disabled={open === undefined}
+						key={conversation}
+						onClick={() => {
+							onOpen();
+							open?.(conversation);
+						}}
+						type="button"
+					>
+						<WorkingMark working={wait === undefined} />
+						<span className={styles.name}>{name}</span>
+						{wait === undefined ? null : <small>{wait}</small>}
+					</button>
+				))}
 		</div>
 	);
 }

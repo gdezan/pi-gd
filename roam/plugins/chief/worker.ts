@@ -39,6 +39,7 @@ import {
 	subagentRole,
 	UPDATE,
 } from "../orchestrate/contract.worker.ts";
+import { type ArmedResume, type ProviderCooldown, ProviderUsageKind } from "../orchestrate/usage-contract.ts";
 import { textBeside } from "../questions/beside.ts";
 import { ASK_TOOL, type Asked, refusal } from "../questions/contract.ts";
 import { ActionHolds, QuestionTakers } from "../questions/contract.worker.ts";
@@ -61,7 +62,6 @@ import { chiefPlugin } from "./plugin.ts";
 import { ANSWER_FOLLOWS, askedInCall, askInCall, type HeldBoard } from "./routed.ts";
 import { rulesOf } from "./rules.ts";
 import { mayBuild, pageReader, roleTools, SHARED_TOOLS, tellingOf } from "./tools.ts";
-import { type ArmedResume, type ProviderCooldown, ProviderUsageKind } from "./usage-contract.ts";
 
 type ProviderLimitState = {
 	readonly armed: Readonly<Record<string, ArmedResume>>;

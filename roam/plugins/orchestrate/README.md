@@ -72,6 +72,22 @@ Solo, nothing but the brief of a prototype. In a team and in a relay:
 - Checks stay close to the change. After a trivial merge conflict on a branch that was verified, only the checks of the
   touched part run again.
 
+## When a provider's usage limit is reached
+
+In a team and in a relay, a subagent whose provider is on a known cooldown waits instead of failing (`pauses.ts`). The
+[Provider usage](../provider-usage/README.md) plugin knows the cooldowns.
+
+- A subagent that an agent starts or wakes is there at once, with its task and its model, but its provider gets no request
+  until the reset. No other model takes its place. Subagents on other providers go on.
+- The menu shows **Waits for** the provider and until when, and the subagent's line in the transcript shows the reset. The
+  main agent is told the same with every request, and `status` gives it as `paused`.
+- Five seconds after the reset it goes on by itself, once. Work that the limit stopped earlier is continued by Provider usage
+  before that. When the provider then has a new cooldown, the subagent waits for that one.
+- A paused subagent takes no place among the three at work. After the reset it takes one, or waits until one is free.
+- Stop cancels it. A restart of Pi keeps it. What a role may do stays the same.
+- A call with `wait` or `once` is refused while the provider is on cooldown: its caller could not be told of the wait.
+- Solo, and for a message from a person, nothing waits.
+
 ## Handoffs of a relay
 
 A fresh agent has none of the conversation before it. So that it doesn't repeat what failed, the main agent is instructed to
@@ -117,6 +133,7 @@ In a session's scripts, under `gdezan__orchestrate__mode__`:
 | In the menu and in Settings | Tool |
 | --- | --- |
 | The mode, the models, the defaults, the presets and which one is used | `status` |
+| The subagents that wait for a provider, and until when | `status`, as `paused` |
 | **Solo**, **Team**, **Relay** | `configure` with `mode` |
 | Press a preset | `configure` with `preset` |
 | Choose a model | `configure` with `models` |
@@ -158,6 +175,9 @@ it. T3 Code leaves taking the work over to the agent. Here one tool merges it an
 ## Limits
 
 - This plugin's folder needs `gd-git`'s beside it, whose contract it imports.
+- Without the Provider usage plugin no cooldown is known, and nothing waits. A limit that nobody has run into yet is not known
+  either: the first request that is refused fails as before.
+- A subagent that is at work when the limit comes is not paused here. Provider usage's own rules hold for it.
 - A subagent's worktree has only committed work. What the main agent has not committed is not in it.
 - Where no worktree can be made, only the main agent's calls are held to one writer at a time: a person can still wake two.
 - These rules look at where a subagent works, not at the paths its shell commands name. The brief tells it to stay in its

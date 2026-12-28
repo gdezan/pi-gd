@@ -3,6 +3,7 @@
 // facet imports it.
 import {
 	arr,
+	EpochMs,
 	editor,
 	map,
 	method,
@@ -20,6 +21,7 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { messages } from "./messages.ts";
 import { orchestratePlugin } from "./plugin.ts";
 
@@ -69,6 +71,15 @@ export const NextSession = obj({ ...CHOSEN, before: Before });
 export type NextSession = Static<typeof NextSession>;
 export const NextSessions = map(NextSession);
 
+/** A subagent that waits for its provider's usage limit; `resetAt: null`: the limit reset, and it waits for a place. */
+export const Paused = obj({
+	name: str(),
+	provider: ProviderId,
+	providerName: str(),
+	resetAt: union([EpochMs, nul()]),
+});
+export type Paused = Static<typeof Paused>;
+
 export const OrchestrationKind = orchestratePlugin.thing("mode", {
 	version: 2,
 	state: {
@@ -108,15 +119,15 @@ export const OrchestrationKind = orchestratePlugin.thing("mode", {
 
 /** A session's mode and models, served by its worker. */
 export const SessionOrchestration = orchestratePlugin.remote("session", {
-	version: 2,
+	version: 3,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
 	/** `null` until the worker has read it. */
-	state: { chosen: union([Chosen, nul()]) },
+	state: { chosen: union([Chosen, nul()]), paused: arr(Paused) },
 	methods: {
 		/** What is given changes. `models: null`: all of them follow the defaults again. */
 		choose: method(obj({ mode: opt(Mode), models: opt(union([SlotModelsChange, nul()])) })),
 	},
-	ticks: { read: { gives: ["chosen"] }, send: { gives: ["read", "choose"] } },
+	ticks: { read: { gives: ["chosen", "paused"] }, send: { gives: ["read", "choose"] } },
 });

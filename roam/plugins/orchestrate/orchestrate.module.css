@@ -230,7 +230,19 @@
 	border-radius: 8px;
 }
 
-.agent > span:last-child {
+.agent > small {
+	margin-inline-start: auto;
+	color: var(--quiet);
+	font-size: calc(12 * var(--u));
+	line-height: calc(16 * var(--u));
+}
+
+.agent[data-orchestrate-paused] {
+	flex-wrap: wrap;
+	row-gap: 0;
+}
+
+.agent > .name {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;

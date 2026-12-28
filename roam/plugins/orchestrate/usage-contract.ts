@@ -1,6 +1,6 @@
 // A read-only copy of gdezan.provider-usage's kind declaration. It is never served here: its types describe the usage
-// state the chief server reads, and its declaration lets a chief worker bind the usage thing when that plugin is
-// installed, without importing a file from another plugin's folder.
+// state that this plugin's worker and Chief read, and its declaration lets them bind the usage thing when that plugin is
+// installed, without importing a file from its folder.
 import {
 	arr,
 	bool,

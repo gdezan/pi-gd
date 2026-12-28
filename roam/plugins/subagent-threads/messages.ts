@@ -27,6 +27,7 @@ export const messages = threadsPlugin.messages({
 		waiting: "Waiting for reset",
 		waitingCount: (count: number) => `${count} waiting`,
 		waitingReset: (time: string) => `Waiting for reset · ${time}`,
+		waitingPlace: "Waiting for a free place",
 		waitingLong: (time: string) => `Long wait · resumes ${time}`,
 		fromMain: (text: string) => `Pi: ${text}`,
 		from: (name: string, text: string) => `${name}: ${text}`,

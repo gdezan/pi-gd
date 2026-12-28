@@ -6,6 +6,8 @@ import type { UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import type { Line } from "./contract.ts";
 
 export type ArmedWait = UsageRecoverySnapshot["armed"][string];
+/** What a subagent waits for: a reset, or, once its provider's limit has reset (`null`), a place among those at work. */
+export type Wait = { readonly resetAt: number | null; readonly longWait?: boolean };
 export type State = "asks" | "failed" | "working" | "waiting" | "done";
 export const ORDER: readonly State[] = ["asks", "failed", "working", "waiting", "done"];
 
@@ -22,14 +24,14 @@ export function resetTimeOf(at: number, locale: string | undefined, longWait = f
 	return `${date.toLocaleDateString(locale, { weekday: "short" })} ${time}`;
 }
 
-export function stateOf(row: SubagentRow, line: Line | undefined, armed: ArmedWait | undefined): State {
+export function stateOf(row: SubagentRow, line: Line | undefined, armed: ArmedWait | undefined, paused?: Wait): State {
 	switch (row.run.kind) {
 		case "failed":
 			return waitingOf(armed) !== undefined ? "waiting" : "failed";
 		case "stopped":
 			return "done";
 		case "busy":
-			return line?.state === "asks" ? "asks" : "working";
+			return line?.state === "asks" ? "asks" : paused !== undefined ? "waiting" : "working";
 		case "idle":
 			return row.lastActivityAt === NO_TIME ? "working" : "done";
 	}

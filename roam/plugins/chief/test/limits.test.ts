@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
 import { STARTING_MODELS } from "../../orchestrate/presets.ts";
+import { ProviderUsageKind } from "../../orchestrate/usage-contract.ts";
 import { ProviderUsageKind as ServedUsageKind } from "../../provider-usage/contract.ts";
 import { chiefContext } from "../instructions.ts";
 import { addTicket, takeReady } from "../launch.ts";
@@ -9,7 +10,6 @@ import { EMPTY_OLD_BOARD, fromOld } from "../migrate.ts";
 import { nextStep } from "../reconcile.ts";
 import { rulesOf } from "../rules.ts";
 import type { Thread } from "../thread.ts";
-import { ProviderUsageKind } from "../usage-contract.ts";
 import { activeLimits } from "../worker.ts";
 
 const empty = () => fromOld(EMPTY_OLD_BOARD);

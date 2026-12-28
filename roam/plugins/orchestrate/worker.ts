@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-roam/v1/harness";
 import {
 	admitBySessionAccess,
+	CompactionTask,
 	chord,
 	defineDoc,
 	defineExtension,
@@ -29,6 +30,7 @@ import {
 	hook,
 	LiveDoc,
 	type Message,
+	type ToolHookCall,
 	ToolTask,
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
@@ -46,6 +48,7 @@ import {
 	type NextSession,
 	NOTHING_CHOSEN,
 	OrchestrationKind,
+	type Paused,
 	ROLES,
 	SessionOrchestration,
 	type Slot,
@@ -55,6 +58,7 @@ import { Switched } from "./entry.ts";
 import { asHelper, asUpdate, heldToRole, refusePolling, roleOf, SEND, SPAWN, UPDATE } from "./helpers.ts";
 import { briefOf, INSTRUCTIONS } from "./instructions.ts";
 import { chosenOf, type OldChosen } from "./migrate.ts";
+import { pausesSection, providerPauses } from "./pauses.ts";
 import { orchestratePlugin } from "./plugin.ts";
 import { isPrototyper, prototyping } from "./prototype.ts";
 import { handoffNow } from "./relay.ts";
@@ -62,6 +66,7 @@ import { orchestrationTools } from "./tools.ts";
 import { isWriter, writerPlaces } from "./writers.ts";
 
 const SECTION = "orchestration";
+const PAUSED_SECTION = "orchestration-paused";
 
 type Kept = {
 	mode: Mode;
@@ -80,23 +85,27 @@ const ChosenDoc = defineDoc<Kept>({
 
 type Engine = { readonly change: (next: (now: Chosen) => NextSession, context: Context) => Promise<void> };
 const EngineNow = orchestratePlugin.registry<Engine, Engine | undefined>("engine-now", { version: 1 });
+const PausedNow = orchestratePlugin.registry<Paused[], Paused[]>("paused-now", { version: 1 });
 const ChosenNow = orchestratePlugin.registry<Chosen | null, Chosen | null>("chosen-now", { version: 1 });
 
 export default defineFacet((host, facet) => {
 	thingTools(facet, OrchestrationKind, orchestrationTools);
 	host.serve(EngineNow, { compose: (table) => table[0]?.value });
 	host.serve(ChosenNow, { compose: (table) => table[0]?.value ?? null });
+	host.serve(PausedNow, { compose: (table) => table[0]?.value ?? [] });
 	host.serve(
 		SessionOrchestration,
 		(_params, _principal, _admitted, self) => {
 			const engines = self.registry(EngineNow);
 			const chosen = self.registry(ChosenNow);
+			const paused = self.registry(PausedNow);
 			const change = async (next: (now: Chosen) => Chosen, ctx: Context) => {
 				await (await until(engines, (now) => now !== undefined, ctx))!.change(next, ctx);
 				return null;
 			};
 			return {
 				chosen: () => self.derive([chosen], ([now]) => now),
+				paused: () => self.derive([paused], ([now]) => now ?? []),
 				choose: ({ mode, models }, ctx) =>
 					change(
 						(now) => ({
@@ -140,14 +149,29 @@ export default defineFacet((host, facet) => {
 			return model;
 		};
 
+		const isOn = () => (chosen.value?.mode ?? "solo") !== "solo";
+		/** The model of the subagent that a call starts. */
+		const startsOn = ({ name, arguments: args }: ToolHookCall): ModelChoice | undefined => {
+			const role = name === SPAWN ? roleOf(args.name) : undefined;
+			return role && modelOf(ROLES[role].slot);
+		};
+
 		/** The subagent that each call under way starts or wakes. Until the call ends, nothing else shows that it works. */
 		const admitted = new Map<HookApi["taskId"], string>();
-		/** The names of the subagents at work or about to be. */
-		const atWork = async (api: HookApi, context: Context): Promise<ReadonlySet<string>> => {
+		/** The names of the subagents at work or about to be, those that wait for their provider included. */
+		const atWork = async (api: HookApi, context: Context) => (await count(undefined, api, context)).busy;
+		/** Those names, and in `taken` the ones that take a place: neither `but` nor those that wait for their provider. */
+		const count = async (
+			but: ConversationKey | undefined,
+			api: HookApi,
+			context: Context,
+		): Promise<{ readonly busy: ReadonlySet<string>; readonly taken: ReadonlySet<string> }> => {
 			const now = settings.value;
-			if (now?.known !== true) return new Set();
+			if (now?.known !== true) return { busy: new Set(), taken: new Set() };
+			const calling = () => [...admitted].flatMap(([call, name]) => (pauses.isForPaused(call) ? [] : [name]));
 			// In this order: a message under way ends as a carrier, and a carrier as a run.
 			const starting = [...admitted.values()];
+			const startingNow = calling();
 			const carried = await carriedTo(harness.value!.durable, context);
 			// Archived ones too: a message brings one back before the settings say so.
 			const others = [...now.conversations].filter(([key]) => key !== main());
@@ -156,12 +180,32 @@ export default defineFacet((host, facet) => {
 					each.name !== undefined &&
 					(carried.has(conversationId(key)) ||
 						(await api.snapshot(LiveDoc, conversationId(key), context))?.run !== undefined)
-						? [each.name]
+						? [{ key, name: each.name }]
 						: [],
 				),
 			);
-			return new Set([...live.flat(), ...starting, ...admitted.values()]);
+			const names = (of: typeof live) => of.flat().map(({ name }) => name);
+			const working = live.map((each) => each.filter(({ key }) => key !== but && !pauses.waits(key)));
+			return {
+				busy: new Set([...names(live), ...starting, ...admitted.values()]),
+				taken: new Set([...names(working), ...startingNow, ...calling()]),
+			};
 		};
+		let turn: Promise<unknown> = Promise.resolve();
+		/** Counts those at work and takes a place among them before the next one counts. */
+		const inTurn = <T>(take: () => Promise<T>): Promise<T> => {
+			const taken = turn.then(take);
+			turn = taken.catch(() => undefined);
+			return taken;
+		};
+		const pauses = providerPauses(self, {
+			settings: () => (settings.value?.known === true ? settings.value : undefined),
+			takePlace: (goOn, api, context) =>
+				inTurn(async () => {
+					const { taken } = await count(conversationKey(api.conversationId), api, context);
+					return taken.size < AT_ONCE && goOn();
+				}),
+		});
 		const places = writerPlaces({ session, harness, settings, main });
 		/**
 		 * Lets the main agent start or wake subagent `name` beside those at work; one that works already may be told more. In
@@ -174,11 +218,15 @@ export default defineFacet((host, facet) => {
 		) => {
 			const { arguments: args } = call;
 			const name = String(call.name === SPAWN ? args.name : args.to);
-			const busy = await atWork(api, context);
-			if (conversationKey(api.conversationId) === main()) {
-				if (!busy.has(name) && busy.size >= AT_ONCE) return { block: FULL };
+			const busy = await inTurn(async () => {
+				const { busy: now, taken } = await count(undefined, api, context);
+				if (conversationKey(api.conversationId) !== main()) return now;
+				const takesPlace = !now.has(name) && !pauses.isForPaused(api.taskId);
+				if (takesPlace && taken.size >= AT_ONCE) return undefined;
 				admitted.set(api.taskId, name);
-			}
+				return now;
+			});
+			if (busy === undefined) return { block: FULL };
 			if (chosen.value?.mode !== "team" || !isWriter(name)) return { arguments: args };
 			try {
 				if (call.name === SEND) {
@@ -234,6 +282,7 @@ export default defineFacet((host, facet) => {
 		};
 
 		self.contribute(ChosenNow, chosen);
+		self.contribute(PausedNow, pauses.paused);
 		self.contribute(EngineNow, { change });
 		thingHarness(self, OrchestrationKind, (things) => {
 			const held = things.at(-1);
@@ -251,13 +300,21 @@ export default defineFacet((host, facet) => {
 						key: SECTION,
 						render: ({ conversationId: at }) => instructionsIn(at),
 					},
+					{
+						key: PAUSED_SECTION,
+						render: ({ conversationId: at }) =>
+							conversationKey(at) === main() ? pausesSection(pauses.paused.value) : undefined,
+					},
 				],
 				hooks: [
 					hook(GenerationTask, {
 						// The sections are rendered before this, so a mode that came on since is told here.
 						beforeRequest: async ({ messages }, api, context) => {
-							if (conversationKey(api.conversationId) !== main()) return undefined;
 							if (chosen.value === null) await load(context);
+							if (conversationKey(api.conversationId) !== main()) {
+								await pauses.hold(isOn(), api, context);
+								return undefined;
+							}
 							if (untouched && !messages.some(({ role }) => role === "assistant"))
 								await takeOver(api, context).catch((error: unknown) =>
 									reportError("orchestrate: taking over the start screen's choice", error, context),
@@ -269,19 +326,29 @@ export default defineFacet((host, facet) => {
 								messages: [...messages, { role: "system", content: "", sections, timestamp: api.now() }],
 							};
 						},
+						onRunEnd: (_end, { conversationId: at }) => pauses.ended(conversationKey(at)),
+					}),
+					hook(CompactionTask, {
+						beforeCompact: async (_compaction, api, context) => {
+							if (chosen.value === null) await load(context);
+							await pauses.hold(isOn(), api, context);
+							return undefined;
+						},
 					}),
 					hook(ToolTask, {
 						beforeTool: async (call, api, context) => {
 							// After a restart, a subagent can go on before the main agent does.
 							if (chosen.value === null) await load(context);
 							// A design ticket is prototyped the same way, however its thread works.
-							if ((chosen.value?.mode ?? "solo") === "solo")
+							if (!isOn())
 								return call.name === SPAWN && isPrototyper(call.arguments.name)
 									? briefed(call.arguments as Parameters<typeof asHelper>[0], modelOf, session)
 									: undefined;
 							const refused =
 								refusePolling(call) ?? (await heldToRole(call, api, roleOf, { settings, harness }, context));
 							if (refused !== undefined) return refused;
+							const waits = await pauses.mark(call, startsOn(call), api, context);
+							if (waits !== undefined) return waits;
 							const isTeam = chosen.value?.mode === "team";
 							const block = isTeam
 								? await places.refusal(call, api, () => atWork(api, context), context)
@@ -323,9 +390,11 @@ export default defineFacet((host, facet) => {
 							if (call.name !== UPDATE || role === undefined) return undefined;
 							return { arguments: asUpdate(call.arguments as Parameters<typeof asHelper>[0], role) };
 						},
-						afterTool: async (_call, { isError }, { taskId }, context) => {
-							admitted.delete(taskId);
-							await places.settle(taskId, isError === true, context);
+						afterTool: async (call, result, api, context) => {
+							await pauses.settle(call, result, api, context);
+							admitted.delete(api.taskId);
+							pauses.changed();
+							await places.settle(api.taskId, result.isError === true, context);
 							return undefined;
 						},
 					}),

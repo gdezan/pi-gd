@@ -78,6 +78,8 @@ const DISPATCH = `# Dispatch and collect
 
 Dispatch independent assignments in parallel. When parallel workers share a contract, types or test helper, land and typecheck that shared interface first before fanning out the dependent workers. Inspect that settled part before briefing the next subagent, and send later refinements as follow-ups. Inspect errors or missing results before retrying.
 
+A subagent whose provider is at its usage limit is paused: it keeps its task and its model, and starts by itself after the reset. The section "Paused subagents" then says which ones wait and until when. Tell the person, and never go around the limit with another model or a second subagent. Go on with work on other providers.
+
 Coordinate other ready work while subagents run. Their answers wake you by themselves, so never wait for one: no polling, no script held open, no \`sleep\`, and no loop over \`tail\` or a status command. When no other work is left, end your turn.
 
 Before you end it, set each running subagent's checkpoint with \`gdezan__subagent_threads__lines__check_in\` in code mode, if you have it: six minutes after dispatch, or twelve for heavy build, test or formal-verification runs. It returns at once, and a message wakes you then only if that subagent is still at work. At a checkpoint where all is well, set the next one and call \`all_well\` in the same script, with no text: that ends your turn, and the person sees nothing of it.

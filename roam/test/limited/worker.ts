@@ -2,7 +2,7 @@ import { defineFacet, type Provider } from "@earendil-works/pi-roam/v1";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
-import { LIMIT_WORDS, LIMITED_PROVIDER, LimitedProvider, type Step } from "./contract.ts";
+import { LIMIT_WORDS, LIMITED_PROVIDER, LimitedProvider, requests, type Step } from "./contract.ts";
 
 const MARK = /\[\[limited:([^\]]*)\]\]/;
 
@@ -29,6 +29,7 @@ function limited(): Provider {
 	return {
 		...faux.provider,
 		streamSimple: (model, context, options) => {
+			requests().push({ at: Date.now(), model: model.id, said: JSON.stringify(context.messages) });
 			faux.setResponses([answer(context.messages)]);
 			return faux.provider.streamSimple(model, context, options);
 		},

@@ -41,3 +41,12 @@ export const LIMITED_MODELS = [
 	contextWindow: 200_000,
 	maxTokens: 16_384,
 }));
+
+export type LimitedRequest = { readonly at: number; readonly model: string; readonly said: string };
+
+/** Every request its models got in this process. The worker's code is another copy of this file, so it is global. */
+export const requests = (): LimitedRequest[] => {
+	const shared = globalThis as { limitedRequests?: LimitedRequest[] };
+	shared.limitedRequests ??= [];
+	return shared.limitedRequests;
+};

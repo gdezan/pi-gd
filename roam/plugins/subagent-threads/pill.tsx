@@ -16,11 +16,11 @@ import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type OpenConversation, useOpenConversation } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Line } from "./contract.ts";
-import { ClockMark, Mark, Model, Now, Took, useLines, useUsageRecovery } from "./line.tsx";
+import { ClockMark, Mark, Model, Now, Took, useLines, usePaused, useUsageRecovery } from "./line.tsx";
 import { messages } from "./messages.ts";
 import { typedName, wordsOf } from "./names.ts";
 import styles from "./pill.module.css";
-import { type ArmedWait, armedKeyOf, ORDER, resetTimeOf, type State, stateOf } from "./usage.ts";
+import { armedKeyOf, ORDER, resetTimeOf, type State, stateOf, type Wait } from "./usage.ts";
 
 /** How long the pill says what a subagent came to. */
 const SAID_MS = 3_600;
@@ -32,8 +32,8 @@ type Subagent = {
 	readonly state: State;
 	/** Its newest line; `undefined` until the session's worker told it. */
 	readonly line: Line | undefined;
-	/** Its active armed usage-limit wait, if any. */
-	readonly armed: ArmedWait | undefined;
+	/** Its wait for a usage limit, if any. */
+	readonly wait: Wait | undefined;
 };
 
 const ROWS = ["subagents"] as const;
@@ -72,12 +72,14 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 	const { t, locale } = useMessages(messages);
 	const popup = usePopup();
 	const recovery = useUsageRecovery();
+	const pausedOf = usePaused(session);
 	const lines = useLines(session)?.data.lines ?? [];
 	const all = rows
 		.map((row): Subagent => {
 			const line = lines.findLast(({ conversation }) => conversation === row.conversation);
 			const armed = recovery.armed[armedKeyOf(session, row.conversation)];
-			return { row, line, armed, state: stateOf(row, line, armed) };
+			const paused = row.run.kind === "busy" ? pausedOf(row.name) : undefined;
+			return { row, line, wait: paused ?? armed, state: stateOf(row, line, armed, paused) };
 		})
 		.sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || startOf(a) - startOf(b));
 	const ended = useEnded(all);
@@ -100,8 +102,8 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 		ended !== undefined
 			? `ended ${ended.row.conversation}`
 			: (calls?.row.conversation ?? (working.length === 0 && waiting.length > 0 ? "waiting" : "working"));
-	const nextReset = Math.min(...waiting.map(({ armed }) => armed?.resetAt ?? Number.POSITIVE_INFINITY));
-	const waitingLong = waiting.some(({ armed }) => armed?.longWait === true);
+	const nextReset = Math.min(...waiting.map(({ wait }) => wait?.resetAt ?? Number.POSITIVE_INFINITY));
+	const waitingLong = waiting.some(({ wait }) => wait?.longWait === true);
 	const waitingTime = Number.isFinite(nextReset) ? resetTimeOf(nextReset, locale, waitingLong) : "";
 	return (
 		<div className={styles.bar} data-subagents-bar="" ref={bar}>
@@ -141,7 +143,7 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 						<>
 							<ClockMark />
 							<b>{t("waitingCount", waiting.length)}</b>
-							<span className={styles.quiet}>· {waitingTime}</span>
+							{waitingTime === "" ? null : <span className={styles.quiet}>· {waitingTime}</span>}
 						</>
 					) : (
 						<>
@@ -185,6 +187,10 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 		</div>
 	);
 }
+
+/** Also one that is paused: a stop cancels it. */
+const isAtWork = ({ state, row }: Subagent) =>
+	state === "asks" || state === "working" || (state === "waiting" && row.run.kind === "busy");
 
 function startOf({ row, line }: Subagent): EpochMs {
 	return row.run.kind === "busy" && row.run.work !== undefined
@@ -307,7 +313,7 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 		},
 		[],
 	);
-	const atWork = all.filter(({ state }) => state === "asks" || state === "working");
+	const atWork = all.filter(isAtWork);
 	const typed = all.some(({ row }) => typedName(row.name).type !== undefined);
 	const over = all.filter(({ state }) => state === "failed" || state === "done");
 	const count = (of: State) => all.filter(({ state }) => state === of).length;
@@ -341,10 +347,10 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 			</Popover.Close>
 			<ul className={styles.rows}>
 				{all.map((each) => {
-					const { row, state, line, armed } = each;
+					const { row, state, line, wait } = each;
 					const whole = wordsOf(row.name);
 					const { type, words } = typedName(row.name);
-					const ends = state === "asks" || state === "working";
+					const ends = isAtWork(each);
 					const act = ends
 						? stop(each)
 						: archive && ((ctx: Parameters<Call>[0]) => archive(row.conversation, ctx));
@@ -369,7 +375,7 @@ function List({ session, all, archive, onOpen, onClose }: ListProps) {
 								</Model>
 								<span className={styles.now} data-state={state}>
 									{state === "waiting" ? (
-										<Now line={line} waiting={armed} />
+										<Now line={line} waiting={wait} />
 									) : row.run.kind === "failed" && line?.state !== "failed" ? (
 										row.run.reason
 									) : (

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A subagent that Orchestrate paused for its provider's usage limit says when the limit resets, instead of "Thinking". Its Stop
+  in the list cancels it.
 - A subagent whose tool waits for a person while it works on, as Antigravity's do, says that it asks.
 - Two entries for each subagent: where it started, and where its report came in, with what it came to.
 - Its type, such as Reviewer, stands in a column of its own beside the name.
