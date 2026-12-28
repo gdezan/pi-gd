@@ -243,6 +243,7 @@
 	z-index: 1;
 	flex: none;
 	inline-size: 10px;
+	/* spacing-clearance: half of the 10px drag hit area so the 1px line stays centred. */
 	margin-inline: -5px;
 	cursor: col-resize;
 	touch-action: none;
@@ -1816,7 +1817,7 @@
 
 	.divider {
 		inline-size: 24px;
-		margin-inline: -12px;
+		margin-inline: calc(-1 * var(--gd-space-3, var(--semantic-dimension-space-padding-large)));
 	}
 }
 

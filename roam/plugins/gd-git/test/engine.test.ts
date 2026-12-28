@@ -124,7 +124,7 @@ it("drafts a split, and commits, pushes and opens the pull request it reviewed",
 	);
 	const [pull] = folder.pulls();
 	assert.deepEqual(
-		[pull!["head"], pull!["base"], pull!["title"], pull!["body"]],
+		[pull!.head, pull!.base, pull!.title, pull!.body],
 		["plant-care", "main", "Plant care", "- Water\n- Food"],
 	);
 

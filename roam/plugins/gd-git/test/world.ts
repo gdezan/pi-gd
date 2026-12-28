@@ -79,13 +79,13 @@ export function standInGh(base: string, script: string): () => void {
 		`const { basename } = require("node:path");\nif (/^gh(\\.exe)?$/.test(basename(process.execPath))) {${script}\n}`,
 	);
 	linkSync(realpathSync.native(process.execPath), join(bin, process.platform === "win32" ? "gh.exe" : "gh"));
-	const before = { PATH: process.env["PATH"], NODE_OPTIONS: process.env["NODE_OPTIONS"] };
-	process.env["PATH"] = `${bin}${delimiter}${before.PATH}`;
-	process.env["NODE_OPTIONS"] = `${before.NODE_OPTIONS ?? ""} --require=${JSON.stringify(main.replaceAll("\\", "/"))}`;
+	const before = { PATH: process.env.PATH, NODE_OPTIONS: process.env.NODE_OPTIONS };
+	process.env.PATH = `${bin}${delimiter}${before.PATH}`;
+	process.env.NODE_OPTIONS = `${before.NODE_OPTIONS ?? ""} --require=${JSON.stringify(main.replaceAll("\\", "/"))}`;
 	return () => {
-		process.env["PATH"] = before.PATH;
-		if (before.NODE_OPTIONS === undefined) delete process.env["NODE_OPTIONS"];
-		else process.env["NODE_OPTIONS"] = before.NODE_OPTIONS;
+		process.env.PATH = before.PATH;
+		if (before.NODE_OPTIONS === undefined) delete process.env.NODE_OPTIONS;
+		else process.env.NODE_OPTIONS = before.NODE_OPTIONS;
 	};
 }
 
@@ -105,7 +105,7 @@ export function newFolder(): Folder & { readonly remove: () => void } {
 	mkdirSync(path);
 	writeFileSync(pulls, "[]");
 	const restoreGh = standInGh(base, FAKE_GH);
-	process.env["FAKE_GH_PULLS"] = pulls;
+	process.env.FAKE_GH_PULLS = pulls;
 	const git = (...args: string[]) =>
 		execFileSync("git", args, { cwd: path, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 	git("init", "--quiet", "--initial-branch=main");

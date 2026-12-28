@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs lint, tests, and Pi Roam plugin checks before pushing non-Markdown changes.
+set -euo pipefail
+unset $(git rev-parse --local-env-vars)
+while read -r _ local _ remote; do
+  [[ $local =~ [^0] ]] || continue
+  git cat-file -e "$remote^{commit}" 2>/dev/null || remote=$(git merge-base "$local" origin/main)
+  changed=$(git diff --name-only "$remote" "$local" -- ':!*.md')
+  [ -n "$changed" ] || continue
+  npm run lint </dev/null
+  npm test </dev/null
+  if printf '%s\n' "$changed" | grep -q '^roam/'; then
+    npm --prefix roam run check </dev/null
+  fi
+done

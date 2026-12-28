@@ -13,6 +13,7 @@
   ],
   "type": "module",
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
     "setup": "node setup.mjs",
     "link": "node setup.mjs --link",
     "roam:deploy": "node roam/deploy.mjs",

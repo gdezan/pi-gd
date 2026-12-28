@@ -7,8 +7,17 @@ type Point = { readonly x: number; readonly y: number };
 
 const moveTo = (browser: Browser, at: Point) => browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
 
-/** Points at the middle of the first element `selector` matches. */
+/** Points at the middle of the first element `selector` matches, once it stops moving. */
 export async function hover(browser: Browser, selector: string): Promise<void> {
+	await browser.wait(`(() => {
+		const e = document.querySelector(${JSON.stringify(selector)});
+		if (e === null) return false;
+		e.scrollIntoView({ block: "nearest", inline: "nearest" });
+		const { x, y, width, height } = e.getBoundingClientRect();
+		const at = ${JSON.stringify(selector)} + ":" + Math.round(x + width / 2) + "," + Math.round(y + height / 2);
+		if (width === 0 || height === 0 || window.hovered?.at !== at) window.hovered = { at, since: performance.now() };
+		return width > 0 && height > 0 && performance.now() - window.hovered.since > 60;
+	})()`);
 	const [at] = await browser.evaluate<readonly Point[]>(points(selector, [0.5], [0.5]));
 	await moveTo(browser, at!);
 }

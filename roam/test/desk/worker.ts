@@ -6,8 +6,8 @@ import { thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { DESK_RUNS, Desk, deskPlugin } from "./contract.ts";
 
 export default defineFacet((host, self) => {
-	if (process.env[DESK_RUNS] === undefined) return;
 	thingHarness(self, Desk);
+	if (process.env[DESK_RUNS] === undefined) return;
 	contribute(host, deskPlugin.id("envs"), (part) => {
 		const unused = () => Promise.reject(new Error("desk: it only runs commands"));
 		part.contribute(MachineEnvs, [

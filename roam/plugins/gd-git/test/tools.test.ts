@@ -66,7 +66,7 @@ it("lets an agent read, draft, commit in parts and change the settings, as a per
 	assert.deepEqual(said, {
 		before: { upTo: "pull", instructions: "" },
 		configured: { upTo: "commit", instructions: "Short titles" },
-		none: said["none"],
+		none: said.none,
 		files: [
 			["care.txt", 2],
 			["notes.md", 0],
@@ -74,14 +74,14 @@ it("lets an agent read, draft, commit in parts and change the settings, as a per
 		branch: "main",
 		run: null,
 		why: "",
-		twice: said["twice"],
+		twice: said.twice,
 		left: [["notes.md", 1, 0]],
 		outgoing: 3,
 		incoming: 0,
 		last: (made as { id: string }).id,
 	});
-	assert.match(String(said["none"]), /at least one field/);
-	assert.match(String(said["twice"]), /care\.txt#1 is in two commits/);
+	assert.match(String(said.none), /at least one field/);
+	assert.match(String(said.twice), /care\.txt#1 is in two commits/);
 	assert.deepEqual([(made as { state: string }).state, (made as { by: string }).by], ["done", "agent"]);
 	assert.equal(folder.git("log", "--reverse", "--format=%s"), "Start\nWater the plants\nNote the days\n");
 	assert.equal(folder.git("show", "HEAD~1:care.txt"), lines({ 3: "water" }));

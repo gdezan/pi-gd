@@ -17,6 +17,7 @@ import {
 	testModelProvider,
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
+import { tapInGear } from "../../../../test/pointer.ts";
 
 const PLUGIN = join(import.meta.dirname, "../..");
 const PROVIDERS = ["Alpha", "Beta", "Gamma"];
@@ -101,8 +102,8 @@ it("lists the favorites alone until something is typed", { skip: BROWSER_SKIP },
 it("lists them on a phone, in a popover and in a settings sheet", { skip: BROWSER_SKIP }, async () => {
 	await opened(PHONE, "light");
 	const { browser } = page;
-	// A phone opens on the list, and the start screen slides in beside it.
-	await browser.click("[data-coding-drawer] [data-gd-new]");
+	// A phone opens on the list; New session is behind the gear and slides the start screen in beside it.
+	await tapInGear(browser, "[data-gd-new]");
 	await browser.wait(`document.querySelector("[data-coding-drawer-kept]")?.checkVisibility() === false`);
 	await browser.click(TRIGGER);
 	await count(6);

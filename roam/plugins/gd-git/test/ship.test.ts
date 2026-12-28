@@ -44,7 +44,7 @@ const hook = (path: string, script: string) => {
 	writeFileSync(path, `#!/bin/sh\n${script}\n`);
 	chmodSync(path, 0o755);
 };
-const pulls = () => JSON.parse(readFileSync(process.env["FAKE_GH"]!, "utf8")) as Record<string, unknown>[];
+const pulls = () => JSON.parse(readFileSync(process.env.FAKE_GH!, "utf8")) as Record<string, unknown>[];
 
 beforeEach(() => {
 	base = realpathSync.native(mkdtempSync(join(tmpdir(), "pi-ship-test-")));
@@ -59,7 +59,7 @@ beforeEach(() => {
 		GIT_CONFIG_NOSYSTEM: "1",
 		FAKE_GH: join(base, "pulls.json"),
 	});
-	writeFileSync(process.env["FAKE_GH"]!, "[]");
+	writeFileSync(process.env.FAKE_GH!, "[]");
 	mkdirSync(repo);
 	git(repo, "init", "--quiet");
 	save(repo, "care.txt", "water\nsun\nsoil\n");
@@ -305,7 +305,7 @@ it("opens one pull request for the branch and keeps it up to date", async () => 
 	assert.equal(git(remote, "rev-list", "--count", "main"), "1");
 
 	const gh = (now: Record<string, unknown> | null) =>
-		writeFileSync(process.env["FAKE_GH"]!, JSON.stringify(now && [{ ...pulls()[0], ...now }]));
+		writeFileSync(process.env.FAKE_GH!, JSON.stringify(now && [{ ...pulls()[0], ...now }]));
 	gh({ headRefOid: second });
 	writeFileSync(join(from.path, "notes.txt"), "next\n");
 	assert.deepEqual(await ship(from, second, { how: "pull" }), pull, "it was opened before the worktree changed");
@@ -337,7 +337,7 @@ it("says why a way to ship can't work, and pushes nothing then", async () => {
 	};
 	assert.deepEqual(await shipWays(host, repo, context), { merge: null, pull: null });
 
-	writeFileSync(process.env["FAKE_GH"]!, "null");
+	writeFileSync(process.env.FAKE_GH!, "null");
 	assert.deepEqual(await shipWays(host, repo, context), { merge: null, pull: "no-github" });
 	assert.deepEqual(await refusal("pull"), ["no-github", "To get started with GitHub CLI, please run:  gh auth login"]);
 
@@ -345,14 +345,14 @@ it("says why a way to ship can't work, and pushes nothing then", async () => {
 	mkdirSync(bin);
 	const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
 	hook(join(bin, "git"), `[ "$1" = version ] && echo 'git version 2.34.1' && exit\nexec '${real}' "$@"`);
-	const path = process.env["PATH"];
-	process.env["PATH"] = `${bin}${delimiter}${path}`;
+	const path = process.env.PATH;
+	process.env.PATH = `${bin}${delimiter}${path}`;
 	assert.deepEqual(await refusal("merge"), ["old-git", "git version 2.34.1"]);
 	assert.equal((await shipWays(host, repo, context)).merge, "old-git");
-	process.env["PATH"] = bin;
+	process.env.PATH = bin;
 	assert.equal((await shipWays(host, repo, context)).pull, "no-github");
 	assert.deepEqual(await refusal("pull"), ["no-github", "gh can't be started."]);
-	process.env["PATH"] = path;
+	process.env.PATH = path;
 
 	assert.equal(git(remote, "branch", "--format=%(refname:short)"), "main");
 	git(repo, "remote", "remove", "origin");

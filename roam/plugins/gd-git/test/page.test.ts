@@ -177,7 +177,7 @@ it("leaves an unchecked commit alone, and out of the pull request", { skip: BROW
 	assert.equal(folder.git("show", "HEAD:src/care.txt"), lines({ 3: "water" }));
 	assert.equal(folder.git("status", "--porcelain"), " M src/care.txt\n");
 	assert.equal(folder.read("src/care.txt"), lines({ 3: "water", 30: "food" }));
-	assert.equal(folder.pulls()[0]!["body"], "- The plants get water");
+	assert.equal(folder.pulls()[0]!.body, "- The plants get water");
 	assert.deepEqual(browser.errors, []);
 });
 

@@ -44,7 +44,9 @@ feature keeps the plugin name its data was saved under.
   (`plugin.preference(...)`) refuse agents, so a feature stored there can never have a tool.
 - **One implementation:** The UI and the tool call the same method, so they cannot drift apart.
 - **Look:** Before you draw or restyle UI in any plugin, read `roam/plugins/gd-ui/docs/look.md`: the
-  shared colors, the panel, the neutral main button, and affectUI as the reference for new shapes.
+  shared colors, the 4-unit spacing scale and Elanor fallbacks, touch rules, the panel, the neutral
+  main button, and affectUI as the reference for new shapes. Check live `gd-ui` text sizes via
+  `gdezan__gd_ui__look__config` when verifying touch or text-scaled layouts.
 - **Host controls & design:** Use Pi Roam and Elanor controls (`TitleRow`, `RowList`/`CheckRow`/
   `PickRow`/`ValueRow`, `SearchField`, `SegmentedControl`, `Field`, `Button`/`IconButton`,
   `ConfirmPopover`/`ConfirmSheet`, `ErrorLine`/`NotAvailable`/`EmptyState`, Pi's `Menu`/`Popover`
@@ -80,12 +82,13 @@ feature keeps the plugin name its data was saved under.
 
   ```sh
   mkdir -p ~/.cache/gd-test-tmp
-  TMPDIR=~/.cache/gd-test-tmp PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=<chrome> npm test -- \
+  TMPDIR=~/.cache/gd-test-tmp PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=/opt/google/chrome/chrome npm test -- \
     [--test-name-pattern="<title>"] <file> <file>...
   ```
 
   A test takes 10 to 35 seconds and is stopped after 60. Re-run only the failed tests, by name.
-  `TMPDIR` is on the checkout's disk because the Git tests hard-link into it.
+  `TMPDIR` is on the checkout's disk because the Git tests hard-link into it. Screenshots land in
+  `/tmp/pi-roam-shots/` (override with `PI_ROAM_SHOTS`).
 - **Show UI work first:** Send gdezan the screenshots as soon as the design is in place, before the
   final test run. If checks will take more than five minutes, say so and why before you start them.
 - **Done:** List every control and every value the UI shows, and match each one to a tool. Each tool
