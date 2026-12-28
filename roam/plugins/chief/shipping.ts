@@ -1,9 +1,9 @@
 // How reported work leaves its thread: what a review must find before it passes, the merge or pull request the server
 // makes of passed work, and taking it back. No agent ships anything itself.
 import { epochNow, invalid, until } from "@earendil-works/pi-roam/v1";
-import type { ShipResult } from "../gd-git/contract.ts";
+import type { MergeCheck, ShipResult } from "../gd-git/contract.ts";
 import { heldUpBy } from "./checks.ts";
-import type { ReviewTask, Ticket } from "./contract.ts";
+import { BOARD_NAME, type Board, type ReviewTask, type Ticket } from "./contract.ts";
 import { approvedRounds } from "./design-rounds.ts";
 import { unfounded, unlikeDesign } from "./fidelity.ts";
 import { locationIn, worktreesAt } from "./launch.ts";
@@ -21,7 +21,9 @@ import {
 	ticketIn,
 	touch,
 } from "./project-board.ts";
-import { archiveSession, sendTo } from "./thread.ts";
+import { tell } from "./questions.ts";
+import { awaitsMergeCheck, isFullId } from "./standing.ts";
+import { archiveSession, sendTo, within } from "./thread.ts";
 
 const gitIsOff = () => invalid("args", "chief: the Git plugin is off");
 
@@ -92,6 +94,92 @@ export function ship(ticket: Ticket): void {
 const AFTER_CONFLICT =
 	"Check in proportion: after a trivial conflict (a changelog, a README, lines that don't overlap) run the project's quick check, such as `npm run check`, and the tests that cover the files in conflict. Your work was verified before, so don't run the whole browser or test suite again. If the merge changed how your code behaves, run the suites it touches, on a remote host if the machine's instructions name one that is on. Name each earlier required check that you don't run again in `stillApplies`, with why the merge doesn't touch it.";
 
+const conflictText = (
+	stands: string,
+	{ baseBranch = "the default branch" }: Ticket,
+	{ files, tip }: Extract<MergeCheck, { kind: "conflict" }>,
+) =>
+	`${stands}: ${baseBranch} changed the same lines in ${files.join(", ")}. Get its newest commit, ${tip}, merge it into your branch and resolve the conflicts. Then commit, check that commit and report it. ${AFTER_CONFLICT}`;
+
+/** A fetch, a merge and those of other tickets before it. */
+const CHECK_WITHIN = 5 * 60_000;
+
+/**
+ * Tries the merge of a reported commit before Chief reviews it. A conflict goes back to the thread, and Chief does not
+ * hear of that report. `shipOut` merges anew, so nothing here is a yes to ship.
+ */
+export async function checkMerge(side: BoardSide, id: string, root: Call): Promise<void> {
+	const ticket = ticketIn(side.board.value.value, id);
+	const { worktreeId, latestReport, baseBranch } = ticket;
+	if (!isFullId(latestReport!.commit!)) return askFullId(side, id, root);
+	let result: MergeCheck;
+	try {
+		result = await side.host.root(
+			async (own) => {
+				const worktrees = await worktreesAt(await projectOf(side, own), own);
+				if (worktrees === undefined) throw gitIsOff();
+				const base = baseBranch === undefined ? {} : { base: baseBranch };
+				return worktrees.checkMerge({ worktreeId: worktreeId!, commit: latestReport!.commit!, ...base }, own);
+			},
+			within(CHECK_WITHIN, root),
+		);
+	} catch (error) {
+		root.abortSignal?.throwIfAborted();
+		result = failedWith(error);
+	}
+	await side.board.change((board) => {
+		const now = board.tasks[id];
+		if (now === undefined || !awaitsMergeCheck(now) || now.latestReport?.revision !== latestReport?.revision)
+			return null;
+		const at = epochNow();
+		switch (result.kind) {
+			case "clean":
+				now.mergeCheck = { result: "clean", base: result.base, tip: result.tip, at };
+				break;
+			case "conflict":
+				putToWork(now);
+				// The thread is to merge all of it, so nothing up to there is news.
+				board.baseTold = { ...board.baseTold, [id]: { commit: result.tip } };
+				log(now, "conflict", result.files.join(", "));
+				tell(now, conflictText("Your work was not reviewed yet, because it can't merge", now, result));
+				touch(now);
+				break;
+			case "refused":
+				now.mergeCheck = { result: "unknown", reason: result.reason, said: result.said, at };
+				if (now.history?.at(-1)?.kind !== "mergeUnknown") log(now, "mergeUnknown", result.said);
+		}
+		return null;
+	}, root);
+}
+
+/** Sends back work that an older Chief let its thread report under a name or a short id: only the thread knows what it meant. */
+async function askFullId(side: BoardSide, id: string, root: Call): Promise<void> {
+	await side.board.change((board) => {
+		const now = board.tasks[id];
+		const commit = now?.latestReport?.commit;
+		if (now === undefined || !awaitsMergeCheck(now) || commit === undefined || isFullId(commit)) return null;
+		putToWork(now);
+		const text = `Your work was not reviewed yet, because your report names its commit as \`${commit}\`, which can come to mean another one. Report the same work again, with the full id that \`git rev-parse HEAD\` prints in your folder. Change nothing for it. Give the checks that ran on that very commit in \`checks\` once more, with the results they had: they need no new run.`;
+		log(now, "returned", `The report named its commit as ${commit}, not by its full id.`, BOARD_NAME);
+		tell(now, text);
+		touch(now);
+		return null;
+	}, root);
+}
+
+/** Has the work that waits for Chief's review tried again on a base that moved. */
+function recheckMerges({ tasks }: Board): void {
+	for (const ticket of Object.values(tasks))
+		if (ticket.workState === "ready" && ticket.review === undefined) delete ticket.mergeCheck;
+}
+
+const failedWith = (error: unknown) =>
+	({
+		kind: "refused",
+		reason: "failed",
+		said: error instanceof Error ? error.message : String(error),
+	}) as const;
+
 /** Ships a ticket that is `shipping`. Safe to repeat: `gdezan.git` finds a merge or pull request it made before. */
 export async function shipOut(side: BoardSide, id: string, root: Call): Promise<void> {
 	const ticket = ticketIn(side.board.value.value, id);
@@ -107,8 +195,9 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 			return null;
 		}, root);
 	const shipped = (how: NonNullable<Ticket["shipped"]>) =>
-		settle((now) => {
+		settle((now, board) => {
 			Object.assign(now, { workState: "resolved", shipped: how, untold: {} });
+			if (how.how === "merge") recheckMerges(board);
 			log(now, "shipped");
 		});
 	// Work done in the project's own folder is there already.
@@ -123,12 +212,12 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 		const work = { worktreeId, commit, how, ...base, ticket: id, title, body: latestReport!.outcome } as const;
 		result = await worktrees.ship(work, root);
 		if (result.kind === "conflict") {
-			const text = `Your work passed review, but it can't merge: ${baseBranch ?? "the default branch"} changed the same lines in ${result.files.join(", ")}. Get its newest commit, ${result.tip}, merge it into your branch and resolve the conflicts. Then commit, check that commit and report it. ${AFTER_CONFLICT}`;
+			const text = conflictText("Your work passed review, but it can't merge", ticket, result);
 			await sendTo(side, childSession!, { text, requestId: `chief-conflict:${id}:${review!.at}` }, root);
 		}
 	} catch (error) {
 		root.abortSignal?.throwIfAborted();
-		result = { kind: "refused", reason: "failed", said: error instanceof Error ? error.message : String(error) };
+		result = failedWith(error);
 	}
 	const at = epochNow();
 	switch (result.kind) {
@@ -203,6 +292,7 @@ export async function takeBack(side: BoardSide, id: string, root: Call): Promise
 		ticket.shipped = { ...shipped, takenBack: { commit: result.commit, at: epochNow() } };
 		delete ticket.untold;
 		log(ticket, "takenBack");
+		recheckMerges(draft);
 		touch(ticket);
 		return ticket;
 	}, root);

@@ -31,7 +31,7 @@ import { type Board, CHECK_NAME, ChiefKind, Live, type Shipped, type Ticket, typ
 import { answerOf, approvedRounds } from "./design-rounds.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
 import { nameOf, unpaired } from "./fidelity.ts";
-import { tellChief } from "./home.ts";
+import { conversationOf, tellChief } from "./home.ts";
 import { dropWorktree, isLeftBehind, labelled, pullReady, start } from "./launch.ts";
 import { DEFER_MS, ProviderLimits } from "./limits.ts";
 import { chiefPlugin } from "./plugin.ts";
@@ -51,8 +51,8 @@ import {
 import { ProofStore } from "./proof.ts";
 import { nextMail, sending, showAgain, undoId, unversioned } from "./questions.ts";
 import { startableIn } from "./queue.ts";
-import { shipOut } from "./shipping.ts";
-import { isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
+import { checkMerge, shipOut } from "./shipping.ts";
+import { awaitsMergeCheck, isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
 import {
 	ARCHIVED,
 	agentOf,
@@ -76,6 +76,8 @@ import {
 const MINUTE = 60_000;
 /** How long after something that failed it is tried again. */
 const RETRY_MS = 30_000;
+/** How old a merge check may be when Chief is told of the work: others push to the base too. */
+const MERGE_CHECK_MS = MINUTE;
 /** How long a thread may rest without a report. */
 const STALL_MS = 2 * MINUTE;
 /** A thread's tools change many times a minute, and each write sends the whole board to its readers. */
@@ -296,6 +298,8 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			if (next !== undefined) run("start a thread", (root) => start(side, next.id, root), context);
 			for (const task of tasks) {
 				if (task.workState === "shipping") run(`ship ${task.id}`, (root) => shipOut(side, task.id, root), context);
+				if (awaitsMergeCheck(task))
+					run(`check the merge of ${task.id}`, (root) => checkMerge(side, task.id, root), context);
 				// First, so that a stop never takes a message along.
 				if (!isClosed(task) && task.halt !== undefined)
 					run(`halt ${task.id}`, (root) => quiesce(side, task, root), context);
@@ -519,35 +523,76 @@ function whatToDo(news: readonly Ticket[]): string {
 	return ["What to do now:", ...steps.map((step, at) => `${at + 1}. ${step}`)].join("\n");
 }
 
-/** The held tickets Chief is told of now: what is urgent never waits for the end of a hold. */
+/** The held tickets Chief is told of now: what is urgent never waits for the end of a hold, and no work comes unchecked. */
 function toTell({ chief: { holdUntil, heldTaskIds }, tasks }: Board): string[] {
 	const onHold = holdUntil !== null && holdUntil > Date.now();
-	return heldTaskIds.filter((id) => !onHold || tasks[id] === undefined || isUrgent(tasks[id]));
+	return heldTaskIds.filter((id) => {
+		const task = tasks[id];
+		return task === undefined || isUrgent(task) || (!onHold && !awaitsMergeCheck(task));
+	});
 }
 
-/** Puts what Chief is to be told now into one message, and keeps that until it was sent. */
-function gather(draft: Board): Board["chief"]["sending"] {
-	const { chief, tasks } = draft;
-	if (chief.sending !== undefined) return chief.sending;
-	const told = toTell(draft);
-	const news = told.flatMap((id) => (tasks[id] !== undefined && isNews(tasks[id]) ? [tasks[id]] : []));
-	const passed = told.filter((id) => !news.some((task) => task.id === id));
-	chief.heldTaskIds = chief.heldTaskIds.filter((id) => !passed.includes(id));
-	if (news.length === 0) return undefined;
-	const batchId = `chief-wake:${uuidv7()}`;
-	chief.sending = {
+type Sending = NonNullable<Board["chief"]["sending"]>;
+
+const isOldCheck = ({ mergeCheck }: Ticket) => mergeCheck !== undefined && mergeCheck.at < Date.now() - MERGE_CHECK_MS;
+
+function messageOf(batchId: string, news: readonly Ticket[]): Sending {
+	return {
 		batchId,
 		text: [...news.map(newsOf), whatToDo(news)].join("\n\n"),
 		urgent: news.some(isUrgent),
 		news: news.map((task) => ({ id: task.id, title: task.title, at: newsAt(task), shipped: isShipped(task) })),
 	};
-	for (const task of news) if (isShipped(task)) task.untold = { batchId };
+}
+
+/** The tickets of a message that was not sent yet whose news still is what it was, and has no merge to be tried. */
+const stillNews = ({ tasks }: Board, { news }: Sending): Ticket[] =>
+	news.flatMap(({ id, at }) => {
+		const task = tasks[id];
+		return task !== undefined && isNews(task) && newsAt(task) === at && !awaitsMergeCheck(task) ? [task] : [];
+	});
+
+/** Whether a message that was not sent yet would say something else now. */
+const isOutdated = (board: Board, sending: Sending) => {
+	const news = stillNews(board, sending);
+	return news.some(isOldCheck) || messageOf(sending.batchId, news).text !== sending.text;
+};
+
+/**
+ * Puts what Chief is to be told now into one message, and keeps that until it was sent. One that was not sent yet loses
+ * what is no longer so and gets no other ticket, so under its old id nothing is missed where it arrived after all. What
+ * it loses is told in a later one, if it still is news.
+ */
+function gather(draft: Board): Sending | undefined {
+	const { chief, tasks } = draft;
+	for (const id of [...toTell(draft), ...(chief.sending?.news ?? []).map((each) => each.id)])
+		if (tasks[id] !== undefined && isOldCheck(tasks[id])) delete tasks[id].mergeCheck;
+	if (chief.sending !== undefined) {
+		const kept = stillNews(draft, chief.sending);
+		if (kept.length > 0) {
+			chief.sending = messageOf(chief.sending.batchId, kept);
+			return chief.sending;
+		}
+		delete chief.sending;
+	}
+	const told = toTell(draft);
+	const news = told.flatMap((id) => (tasks[id] !== undefined && isNews(tasks[id]) ? [tasks[id]] : []));
+	const passed = told.filter((id) => !news.some((task) => task.id === id));
+	chief.heldTaskIds = chief.heldTaskIds.filter((id) => !passed.includes(id));
+	if (news.length === 0) return undefined;
+	chief.sending = messageOf(`chief-wake:${uuidv7()}`, news);
+	for (const task of news) if (isShipped(task)) task.untold = { batchId: chief.sending.batchId };
 	return chief.sending;
 }
 
 /** Tells Chief what happened, in one message. */
 async function wake(side: BoardSide, root: Call): Promise<void> {
 	const { board } = side;
+	const last = board.value.value.chief.sending;
+	if (last !== undefined && isOutdated(board.value.value, last)) {
+		const session = await conversationOf(side, { kind: "plugin", plugin: chiefPlugin.name });
+		if (await arrived(side, session, undefined, [last.text, last.text], root)) return wasSent(side, last, root);
+	}
 	const sending = await board.change((draft) => gather(draft) ?? null, root);
 	if (sending === null) return;
 	const { batchId, text, urgent, news } = sending;
@@ -568,6 +613,10 @@ async function wake(side: BoardSide, root: Call): Promise<void> {
 		},
 		root,
 	);
+	await wasSent(side, sending, root);
+}
+
+async function wasSent({ board }: BoardSide, { batchId, news }: Sending, root: Call): Promise<void> {
 	await board.change(({ chief, tasks }) => {
 		// Started fresh meanwhile: the next conversation is told.
 		if (chief.sending?.batchId !== batchId) return null;
@@ -756,6 +805,7 @@ function newsOf(task: Ticket): string {
 			],
 			["Outcome", report?.outcome],
 			["Commit", report?.commit],
+			["Merge check", report?.status === "done" ? mergeSaid(task) : undefined],
 			["Report revision", report?.revision?.toString()],
 			["Checks", report ? checksSaid(task) : undefined],
 			[
@@ -770,6 +820,13 @@ function newsOf(task: Ticket): string {
 		],
 		"\n",
 	).concat(asked);
+}
+
+function mergeSaid({ mergeCheck }: Ticket): string | undefined {
+	if (mergeCheck === undefined) return undefined;
+	return mergeCheck.result === "clean"
+		? `merges into ${mergeCheck.base} as it is now (${mergeCheck.tip.slice(0, 7)})`
+		: `not known whether it merges (${mergeCheck.reason}): ${mergeCheck.said}. Review it all the same: Pi tries again when it ships`;
 }
 
 function checksSaid(task: Ticket): string | undefined {

@@ -624,6 +624,15 @@ export const ReviewTask = obj({
 });
 export type ReviewTask = Static<typeof ReviewTask>;
 
+/** Whether the reported commit merges into its base, as last tried before its review. A conflict goes to the thread instead. */
+export const TicketMergeCheck = union([
+	/** `tip`: the commit `base` was at. */
+	obj({ result: lit("clean"), base: str(), tip: str(), at: EpochMs }),
+	/** It could not be found out, with why and what git said. It may conflict. */
+	obj({ result: lit("unknown"), reason: ShipRefusal, said: str(), at: EpochMs }),
+]);
+export type TicketMergeCheck = Static<typeof TicketMergeCheck>;
+
 /** A yes to ship. It outlives a conflict, so the person is not asked twice. */
 export const Approval = obj({
 	by: str(),
@@ -671,6 +680,7 @@ export const TicketEvent = obj({
 		"passed",
 		"accepted",
 		"conflict",
+		"mergeUnknown",
 		"refused",
 		"shipped",
 		"takenBack",
@@ -742,6 +752,8 @@ export const Ticket = obj({
 	designRounds: opt(arr(DesignRound)),
 	/** Work that is still to be stopped because the design waits. `helpers`: also a call of the main agent that hangs. */
 	halt: opt(obj({ id: str(), who: oneOf("helpers", "all") })),
+	/** Left out: not tried yet, or its base moved since. Chief hears of a ticket with a commit once it was. */
+	mergeCheck: opt(TicketMergeCheck),
 	review: opt(TicketReview),
 	approval: opt(Approval),
 	/** Why shipping stopped, with what git or GitHub said. */
@@ -783,7 +795,7 @@ export const BOARD = {
 		holdReason: opt(str()),
 		/** Tickets with news it was not told yet. */
 		heldTaskIds: arr(str()),
-		/** The news on its way to it, kept word for word: a restart before `heldTaskIds` lost it sends the same once more. */
+		/** The news on its way to it. Where nothing says that it arrived, it is sent once more, without what changed since. */
 		sending: opt(
 			obj({
 				batchId: str(),
@@ -893,6 +905,7 @@ export type TicketChange = Static<typeof TicketChange>;
 export const ReportTask = obj({
 	taskId: str(),
 	...REPORT,
+	/** Its full id, as `git rev-parse HEAD` prints it. */
 	commit: COMMIT,
 	checks: opt(arr(ReportedCheck)),
 	stillApplies: opt(arr(StillApplies)),
@@ -910,7 +923,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 21,
+	version: 22,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -947,7 +960,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		 * check failed, was skipped or passed only on another commit, also in an earlier report, for a commit without one, and
 		 * for work with no commit while its worktree has some. So is one of work with an approved design, unless `designs`
 		 * finds each to match and the report has pictures beside it. It then ships by itself, unless a person has to
-		 * accept it first.
+		 * accept it first. It waits for the ticket's `mergeCheck`, and is refused where that finds a conflict.
 		 */
 		review: method(ReviewTask, Ticket),
 		/** Ships again after `shipProblem`, or in the other way. */

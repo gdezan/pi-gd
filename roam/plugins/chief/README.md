@@ -332,13 +332,21 @@ not with how the screen looked before.
    that was not sent yet. One that is on its way may still arrive; then a message that takes it back follows it.
    After that Chief is told.
    An answer counts on its ticket only. See "Answers and decisions".
-4. **Report.** For a code change the thread commits, runs the checks on that commit and reports both. It also writes a
+4. **Report.** For a code change the thread commits, runs the checks on that commit and reports both. The commit
+   is its full id: a name such as `HEAD` is refused, because it is another commit in another folder. It also writes a
    briefing for you and attaches pictures of the work. See "A report". Its own "done" ships nothing.
-5. **Review.** Chief reviews one exact report and its commit. The server refuses a verdict once the thread sent a newer
+5. **Check the merge.** Before Chief hears of a commit, Pi fetches the base and tries the merge, without changing a branch or
+   pushing. A conflict goes back to the thread, which resolves it and reports again, so no review is spent on it. If the
+   base can't be read, **Activity** says **Could not check that it merges**, and Chief reviews the work knowing that. Work
+   that still waits for its review is tried again when another ticket merges or is taken back.
+   A message to Chief that could not be sent is brought up to date before the next try: work that was reported anew, or
+   that conflicts by now, is no longer in it. Work that waited for its review since before Pi asked for full ids goes back
+   to its thread once, to be reported again with one.
+6. **Review.** Chief reviews one exact report and its commit. The server refuses a verdict once the thread sent a newer
    report, also one of the same commit or without a commit, so changed pictures or checks never pass unread. Chief then
    reads the new one and reviews that. The server also refuses a pass on another commit, or while a required check
    failed, was skipped or is missing. See "Checks".
-6. **Ship.** See "Shipping". Then the thread is archived, which also happens when a ticket is closed or stopped.
+7. **Ship.** See "Shipping". Then the thread is archived, which also happens when a ticket is closed or stopped.
 
 ### A report
 
@@ -436,7 +444,8 @@ the project's own value. The shared rules are also in Settings.
 A ticket can have its own value. The Git plugin (`gdezan.git`) does the work on the project's machine: a merge is one
 commit on the base, and no checkout is touched.
 
-- **Conflict**: the thread is told, fixes it and reports a new commit. Chief reviews that. Your yes stays. After a trivial
+- **Conflict**: Pi looks for one before the review, and again when it merges, since the base can move after the review.
+  The thread is told, fixes it and reports a new commit. Chief reviews that. Your yes stays. After a trivial
   conflict the thread runs only the checks of what it touched, not whole suites again.
 - **The base moves while a thread works**: see "When the base moves".
 - **Refused**: the ticket says why. **Try again** once the cause is gone, or choose the other way. **Rules** says beforehand
@@ -593,6 +602,7 @@ that directs its own ticket.
 | **Design rounds**, **Approved**, **Open the chosen design**, **Open the prototype** | `overview`, in `designRounds`. `save_design` answers a round, which ones are approved, and puts copies of its page and pictures on the agent's machine. `gdezan__orchestrate__mode__try_prototype` shows the page, on the `direction` that `save_design` answers. None: the page doesn't have the one that was chosen | All |
 | **Approved design** and **Built**, the size, state and steps of a view, and what the comparison came to | `overview`, in `latestReport` and `review.designs`. `save_design` puts both pictures of each view on the agent's machine, in `compared` | All |
 | **Try the directions** | `pi__things__workspace__open` with the question's `prototype` in `questions` of `overview`. `pi__html_widgets__widget__read` has its source, with the names and trade-offs | With access to the thread |
+| Whether its commit merges into the base, or that this could not be checked | `overview`, in `mergeCheck` and `history` | All |
 | Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | All |
 | Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | All |
 | Press a preset | `rules` with `preset` | All |

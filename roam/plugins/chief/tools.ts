@@ -272,7 +272,7 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 						"reviewer read, each null when it has none. Take them from that reading, never from a new one just for this call: " +
 						"it is refused once a newer report took its place, also for the same commit. Then read the new one, judge it, and " +
 						"call again with its `revision`. `pass: true` ships it by the project's rule, or shows it to the " +
-						`person first where the rule is \`ask\`. It is refused while a required check has not passed. After \`pass: false\`, call ${named("return-for-fixes")}. ` +
+						`person first where the rule is \`ask\`. It is refused while a required check has not passed, and where the work turns out to conflict with its base. After \`pass: false\`, call ${named("return-for-fixes")}. ` +
 						"`designs`, for a ticket with an approved design: for each approved `round` what the comparison came to for its " +
 						"`sizes`, `states` and `interactions`, each with a `result` and a `note` on what was compared, what differs or " +
 						"what no view shows. `matches`: you or your reviewer saw both sides, and nothing material differs. `differs`. " +
@@ -359,7 +359,7 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 									"Reports to Chief on the ticket your session works on, which wakes it. `taskId` and `attemptId` are in " +
 									`your instructions and in ${named("status")}. \`done\`: give \`briefing\`, \`visuals\`, \`outcome\`, ` +
 									"`evidence`, `notVerified`, " +
-									"the `commit` that holds all the work (left out only if you changed no files), and `checks`: each with its `command`, " +
+									"the `commit` that holds all the work, as its full id from `git rev-parse HEAD` (left out only if you changed no files), and `checks`: each with its `command`, " +
 									"its `result` on that commit (`skipped`: not run, with the reason in `detail`) and its `purpose`. Only `required` ones, " +
 									"which is the default, decide whether the work can pass review: each has to pass, and work with a commit needs one. " +
 									"`optional` and `informational` ones (a comparison) are only shown. A rerun names the `command` of the run it replaces, " +

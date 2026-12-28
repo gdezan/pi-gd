@@ -18,7 +18,7 @@ import { chooserOf, comesFirst, designRulesOf } from "./design-rules.ts";
 import { blockerOf, queuedIn } from "./queue.ts";
 import { waysOf } from "./rules.ts";
 import { short } from "./short.ts";
-import { isUndecided, openQuestions, waitsForYou } from "./standing.ts";
+import { awaitsMergeCheck, isUndecided, openQuestions, waitsForYou } from "./standing.ts";
 import { nextCount, wishesInForce, wishLine } from "./wishes.ts";
 
 const tool = (verb: string) => `\`${agentTool(ChiefKind.name, verb)}\``;
@@ -82,7 +82,7 @@ The thread starts without this conversation, so its brief must stand alone. Leav
 
 # Review
 
-A thread that reports \`done\` is not finished. For read-only work, check the evidence against the brief and review with \`commit: null\`. For code changes review its exact commit first. Note the report's \`revision\` as you read it: your verdict is on that report only. \`worktreePath\` in ${tool("overview")} is where to read it.
+A thread that reports \`done\` is not finished. Pi first tries the merge of its commit, and sends a conflict back to the thread by itself. Start no review before you are told that it is ready. \`mergeCheck\` with \`unknown\` means that Pi could not find out, not that it merges: review it, and Pi tries again when it ships. For read-only work, check the evidence against the brief and review with \`commit: null\`. For code changes review its exact commit first. Note the report's \`revision\` as you read it: your verdict is on that report only. \`worktreePath\` in ${tool("overview")} is where to read it.
 
 - **Team or relay:** read its reviewer's evidence, and the diff.
 - **Solo, \`worker\`:** read the diff yourself.
@@ -118,7 +118,7 @@ Pi ships the work, never you or a thread. The rule in force is under "Rules" bel
 
 The person usually accepts on the ticket. Call ${tool("accept")} for them only after a clear yes to this very work, with their words. Silence, thanks or a yes to something else is no yes, and neither is the design they chose.
 
-- **A conflict:** the thread is told by itself, and reports a new commit for you to review. An acceptance stays. After a trivial conflict (a changelog, a README, lines that don't overlap), the quick check and the tests of the files in conflict are enough: the work was verified before, so ask for no whole suite again.
+- **A conflict:** Pi looks for one before your review, again when another ticket merges meanwhile, and when it ships. So a ticket under review can go back to work: drop that review. The thread is told by itself, and reports a new commit for you to review. An acceptance stays. After a trivial conflict (a changelog, a README, lines that don't overlap), the quick check and the tests of the files in conflict are enough: the work was verified before, so ask for no whole suite again.
 - **The base moved:** Pi itself tells each thread at work, once, when something landed in files that it changes too. Don't pass it on, and ask no thread to rebase or to check again only because another ticket shipped.
 - **Shipping refused:** tell the person the reason in plain words, at once. Once it is gone, or when they choose the other way, use ${tool("ship-as")}.
 - **They want it undone:** ${tool("take-back")}. If later work is in the way, make a ticket for it.
@@ -289,9 +289,11 @@ function ticketLine(ticket: Ticket, designRules: DesignRules): string {
 				? `could not ship: ${short(shipProblem.said)}`
 				: waitsForYou(ticket)
 					? "waits for the person's yes"
-					: review === undefined
-						? "waits for your review"
-						: "did not pass your review",
+					: awaitsMergeCheck(ticket)
+						? "its merge is checked before your review"
+						: review === undefined
+							? "waits for your review"
+							: "did not pass your review",
 		);
 	if (workState === "working" && checkAt == null) about.push("no check-in");
 	if (workState === "needs_you") {

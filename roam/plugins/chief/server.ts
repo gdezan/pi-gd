@@ -100,7 +100,16 @@ import {
 import { buildsOnPull, queuedIn, renumber, wouldCycle } from "./queue.ts";
 import { Reconciler, serveReconciler } from "./reconcile.ts";
 import { checkNothingLeft, checkVerdict, inReview, ship, shipIfCleared, takeBack } from "./shipping.ts";
-import { isStalled, isUndecided, lacksDesign, leadOf, openQuestions, waitsForYou } from "./standing.ts";
+import {
+	awaitsMergeCheck,
+	isFullId,
+	isStalled,
+	isUndecided,
+	lacksDesign,
+	leadOf,
+	openQuestions,
+	waitsForYou,
+} from "./standing.ts";
 import {
 	ASIDE_WITHIN,
 	agentOf,
@@ -398,6 +407,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			checkVerdict(reported, { revision, ...verdict });
 			if (pass && commit === null)
 				await host.root((root) => checkNothingLeft(side, reported, root), within(SEND_WITHIN, ctx));
+			await until(board.value, ({ tasks }) => !tasks[taskId] || !awaitsMergeCheck(tasks[taskId]), ctx);
 			return direct(taskId, ctx, (ticket) => {
 				checkVerdict(ticket, { revision, ...verdict });
 				ticket.review = plain({ ...verdict, at: epochNow() });
@@ -545,6 +555,12 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			};
 			const now = ticketIn(board.value.value, taskId);
 			if (isObsolete(now)) return now;
+			// Each of the merge check, the review and the shipping reads it, in folders where a name can mean another commit.
+			if (report.commit !== undefined && !isFullId(report.commit))
+				throw invalid(
+					"args",
+					"chief: `commit` is the full id of your commit, as `git rev-parse HEAD` prints it in your worktree, never a name or a short id",
+				);
 			// An answer names its option by the label alone.
 			const { question = report.outcome, options = [] } = report;
 			const labels = options.map(({ label }) => label);
@@ -622,6 +638,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					ticket.workState = openQuestions(ticket).length > 0 ? "needs_you" : REPORTED[status];
 					ticket.stalledNudges = 0;
 					delete ticket.review;
+					delete ticket.mergeCheck;
 					delete ticket.shipProblem;
 					// A merge would bring the open pull request's work along.
 					if (status === "done")

@@ -4,7 +4,15 @@
 import { type Context, invalid } from "@earendil-works/pi-roam/v1";
 import { CommandFailed, LONG_S, Machine, type Output } from "../git.ts";
 import { openPull, wrapped } from "../run.ts";
-import type { RevertResult, ShipRefusal, ShipResult, ShipWays, ShipWork, WorktreeRecord } from "./contract.ts";
+import type {
+	MergeCheck,
+	RevertResult,
+	ShipRefusal,
+	ShipResult,
+	ShipWays,
+	ShipWork,
+	WorktreeRecord,
+} from "./contract.ts";
 import { changesIn, type Host, isCheckedOut, line, must, repositoryOf, run } from "./git-ops.ts";
 
 type Refused = Extract<ShipResult, { kind: "refused" }>;
@@ -32,11 +40,10 @@ export function shipWork(
 ): Promise<ShipResult> {
 	return inTurn(record.repoRoot, async () => {
 		const repo = await repositoryIn(host, record.repoRoot, context);
-		const there = await isCheckedOut(host.env, record.path, context);
-		const at = new Machine(host.env, there ? record.path : repo.root);
+		const { at, there } = await placeOf(host, record, repo.root, context);
 		const onto = { remote: await remoteOf(at, context), base: work.base ?? repo.defaultBranch };
-		const commit = await line(at, ["rev-parse", "--verify", "--quiet", `${work.commit}^{commit}`], context);
-		if (commit === undefined) return refused("moved", `There is no commit ${work.commit}.`);
+		const commit = await commitIn(at, work.commit, context);
+		if (typeof commit !== "string") return commit;
 		/** Asked only after an earlier call's result was looked for: the worktree may have changed since. */
 		const unready = async () => {
 			if (!there) return refused("failed", `There is no worktree at ${record.path}.`);
@@ -82,6 +89,27 @@ export function shipWork(
 		const message = [work.title.trim(), wrapped(work.body), marks.join("\n")];
 		const made = await commitOnto(at, onto, tip, { theirs: commit, message }, context);
 		return typeof made === "string" ? { kind: "merged", commit: made, base: onto.base } : made;
+	});
+}
+
+/** Tries the merge that `shipWork` would make now, without a commit or a push. */
+export function checkMerge(
+	host: Host,
+	record: Pick<WorktreeRecord, "repoRoot" | "path">,
+	work: Pick<ShipWork, "commit" | "base">,
+	context: Context,
+): Promise<MergeCheck> {
+	return inTurn(record.repoRoot, async () => {
+		const repo = await repositoryIn(host, record.repoRoot, context);
+		const { at } = await placeOf(host, record, repo.root, context);
+		const old = await oldGit(at, context);
+		if (old !== undefined) return old;
+		const theirs = await commitIn(at, work.commit, context);
+		if (typeof theirs !== "string") return theirs;
+		const onto = { remote: await remoteOf(at, context), base: work.base ?? repo.defaultBranch };
+		const tip = await tipOf(at, onto, context);
+		const merged = await mergeTree(at, { tip, theirs }, context);
+		return typeof merged === "string" ? { kind: "clean", base: onto.base, tip } : merged;
 	});
 }
 
@@ -133,7 +161,10 @@ export async function shipWays({ env }: Host, folder: string, context: Context):
 const turns = new Map<string, Promise<unknown>>();
 
 /** Work on one repository goes one at a time, so that tickets shipped together don't use up each other's retries. */
-async function inTurn<T extends ShipResult | RevertResult>(root: string, ship: () => Promise<T>): Promise<T | Refused> {
+async function inTurn<T extends ShipResult | RevertResult | MergeCheck>(
+	root: string,
+	ship: () => Promise<T>,
+): Promise<T | Refused> {
 	const mine = (turns.get(root) ?? Promise.resolve()).catch(() => undefined).then(ship);
 	turns.set(root, mine);
 	try {
@@ -148,6 +179,19 @@ async function repositoryIn({ env }: Host, folder: string, context: Context) {
 	const repo = await repositoryOf(env, folder, context);
 	if (repo === undefined) throw invalid("args", `git: ${folder} is in no git repository`);
 	return repo;
+}
+
+/** Where a worktree's git commands run: in its folder, or in the repository's once that is gone (`there`: it is not). */
+async function placeOf({ env }: Host, { path }: Pick<WorktreeRecord, "path">, root: string, context: Context) {
+	const there = await isCheckedOut(env, path, context);
+	return { at: new Machine(env, there ? path : root), there };
+}
+
+/** The commit with this id. A name such as `HEAD` or a branch is refused: it can be another commit at the next call. */
+async function commitIn(at: Machine, id: string, context: Context): Promise<string | Refused> {
+	const commit = await line(at, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${id}^{commit}`], context);
+	if (commit === undefined) return refused("moved", `There is no commit ${id}.`);
+	return commit.startsWith(id) ? commit : refused("moved", `${id} is no commit id.`);
 }
 
 export async function remoteOf(at: Machine, context: Context): Promise<string> {
@@ -180,6 +224,20 @@ async function oldGit(at: Machine, context: Context): Promise<Refused | undefine
 	return Number(major) * 1000 + Number(minor) < 2040 ? refused("old-git", version) : undefined;
 }
 
+/** The tree of `tip` with what changed between `from` (left out: where the two parted) and `theirs`. */
+async function mergeTree(
+	at: Machine,
+	{ from, tip, theirs }: { readonly from?: string | undefined; readonly tip: string; readonly theirs: string },
+	context: Context,
+): Promise<string | Conflict> {
+	const parted = from === undefined ? [] : [`--merge-base=${from}`];
+	const argv = ["git", "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", ...parted, tip, theirs];
+	const merged = await run(at, argv, context, MERGE_S);
+	if (merged.exitCode > 1) throw new CommandFailed(argv, merged);
+	const [tree, ...files] = merged.stdout.split("\0").filter((part) => part !== "");
+	return merged.exitCode === 1 ? { kind: "conflict", files, tip } : tree!;
+}
+
 /** One commit on `base` with what changed between `from` (left out: where the two parted) and `theirs`. */
 async function commitOnto(
 	at: Machine,
@@ -192,13 +250,9 @@ async function commitOnto(
 	if (old !== undefined) return old;
 	const paragraphs = message.filter((part) => part !== "").flatMap((part) => ["-m", part]);
 	for (let tip = first, retries = 0; ; tip = await tipOf(at, onto, context), retries++) {
-		const parted = from === undefined ? [] : [`--merge-base=${from}`];
-		const argv = ["git", "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", ...parted, tip, theirs];
-		const merged = await run(at, argv, context, MERGE_S);
-		if (merged.exitCode > 1) throw new CommandFailed(argv, merged);
-		const [tree, ...files] = merged.stdout.split("\0").filter((part) => part !== "");
-		if (merged.exitCode === 1) return { kind: "conflict", files, tip };
-		const commit = (await must(at, ["commit-tree", tree!, "-p", tip, ...paragraphs], context)).trim();
+		const tree = await mergeTree(at, { from, tip, theirs }, context);
+		if (typeof tree !== "string") return tree;
+		const commit = (await must(at, ["commit-tree", tree, "-p", tip, ...paragraphs], context)).trim();
 		const problem = await push(at, onto.remote, commit, onto.base, context);
 		if (problem === undefined) return commit;
 		if (!problem.behind || retries === RETRIES) return problem.refusal;

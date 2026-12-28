@@ -24,6 +24,7 @@ import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { ids, kindServer } from "@earendil-works/pi-roam/v1/testing";
+import { BaseTold } from "../../gd-git/contract.ts";
 import { STARTING_MODELS } from "../../orchestrate/presets.ts";
 import { OldValue, StoredBoard } from "../board-store.ts";
 import {
@@ -38,7 +39,7 @@ import {
 	TicketAnswer,
 	type TicketCheck,
 	TicketDesign,
-	type TicketEvent,
+	TicketEvent,
 	TicketQuestion,
 	TicketReport,
 	TicketReview,
@@ -57,11 +58,18 @@ import {
 	Report,
 } from "../migrate.ts";
 import { chiefPlugin } from "../plugin.ts";
-import { BoardValue, type ChiefThingId, nextRevision, ProjectValue } from "../project-board.ts";
+import {
+	BoardValue,
+	type ChiefThingId,
+	type StoredBoard as KeptBoard,
+	nextRevision,
+	ProjectValue,
+} from "../project-board.ts";
 import { refineDesign } from "../questions.ts";
 import { modelOf, rulesOf } from "../rules.ts";
 import server from "../server.ts";
 import { checkVerdict, ship, shipIfCleared } from "../shipping.ts";
+import { awaitsMergeCheck } from "../standing.ts";
 
 const at = ids.epochMs(123);
 const note = { topic: "Dates", text: "All dates are UTC." };
@@ -241,11 +249,41 @@ const without = (
 		...(needed.length === 0 ? {} : { required: needed }),
 	} as unknown as Schema;
 };
+/** Until version 17: a ticket whose merge was not tried before its review. */
+const uncheckedTicket = without(Ticket, ["mergeCheck", "history"], {
+	history: opt(
+		arr(
+			without(TicketEvent, ["kind"], {
+				kind: oneOf(
+					"started",
+					"reminded",
+					"stalled",
+					"told",
+					"asked",
+					"blocked",
+					"answered",
+					"answerTakenBack",
+					"reported",
+					"failed",
+					"returned",
+					"notPassed",
+					"passed",
+					"accepted",
+					"conflict",
+					"refused",
+					"shipped",
+					"takenBack",
+					"closed",
+				),
+			}),
+		),
+	),
+});
 /** Until version 15: pictures with no design beside them, a review that compared none, and no change of a design to agree to. */
 const unpaired = { visuals: opt(arr(without(ReportVisual, ["design"], {}))) };
 const OldReport = without(TicketReport, ["visuals"], unpaired);
 const OldQuestion = without(TicketQuestion, ["change"], {});
-const OldTicket = without(Ticket, ["latestReport", "review", "answers", "questions", "designRounds"], {
+const OldTicket = without(uncheckedTicket, ["latestReport", "review", "answers", "questions", "designRounds"], {
 	latestReport: union([OldReport, nul()]),
 	review: opt(without(TicketReview, ["designs"], {})),
 	answers: opt(arr(without(TicketAnswer, ["agreed", "change", "withdrawn"], {}))),
@@ -1266,7 +1304,11 @@ for (const [version, before] of [
 
 /** The board of version 15, before it kept what each thread was told of its base. */
 const fifteenthProject = union([
-	obj({ ...BOARD, before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })) }),
+	obj({
+		...BOARD,
+		tasks: map(uncheckedTicket),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
 	nul(),
 ]) as unknown as Schema<Board | null>;
 const fifteenth = chiefOf(15, fifteenthProject);
@@ -1298,6 +1340,56 @@ it("opens a version 15 board, and leaves its reviewed work, design rules and act
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
+		}, context);
+	} finally {
+		await k.close();
+	}
+});
+
+/** The board of version 16, before the merge of reported work was tried. */
+const sixteenthProject = union([
+	obj({
+		...BOARD,
+		tasks: map(uncheckedTicket),
+		baseTold: opt(map(BaseTold)),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<KeptBoard | null>;
+const sixteenth = chiefOf(16, sixteenthProject);
+
+it("opens a version 16 board as it was, and has only the work that waits for its review tried on its base", async () => {
+	assert.equal(schemaFingerprint(sixteenthProject, "project"), "f303c748d06f45cb", "as it shipped");
+	const old = fromOld(board);
+	const ready: Ticket = {
+		...old.tasks.t!,
+		workState: "ready",
+		worktreeId: "w",
+		latestReport: { ...report, commit: "87d29b9", revision: 1 },
+		reportRevision: 1,
+		history: [
+			{ kind: "told", at, by: "Chief", said: "main moved to 4c1d2e" },
+			{ kind: "reported", at },
+		],
+		mail: [{ id: "chief-letter:base", text: "The base of your ticket moved." }],
+	};
+	const baseTold = { t: { commit: "4c1d2e", files: ["care.txt"] }, passed: { commit: "4c1d2e" } };
+	const passed: Ticket = { ...ready, id: "passed", shipAs: "ask", review: { commit: "87d29b9", pass: true, at } };
+	const stored = JSON.parse(JSON.stringify({ ...old, baseTold, tasks: { t: ready, passed } })) as KeptBoard;
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: sixteenth.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const project = await k.workspace(ids.session("project"));
+		const thing = await k.thingIn(project);
+		await k.host.root((ctx) => sixteenth.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		await k.host.root(async (ctx) => {
+			const now = (await ctx.get(Inspection, { thing })).project.value!;
+			assert.deepEqual(now, stored);
+			assert.deepEqual([now.tasks.t!, now.tasks.passed!].map(awaitsMergeCheck), [true, false]);
 		}, context);
 	} finally {
 		await k.close();

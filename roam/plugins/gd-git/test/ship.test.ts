@@ -21,7 +21,7 @@ import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { NodeExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import type { ShipWork } from "../contract.ts";
 import { createWorktree } from "../worktrees/git-ops.ts";
-import { revertWork, shipWays, shipWork } from "../worktrees/ship.ts";
+import { checkMerge, revertWork, shipWays, shipWork } from "../worktrees/ship.ts";
 import { baseNews } from "../worktrees/upstream.ts";
 import { GH } from "./fake-gh.ts";
 import { world } from "./worktrees-world.ts";
@@ -147,6 +147,53 @@ echo x > "race$(ls | wc -l)" && git add . && git commit -qm Race && git push -q`
 	const landed = await merged(from, commit);
 	assert.equal(git(remote, "rev-parse", "main"), landed);
 	assert.equal(git(remote, "rev-list", "--count", "main"), "7");
+});
+
+it("tries a merge on the base as it is now, tells an unread base from a clean one, and changes no branch", async () => {
+	const from = await worktree();
+	const commit = save(from.path, "care.txt", "water daily\nsun\nsoil\n");
+	const check = (more: Partial<ShipWork> = {}) => checkMerge(host, from, { commit, ...more }, context);
+	const branches = () => [
+		git(repo, "for-each-ref", "refs/heads"),
+		git(remote, "for-each-ref"),
+		git(from.path, "status", "--short", "--branch"),
+	];
+	const push = (file: string, text: string) => {
+		const pushed = save(other, file, text);
+		git(other, "push", "--quiet");
+		return pushed;
+	};
+
+	const tip = push("pests.txt", "aphids\n");
+	const before = branches();
+	assert.deepEqual(await check(), { kind: "clean", base: "main", tip });
+	assert.deepEqual(branches(), before);
+
+	const clashes = push("care.txt", "never water\nsun\nsoil\n");
+	const moved = branches();
+	assert.deepEqual(await check(), { kind: "conflict", files: ["care.txt"], tip: clashes });
+	assert.deepEqual(branches(), moved);
+
+	const reasonOf = async (more?: Partial<ShipWork>) => {
+		const result = await check(more);
+		return result.kind === "refused" && result.reason;
+	};
+	assert.equal(await reasonOf({ base: "gone" }), "failed");
+	assert.equal(await reasonOf({ commit: "1".repeat(40) }), "moved");
+	const branch = git(from.path, "branch", "--show-current");
+	for (const name of ["HEAD", branch]) {
+		assert.equal(await reasonOf({ commit: name }), "moved", `${name} is main in one folder and the work in another`);
+		const shipped = await shipWork(
+			host,
+			from,
+			{ worktreeId: "w", commit: name, how: "merge", ticket: "t", title: "Water", body: "" },
+			context,
+		);
+		assert.ok(shipped.kind === "refused" && shipped.reason === "moved");
+	}
+	assert.deepEqual(branches(), moved);
+	git(repo, "remote", "set-url", "origin", join(base, "nowhere.git"));
+	assert.equal(await reasonOf(), "failed", "the last fetched base conflicts, but it is not the base of now");
 });
 
 it("ships tickets that finish together", async () => {

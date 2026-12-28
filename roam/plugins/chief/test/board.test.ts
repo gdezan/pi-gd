@@ -93,6 +93,7 @@ async function started(asked: Partial<NewTicket> = {}): Promise<Ticket> {
 	const [made] = await w.person((board, ctx) => board.add({ tickets: [ticket] }, ctx));
 	return w.ticket(made!.id, isAtWork);
 }
+const isChecked = ({ mergeCheck }: Ticket) => mergeCheck !== undefined;
 /** Commits `text` as the thread's work and reports it. */
 async function reported(
 	{ id }: Ticket,
@@ -608,6 +609,7 @@ it("sends a conflict back to its thread and keeps the person's yes", async () =>
 	const { id: taskId } = ticket;
 	const commit = await reported(ticket, "water daily\n");
 	await w.person((board, ctx) => board.accept({ taskId }, ctx));
+	await w.ticket(taskId, isChecked);
 	w.save(w.other, "care.txt", "never water\n");
 	w.git(w.other, "push", "--quiet", "origin", "main");
 	await w.person((board, ctx) => board.open({}, ctx));
@@ -622,6 +624,174 @@ it("sends a conflict back to its thread and keeps the person's yes", async () =>
 	const { shipped } = await w.ticket(taskId, ({ workState }) => workState === "resolved");
 	assert.equal(shipped?.how, "merge");
 	assert.equal(onRemote("show", "main:care.txt"), "water weekly");
+});
+
+it("has a thread resolve a conflict before Chief reviews its work, and stops one that comes after the review", async () => {
+	const [first, second, waiting] = await Promise.all(
+		["Water", "Feed", "Prune"].map((title) => started({ title, ship: title === "Water" ? "merge" : "ask" })),
+	);
+	const session = (await w.person((board, ctx) => board.open({}, ctx))).session;
+	// It is ready and clean when the first one merges.
+	await reported(waiting!, "prune\n");
+	assert.equal((await w.ticket(waiting!.id, isChecked)).mergeCheck?.result, "clean");
+	await passed(first!, await reported(first!, "water daily\n"));
+	await w.ticket(first!.id, ({ workState }) => workState === "resolved");
+	const again = await w.ticket(waiting!.id, isAtWork);
+	assert.deepEqual([again.review, again.history?.at(-1)?.kind], [undefined, "conflict"]);
+
+	const { id: taskId, childSession, worktreePath } = second!;
+	const landed = onRemote("rev-parse", "main");
+	const clashes = await reported(second!, "feed weekly\n");
+	const back = await w.ticket(taskId, isAtWork);
+	assert.deepEqual(
+		back.history?.map(({ kind }) => kind),
+		["started", "reported", "conflict"],
+	);
+	assert.equal(onRemote("rev-parse", "main"), landed);
+	const told = (await w.heard(childSession!, "care.txt")).at(-1)!;
+	assert.match(told, /not reviewed yet.*care\.txt.*report it/s);
+	await assert.rejects(passed(second!, clashes), refusal("errorNotReady"));
+
+	const resolve = () => {
+		w.git(worktreePath!, "fetch", "--quiet");
+		w.git(worktreePath!, "merge", "--quiet", "-X", "ours", "origin/main");
+	};
+	resolve();
+	const commit = await reported(second!, "water daily, feed weekly\n");
+	const { mergeCheck } = await w.ticket(taskId, isChecked);
+	assert.partialDeepStrictEqual(mergeCheck, { result: "clean", base: "main", tip: onRemote("rev-parse", "main") });
+	const news = (await w.heard(session, commit)).filter((text) => text.includes(taskId));
+	assert.equal(news.length, 1, "Chief hears only of the work that merges");
+	assert.match(news[0]!, /Merge check: merges into main/);
+	assert.ok(!news[0]!.includes(clashes));
+	await assert.rejects(passed(second!, clashes), refusal("errorOtherCommit"));
+	assert.equal((await passed(second!, commit)).review?.commit, commit);
+
+	// The base moves once more, after the review.
+	w.git(w.other, "pull", "--quiet");
+	const theirs = w.save(w.other, "care.txt", "never water\n");
+	w.git(w.other, "push", "--quiet", "origin", "main");
+	await w.person((board, ctx) => board.accept({ taskId }, ctx));
+	const stopped = await w.ticket(taskId, isAtWork);
+	assert.deepEqual([stopped.review, stopped.mergeCheck, stopped.shipped], [undefined, undefined, undefined]);
+	assert.equal(onRemote("rev-parse", "main"), theirs);
+	await w.heard(childSession!, "Your work passed review, but it can't merge");
+
+	resolve();
+	const last = await reported(second!, "water, feed\n");
+	assert.equal((await w.ticket(taskId, isChecked)).workState, "ready", "a yes ships nothing without a new review");
+	await passed(second!, last);
+	const { shipped } = await w.ticket(taskId, ({ workState }) => workState === "resolved");
+	assert.ok(shipped?.how === "merge");
+	assert.equal(onRemote("show", "main:care.txt"), "water, feed");
+});
+
+it("tries the merge again before it tells Chief of work that waited out a hold", async () => {
+	w.ageMergeChecks();
+	const ticket = await started({ ship: "merge" });
+	const { session } = await w.person((board, ctx) => board.open({}, ctx));
+	await w.person((board, ctx) => board.hold({ until: (Date.now() + 600_000) as EpochMs }, ctx));
+	const commit = await reported(ticket, "water daily\n");
+	const { mergeCheck } = await w.ticket(ticket.id, isChecked);
+	assert.equal(mergeCheck?.result, "clean");
+	w.save(w.other, "care.txt", "never water\n");
+	w.git(w.other, "push", "--quiet", "origin", "main");
+	await sleep(mergeCheck!.at + 1_600 - Date.now(), context);
+	await w.person((board, ctx) => board.hold({ until: null }, ctx));
+	assert.equal((await w.ticket(ticket.id, isAtWork)).history?.at(-1)?.kind, "conflict");
+	await w.person((board, ctx) => board.tell({ text: "Anything new?" }, ctx));
+	assert.ok(!(await w.heard(session, "Anything new?")).some((text) => text.includes(commit)));
+});
+
+it("refuses a report whose commit is a name or a short id, which other folders can read as another commit", async () => {
+	const { id: taskId, childSession, worktreePath, attempts } = await started();
+	const commit = w.save(worktreePath!, "care.txt", "water daily\n");
+	const report = (named: string) =>
+		w.agent(childSession!, (board, ctx) =>
+			board.report({ taskId, attemptId: attempts.at(-1)!.id, status: "done", outcome: "Done.", commit: named }, ctx),
+		);
+	for (const name of ["HEAD", w.git(worktreePath!, "branch", "--show-current"), commit.slice(0, 7)])
+		await assert.rejects(report(name), /full id of your commit/);
+	assert.equal((await w.ticket(taskId, () => true)).latestReport, null);
+	assert.equal((await report(commit)).latestReport?.commit, commit);
+});
+
+it("leaves out of a message that never reached Chief the work that was replaced or conflicts since", async () => {
+	w.ageMergeChecks();
+	const [replaced, clashing, kept] = await Promise.all([
+		started({ title: "Replaced" }),
+		started({ title: "Clashing" }),
+		started({ title: "Kept", useWorktree: false }),
+	]);
+	const { session } = await w.person((board, ctx) => board.open({}, ctx));
+	await w.person((board, ctx) => board.hold({ until: (Date.now() + 600_000) as EpochMs }, ctx));
+	const gone = [await reported(replaced, "water daily\n"), await reported(clashing, "feed weekly\n")];
+	const done = { taskId: kept.id, attemptId: kept.attempts.at(-1)!.id, status: "done", outcome: "Kept." } as const;
+	await w.agent(kept.childSession!, (board, ctx) => board.report(done, ctx));
+	for (const { id } of [replaced, clashing]) await w.ticket(id, isChecked);
+	w.stopBeforeChief();
+	await w.person((board, ctx) => board.hold({ until: null }, ctx));
+	const { chief } = await w.board((now) => now.chief.sending?.news.length === 3);
+	for (const commit of gone) assert.ok(chief.sending!.text.includes(commit));
+
+	w.save(w.other, "care.txt", "never water\n");
+	w.git(w.other, "push", "--quiet", "origin", "main");
+	w.git(replaced.worktreePath!, "fetch", "--quiet");
+	w.git(replaced.worktreePath!, "merge", "--quiet", "-X", "ours", "origin/main");
+	writeFileSync(join(replaced.worktreePath!, "care.txt"), "water twice\n");
+	w.git(replaced.worktreePath!, "commit", "--quiet", "-am", "Water twice");
+	const commit = w.git(replaced.worktreePath!, "rev-parse", "HEAD");
+	const again = {
+		taskId: replaced.id,
+		attemptId: replaced.attempts.at(-1)!.id,
+		status: "done",
+		outcome: "Twice.",
+	} as const;
+	await w.agent(replaced.childSession!, (board, ctx) => board.report({ ...again, commit }, ctx));
+	await sleep(1_600, context);
+
+	await w.restart();
+	assert.equal((await w.ticket(clashing.id, isAtWork)).history?.at(-1)?.kind, "conflict");
+	await w.heard(session, commit);
+	await w.board((now) => now.chief.sending === undefined && now.chief.heldTaskIds.length === 0);
+	const told = await w.heard(session, 'Ready for review: \\"Kept');
+	const naming = (words: string) => told.filter((text) => text.includes(words)).length;
+	assert.deepEqual([naming('Ready for review: \\"Kept'), naming(commit), ...gone.map(naming)], [1, 1, 0, 0]);
+	assert.equal(naming('Ready for review: \\"Clashing'), 0);
+});
+
+it("tells Chief of ready work once where Pi stops after the message arrived, also when its base moved since", async () => {
+	w.ageMergeChecks();
+	const ticket = await started();
+	const { session } = await w.person((board, ctx) => board.open({}, ctx));
+	w.stopOnceSent();
+	const commit = await reported(ticket, "water daily\n");
+	await w.heard(session, commit);
+	w.save(w.other, "pests.txt", "aphids\n");
+	w.git(w.other, "push", "--quiet", "origin", "main");
+	await sleep(1_600, context);
+	await w.restart();
+	await w.board(({ chief }) => chief.sending === undefined && chief.heldTaskIds.length === 0);
+	await w.person((board, ctx) => board.tell({ text: "Anything new?" }, ctx));
+	const told = await w.heard(session, "Anything new?");
+	assert.equal(told.filter((text) => text.includes('Ready for review: \\"Water the plants')).length, 1);
+});
+
+it("tells Chief that a base could not be read, and tries it again when the work ships", async () => {
+	const ticket = await started({ ship: "merge" });
+	const { session } = await w.person((board, ctx) => board.open({}, ctx));
+	w.git(w.repo, "remote", "set-url", "origin", join(w.base, "nowhere.git"));
+	const commit = await reported(ticket, "water daily\n");
+	const { mergeCheck, workState, history } = await w.ticket(ticket.id, isChecked);
+	assert.partialDeepStrictEqual(mergeCheck, { result: "unknown", reason: "failed" });
+	assert.deepEqual([workState, history?.at(-1)?.kind], ["ready", "mergeUnknown"]);
+	await w.heard(session, "Merge check: not known whether it merges");
+	await passed(ticket, commit);
+	assert.equal((await w.ticket(ticket.id, ({ shipProblem }) => shipProblem !== undefined)).shipped, undefined);
+
+	w.git(w.repo, "remote", "set-url", "origin", w.remote);
+	await w.person((board, ctx) => board.shipAs({ taskId: ticket.id, how: "merge" }, ctx));
+	assert.equal((await w.ticket(ticket.id, ({ workState }) => workState === "resolved")).shipped?.how, "merge");
 });
 
 /** What the ticket's thread is told before each request, of itself and of the project. */
@@ -943,7 +1113,7 @@ it("keeps a design the person's once it is, through a repeated report, an answer
 	const chiefPicks = (at: { taskId: string; questionId: string }) =>
 		w.asChief((board, ctx) => board.answerDecision({ ...at, choice: "Tabs" }, ctx));
 
-	for (const more of [{}, { question: "Which direction?", commit: "0123abc" }]) {
+	for (const more of [{}, { question: "Which direction?", commit: "0123abc".padEnd(40, "0") }]) {
 		const same = await shows(`Redesign the list${"commit" in more ? " again" : ""}`);
 		for (const approval of [true, false]) {
 			const { questions, designAs, ...rest } = await same.ask({ ...more, approval });
@@ -2535,7 +2705,7 @@ for (const [where, target, second, one, other] of [
 		{ outcome: "The old plant list is unused." },
 		{ outcome: "The customer list is." },
 	],
-	["commit", "aaaaaaa", "bbbbbbb", { commit: "aaaaaaa" }, { commit: "bbbbbbb" }],
+	["commit", "aaaaaaa", "bbbbbbb", { commit: "a".repeat(40) }, { commit: "b".repeat(40) }],
 	["options' details", "old plant", "customer", yesTo("Drops the old plant list"), yesTo("Drops the customer list")],
 ] as const)
 	it(`keeps two approvals of the same words apart by their ${where}, and a repeated one the same`, async () => {
@@ -3303,29 +3473,106 @@ it("keeps the files of a report that goes on past a new version of Chief", async
 	assert.deepEqual(w.errors(), []);
 });
 
-describe("a server that runs the last Chief which held no uploads", () => {
-	const LAST = "6a5afc89654cef9a1a93a17353c417eacf3bd466";
+/** The Chief of an earlier commit in a folder of its own, for `world`; `undefined` where a shallow clone lacks it. */
+function earlierChief(commit: string): (() => string) | undefined {
 	const git = (...args: string[]) =>
 		execFileSync("git", args, {
 			cwd: join(import.meta.dirname, ".."),
 			maxBuffer: 2 ** 28,
 			stdio: ["ignore", "pipe", "ignore"],
 		});
-	const isHere = () => {
-		try {
-			git("cat-file", "-e", LAST);
-			return true;
-		} catch {
-			return false;
-		}
-	};
-
-	it("has a report that a newer board cut off sent again, and reclaims the rest", { skip: !isHere() }, async () => {
-		await w.close();
+	try {
+		git("cat-file", "-e", commit);
+	} catch {
+		return undefined;
+	}
+	return () => {
 		const folder = realpathSync(mkdtempSync(join(tmpdir(), "last-chief-")));
+		execFileSync("tar", ["-x", "-C", folder], { input: git("archive", commit) });
+		return folder;
+	};
+}
+
+describe("a server that runs the last Chief which took a commit by any name", () => {
+	const last = earlierChief("0a2aadde1151063f6377c9231ebeb04b4fdae31d");
+
+	it(
+		"sends work that waits for its review back once for the full id, and leaves the rest",
+		{ skip: !last },
+		async () => {
+			await w.close();
+			const folder = last!();
+			try {
+				w = await world({ from: folder });
+			} finally {
+				rmSync(folder, { recursive: true });
+			}
+			await w.person((board, ctx) => board.setRules({ threads: 4 }, ctx));
+			const [byName, short, done, waits] = [
+				await started({ title: "By name", ship: "merge" }),
+				await started({ title: "Short" }),
+				await started({ title: "Done", ship: "merge" }),
+				await started({ title: "Waits", ship: "ask" }),
+			];
+			const { session } = await w.person((board, ctx) => board.open({}, ctx));
+			await w.person((board, ctx) => board.hold({ until: (Date.now() + 600_000) as EpochMs }, ctx));
+			const report = async (
+				{ id, childSession, worktreePath, attempts }: Ticket,
+				named: (full: string) => string,
+			) => {
+				const full = w.save(worktreePath!, `${id}.txt`, "water\n");
+				const said = { taskId: id, attemptId: attempts.at(-1)!.id, status: "done", outcome: "Done." } as const;
+				const checks = PASSED.map((each) => ({ ...each }));
+				await w.agent(childSession!, (board, ctx) => board.report({ ...said, checks, commit: named(full) }, ctx));
+				return full;
+			};
+			const shortOf = (full: string) => full.slice(0, 7);
+			const fullIds = [await report(byName, () => "HEAD"), await report(short, shortOf)];
+			for (const ticket of [done, waits]) await passed(ticket, shortOf(await report(ticket, shortOf)));
+			await w.ticket(done.id, ({ execution }) => execution === "archived");
+			const before = (await w.board()).tasks;
+
+			await w.upgrade();
+			for (const [at, { id, childSession, worktreePath }] of [byName, short].entries()) {
+				const back = await w.ticket(id, isAtWork);
+				assert.deepEqual(back.history!.slice(0, -1), before[id]!.history);
+				assert.equal(back.history!.at(-1)!.kind, "returned");
+				assert.deepEqual(back.latestReport, before[id]!.latestReport);
+				await w.heard(childSession!, "Your work was not reviewed yet");
+				assert.equal(w.git(worktreePath!, "rev-parse", "HEAD"), fullIds[at]);
+			}
+			for (const { id } of [done, waits]) assert.deepEqual((await w.board()).tasks[id], before[id]);
+
+			await w.restart();
+			const commit = fullIds[0]!;
+			const again = {
+				taskId: byName.id,
+				attemptId: byName.attempts.at(-1)!.id,
+				status: "done",
+				outcome: "Done.",
+			} as const;
+			const checks = PASSED.map((each) => ({ ...each }));
+			await w.agent(byName.childSession!, (board, ctx) => board.report({ ...again, commit, checks }, ctx));
+			assert.equal((await w.ticket(byName.id, isChecked)).mergeCheck?.result, "clean");
+			await w.person((board, ctx) => board.hold({ until: null }, ctx));
+			const news = (await w.heard(session, commit)).filter((text) => text.includes('Ready for review: \\"By name'));
+			assert.equal(news.length, 1, "Chief hears only of the report with the full id");
+			const letters = await w.heard(byName.childSession!, "Your work was not reviewed yet");
+			assert.equal(letters.filter((text) => text.includes("Your work was not reviewed yet")).length, 1);
+			await passed(byName, commit);
+			await w.ticket(byName.id, ({ workState }) => workState === "resolved");
+			assert.deepEqual(w.errors(), []);
+		},
+	);
+});
+
+describe("a server that runs the last Chief which held no uploads", () => {
+	const last = earlierChief("6a5afc89654cef9a1a93a17353c417eacf3bd466");
+
+	it("has a report that a newer board cut off sent again, and reclaims the rest", { skip: !last }, async () => {
+		await w.close();
+		const folder = last!();
 		try {
-			const packed = git("archive", LAST);
-			execFileSync("tar", ["-x", "-C", folder], { input: packed });
 			assert.doesNotMatch(readFileSync(join(folder, "proof.ts"), "utf8"), /openUpload/);
 			w = await world({ from: folder });
 		} finally {

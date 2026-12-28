@@ -63,7 +63,7 @@ import {
 	removeWorktree,
 	restoreWorktree,
 } from "./git-ops.ts";
-import { hasWork, revertWork, shipWays, shipWork } from "./ship.ts";
+import { checkMerge, hasWork, revertWork, shipWays, shipWork } from "./ship.ts";
 import { forgetIfGone, removeAbandoned, sessionsOf, sweep, worktreeInfo } from "./sweep.ts";
 import { type Asked, baseNews } from "./upstream.ts";
 
@@ -447,6 +447,10 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 					);
 					if (!dryRun) await store.swept({ thing }, ctx);
 					return result;
+				},
+				checkMerge: async ({ worktreeId, ...work }, ctx) => {
+					const record = await recordOf(worktreeId, ctx);
+					return checkMerge(await on(record.machine, ctx), record, work, ctx);
 				},
 				ship: async (work, ctx) => {
 					const record = await recordOf(work.worktreeId, ctx);

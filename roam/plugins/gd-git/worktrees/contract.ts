@@ -215,7 +215,7 @@ export type ShipRefusal = Static<typeof ShipRefusal>;
 
 export const ShipWork = obj({
 	worktreeId: str(),
-	/** Refused unless the worktree is clean and at this commit. */
+	/** Its id, never a name such as `HEAD`. Refused unless the worktree is clean and at this commit. */
 	commit: str(),
 	how: ShipHow,
 	/** The branch it goes into; left out: the repository's default branch. */
@@ -239,6 +239,15 @@ export const ShipResult = union([
 	Refused,
 ]);
 export type ShipResult = Static<typeof ShipResult>;
+
+/** Whether a commit would merge. `refused`: that could not be found out, so it says nothing about conflicts. */
+export const MergeCheck = union([
+	/** `tip`: the commit `base` was at. */
+	obj({ kind: lit("clean"), base: str(), tip: str() }),
+	Conflict,
+	Refused,
+]);
+export type MergeCheck = Static<typeof MergeCheck>;
 
 export const RevertResult = union([obj({ kind: lit("reverted"), commit: str() }), Conflict, Refused]);
 export type RevertResult = Static<typeof RevertResult>;
@@ -266,7 +275,7 @@ export const BaseNews = obj({
 });
 export type BaseNews = Static<typeof BaseNews>;
 
-export const WorktreesKind = gitPlugin.thing("worktrees", {
+const WorktreesKindV3 = gitPlugin.thing("worktrees", {
 	version: 3,
 	// The one seeded in Pi and one the server makes in each project: the nearest applies.
 	override: true,
@@ -355,6 +364,18 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 	},
 	seed: { name: "Worktrees", input: {} },
 });
+
+export const WorktreesKind = WorktreesKindV3.evolve((e) =>
+	e
+		/**
+		 * Tries the merge that `ship` would make with the base as it is now. It fetches the base, and makes no commit,
+		 * changes no branch or checkout, and pushes nothing. `commit` is an id, as for `ship`. `base` left out: the repository's default branch.
+		 */
+		.addMethod("checkMerge", obj({ worktreeId: str(), commit: str(), base: opt(str()) }), MergeCheck)
+		.changeTick("use", {
+			gives: ["read", "create", "checkMerge", "attachSession", "syncSession", "restore", "markRenamed"],
+		}),
+);
 
 /** Every project and worktrees thing, which the server follows to give each project one of its own. */
 export const ProjectWorktreeThings = gitPlugin.selection("project-worktrees", {

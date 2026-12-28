@@ -24,6 +24,19 @@ export function waitsForYou(ticket: Ticket): boolean {
 	return shipProblem !== undefined || (shipAs === "ask" && review?.pass === true && approval === undefined);
 }
 
+/** Whether `commit` names one commit for good. A name such as `HEAD` or a short id can be another one elsewhere or later. */
+export const isFullId = (commit: string) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit);
+
+/**
+ * Whether its commit is still to be looked at before Chief reviews it: tried on its base, or sent back where an older
+ * Chief took a report without the commit's full id.
+ */
+export const awaitsMergeCheck = ({ workState, review, worktreeId, latestReport, mergeCheck }: Ticket) => {
+	const commit = latestReport?.commit;
+	if (workState !== "ready" || review !== undefined || commit === undefined) return false;
+	return !isFullId(commit) || (worktreeId !== null && mergeCheck === undefined);
+};
+
 /** `stalledNudges` once Chief is to know: one reminder went to the thread before, where one could help. */
 export const TOLD = 2;
 /** Whether a ticket's thread stopped without a report, and nobody has done anything about it since. */

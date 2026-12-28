@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Pi checks that finished work merges into its base before Chief reviews it. A conflict goes back to the thread first, so no
+  review is spent on work that has to change. If the base can't be read, the ticket says so and the review goes on. Work
+  that waits for its review is checked again when another ticket merges. The merge itself is still checked when it ships.
+  Agent tools: `overview` gives `mergeCheck`.
 - When something lands on the base in files that a thread changes too, Pi tells that thread once: the new base, the files and
   what landed. It looks at the difference when it suits it, keeps the checks that still count and runs only those that the
   change touches. Threads that work elsewhere hear nothing. **Activity** on the ticket shows it. Agent tools:

@@ -33,7 +33,7 @@ import { chooserOf, designRulesOf } from "./design-rules.ts";
 import { messages } from "./messages.ts";
 import { attemptOf, type Group, openThreadOf, questionOf, type Standing, useSeconds } from "./page-state.ts";
 import { WhileReadable } from "./readable.tsx";
-import { choosesNow } from "./standing.ts";
+import { awaitsMergeCheck, choosesNow } from "./standing.ts";
 
 // Named here, not imported from provider-usage's web code: Chief works with provider-usage uninstalled, and the slot
 // then keeps its empty first value.
@@ -289,6 +289,7 @@ export function useTicketLine(): (ticket: Ticket, group: Group) => string {
 					return latestReport?.outcome ?? activityLine ?? t("errorLaunch");
 				case "ready":
 					if (shipProblem !== undefined) return t(REFUSAL_WORDS[shipProblem.reason]);
+					if (awaitsMergeCheck(ticket)) return t("checksMerge");
 					return t(group === "ready" ? "readyForReview" : "chiefReviews");
 				case "shipping":
 					return t(shipAs === "pull" ? "opensPull" : "merges");
@@ -406,6 +407,7 @@ export const EVENT_WORDS = {
 	passed: "eventPassed",
 	accepted: "eventAccepted",
 	conflict: "eventConflict",
+	mergeUnknown: "eventMergeUnknown",
 	refused: "eventRefused",
 	shipped: "shipped",
 	takenBack: "takenBack",

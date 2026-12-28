@@ -564,7 +564,6 @@ it(
 			adds(works, true),
 			"I started on it.",
 			passes,
-			passes,
 			outcome,
 			adds(asks, false),
 			"That started too.",
@@ -623,7 +622,7 @@ it(
 			if (document.querySelector(${js(unread)})) window.marks++;
 		}).observe(document.body, { subtree: true, childList: true, attributes: true }))`);
 
-		// The base gets the same file while the thread works, so the reviewed work can't merge.
+		// The base gets the same file while the thread works, so the work can't merge.
 		const ticket = await working(works);
 		writeFileSync(join(origin, "offline.ts"), "theirs\n");
 		git(origin, "add", ".");
@@ -635,7 +634,7 @@ it(
 		await boardWhen(({ tasks }) => tasks[ticket.id]!.history!.at(-1)!.kind === "conflict");
 		await new Promise((done) => setTimeout(done, 1_000));
 		await snapAt("quiet-retry");
-		assert.equal(await browser.evaluate("window.marks"), 0, "a review and a conflict mark nothing unread");
+		assert.equal(await browser.evaluate("window.marks"), 0, "a conflict marks nothing unread");
 
 		git(ticket.worktreePath!, "fetch", "-q");
 		git(ticket.worktreePath!, "merge", "-q", "-X", "ours", "origin/main");
@@ -657,7 +656,7 @@ it(
 			await browser.evaluate(
 				`[...document.querySelectorAll(${js(`${activity} [data-chief-event]`)})].map((each) => each.dataset.chiefEvent)`,
 			),
-			["shipped", "passed", "reported", "conflict", "passed", "reported", "started"],
+			["shipped", "passed", "reported", "conflict", "reported", "started"],
 		);
 		await snapAt("quiet-activity");
 		await browser.colorScheme("light");

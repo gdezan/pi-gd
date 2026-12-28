@@ -193,6 +193,7 @@ it("tells of a base once where the work conflicts with it, and of files that the
 	const [water, feed] = (await started({ title: "Water" }, { title: "Feed" })) as [Ticket, Ticket];
 	w.save(feed.worktreePath!, "care.ts", text({ 2: "feed" }));
 	const commit = await reported(feed, [{ command: "check care", result: "passed" }]);
+	await w.ticket(feed.id, ({ mergeCheck }) => mergeCheck?.result === "clean");
 	const landed = pushed("care.ts", text({ 2: "water" }));
 	await looks();
 	assert.deepEqual(await news(feed), [], "reported work is left alone");
@@ -209,5 +210,24 @@ it("tells of a base once where the work conflicts with it, and of files that the
 	await w.heard(water.childSession!, MOVED);
 	await looks();
 	assert.equal((await news(water)).length, 1);
+	assert.deepEqual(w.errors(), []);
+});
+
+it("tells a thread of the base once where its work conflicts before the review", async () => {
+	const [water, feed] = (await started({ title: "Water" }, { title: "Feed" })) as [Ticket, Ticket];
+	const checks = [{ command: "check care", result: "passed" }] as const;
+	for (const [ticket, word] of [
+		[water, "water"],
+		[feed, "feed"],
+	] as const) {
+		w.save(ticket.worktreePath!, "care.ts", text({ 2: word }));
+		await reported(ticket, checks);
+		await w.ticket(ticket.id, ({ mergeCheck }) => mergeCheck?.result === "clean");
+	}
+	await passed(water, w.git(water.worktreePath!, "rev-parse", "HEAD"));
+	const told = await w.heard(feed.childSession!, "Your work was not reviewed yet");
+	assert.ok(told.at(-1)!.includes(w.git(w.remote, "rev-parse", "main")), "it names the new base");
+	await looks();
+	assert.deepEqual(await news(feed), [], "the conflict was the news");
 	assert.deepEqual(w.errors(), []);
 });

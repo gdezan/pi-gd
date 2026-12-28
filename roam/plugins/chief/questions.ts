@@ -669,6 +669,7 @@ const DESIGN_OPEN =
 const designSettled = (who: string) =>
 	`${who} settled the design of this ticket without a choice between directions, so build what the brief says. It is no yes to ship.`;
 
+/** Puts a letter to the main conversation of the thread in the mail. */
 export const tell = (ticket: Ticket, text: string) => void ticket.mail.push({ id: `chief-letter:${uuidv7()}`, text });
 
 /** What was chosen, built or accepted of the design before counts no more, and the thread goes back to its directions. */

@@ -1593,7 +1593,6 @@ it("keeps a review, a conflict and its retry on the ticket, and tells the person
 		runs(`await tools.pi__subagents__tools__spawn({ name: "reviewer-export", task: "Review it." });
 			await board.all_well({});`),
 		passes,
-		passes,
 		runs("return failed(board.all_well({}));"),
 		outcome,
 	);
@@ -1603,16 +1602,17 @@ it("keeps a review, a conflict and its retry on the ticket, and tells the person
 	const news = heard.inputs.filter((text) => text.includes('"Export notes"'));
 	assert.deepEqual(
 		news.map((text) => text.match(/(Ready for review|Shipped): /)?.[1]),
-		["Ready for review", "Ready for review", "Shipped"],
+		["Ready for review", "Shipped"],
+		"it hears nothing of the work in conflict",
 	);
-	assert.match(news[2]!, /merged into main.*Not verified: Not on Windows\./s);
+	assert.match(news[1]!, /merged into main.*Not verified: Not on Windows\./s);
 	const { tickets } = await w.script<{ tickets: Ticket[] }>("return board.overview({});");
 	assert.deepEqual(
 		tickets[0]!.history!.map(({ kind }) => kind),
-		["started", "reported", "passed", "conflict", "reported", "passed", "shipped"],
+		["started", "reported", "conflict", "reported", "passed", "shipped"],
 		"the ticket keeps each step",
 	);
-	assert.equal(tickets[0]!.history![3]!.said, "notes.ts");
+	assert.equal(tickets[0]!.history![2]!.said, "notes.ts");
 });
 
 it("settles a thread's routine question in silence, and brings the person a real blocker at once", async () => {
@@ -1750,7 +1750,7 @@ it("asks for one answer where an outcome comes with routine work", async () => {
 		return (
 			all.length === 2 &&
 			all[0]!.workState !== all[1]!.workState &&
-			all.every((t) => /ready|resolved/.test(t.workState))
+			all.every((t) => t.workState === "resolved" || t.mergeCheck !== undefined)
 		);
 	});
 	await w.person((board, ctx) => board.hold({ until: null }, ctx));

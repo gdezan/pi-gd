@@ -82,7 +82,7 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 16,
+	version: 17,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -94,7 +94,8 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// optional `revision` of a report and `reportRevision` of its ticket, and version 13 the optional design rules, of a
 	// place and of a ticket, and a design's optional `major`. Version 14 lacks only the optional `design` of a visual,
 	// `designs` of a review, `change` of a question, and `agreed`, `change` and `withdrawn` of an answer. Until version 15 work passed review without
-	// a word on its design. Version 15 lacks only the optional `baseTold`.
+	// a word on its design. Version 15 lacks only the optional `baseTold`, and
+	// version 16 a ticket's optional `mergeCheck`.
 	migrate: (old, from) => {
 		if (old === null) return null;
 		const now =
@@ -265,6 +266,7 @@ export function putToWork(ticket: Ticket): void {
 	Object.assign(ticket, { workState: "working", execution: "busy", stalledNudges: 0 });
 	Object.assign(latestAttempt(ticket), { status: "running", endedAt: null });
 	delete ticket.review;
+	delete ticket.mergeCheck;
 	delete ticket.shipProblem;
 }
 

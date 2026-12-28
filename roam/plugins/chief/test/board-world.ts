@@ -8,6 +8,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	realpathSync,
 	renameSync,
 	rmSync,
@@ -71,7 +72,7 @@ export type World = Awaited<ReturnType<typeof world>>;
 
 /**
  * `workers`: the sessions run Chief's own worker code too, so their calls ask Chief. `from`: the folder of an older
- * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`. `baseMs`: how often a base is
+ * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`, and only one that holds no uploads has that. `baseMs`: how often a base is
  * asked for what others pushed, which is minutes otherwise.
  */
 export async function world({
@@ -121,6 +122,15 @@ export async function world({
 	const waits = `while (existsSync(${JSON.stringify(sent)})) await sleep(50, root);`;
 	changeCopy(plugins[0]!, "reconcile.ts", "import {", 'import { existsSync } from "node:fs";\nimport {');
 	changeCopy(plugins[0]!, "reconcile.ts", settles, `${waits}\n\t${settles}`);
+	const unsent = join(base, "stop-before-chief");
+	const tellsChief =
+		"await tellChief(\n\t\tside,\n\t\t{\n\t\t\ttext,\n\t\t\tentry: { kind: ChiefDigest.kind, data },\n\t\t\t// The same news";
+	const holds = `while (existsSync(${JSON.stringify(unsent)})) await sleep(50, root);`;
+	changeCopy(plugins[0]!, "reconcile.ts", tellsChief, `${holds}\n\t${tellsChief}`);
+	const agesSoon = join(base, "merge-checks-age-soon");
+	const age = "Date.now() - MERGE_CHECK_MS";
+	const soon = `Date.now() - (existsSync(${JSON.stringify(agesSoon)}) ? 1_500 : MERGE_CHECK_MS)`;
+	changeCopy(plugins[0]!, "reconcile.ts", age, soon);
 	const cut = (at: Cut) => join(base, `cut-${at}`);
 	const stopsAt = (at: Cut) => `while (existsSync(${JSON.stringify(cut(at))})) await sleep(20, root);`;
 	const takes = "const letter = await board.change(";
@@ -182,12 +192,14 @@ export async function world({
 		const older = pathToFileURL(join(plugins[0]!, "contract.ts")).href;
 		kind = ((await import(older)) as typeof import("../contract.ts")).ChiefKind;
 		rmSync(modules);
-		const copied = "const added = unused;";
-		changeCopy(plugins[0]!, "server.ts", copied, `${copied}\n${pause('"page-" + report.outcome')}`);
-		changeCopy(plugins[0]!, "server.ts", "import ", `${imports}\nimport `);
-		const drops = "const dropProof = async (files: string[]) => {";
-		const dies = `if (existsSync(${JSON.stringify(upload("drop", "held"))})) return;`;
-		changeCopy(plugins[0]!, "server.ts", drops, `${drops}\n${dies}`);
+		if (readFileSync(join(plugins[0]!, "server.ts"), "utf8").includes("const added = unused;")) {
+			const copied = "const added = unused;";
+			changeCopy(plugins[0]!, "server.ts", copied, `${copied}\n${pause('"page-" + report.outcome')}`);
+			changeCopy(plugins[0]!, "server.ts", "import ", `${imports}\nimport `);
+			const drops = "const dropProof = async (files: string[]) => {";
+			const dies = `if (existsSync(${JSON.stringify(upload("drop", "held"))})) return;`;
+			changeCopy(plugins[0]!, "server.ts", drops, `${drops}\n${dies}`);
+		}
 	}
 	const options = { plugins: [...plugins, TEST_MODEL_PROVIDER] };
 	let server: TestServer = await testServer(options, context);
@@ -316,8 +328,12 @@ export async function world({
 		},
 		/** Has the board stop between sending Chief its news and noting that, until the next `restart`. */
 		stopOnceSent: () => writeFileSync(sent, ""),
+		/** Has the board stop before it sends Chief its next news, until the next `restart`. */
+		stopBeforeChief: () => writeFileSync(unsent, ""),
 		/** Has Pi hang at `at` of the next letter to a thread, until the next restart or `goOn`. */
 		cutMail: (at: Cut) => writeFileSync(cut(at), ""),
+		/** Has a merge check count as old after 1.5 seconds. */
+		ageMergeChecks: () => writeFileSync(agesSoon, ""),
 		goOn: (at: Cut) => rmSync(cut(at)),
 		/** Has every report from now on come in at the same millisecond. */
 		stopReportClock: () => writeFileSync(clock, `${Date.now()}`),
@@ -353,7 +369,7 @@ export async function world({
 			kind = ChiefKind;
 		},
 		restart: async () => {
-			rmSync(sent, { force: true });
+			for (const stop of [sent, unsent]) rmSync(stop, { force: true });
 			for (const at of ["unsent", "before", "after", "told", "show"] as const) rmSync(cut(at), { force: true });
 			// The next server of a real Pi is another process, which has none of this one's memory.
 			Reflect.deleteProperty(globalThis, Symbol.for("gdezan.chief.proof-uploads"));
