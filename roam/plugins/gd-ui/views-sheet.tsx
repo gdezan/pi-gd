@@ -1,115 +1,257 @@
-// The views of a session on a phone: a button with how many are open, over a sheet that shows and closes them and opens
-// others, as Pi Roam's own strip, its + and its ⋯ do.
+// The ⋯ at the end of a session's bar on a phone, over one sheet with all that is behind it: the open views, what can be
+// opened beside them, as Pi Roam's own strip, its + and its ⋯ do, and what else there is to do with the session.
 import { IconButton } from "@earendil-works/elanor-react";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import {
-	ActionRow,
 	AddIcon,
 	ChatBubbleIcon,
-	ChoiceRow,
+	CheckIcon,
+	ChevronRightIcon,
 	CloseIcon,
 	DescriptionIcon,
 	ErrorLine,
 	MoreHorizIcon,
-	RowHeading,
-	RowList,
 	RowSheet,
 	useKindIcon,
 	useMessages,
 	useRegistry,
-	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import type { SessionTab, SessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
-import { type ReactNode, useRef, useState } from "react";
-import { ViewShortcuts } from "./contract.web.ts";
+import { type ReactNode, type RefObject, useState } from "react";
+import { flushSync } from "react-dom";
+import type { Work } from "./card.tsx";
+import { type ProjectLead, ViewShortcuts } from "./contract.web.ts";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
+import { LeadIcon } from "./project-lead.tsx";
 import styles from "./views-sheet.module.css";
 
-/** `line` is said under the sheet's title. */
+type Things = Extract<SessionTabs["things"], { readonly kind: "ready" }>["rows"];
+const NONE: Things = [];
+
+/** `line` is said beside the sheet's title. */
 export function ViewsButton({
 	tabs,
 	line,
 	session,
 	actions,
+	lead,
+	work,
+	button,
 }: {
 	readonly tabs: SessionTabs;
 	readonly line: string;
 	readonly session: SessionId;
 	readonly actions: readonly { readonly part: string; readonly button: ReactNode }[];
+	readonly lead: ProjectLead | null | undefined;
+	readonly work: Work | undefined;
+	readonly button: RefObject<HTMLButtonElement | null>;
 }) {
 	const { t } = useMessages(messages);
 	const addView = useShows("addView");
+	const iconOf = useKindIcon();
 	const [open, setOpen] = useState(false);
 	const { views, things, make } = tabs;
 	const shortcuts = useRegistry(ViewShortcuts) ?? [];
-	const other = actions.filter(({ part }) => !shortcuts.some(({ button }) => button === part));
+	const other = actions.filter(({ part }) => !shortcuts.some((shortcut) => shortcut.button === part));
 	const hints = new Map(
 		shortcuts.map(({ part, hint: Hint }) => [
 			`side:${part}`,
-			<span className={styles.hint} key={part}>
+			<span className={styles.fact} key={part}>
 				<Hint session={session} />
 			</span>,
 		]),
 	);
 	// Turning off Add does not remove a plugin's own header shortcuts.
 	const entries = addView ? tabs.entries : tabs.entries.filter(({ part }) => hints.has(`side:${part}`));
-	const unopened = addView && things.kind === "ready" && things.rows.length > 0;
-	const news = unopened || views.some((view) => view.unseen);
-	const adds = entries.length > 0 || unopened || (addView && (things.kind === "failed" || make !== undefined));
-	const making = useRef(false);
-	if (views.length < 2 && !adds && other.length === 0) return null;
+	const unopened = addView && things.kind === "ready" ? things.rows : NONE;
+	const failed = addView && things.kind === "failed" ? things.error : undefined;
+	const news = unopened.length + views.filter((view) => view.unseen).length;
+	const closable = views.flatMap((view) => (view.closable ? [view.pane] : []));
+	const making = addView ? make : undefined;
+	const adds = entries.length > 0 || failed !== undefined || making !== undefined;
+	const acts = lead || work !== undefined || other.length > 0;
+	if (views.length < 2 && news === 0 && !adds && !acts) return null;
+	const viewRow = (view: SessionTab, close: () => void) => (
+		<View
+			hint={hints.get(view.pane)}
+			key={view.pane}
+			onClose={() => {
+				// Closing the view shown moves the page's address, which the open sheet holds.
+				if (view.shown) close();
+				tabs.close([view.pane]);
+			}}
+			onKeep={() => tabs.keep(view.pane)}
+			onShow={() => {
+				close();
+				tabs.show(view.pane);
+			}}
+			view={view}
+		/>
+	);
 	return (
 		<>
 			<IconButton
+				aria-description={t("moreHas", views.length, news)}
+				aria-expanded={open}
 				aria-haspopup="dialog"
-				aria-label={t(news ? "viewsNew" : "viewsOpen", views.length)}
+				aria-label={t("more")}
 				className={styles.button}
 				data-gd-views={views.length}
 				hierarchy="tertiary"
-				onClick={() => setOpen(true)}
+				onClick={() => {
+					// iOS gives a pressed button no focus, and the sheet returns it to what had it.
+					button.current?.focus({ preventScroll: true });
+					setOpen(true);
+				}}
+				ref={button}
 			>
 				<MoreHorizIcon />
-				{views.length > 1 ? (
-					<span aria-hidden="true" className={styles.count}>
-						{views.length}
-					</span>
-				) : null}
-				{news ? <span aria-hidden="true" className={styles.dot} data-gd-views-new="" /> : null}
+				{news === 0 ? null : <span aria-hidden="true" className={styles.dot} data-gd-views-new="" />}
 			</IconButton>
 			{open ? (
 				<RowSheet
 					data={{ "data-gd-views-sheet": "" }}
-					Icon={ViewAgendaIcon}
-					line={line}
-					onClose={() => {
-						setOpen(false);
-						// Making one opens a sheet of its own, which takes the history entry this one leaves.
-						if (making.current) make?.();
-						making.current = false;
-					}}
-					title={t("views")}
+					Icon={MoreHorizIcon}
+					line=""
+					onClose={() => setOpen(false)}
+					title={t("more")}
 				>
 					{({ close }) => (
-						<div className={styles.sheet}>
-							<div className={styles.actions} data-gd-view-actions="">
-								{other.map(({ button }) => button)}
+						<>
+							<div className={styles.head}>
+								<span aria-hidden="true" className={styles.heading}>
+									{t("more")}
+								</span>
+								<span className={styles.line}>{line}</span>
+								<IconButton
+									aria-label={t("closeTab")}
+									className={styles.dismiss}
+									data-gd-views-dismiss=""
+									hierarchy="tertiary"
+									onClick={close}
+								>
+									<CloseIcon />
+								</IconButton>
 							</div>
-							<Open close={close} hints={hints} tabs={tabs} />
-							{adds ? (
-								<Add
-									addView={addView}
-									close={close}
-									entries={entries}
-									hints={hints}
-									make={() => {
-										making.current = true;
-										close();
-									}}
-									tabs={tabs}
-								/>
-							) : null}
-						</div>
+							<div className={styles.groups}>
+								<Group title={t("views")}>
+									{views.filter((view) => !view.unseen).map((view) => viewRow(view, close))}
+									{views.filter((view) => view.unseen).map((view) => viewRow(view, close))}
+									{unopened.map(({ thing, name, kind }) => {
+										const Icon = iconOf(kind);
+										return (
+											<Row
+												data={{ "data-coding-add-thing": thing }}
+												end={<Fresh />}
+												fresh
+												icon={<Icon />}
+												key={thing}
+												name={name}
+												onChoose={() => {
+													close();
+													tabs.open({ kind: "thing", thing });
+												}}
+											/>
+										);
+									})}
+									{closable.length < 2 ? null : (
+										<Row
+											data={{ "data-gd-views-close-all": "" }}
+											icon={<CloseIcon />}
+											name={t("closeAll")}
+											onChoose={() => {
+												close();
+												tabs.close(closable);
+											}}
+										/>
+									)}
+								</Group>
+								{adds ? (
+									<Group data={{ "data-coding-add-menu": "" }} title={t("addView")}>
+										{entries.map(({ part, title, icon: Icon }) => (
+											<Row
+												data={{ "data-coding-add-item": part }}
+												end={hints.get(`side:${part}`)}
+												icon={<Icon />}
+												key={part}
+												name={title}
+												onChoose={() => {
+													close();
+													tabs.open({ kind: "part", part });
+												}}
+											/>
+										))}
+										{failed === undefined ? null : (
+											<li>
+												<ErrorLine text={failed} />
+											</li>
+										)}
+										{making === undefined ? null : (
+											<Row
+												data={{ "data-coding-add-new": "" }}
+												icon={<AddIcon />}
+												name={t("addNew")}
+												onChoose={() => {
+													close();
+													making();
+												}}
+												opens
+											/>
+										)}
+									</Group>
+								) : null}
+								{acts ? (
+									<Group title={t("session")}>
+										{lead ? (
+											<Row
+												data={{ "data-gd-lead-button": "" }}
+												end={
+													lead.waiting === 0 ? null : (
+														<span className={styles.waiting} data-gd-lead-waiting="">
+															{lead.waiting}
+														</span>
+													)
+												}
+												icon={<LeadIcon lead={lead} />}
+												label={`${t("quickNote", lead.name)}. ${lead.label}`}
+												name={t("quickNote", lead.name)}
+												onChoose={() => {
+													flushSync(close);
+													// The closed sheet gives the focus back to ⋯ in a microtask. The note's field takes it after that, still
+													// within the press, or an iPhone keeps its keyboard down.
+													queueMicrotask(lead.openNote);
+												}}
+												opens
+											/>
+										) : null}
+										{work === undefined ? null : (
+											<Row
+												data={{ "data-gd-card": work.machine }}
+												end={
+													<span className={styles.fact} data-warm={work.warm ? "" : undefined}>
+														{work.name}
+													</span>
+												}
+												icon={work.sign}
+												label={`${t("cardLabel")}. ${work.label}`}
+												name={t("cardLabel")}
+												onChoose={() => {
+													close();
+													work.open();
+												}}
+												opens
+											/>
+										)}
+										{other.length === 0 ? null : (
+											<li className={styles.actions} data-gd-view-actions="">
+												{other.map((action) => action.button)}
+											</li>
+										)}
+									</Group>
+								) : null}
+							</div>
+						</>
 					)}
 				</RowSheet>
 			) : null}
@@ -117,47 +259,77 @@ export function ViewsButton({
 	);
 }
 
-type InSheet = {
-	readonly tabs: SessionTabs;
-	readonly close: () => void;
-	readonly hints: ReadonlyMap<string, ReactNode>;
+type Data = Readonly<Record<`data-${string}`, string>>;
+
+function Group({
+	title,
+	data,
+	children,
+}: {
+	readonly title: string;
+	readonly data?: Data;
+	readonly children: ReactNode;
+}) {
+	return (
+		<section className={styles.group} {...data}>
+			<h3 className={styles.title}>{title}</h3>
+			<ul className={styles.rows}>{children}</ul>
+		</section>
+	);
+}
+
+/** Marks a view the person has not opened yet. */
+function Fresh() {
+	const { t } = useMessages(messages);
+	return (
+		<span className={styles.new}>
+			<span aria-hidden="true" className={styles.newDot} />
+			{t("newView")}
+		</span>
+	);
+}
+
+type RowProps = {
+	readonly icon: ReactNode;
+	readonly name: string;
+	readonly onChoose: () => void;
+	readonly end?: ReactNode;
+	/** In place of the words shown. */
+	readonly label?: string;
+	/** It leads to a dialog. */
+	readonly opens?: boolean;
+	readonly current?: boolean;
+	readonly fresh?: boolean;
+	readonly pending?: boolean;
+	readonly data: Data;
+	/** Controls of its own, after the row's button. */
+	readonly children?: ReactNode;
 };
 
-function Open({ tabs, close, hints }: InSheet) {
-	const { t } = useMessages(messages);
-	const closable = tabs.views.flatMap((view) => (view.closable ? [view.pane] : []));
+function Row({ icon, name, onChoose, end, label, opens, current, fresh, pending, data, children }: RowProps) {
 	return (
-		<RowList>
-			{tabs.views.map((view) => (
-				<View
-					hint={hints.get(view.pane)}
-					key={view.pane}
-					onClose={() => {
-						// Closing the view shown moves the page's address, which the open sheet holds.
-						if (view.shown) close();
-						tabs.close([view.pane]);
-					}}
-					onKeep={() => tabs.keep(view.pane)}
-					onShow={() => {
-						close();
-						tabs.show(view.pane);
-					}}
-					view={view}
-				/>
-			))}
-			{closable.length < 2 ? null : (
-				<ActionRow
-					data={{ "data-gd-views-close-all": "" }}
-					Icon={CloseIcon}
-					label={t("closeAll")}
-					onChoose={() => {
-						close();
-						tabs.close(closable);
-					}}
-					plain
-				/>
-			)}
-		</RowList>
+		<li className={styles.row} data-current={current ? "" : undefined} data-fresh={fresh ? "" : undefined}>
+			<button
+				aria-current={current ? "true" : undefined}
+				aria-haspopup={opens ? "dialog" : undefined}
+				aria-label={label}
+				className={styles.show}
+				onClick={onChoose}
+				type="button"
+				{...data}
+			>
+				<span aria-hidden="true" className={styles.icon}>
+					{icon}
+				</span>
+				<span className={styles.name} data-pending={pending ? "" : undefined}>
+					{name}
+				</span>
+				{end}
+				{current ? <CheckIcon /> : null}
+				{opens ? <ChevronRightIcon /> : null}
+			</button>
+			{children}
+		</li>
 	);
 }
 
@@ -177,21 +349,21 @@ function View({
 	const { t } = useMessages(messages);
 	const Icon = view.icon ?? (view.kind === "transcript" ? ChatBubbleIcon : DescriptionIcon);
 	return (
-		<li className={styles.view} data-current={view.shown ? "" : undefined}>
-			<button
-				aria-current={view.shown ? "true" : undefined}
-				className={styles.show}
-				data-gd-view={view.pane}
-				onClick={onShow}
-				type="button"
-			>
-				<Icon />
-				<span className={styles.title} data-pending={view.pending ? "" : undefined}>
-					{view.title}
-				</span>
-				{hint}
-				{view.unseen ? <span className={styles.fresh}>{t("newView")}</span> : null}
-			</button>
+		<Row
+			current={view.shown}
+			data={{ "data-gd-view": view.pane }}
+			end={
+				<>
+					{hint}
+					{view.unseen ? <Fresh /> : null}
+				</>
+			}
+			fresh={view.unseen}
+			icon={<Icon />}
+			name={view.title}
+			onChoose={onShow}
+			pending={view.pending}
+		>
 			{view.pending ? (
 				<button
 					aria-label={t("keepView", view.title)}
@@ -214,62 +386,6 @@ function View({
 					<CloseIcon />
 				</IconButton>
 			) : null}
-		</li>
-	);
-}
-
-function Add({
-	entries,
-	addView,
-	hints,
-	make,
-	close,
-	tabs,
-}: InSheet & {
-	readonly entries: SessionTabs["entries"];
-	readonly addView: boolean;
-	readonly make: () => void;
-}) {
-	const { t } = useMessages(messages);
-	const iconOf = useKindIcon();
-	const { things, open } = tabs;
-	return (
-		<div data-coding-add-menu="">
-			{addView ? <RowHeading>{t("add")}</RowHeading> : null}
-			<RowList>
-				{entries.map(({ part, title, icon }) => (
-					<ChoiceRow
-						data={{ "data-coding-add-item": part }}
-						end={hints.get(`side:${part}`)}
-						Icon={icon}
-						key={part}
-						name={title}
-						onChoose={() => {
-							close();
-							open({ kind: "part", part });
-						}}
-					/>
-				))}
-				{!addView || things.kind !== "ready"
-					? null
-					: things.rows.map(({ thing, name, kind }) => (
-							<ChoiceRow
-								data={{ "data-coding-add-thing": thing }}
-								end={<span aria-hidden="true" className={styles.unopened} />}
-								Icon={iconOf(kind)}
-								key={thing}
-								name={name}
-								onChoose={() => {
-									close();
-									open({ kind: "thing", thing });
-								}}
-							/>
-						))}
-				{!addView || tabs.make === undefined ? null : (
-					<ChoiceRow data={{ "data-coding-add-new": "" }} Icon={AddIcon} name={t("addNew")} onChoose={make} />
-				)}
-			</RowList>
-			{addView && things.kind === "failed" ? <ErrorLine text={things.error} /> : null}
-		</div>
+		</Row>
 	);
 }

@@ -200,10 +200,11 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 	});
 	const touch = (selector: string) => tap(browser(), selector);
 	await opens.page.open(at(OUTAGES));
-	await has("[data-gd-lead-button]");
-	assert.equal(await text("[data-gd-lead-button]"), "2");
 	await has("[data-transcript-answer]");
 	await shot("3-phone");
+	const more = "[data-gd-phone-head] [data-gd-views]";
+	await touch(more);
+	assert.equal(await text("[data-gd-lead-button] [data-gd-lead-waiting]"), "2");
 	await touch("[data-gd-lead-button]");
 	await browser().wait("window.notes === 1");
 
@@ -253,8 +254,12 @@ it("leads to a project's lead on a phone", { skip: BROWSER_SKIP }, async () => {
 		`history.pushState(null, "", ${JSON.stringify(at(GAPS))}), dispatchEvent(new PopStateEvent("popstate"))`,
 	);
 	await has("[data-gd-lead-back]");
-	assert.equal(await count("[data-gd-lead-button]"), 0);
 	await shot("3-thread");
+	await touch(more);
+	await has("[data-gd-views-sheet] [data-gd-card]");
+	assert.equal(await count("[data-gd-lead-button]"), 0);
+	await browser().back();
+	await gone("[data-gd-views-sheet]");
 	await touch("[data-gd-lead-back]");
 	await atLead();
 

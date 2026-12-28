@@ -152,6 +152,17 @@
 	color: var(--second);
 }
 
+/* A phone's bar has the next step only while it runs: else it is the action on the branch's line of the card. */
+.running {
+	--app-region: no-drag;
+	display: flex;
+	flex: none;
+}
+
+.running:is([data-offline], :not(:has(> [data-commits-button="running"]))) {
+	display: none;
+}
+
 /* A narrow sheet keeps the machine and the next step's sign. */
 @container (inline-size < 700px) {
 	.fact {
@@ -196,11 +207,11 @@
 
 :root[data-gd-touch] .joint > .work :is(.who, .fact, .down),
 :root[data-gd-touch] .joint > .work:not([data-offline]) ~ [data-gd-next]:not([data-commits-button="running"]),
-:root[data-gd-touch] .joint > [data-commits-button="running"] [data-gd-next-words] {
+:root[data-gd-touch] :is(.joint, .running) > [data-commits-button="running"] [data-gd-next-words] {
 	display: none;
 }
 
-:root[data-gd-touch] .joint > .work ~ [data-commits-button="running"][class] {
+:root[data-gd-touch] :is(.joint > .work ~ *, .running > *)[data-commits-button="running"][class] {
 	inline-size: 44px;
 	min-inline-size: 0;
 	block-size: 44px;

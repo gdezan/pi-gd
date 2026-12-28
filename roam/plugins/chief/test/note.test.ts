@@ -41,6 +41,8 @@ const js = JSON.stringify;
 const NOTE = "[data-chief-note]";
 const FIELD = `${NOTE} [role="textbox"]`;
 const PAGE = "[data-chief-page]";
+/** The ⋯ of a session's bar on a phone. */
+const MORE = "[data-gd-phone-head] [data-gd-views]";
 const ANSWER = "That is a ticket now, 4th in line.";
 
 type Call = Ctx<PiRoamPrincipal>;
@@ -310,10 +312,17 @@ it("writes a note in a phone's sheet", { skip: BROWSER_SKIP }, async () => {
 		[join(PLUGIN, "..", "..", "test", "crowd")],
 	);
 	const { browser } = shop.page;
-	await shows("[data-gd-lead-button]");
+	await tap(browser, MORE);
+	await browser.settled("[data-gd-views-sheet]");
 	assert.ok(
 		await browser.evaluate(
-			`(document.querySelector("[data-gd-lead-button]").click(), document.activeElement.matches(${js(FIELD)}))`,
+			`new Promise((done) => {
+				const row = document.querySelector("[data-gd-lead-button]");
+				const channel = new MessageChannel();
+				channel.port1.onmessage = () => done(document.activeElement.matches(${js(FIELD)}));
+				channel.port2.postMessage(null);
+				row.click();
+			})`,
 		),
 		"the field has the focus within the press, or an iPhone keeps its keyboard down",
 	);
@@ -332,6 +341,16 @@ it("writes a note in a phone's sheet", { skip: BROWSER_SKIP }, async () => {
 	await browser.evaluate("history.back()");
 	await gone(NOTE);
 	await open(shop.sessions[GAPS]!);
+	await tap(browser, MORE);
+	await tap(browser, "[data-gd-lead-button]");
+	await browser.settled(NOTE);
+	// The step back that the closed list makes in the history lands late, and must leave the note open.
+	await new Promise((done) => setTimeout(done, 600));
+	await focused(FIELD);
+	await browser.back();
+	await gone(NOTE);
+	await focused(MORE);
+	await tap(browser, MORE);
 	await tap(browser, "[data-gd-lead-button]");
 	await tap(browser, `${NOTE} [data-chief-note-page]`);
 	await says(`${PAGE} main`, "Also show the age of a sample");
@@ -478,7 +497,7 @@ it("marks a finished ticket unread until Chief's answer is visible", { skip: BRO
 	// A phone can go straight to the unread answer from another session, even after a reload.
 	await browser.size(PHONE);
 	await open(shop.sessions[GAPS]!);
-	await shows("[data-gd-lead-button]");
+	await shows(MORE);
 	await says("[data-coding-session]", "Done.");
 	await gone(shortcut);
 	await browser.screenshot(join(SHOTS, "chief-unread-chat-read.png"));
@@ -486,7 +505,10 @@ it("marks a finished ticket unread until Chief's answer is visible", { skip: BRO
 	await says(shortcut, next);
 	await open(shop.sessions[GAPS]!);
 	await says(shortcut, next);
+	await tap(browser, MORE);
 	await shows("[data-gd-lead-button] [data-gd-lead-unread]");
+	await browser.back();
+	await gone("[data-gd-views-sheet]");
 	await says("[data-coding-session]", "Done.");
 	await browser.settled(shortcut);
 	await browser.screenshot(join(SHOTS, "chief-unread-chat.png"));
@@ -497,12 +519,15 @@ it("marks a finished ticket unread until Chief's answer is visible", { skip: BRO
 	await browser.settled("[data-coding-drawer]");
 	await gone(`${head}[data-gd-lead-unread]`);
 	await open(shop.sessions[GAPS]!);
-	await shows("[data-gd-lead-button]");
+	await shows(MORE);
 	await gone(shortcut);
 
 	// A table has no preview line. Never put the previous answer under the new dot.
 	await asOwner((chief, ctx) => chief.tell({ text: "Show the table." }, ctx));
+	await tap(browser, MORE);
 	await shows("[data-gd-lead-button] [data-gd-lead-unread]");
+	await browser.back();
+	await gone("[data-gd-views-sheet]");
 	await tap(browser, "[data-coding-rail-open]");
 	await browser.settled("[data-coding-drawer]");
 	await shows(`${head}[data-gd-lead-unread]`);

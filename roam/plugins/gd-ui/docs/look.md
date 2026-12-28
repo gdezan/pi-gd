@@ -143,7 +143,7 @@ TypeScript asks `useTouch`, and styles follow `:root[data-gd-touch]`. Don't writ
   menu, which a long press opens.
 - **Fields:** text of 16 px or more, as a phone zooms in on less. On iOS gd-ui holds that at every chosen size.
 - **A header's button:** Git's `data-gd-next` button is hidden in the bar, as its step is in the card, and shows only while
-  it runs. Other `SessionParts` header controls go at the top of Views. For a button that opens a view, contribute to
+  it runs. Other `SessionParts` header controls go at the end of the list behind ⋯. For a button that opens a view, contribute to
   `ViewShortcuts` in `contract.web.ts` with its button and side part ids and a hint component. The view's row gets
   the hint instead of a second button, both before and after it opens.
 

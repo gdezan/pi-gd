@@ -12,7 +12,6 @@ import {
 	Popover,
 	RowSheet,
 	useMessages,
-	useNarrowViewport,
 	usePopup,
 	useRegistry,
 	WarningIcon,
@@ -20,11 +19,11 @@ import {
 import type { SessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import { LocationCommand, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import styles from "./card.module.css";
 import { type Card, CardContext, EntryContext, type MachineFace, Section } from "./card-section.tsx";
 import { ChangesSection, Counts, type Repository } from "./changes.tsx";
-import { type CardSection, CardSections } from "./contract.web.ts";
+import { type CardSection, CardSections, type ProjectLead } from "./contract.web.ts";
 import { CloneSign } from "./folders/clone-body.tsx";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
@@ -40,9 +39,21 @@ const OWN: readonly Entry[] = [
 ];
 const MAIN = ["main"] as const;
 
+/** On a phone, the card's line in the list behind ⋯. */
+export type Work = {
+	readonly machine: string;
+	readonly off: boolean;
+	readonly sign: ReactNode;
+	readonly name: string | undefined;
+	readonly warm: boolean;
+	/** All it says of the session's work, for a screen reader. */
+	readonly label: string;
+	readonly open: () => void;
+};
+
 /**
  * The card's button, joined to the next step, and what other plugins add to a session's header, which Pi Roam's own
- * Coding screen has no place for. On phones only Git stays beside the card.
+ * Coding screen has no place for. On phones they are all behind ⋯, and only a Git step that runs stands beside it.
  */
 export function SessionCard({
 	session,
@@ -51,29 +62,43 @@ export function SessionCard({
 }: {
 	readonly session: SessionId;
 	readonly repository: Repository | undefined;
-	readonly phone?: { readonly line: string; readonly tabs: SessionTabs };
+	readonly phone?: {
+		readonly line: string;
+		readonly tabs: SessionTabs;
+		readonly lead: ProjectLead | null | undefined;
+	};
 }) {
 	const agent = useSessionAgent(session, MAIN);
 	const conversation = agent.kind === "ready" ? agent.held.data.main : null;
 	const parts = useRegistry(SessionParts);
-	const inline = [];
-	const actions = [];
+	const inline: ReactNode[] = [];
+	const actions: { readonly part: string; readonly button: ReactNode }[] = [];
 	for (const entry of parts ?? []) {
 		if (entry.slot !== "header" || conversation === null) continue;
 		const button = <entry.component conversation={conversation} key={entry.part} session={session} />;
 		if (!phone || entry.part === "gdezan.git.button") inline.push(button);
 		else actions.push({ part: entry.part, button });
 	}
-	return (
-		<>
-			<span className={styles.joint} data-gd-joint="">
-				{conversation === null ? null : (
-					<CardButton conversation={conversation} repository={repository} session={session} />
+	const card = { conversation, repository, session };
+	if (phone)
+		return (
+			<CardButton
+				{...card}
+				phone={(work, button) => (
+					<>
+						<span className={styles.running} data-offline={work?.off ? "" : undefined}>
+							{inline}
+						</span>
+						<ViewsButton {...phone} actions={actions} button={button} session={session} work={work} />
+					</>
 				)}
-				{inline}
-			</span>
-			{phone ? <ViewsButton {...phone} actions={actions} session={session} /> : null}
-		</>
+			/>
+		);
+	return (
+		<span className={styles.joint} data-gd-joint="">
+			{conversation === null ? null : <CardButton {...card} />}
+			{inline}
+		</span>
 	);
 }
 
@@ -81,13 +106,15 @@ function CardButton({
 	session,
 	conversation,
 	repository,
+	phone,
 }: {
 	readonly session: SessionId;
-	readonly conversation: ConversationKey;
+	readonly conversation: ConversationKey | null;
 	readonly repository: Repository | undefined;
+	/** Draws what opens the card on a phone, where it is a sheet. `work` is absent while the card has nothing to say. */
+	readonly phone?: (work: Work | undefined, button: RefObject<HTMLButtonElement | null>) => ReactNode;
 }) {
 	const { t } = useMessages(messages);
-	const narrow = useNarrowViewport();
 	const changes = useShows("changes");
 	const others = useRegistry(CardSections);
 	const popup = usePopup();
@@ -111,10 +138,11 @@ function CardButton({
 		});
 	}, []);
 	const onOpenChange = popup.onOpenChange;
+	const onPhone = phone !== undefined;
 	const close = useCallback(() => {
-		if (narrow) closeSheet.current();
+		if (onPhone) closeSheet.current();
 		else onOpenChange(false);
-	}, [narrow, onOpenChange]);
+	}, [onPhone, onOpenChange]);
 	const slot = useCallback((element: HTMLDivElement) => {
 		const id = element.dataset.gdCardSlot!;
 		setSlots((all) => ({ ...all, [id]: element }));
@@ -155,6 +183,7 @@ function CardButton({
 	const lines = added + removed > 0;
 	const commits = ahead + behind > 0;
 	const Sign = off ? CloudOffIcon : attention ? WarningIcon : machine ? ComputerIcon : CallSplitIcon;
+	const sign = clone ? <CloneSign clone={clone} /> : <Sign />;
 	const label = [
 		machine?.tip ?? t("cardLabel"),
 		machine?.going,
@@ -174,20 +203,12 @@ function CardButton({
 			data-gd-card={machine?.id ?? ""}
 			data-offline={off ? "" : undefined}
 			data-warm={off || attention ? "" : undefined}
-			onClick={
-				narrow
-					? () => {
-							unfold(null);
-							setSheet(true);
-						}
-					: undefined
-			}
 			ref={button}
 			title={label}
 			type="button"
 		>
 			<span className={styles.sign} data-plain={machine && !off && !attention && !clone ? "" : undefined}>
-				{clone ? <CloneSign clone={clone} /> : <Sign />}
+				{sign}
 			</span>
 			{machine === undefined ? null : <span className={styles.who}>{machine.name}</span>}
 			{off || attention ? (
@@ -217,28 +238,44 @@ function CardButton({
 		</button>
 	);
 
-	const body = <CardBody box={box} conversation={conversation} entries={entries} session={session} slot={slot} />;
+	const there = conversation !== null && present.length > 0;
+	const body =
+		conversation === null ? null : (
+			<CardBody box={box} conversation={conversation} entries={entries} session={session} slot={slot} />
+		);
+	const work: Work | undefined = there
+		? {
+				machine: machine?.id ?? "",
+				off,
+				sign,
+				name: off ? t("offline") : (attention ?? machine?.name),
+				warm: off || attention !== undefined,
+				label,
+				open: () => {
+					unfold(null);
+					setSheet(true);
+				},
+			}
+		: undefined;
 
 	return (
 		<CardContext value={card}>
-			{present.length === 0 ? null : narrow ? (
-				<>
-					{face}
-					{sheet ? (
-						<RowSheet
-							data={{ "data-gd-card-sheet": "" }}
-							Icon={ComputerIcon}
-							line=""
-							onClose={() => setSheet(false)}
-							title={t("cardLabel")}
-						>
-							{({ close }) => {
-								closeSheet.current = close;
-								return body;
-							}}
-						</RowSheet>
-					) : null}
-				</>
+			{phone?.(work, button)}
+			{!there ? null : phone ? (
+				sheet ? (
+					<RowSheet
+						data={{ "data-gd-card-sheet": "" }}
+						Icon={ComputerIcon}
+						line=""
+						onClose={() => setSheet(false)}
+						title={t("cardLabel")}
+					>
+						{({ close }) => {
+							closeSheet.current = close;
+							return body;
+						}}
+					</RowSheet>
+				) : null
 			) : (
 				<Popover.Root
 					popup={{

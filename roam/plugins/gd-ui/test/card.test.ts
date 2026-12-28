@@ -26,6 +26,7 @@ const PLUGINS = join(import.meta.dirname, "..", "..");
 const GD_UI = join(PLUGINS, "gd-ui");
 const COMMITS = [join(PLUGINS, "gd-git"), join(PLUGINS, "text-generator")];
 const CARD = "[data-gd-card]";
+const MORE = "[data-gd-phone-head] [data-gd-views]";
 const BODY = "[data-gd-card-body]";
 const NEXT = "[data-gd-next]";
 const BRANCH = "gdezan.git.branch";
@@ -69,7 +70,9 @@ const settled = () =>
 	browser().wait("document.getAnimations().every(({ effect }) => effect.getTiming().iterations === Infinity)");
 const open = (session: string | undefined) =>
 	opens.page.open(`/w/${opens.pi}/${opens.shop}/${session}?app=pi.coding.app`);
+/** On a phone the card's line is in the list behind ⋯. */
 async function openCard(): Promise<void> {
+	if (await browser().evaluate<boolean>(`document.querySelector(${q(MORE)}) !== null`)) await browser().click(MORE);
 	await browser().click(CARD);
 	await has(BODY);
 	await settled();
@@ -207,8 +210,8 @@ it("separates uncommitted lines from outgoing and incoming commits", { skip: BRO
 	await reads(`${CARD} [data-gd-ahead]`, "1");
 	await shot("ahead");
 	await browser().size({ width: 320, height: 568, phone: true });
-	await has(`[data-gd-phone-head] ${CARD}`);
-	await assertButtonsReached(browser(), "[data-gd-phone-head]", [CARD, "[data-gd-views]"]);
+	await has(MORE);
+	await assertButtonsReached(browser(), "[data-gd-phone-head]", ["[data-gd-views]"]);
 	await openCard();
 	await reads(action(BRANCH), "Push");
 	await assertButtonsReached(browser(), section(BRANCH), ["[data-gd-section-action]"]);
@@ -499,20 +502,34 @@ it("stays at the end of a narrow sheet with tabs", { skip: BROWSER_SKIP }, async
 		order.toSorted((a, b) => a - b),
 	);
 	// Too narrow for the counts and the words of the next step: the machine and the step's icon stay.
-	const shown = await browser().evaluate<{ readonly card: string; readonly next: number }>(`(() => ({
-		card: document.querySelector(${q(CARD)}).innerText,
-		next: document.querySelector(${q(NEXT)}).getBoundingClientRect().width,
-	}))()`);
+	const shown = await browser().evaluate<Record<"card" | "words", string> & Record<"next" | "bare" | "said", number>>(
+		`(() => {
+			const next = document.querySelector(${q(NEXT)});
+			const { paddingLeft, paddingRight } = getComputedStyle(next);
+			const words = next.querySelector("[data-gd-next-words]");
+			return {
+				card: document.querySelector(${q(CARD)}).innerText,
+				words: words.textContent,
+				said: words.getBoundingClientRect().width,
+				next: next.getBoundingClientRect().width,
+				bare: next.firstElementChild.getBoundingClientRect().width + parseFloat(paddingLeft) + parseFloat(paddingRight),
+			};
+		})()`,
+	);
 	assert.equal(shown.card.trim(), hostname());
-	assert.ok(shown.next < 40, `the next step is ${shown.next}px wide`);
+	assert.equal(shown.words, "Commit…");
+	assert.ok(shown.said <= 1, `the words of the next step are ${shown.said}px wide`);
+	assert.equal(shown.next, shown.bare, "the next step has room for its icon alone");
 	await assertButtonsReached(browser(), "[data-gd-band]", [CARD, NEXT, "[data-coding-add]"]);
 	await shot("8-tabs");
 	assert.deepEqual(errors(), []);
 });
 
-it("is one line in a phone's bar, and a sheet under a finger", { skip: BROWSER_SKIP }, async () => {
+it("is a line behind a phone's ⋯, and a sheet under a finger", { skip: BROWSER_SKIP }, async () => {
 	const { sessions } = await world({ ...PHONE, width: 390 });
 	await open(sessions[OUTAGES]);
+	await has(MORE);
+	await tap(browser(), MORE);
 	await reads(CARD, hostname());
 	const bar = await browser().evaluate<{
 		readonly name: number;
@@ -537,6 +554,7 @@ it("is one line in a phone's bar, and a sheet under a finger", { skip: BROWSER_S
 	await tap(browser(), action("changes"));
 	await gone(BODY);
 	await has('[data-coding-strip-body="side:pi.vcs.changes"]');
+	await tap(browser(), MORE);
 	await tap(browser(), CARD);
 	await has(action(BRANCH));
 	await settled();

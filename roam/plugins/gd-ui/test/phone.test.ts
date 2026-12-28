@@ -30,7 +30,8 @@ const NAME = `${HEAD} [data-gd-phone-title] button`;
 const VIEWS = `${HEAD} [data-gd-views]`;
 const SHEET = "[data-things-row-sheet]";
 const FIELD = "[data-composer-field]";
-const CARD = `${HEAD} [data-gd-card]`;
+/** The card's line in the list behind ⋯. */
+const CARD = "[data-gd-views-sheet] [data-gd-card]";
 const BODY = "[data-gd-card-body]";
 /** The next step, on the branch's line of the open card. */
 const STEP = `${BODY} [data-gd-section="gdezan.git.branch"] [data-gd-section-action]`;
@@ -63,12 +64,16 @@ const gone = (selector: string) =>
 		`![...document.querySelectorAll(${JSON.stringify(selector)})].some((each) => each.checkVisibility())`,
 	);
 const shown = (view: string) => there(`[data-coding-strip-body="${view}"]`);
-/** Waits until the bar's views button counts `count` open views. */
+/** Waits until the bar's ⋯ is told of `count` open views. */
 const counted = (count: number) => there(`${VIEWS}[data-gd-views="${count}"]`);
-/** Shows or hides the Changes view from the session's card. */
-async function changes(): Promise<void> {
+async function openCard(): Promise<void> {
+	await press(VIEWS);
 	await press(CARD);
 	await page.browser.settled(BODY);
+}
+/** Shows or hides the Changes view from the session's card. */
+async function changes(): Promise<void> {
+	await openCard();
 	await press(`${BODY} [data-gd-section="changes"] [data-gd-section-action]`);
 	await gone(BODY);
 }
@@ -384,8 +389,7 @@ it("returns to the sessions list on Back in the phone PWA", { skip: BROWSER_SKIP
 	await gone("[data-coding-drawer-kept]");
 	await shot("back-closed");
 	// Back over a sheet closes the sheet, and only that.
-	await press(CARD);
-	await browser.settled(BODY);
+	await openCard();
 	await browser.back();
 	await gone(BODY);
 	await gone(DRAWER);
@@ -508,8 +512,8 @@ it("ends a swipe at once where nothing moves, and takes the next tap", { skip: B
 	const { browser } = page;
 	await open(at(OUTAGES));
 	await says("[data-transcript-answer]", "Fixed.");
-	await there(CARD);
-	const card = await browser.box(CARD);
+	await there(VIEWS);
+	const more = await browser.box(VIEWS);
 	const reduced = (value: string) =>
 		browser.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
 	/** Drags to `x` and lets go; answers where the list's edge and the chat's were in each frame, before and after. */
@@ -544,14 +548,14 @@ it("ends a swipe at once where nothing moves, and takes the next tap", { skip: B
 	};
 	const still = async (name: string) => {
 		const shut = await letGo(220, async () => {
-			const touchPoints = [{ x: card.x + card.width / 2, y: card.y + card.height / 2 }];
+			const touchPoints = [{ x: more.x + more.width / 2, y: more.y + more.height / 2 }];
 			await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
 			await touch("touchEnd");
 		});
 		assert.deepEqual([...new Set(shut.map(String))], ["0,0"], `${name}: closed at once`);
-		await browser.settled(BODY);
+		await browser.settled(SHEET);
 		await browser.back();
-		await gone(BODY);
+		await gone(SHEET);
 		const wide = await letGo(360);
 		assert.deepEqual([...new Set(wide.map(([list]) => list))], [PHONE.width], `${name}: open at once`);
 		await press(`${row(OUTAGES)} [data-coding-row]`);
@@ -933,7 +937,7 @@ it("opens the next session as the one shown is archived, and Undo comes back", {
 	assert.deepEqual(errors(), []);
 });
 
-it("holds the name, the machine, Commit and the views in one bar", { skip: BROWSER_SKIP }, async () => {
+it("holds the name and ⋯ in one bar, with the machine and the views behind it", { skip: BROWSER_SKIP }, async () => {
 	const { pi, shop, start } = await world([GD_UI, ...COMMITS]);
 	const session = await start(shop, LONG, "here", [
 		callAnswer("bash", { command: "git status --short" }),
@@ -941,15 +945,17 @@ it("holds the name, the machine, Commit and the views in one bar", { skip: BROWS
 	]);
 	const { browser } = page;
 	await open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
-	await says(CARD, hostname());
 	await counted(1);
+	await press(VIEWS);
+	await says(CARD, hostname());
+	await browser.back();
+	await gone(SHEET);
 	await titled(LONG);
 	await assertOneLine(110);
 	await shot("5-bar");
-	await assertButtonsReached(browser, HEAD, ["[data-gd-card]", "[data-gd-views]"]);
-	await assertTargets([CARD, VIEWS], 19, 40);
+	await assertButtonsReached(browser, HEAD, ["[data-gd-views]"]);
+	await assertTargets([VIEWS], 21, 44);
 	await assertPresses(NAME, "title");
-	await assertPresses(CARD, "machine");
 	assert.equal(
 		await browser.evaluate(
 			`document.querySelector("[data-coding-session]").getBoundingClientRect().top - document.querySelector("${BAR}").getBoundingClientRect().bottom`,
@@ -977,9 +983,8 @@ it("holds the name, the machine, Commit and the views in one bar", { skip: BROWS
 		await gone(opened);
 	}
 
-	await press(CARD);
+	await openCard();
 	await says(STEP, "Commit…");
-	await browser.settled(BODY);
 	assert.ok((await browser.box(STEP)).height >= 44);
 	await press(STEP);
 	await there("[data-commits-dialog]");
@@ -1060,12 +1065,12 @@ it("keeps its bar in one line on a narrow phone, at the largest text size too", 
 	await browser.size({ width: 320, height: 568, phone: true });
 	const session = await start(shop, LONG, "here", ["Done."]);
 	await open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);
-	await there(CARD);
+	await there(VIEWS);
 	await there(`${BAR} [data-gd-waiting]`);
 	await assertOneLine(100);
-	await assertButtonsReached(browser, BAR, ["[data-gd-waiting]", "[data-gd-card]", "[data-gd-views]"]);
+	await assertButtonsReached(browser, BAR, ["[data-gd-waiting]", "[data-gd-views]"]);
 	await shot("19-narrow");
-	await assertTargets([CARD, VIEWS], 19, 40);
+	await assertTargets([VIEWS], 21, 44);
 	// The count ends where the name begins, and Chrome rounds a point 17.5px off its middle into the name.
 	await assertTargets([`${BAR} [data-gd-waiting]`], 17);
 	await view("Files");
@@ -1077,7 +1082,7 @@ it("keeps its bar in one line on a narrow phone, at the largest text size too", 
 	await shot("20-largest");
 	await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
 	await browser.wait(`document.querySelector("${BAR}").getBoundingClientRect().height > 60`);
-	await there(`${CARD} svg`);
+	await there(`${VIEWS} svg`);
 	await assertOneLine(70);
 	await shot("21-largest-doubled");
 	await changes();
@@ -1088,7 +1093,7 @@ it("keeps its bar in one line on a narrow phone, at the largest text size too", 
 	assert.deepEqual(errors(), []);
 });
 
-it("closes the list of views with the last view, where none can be added", { skip: BROWSER_SKIP }, async () => {
+it("keeps the list behind ⋯ with the last view closed, where none can be added", { skip: BROWSER_SKIP }, async () => {
 	await world();
 	const { browser } = page;
 	await open(at(GAPS));
@@ -1099,8 +1104,11 @@ it("closes the list of views with the last view, where none can be added", { ski
 	await press(VIEWS);
 	await gone("[data-coding-add-menu]");
 	await press(`${SHEET} [data-gd-view-close]`);
+	await gone(`${SHEET} [data-gd-view-close]`);
+	await counted(1);
+	await there(CARD);
+	await browser.back();
 	await gone(SHEET);
-	await gone(VIEWS);
 	await changes();
 	await shown("side:pi.vcs.changes");
 	await counted(2);
@@ -1110,7 +1118,7 @@ it("closes the list of views with the last view, where none can be added", { ski
 	await press(`${SHEET} [data-gd-view-close]`);
 	await shown("transcript");
 	await gone(SHEET);
-	await gone(VIEWS);
+	await counted(1);
 	assert.deepEqual(errors(), []);
 });
 
@@ -1471,7 +1479,7 @@ it(
 		await titled(GAPS);
 		await assertOneLine(100);
 		await shot("14-radius-several");
-		await there(CARD);
+		await there(VIEWS);
 		await turn({ sizes: { interface: { phone: 20 } } });
 		await browser.wait(`document.documentElement.style.getPropertyValue("--gd-interface-phone") !== ""`);
 		await assertOneLine(70);
@@ -1494,22 +1502,25 @@ it("runs a session on another machine by touch, and opens its project's folders"
 	const { shop } = await world([GD_UI, join(PLUGINS, "orchestrate")], 320);
 	const { browser } = page;
 	await open(at(GAPS));
-	await there(CARD);
 	await there(`${FIELD} [data-orchestrate]`);
-	// A name no phone has room for gives way to the session's and to the views.
+	await press(VIEWS);
+	await browser.settled(SHEET);
+	// A name no phone has room for gives way to the row's own words.
 	const lengthen = (selector: string) =>
 		browser.evaluate(
 			`{ const names = document.createTreeWalker(document.querySelector('${selector}'), NodeFilter.SHOW_TEXT); while (names.nextNode()) if (names.currentNode.data === ${JSON.stringify(hostname())}) names.currentNode.data = "gabriels-workstation-in-the-attic"; }`,
 		);
 	await lengthen(CARD);
-	await assertButtonsReached(browser, HEAD, ["[data-gd-card]", "[data-gd-views]"]);
+	await assertButtonsReached(browser, SHEET, ["[data-gd-card]"]);
+	await fits();
+	await browser.back();
+	await gone(SHEET);
 	await assertButtonsReached(browser, FIELD, ["[data-orchestrate]", "[data-composer-send]", "[data-composer-attach]"]);
 	await assertFingers(FIELD);
 	await fits();
 	await shot("16-run-on");
 
-	await press(CARD);
-	await browser.settled(BODY);
+	await openCard();
 	await press(`${BODY} [data-gd-section="machine"] [data-gd-section-toggle]`);
 	await says("[data-gd-run-on-machine]", DESK);
 	await browser.wait("document.getAnimations().every(({ effect }) => effect.getTiming().iterations === Infinity)");
@@ -1519,9 +1530,12 @@ it("runs a session on another machine by touch, and opens its project's folders"
 	await press(`${BODY} [data-gd-run-on-machine]`);
 	// The card stays, with the new place on its line.
 	await says(`${BODY} [data-gd-section="machine"]`, DESK);
-	await says(CARD, DESK);
 	await browser.back();
 	await gone(BODY);
+	await press(VIEWS);
+	await says(CARD, DESK);
+	await browser.back();
+	await gone(SHEET);
 	await openDrawer();
 	await browser.wait(`document.querySelector('${row(GAPS)} [data-gd-machine]')?.ariaLabel === "On ${DESK}"`);
 

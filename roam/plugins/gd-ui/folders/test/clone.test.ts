@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { afterEach, it } from "node:test";
 import { BROWSER_SKIP, Browser, DESKTOP, PHONE, SHOTS } from "@earendil-works/pi-roam/v1/testing";
-import { assertButtonsReached, tap } from "../../../../test/pointer.ts";
+import { assertButtonsReached, longPress, tap } from "../../../../test/pointer.ts";
 import { DESK, EXPORT, OUTAGES, openShop, type Shop } from "../../../../test/shop.ts";
 
 const PLUGIN = join(import.meta.dirname, "..", "..");
@@ -113,6 +113,8 @@ const browser = () => opens!.page.browser;
 
 /** The card's button in a session's header, and the machine's word on the start screen. */
 const BUTTON = "[data-gd-card]";
+/** A phone's way to it. */
+const MORE = "[data-gd-phone-head] [data-gd-views]";
 const START_ON = "[data-coding-start-composer] [data-gd-run-on]";
 const SESSION = "[data-gd-clone-dock=session]";
 const START = "[data-gd-clone-dock=start]";
@@ -162,12 +164,13 @@ const item = (machine: string) =>
 	`[...document.querySelectorAll("[data-gd-run-on-machine]")].find((each) => each.textContent.includes(${q(machine)}))`;
 /** Opens the machines: of a session in its card, else in the start screen's menu. */
 async function menu(press = (selector: string) => browser().click(selector)): Promise<void> {
-	await has(`${BUTTON}, ${START_ON}`);
+	await has(`${BUTTON}, ${MORE}, ${START_ON}`);
 	if (await browser().evaluate<boolean>(`document.querySelector(${q(START_ON)}) !== null`)) {
 		await press(START_ON);
 		await browser().settled("[data-gd-run-on-machine]");
 		return;
 	}
+	if (await browser().evaluate<boolean>(`document.querySelector(${q(MORE)}) !== null`)) await press(MORE);
 	await press(BUTTON);
 	await has("[data-gd-card-body] [data-gd-section=machine]");
 	// It stands unfolded where it is the only section.
@@ -458,18 +461,23 @@ it(
 		const drawn = `[data-coding-drawer] ${ROW}`;
 		await reads(drawn, `Cloning to ${DESK}`);
 		await browser().settled("[data-coding-drawer]");
-		await assertButtonsReached(browser(), `[data-coding-drawer] [data-gd-project="${at.notes}"] > div`, [
-			"[data-gd-new-in]",
-			"[data-coding-more]",
-		]);
+		const head = `[data-coding-drawer] [data-gd-project="${at.notes}"] > div`;
+		await assertButtonsReached(browser(), head, ["[data-gd-new-in]", "[data-gd-fold]"]);
 		await browser().screenshot(join(SHOTS, "gd-ui-phone-drawer.png"));
+		// A finger's heading draws no ⋯: a long press opens the menu that it opens.
+		await longPress(browser(), `${head} [data-coding-row]`);
+		await reads("[data-things-row-sheet]", "Folders…");
+		await browser().settled("[data-things-row-sheet]");
+		await browser().back();
+		await gone("[data-things-row-sheet]");
 		await tap(browser(), drawn);
 		await reads("[data-gd-clone-popup]", "Cancel");
 		await reached("[data-gd-clone-popup]", ["button"]);
 		await fits();
 		await browser().escape();
 		await gone("[data-gd-clone-popup]");
-		await browser().swipe(330, 500, 60, 505);
+		// Over the list's head: on a session's row the swipe is the row's own.
+		await browser().swipe(330, 32, 60, 34);
 		await gone("[data-coding-drawer]");
 
 		await at.hurry();
@@ -477,6 +485,8 @@ it(
 		await reached(SESSION, ["button[data-main]", CLOSE]);
 		await fits();
 		await tap(browser(), `${SESSION} button[data-main]`);
+		await gone(SESSION);
+		await tap(browser(), MORE);
 		await reads(BUTTON, DESK);
 		assert.deepEqual(
 			browser().errors.filter((text) => !text.startsWith("chord page: Object { kind: host")),

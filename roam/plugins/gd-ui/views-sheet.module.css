@@ -1,4 +1,4 @@
-/* The views button in a phone's bar and its sheet (views-sheet.tsx). The rows stand as Pi Roam's own beside them. */
+/* The ⋯ in a phone's bar and its sheet (views-sheet.tsx): rows without lines in groups with one between them. */
 
 .button.button {
 	position: relative;
@@ -15,147 +15,328 @@
 	block-size: 100%;
 }
 
-.count {
-	position: absolute;
-	inset-block-start: 4px;
-	inset-inline-end: 3px;
-	box-sizing: border-box;
-	min-inline-size: calc(17 * var(--gd-u));
-	block-size: calc(17 * var(--gd-u));
-	padding-inline: var(--gd-pad-chip);
-	border-radius: 9px;
-	background: var(--semantic-color-icon-information);
-	color: var(--gd-ground);
-	font: 600 calc(11 * var(--gd-u)) / calc(17 * var(--gd-u)) var(--semantic-font-family-ui);
-	text-align: center;
-	font-variant-numeric: tabular-nums;
+.button.button svg {
+	inline-size: 22px;
+	block-size: 22px;
+}
+
+.button.button[aria-expanded="true"]::before {
+	background: var(--gd-panel-active);
 }
 
 .dot,
-.unopened {
-	inline-size: 7px;
-	block-size: 7px;
+.newDot {
+	flex: none;
+	inline-size: 8px;
+	block-size: 8px;
 	border-radius: 50%;
 	background: var(--semantic-color-icon-information);
 }
 
 .dot {
 	position: absolute;
-	inset-block-start: 9px;
-	inset-inline-start: 7px;
+	inset-block-start: 7px;
+	inset-inline-end: 6px;
 	box-shadow: 0 0 0 2px var(--semantic-color-background-canvas);
 }
 
-.sheet {
+/* Its groups scroll under a head that stays, which the host's own can't: it has no button to close the sheet. */
+[data-gd-views-sheet][data-gd-views-sheet] {
+	--sheet-inline: var(--gd-pad-panel);
+	gap: 0;
+	overflow: hidden;
+	padding-block-end: max(var(--gd-space-3), var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	padding-right: max(var(--sheet-inline), var(--gd-inset-right, 0px));
+	padding-left: max(var(--sheet-inline), var(--gd-inset-left, 0px));
+	border-color: var(--gd-line-strong);
+	border-block-end: 0;
+	border-radius: 20px 20px 0 0;
+	background: var(--gd-panel);
+	color: var(--gd-text);
+}
+
+[data-gd-views-sheet] > [data-things-drawer-handle] + * {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+[data-gd-views-sheet] > :last-child {
+	flex: 0 1 auto;
+	min-block-size: 0;
+}
+
+.head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--gd-gap-related);
+	min-block-size: 52px;
+	padding-inline-start: var(--gd-pad-row);
+	user-select: none;
+}
+
+.heading {
+	flex: 1 0 auto;
+	font: 600 calc(20 * var(--gd-u)) / calc(25 * var(--gd-u)) var(--semantic-font-family-ui);
+	letter-spacing: -0.015em;
+}
+
+.line {
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--gd-text-quiet);
+	font: 400 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dismiss.dismiss,
+.close.close {
+	flex: none;
+	inline-size: 44px;
+	block-size: 44px;
+	touch-action: manipulation;
+}
+
+.dismiss.dismiss {
+	color: var(--gd-text);
+}
+
+.dismiss.dismiss::before {
+	inline-size: 30px;
+	block-size: 30px;
+	border-radius: 50%;
+	background: var(--gd-panel-active);
+}
+
+.dismiss.dismiss svg,
+.close.close svg {
+	inline-size: 18px;
+	block-size: 18px;
+}
+
+.close.close {
+	color: var(--semantic-color-icon-secondary);
+}
+
+.groups {
+	min-block-size: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
+	scrollbar-width: thin;
 }
 
-.actions:not(:empty) {
-	display: grid;
-	gap: var(--gd-gap-atomic);
-	margin-block-end: var(--gd-gap-related);
+.group + .group {
+	margin-block-start: var(--gd-space-2);
+	padding-block-start: var(--gd-space-2);
+	border-block-start: 1px solid var(--gd-line);
 }
 
-.actions > :is(button, a) {
-	min-block-size: 44px;
-}
-
-.hint {
-	margin-inline-start: auto;
+.title {
+	margin: 0;
+	padding: var(--gd-space-1) var(--gd-pad-row);
 	color: var(--gd-text-quiet);
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
-	font-variant-numeric: tabular-nums;
+	font: 550 calc(13 * var(--gd-u)) / calc(19 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
-.hint:empty {
-	display: none;
+.rows {
+	margin: 0;
+	padding: 0;
+	list-style: none;
 }
 
-.view {
+.row {
 	display: flex;
 	align-items: center;
-	gap: var(--gd-gap-atomic);
-	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: 11px;
 }
 
-.view[data-current] {
-	background: var(--semantic-color-background-fill-ghost-neutral-active);
+.row[data-fresh] {
+	background: var(--gd-ask-tint);
+}
+
+.show,
+.keep {
+	border: 0;
+	background: none;
+	touch-action: manipulation;
+	user-select: none;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 }
 
 .show {
 	display: flex;
 	flex: 1;
 	align-items: center;
-	gap: var(--gd-gap-related);
+	gap: var(--gd-gap-group);
 	min-inline-size: 0;
-	min-block-size: var(--semantic-dimension-size-x-large);
-	padding: 0 var(--gd-pad-row);
-	border: 0;
-	background: none;
-	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-ui-primary);
+	min-block-size: 48px;
+	padding: var(--gd-space-2);
+	border-radius: 11px;
+	color: var(--gd-text);
+	font: 400 calc(16 * var(--gd-u)) / calc(21 * var(--gd-u)) var(--semantic-font-family-ui);
 	text-align: start;
-	cursor: pointer;
-	-webkit-tap-highlight-color: transparent;
 }
 
-.show:active {
-	background: var(--semantic-color-background-fill-ghost-neutral-active);
+.show,
+.keep {
+	transition: background-color 120ms ease-out;
 }
 
-.show svg {
+:is(.show, .keep):active {
+	background: var(--gd-panel-active);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	:is(.show, .keep):hover:not(:active) {
+		background: var(--gd-panel-hover);
+	}
+}
+
+.row > .show > svg {
 	flex: none;
-	inline-size: var(--semantic-dimension-size-icon);
-	block-size: var(--semantic-dimension-size-icon);
+	inline-size: 18px;
+	block-size: 18px;
 	color: var(--semantic-color-icon-secondary);
 }
 
-.button.button svg {
+.icon {
+	display: inline-flex;
+	flex: none;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.show > .icon svg {
 	inline-size: 22px;
 	block-size: 22px;
 }
 
-.title {
+.row[data-fresh] .icon {
+	color: var(--semantic-color-icon-information);
+}
+
+.row[data-current] :is(.icon, .show > svg) {
+	color: var(--gd-text);
+}
+
+.name {
+	flex: 1 1 auto;
 	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.row[data-current] .name {
+	font-weight: 600;
+}
+
+.name[data-pending] {
+	font-style: italic;
+}
+
+.fact,
+.new {
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+}
+
+/* It gives way before the name does. */
+.fact {
+	flex: 0 99 auto;
+	max-inline-size: 45%;
 	overflow: hidden;
+	color: var(--gd-text-quiet);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.view[data-current] > .show > .title {
-	font-weight: var(--semantic-font-weight-ui-selected);
+.fact:empty {
+	display: none;
 }
 
-.title[data-pending] {
-	font-style: italic;
+.fact[data-warm] {
+	color: var(--gd-warm);
 }
 
-.fresh {
+.new {
+	display: inline-flex;
 	flex: none;
+	align-items: center;
+	gap: var(--gd-gap-atomic);
 	color: var(--semantic-color-text-information, var(--semantic-color-icon-information));
-	font: 500 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font-weight: 550;
+}
+
+.waiting {
+	flex: none;
+	box-sizing: border-box;
+	min-inline-size: calc(20 * var(--gd-u));
+	padding-inline: var(--gd-pad-chip);
+	border-radius: 10px;
+	background: color-mix(in oklab, var(--gd-warm) 14%, transparent);
+	color: var(--gd-warm);
+	font: 600 calc(12 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
 }
 
 .keep {
 	flex: none;
-	min-block-size: 40px;
+	min-inline-size: 44px;
+	min-block-size: 44px;
 	padding-inline: var(--gd-pad-control);
-	border: 0;
-	background: none;
-	color: var(--semantic-color-text-secondary);
+	border-radius: 11px;
+	color: var(--gd-text-quiet);
 	font: 500 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
-	cursor: pointer;
 }
 
-.close.close {
-	flex: none;
-	inline-size: 44px;
-	block-size: 44px;
+.actions {
+	display: grid;
+	gap: var(--gd-gap-atomic);
 }
 
-.show:focus-visible,
-.keep:focus-visible {
-	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
-	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
+.actions > :is(button, a) {
+	min-block-size: 44px;
+}
+
+:is(.show, .keep):focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+/* Where it is wider than its rows need, the sheet stands apart, off the screen's edge too where there is the height. */
+@media (width >= 600px) {
+	[data-gd-views-sheet][data-gd-views-sheet] {
+		inline-size: 510px;
+		padding-inline: var(--sheet-inline);
+	}
+}
+
+@media (width >= 600px) and (height > 520px) {
+	[data-gd-views-sheet][data-gd-views-sheet] {
+		--sheet-below: max(var(--gd-space-3), var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+		margin-block-end: var(--sheet-below);
+		padding-block-end: var(--gd-space-3);
+		border-block-end: 1px solid var(--gd-line-strong);
+		border-radius: 18px;
+	}
+
+	[data-gd-views-sheet][data-gd-views-sheet]:is([data-starting-style], [data-ending-style]) {
+		transform: translateY(calc(100% + var(--sheet-below)));
+	}
+}
+
+/* Short screens show more of the list at once. */
+@media (height <= 705px) {
+	.head {
+		min-block-size: 44px;
+	}
+
+	.show {
+		min-block-size: 44px;
+	}
 }

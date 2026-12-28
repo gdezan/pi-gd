@@ -105,8 +105,8 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
   The heading's + has `noteTitle`, which calls
   `openNote`. Folded, the heading counts `waiting` and shows whether something is `working`. The list's "2 need you"
   counts `waiting` too. A press opens the next waiting row, including the project link when the lead itself `asks`.
-- **Phone's bar**: a button with the count calls `openNote`. Over one of the lead's `threads`, a way back to the page stands
-  before the name instead.
+- **Phone's bar**: behind ⋯, "Quick note to" the lead has the count and calls `openNote`. Over one of the lead's
+  `threads`, a way back to the page stands before the name instead.
 - **The page's own bar**: for a finger, put the page's controls in the component that the registry `LeadHeads` holds. It
   draws `name` over the project's name, with your controls at the end: on a phone in the window's bar, else over the page.
 - **Sessions**: `hidden` ones have no row and count nowhere. `threads` branch from the heading, one line each, before
@@ -142,11 +142,15 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
   - The session's name, with its project below it. The menu of both starts with the rest of the project: Chief, its threads and sessions but the quiet ones,
     and a new session there. Then come the project and branch, which open where the session works, Rename, Share,
     Settings and Archive. Over Chief's page, the menu has the first part alone. With another view open, that view's name stands over the session's.
-  - The card's button, an icon that says the machine to a screen reader. The card shows the lines changed, opens and closes
-    the diff, and has the next step on the branch's line: Commit…, Push or Open PR…. A running push shows in the bar.
-  - ⋯, with the number of open views where there is more than one, and a dot for something new. It opens the list of views: show one, close one or all, or add
-    one. Other plugins' header actions are here too. A plugin's shortcut to a view shows on its own
-    row in **Add** until you open it, then among the open views. **Keep** holds on to a file that the next one you open would replace. Back also returns to the chat.
+  - ⋯, named More, holds everything else in one list. Its blue dot says that a view is new, and stays until you open that
+    view. A Commit, Push or pull request that runs shows beside it.
+    - **Views**: show one, close one or all. A new one is marked **New**, by its name. **Keep** holds on to a file that the
+      next one you open would replace. Back also returns to the chat.
+    - **Add a view**: Files, Terminals, Changes, what other plugins add, and **New…**. A plugin's shortcut to a view shows on
+      its row here until you open it, then among the open views.
+    - **Session**: a quick note to Chief with how many things there wait, but not over Chief's threads, which have a way back
+      to it. **Machine and work** opens the card, which shows the lines changed, opens and closes the diff, and has the next
+      step on the branch's line: Commit…, Push or Open PR…. Other plugins' header actions come last.
   - The bar shared with Radius keeps its height, so text in it grows less.
 - **One sheet** under the bar in place of several, and **one message box**, whose text is large enough that a phone
   doesn't zoom in on it. The model, the thinking level and the cost stand in a line under the box.

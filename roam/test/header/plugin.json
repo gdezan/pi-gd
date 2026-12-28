@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.header",
+	"version": "0.1.0",
+	"title": "Header",
+	"description": "Another plugin's button in a session's header, and its hint on the Files view, for gd-ui's tests.",
+	"requires": ["pi.transcript"]
+}

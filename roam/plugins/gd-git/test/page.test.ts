@@ -306,12 +306,13 @@ it(
 it("takes each next step from the card on a phone, whose bar leaves it out", { skip: BROWSER_SKIP }, async () => {
 	await opened(["I'd rather not."], "dark", { ...PHONE, width: 320 });
 	const { browser } = page;
-	const card = "[data-gd-phone-head] [data-gd-card]";
+	const more = "[data-gd-phone-head] [data-gd-views]";
 	const line = '[data-gd-card-body] [data-gd-section="gdezan.git.branch"]';
 	const action = `${line} [data-gd-section-action]`;
 	const offers = async (words: string) => {
-		await seen(card);
-		await tap(browser, card);
+		await seen(more);
+		await tap(browser, more);
+		await tap(browser, "[data-gd-views-sheet] [data-gd-card]");
 		await browser.wait(`document.querySelector('${action}')?.textContent.startsWith("${words}")`);
 		await settled();
 		await assertButtonsReached(browser, line, ["[data-gd-section-action]"]);

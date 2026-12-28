@@ -28,7 +28,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 		const has = (selector: string) => browser.wait(`document.querySelector('${selector}') !== null`);
 		const load = async (offline = false) => {
 			await page.open(`/w/${pi}/${shop}/${sessions[OUTAGES]}?app=pi.coding.app`);
-			await has("[data-gd-lead-button], [data-gd-lead-crumb]");
+			await has("[data-gd-phone-head], [data-gd-lead-crumb]");
 			if (phone) await tap(browser, "[data-coding-rail-open]");
 			await has(`${head(notes)} ${fold}`);
 			if (!offline) await has(`${head(shop)} [data-gd-shared]`);

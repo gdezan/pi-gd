@@ -223,7 +223,7 @@
 		display: none;
 	}
 
-	header[data-title-bar] :is([data-gd-lead-back], [data-gd-lead-button]) {
+	header[data-title-bar] [data-gd-lead-back] {
 		justify-content: center;
 		min-inline-size: 44px;
 		min-block-size: 44px;

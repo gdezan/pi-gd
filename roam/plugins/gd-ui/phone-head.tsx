@@ -1,6 +1,6 @@
 // A session's one bar on a phone: ☰ and the count of what needs you are others' items, and this one takes the room they
-// leave, with the session's name, its card and its open views. It stands in the title bar,
-// also in the one Radius shares, so the session's own strip only shows an unread preview.
+// leave, with the session's name and, behind ⋯, its open views, its card and a note to its project's lead. It stands in
+// the title bar, also in the one Radius shares, so the session's own strip only shows an unread preview.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { ChevronRightIcon, useLinks, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
@@ -13,7 +13,7 @@ import { useChangesView, useRepository } from "./changes.tsx";
 import { Status } from "./command-menu.tsx";
 import styles from "./phone.module.css";
 import { gdUiPlugin } from "./plugin.ts";
-import { LeadBack, LeadButton, useIsThread, useLead } from "./project-lead.tsx";
+import { LeadBack, useIsThread, useLead } from "./project-lead.tsx";
 import { useSessionAround, useSessionName, useSessionPlace } from "./session-name.tsx";
 import { SessionMenu } from "./session-title.tsx";
 import { useUnreadAnswer } from "./session-words.tsx";
@@ -55,9 +55,12 @@ function SessionBar({ session, tabs }: { readonly session: SessionId; readonly t
 					withPlace
 				/>
 			</h1>
-			{lead && !isThread ? <LeadButton lead={lead} /> : null}
 			<SessionCard
-				phone={{ line: [place, repository?.branch].filter(Boolean).join(" · "), tabs }}
+				phone={{
+					line: [place, repository?.branch].filter(Boolean).join(" · "),
+					tabs,
+					lead: isThread ? null : lead,
+				}}
 				repository={repository}
 				session={session}
 			/>

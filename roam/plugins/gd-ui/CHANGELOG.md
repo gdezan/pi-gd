@@ -5,6 +5,9 @@
 - An unread answer from Chief puts a green dot on the project icon and a one-line preview under the project name.
   Both disappear when you see the answer in the conversation.
 
+- On phones, a session's bar has one ⋯ in place of three buttons. It lists the open views, what you can add, a quick note
+  to Chief, and the machine and work. A new view is marked by name, and the blue dot stays until you open that view.
+
 - Project icon tools accept a workspace to act on another project the agent can access.
 
 - On phones, the sessions list is a page that fills the screen, and the chat moves beside it, also under your finger.
@@ -50,10 +53,10 @@
 
 - Only the message box's own model picker offers **Persistent**. A role's picker in the Orchestrate or Chief menu showed
   the session's choice, and changed it.
-- On phones, the machine and its next Git step sit beside the view count. Other header actions move into Views,
-  where a plugin can add a hint to the view its button opens.
+- On phones, other plugins' header actions move into the list behind ⋯, where a plugin can add a hint to the view its
+  button opens.
 - Another plugin can lead a project from a page of its own (`ProjectLeadHooks`). The project's heading and its name in
-  each session's header open that page, a phone's bar has a button for a quick note, and the lead's
+  each session's header open that page, a phone's ⋯ has a quick note, and the lead's
   threads branch from the heading in single rows. Its own conversation stays hidden. This replaces `SessionTreeHooks`, which nested sessions under others.
 - The session's card: one button at the end of the header names the machine and what is wrong or changed, with the next
   step joined to it. It opens one line per section: where the session works, the files changed, Commits' branch, and
@@ -69,7 +72,7 @@
   which says how many are on and how many differ from the default. A changed switch or size can be reset, and **Reset
   all** sets everything back. Someone who may only look sees values instead of switched-off controls.
 - Provider usage shows Antigravity's five-hour and weekly limits, read with `agy usage --json`.
-- On a phone a session has one bar, not a bar and a header, which gives the conversation 52 px more. The number at its end
+- On a phone a session has one bar, not a bar and a header, which gives the conversation 52 px more. The ⋯ at its end
   opens the list of views, where you show, close, keep and add them. The project is first in the name's menu. In the bar
   shared with Radius the name is in the bar too.
 - Text size: Settings sets the size of the interface, the conversation and code, each for a computer and for a phone,

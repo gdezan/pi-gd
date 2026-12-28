@@ -99,7 +99,7 @@ export const useWaitingLeads = (): readonly (readonly [place: string, waiting: n
 export const ThreadLine = ({ place, session }: { readonly place: WorkspaceId; readonly session: string }) =>
 	useLead(place)?.threads.get(session as never);
 
-function LeadIcon({ lead }: { readonly lead: ProjectLead }) {
+export function LeadIcon({ lead }: { readonly lead: ProjectLead }) {
 	return lead.unread ? (
 		<span data-gd-lead-unread="" className={styles.unread}>
 			{lead.icon}
@@ -131,19 +131,3 @@ export function LeadBack({ lead }: { readonly lead: ProjectLead }) {
 		</a>
 	);
 }
-
-/** On a phone, over a session: a quick note to the lead, with how many things there wait. */
-export const LeadButton = ({ lead }: { readonly lead: ProjectLead }) => (
-	<button
-		aria-haspopup="dialog"
-		aria-label={lead.label}
-		className={styles.button}
-		data-gd-lead-button=""
-		data-warm={lead.waiting === 0 ? undefined : ""}
-		onClick={lead.openNote}
-		type="button"
-	>
-		<LeadIcon lead={lead} />
-		{lead.waiting === 0 ? null : <span>{lead.waiting}</span>}
-	</button>
-);

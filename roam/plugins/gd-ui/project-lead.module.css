@@ -48,7 +48,8 @@
 	background: var(--semantic-color-background-fill-ghost-neutral-active);
 }
 
-:is(.crumb, .back, .button):focus-visible {
+.crumb:focus-visible,
+.back:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
 }
 
@@ -59,8 +60,7 @@
 	}
 }
 
-.back,
-.button {
+.back {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
@@ -69,56 +69,13 @@
 	border-radius: 9px;
 	color: var(--gd-text-quiet);
 	touch-action: manipulation;
-	-webkit-tap-highlight-color: transparent;
-}
-
-.back {
 	inline-size: 44px;
+	-webkit-tap-highlight-color: transparent;
 }
 
 .back svg {
 	inline-size: 18px;
 	block-size: 18px;
-}
-
-.button {
-	position: relative;
-	gap: var(--gd-gap-atomic);
-	min-inline-size: 40px;
-	padding: 0 var(--gd-pad-control);
-	border: 0;
-	background: none;
-	font: 600 calc(12 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
-	font-variant-numeric: tabular-nums;
-	cursor: pointer;
-}
-
-.button::before {
-	position: absolute;
-	inset-block: 2px;
-	inset-inline: 0;
-	z-index: -1;
-	border-radius: inherit;
-	box-shadow: inset 0 0 0 1px var(--gd-line-strong);
-	content: "";
-}
-
-.button svg {
-	inline-size: 14px;
-	block-size: 14px;
-}
-
-.button[data-warm] {
-	color: var(--gd-warm);
-}
-
-.button[data-warm]::before {
-	background: color-mix(in oklab, var(--gd-warm) 14%, transparent);
-	box-shadow: none;
-}
-
-.button:active {
-	opacity: 0.7;
 }
 
 .titleIcon {
