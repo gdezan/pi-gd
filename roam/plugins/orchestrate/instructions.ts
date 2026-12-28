@@ -1,5 +1,6 @@
 // What the main agent is told in each mode, before each request, so a compaction never loses it. The person's
 // `orchestrate` skill for Pi Roam: its subagents, their names as roles, and the models chosen in the app.
+import { BATCHES } from "./batches.ts";
 import { type Mode, PROTOTYPER, ROLES, type Role } from "./contract.ts";
 
 const ROLES_AND_NAMES = `# Subagents and roles
@@ -66,6 +67,8 @@ Give each subagent the goal, relevant context, constraints, expected deliverable
 
 - **Outcome brief:** Give a designer the goal and constraints. For other open-ended work, give a specialist or a researcher the problem. Let them choose the method. When you lack enough information to direct the next step, delegate discovery first, and ask for the evidence and options needed to decide.
 - **Execution brief:** Give a worker the settled approach and exact steps.
+
+${BATCHES}
 
 **An open design:** when a layout or an interaction is still open, or the person asks for a prototype, have it prototyped before that part is built. One that the person, the brief or a decision has settled is not open: build it, and don't ask for it again. For an open one, start one designer whose name begins with \`${PROTOTYPER}\`, with an outcome brief. It is told by itself how to make three working directions behind a picker, outside the project. Name another number in the brief where one is asked for. Inspect them, have it correct what is wrong, and give the person the choice, with each direction's name and trade-off and without a recommendation.
 

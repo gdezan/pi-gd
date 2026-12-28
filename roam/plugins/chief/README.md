@@ -312,6 +312,8 @@ not with how the screen looked before.
    and the project folder for read-only work. A ticket starts solo, even with a worktree. Chief chooses a team only for two
    or more independent parts, and a relay for work that is stuck, has several phases or improves one thing step by step. It
    says why in the brief.
+   A Simple ticket with a mechanical change in more than three files names batches of one to three files, a check for each
+   and how to go on to the next. Files that must change together stay in one batch.
    Where the project declares a setup in its `t3.json`, that runs first in a new worktree that starts from origin's default branch (see
    [Git](../gd-git/README.md#a-projects-own-setup)). If it fails, no thread starts, the ticket shows the setup's last lines, and
    **Start again** makes a new worktree and tries again.

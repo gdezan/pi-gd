@@ -1,6 +1,7 @@
 // What a project's Chief and its tickets' threads are told before each request, so a compaction never loses it: the
 // instructions, which stay the same, and apart from them the project's board as it is then.
 import { agentTool, type SessionId } from "@earendil-works/pi-roam/v1";
+import { BATCHES } from "../orchestrate/batches.ts";
 import { OrchestrationKind, PROTOTYPER } from "../orchestrate/contract.ts";
 import {
 	type Board,
@@ -79,6 +80,10 @@ The design rules under "Rules" decide what follows from it: when a design is pro
 - **One ticket's own:** give \`designRules\` with \`asked: true\` only when the person says it of that ticket, such as "show me five" or "you pick". Where they say that they want to choose or approve a design themselves, set \`approver: "person"\`. \`null\` goes back to the project's.
 
 The thread starts without this conversation, so its brief must stand alone. Leave out a field with nothing real to say, invent no requirements, and put no secrets in it. For work a person can see, ask in \`proof\` for before and after screenshots, or a short recording of what moves.
+
+${BATCHES}
+
+In a ticket, \`context\` has what the batches share, \`constraints\` the batches and how to go on, and \`done\` the check over all files.
 
 # Review
 

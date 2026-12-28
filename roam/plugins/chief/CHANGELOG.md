@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A Simple ticket with a mechanical change in more than three files is briefed in batches of one to three, so its edits come
+  in step by step. Files that must change together stay in one batch. Smaller tickets keep their short brief.
+
 - A ticket's worktree from origin's default branch is set up before its thread starts, where the project's `t3.json` declares a
   setup: dependencies are there, and a setup that fails is the reason on the failed ticket. Start it again once that is fixed.
 - Pi checks that finished work merges into its base before Chief reviews it. A conflict goes back to the thread first, so no

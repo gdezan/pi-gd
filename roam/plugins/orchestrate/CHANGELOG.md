@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- A worker on the Simple model gets a mechanical change in more than three files in batches of one to three: a first batch by
+  name, a check for each batch and the way through the rest. Files that must change together stay in one batch. Smaller
+  work keeps its short brief.
+
 - An open design gets three working directions by default, in one widget with a picker. A designer whose name begins with
   `designer-prototyping` is told how, in every mode, and works outside the project. New agent tools: `make_prototype`,
   and `try_prototype`, which shows it a page in a browser without a window. With `alone` its picture has only the

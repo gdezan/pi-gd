@@ -50,6 +50,8 @@ Solo, nothing but the brief of a prototype. In a team and in a relay:
   judges each leg's commit.
 - Every brief says which role it is for, that questions go to the main agent, and that the first line of the answer is the
   result.
+- A mechanical change in more than three files reaches a worker in batches of one to three (`batches.ts`), each with a check
+  before the next one. Files that must change together stay in one batch. Chief briefs its Simple tickets the same way.
 - Checks stay close to the change. After a trivial merge conflict on a branch that was verified, only the checks of the
   touched part run again.
 
