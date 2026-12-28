@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- An unread answer from Chief puts a green dot on the project icon and a one-line preview under the project name.
+  Both disappear when you see the answer in the conversation.
+
 - Project icon tools accept a workspace to act on another project the agent can access.
 
 - On phones, the sessions list is a page that fills the screen, and the chat moves beside it, also under your finger.

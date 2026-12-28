@@ -15,6 +15,7 @@ import type { ProjectLead } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import styles from "./project-head.module.css";
 import { type SessionRowOf, UnreadSign, WorkingSign } from "./session-row.tsx";
+import { useUnreadAnswer } from "./session-words.tsx";
 
 /** What a folded project says of what it holds. */
 export type Folded = { readonly needs: number; readonly works: boolean; readonly unread: boolean };
@@ -26,6 +27,7 @@ export function useProjectLink(
 	lead: ProjectLead | null | undefined,
 ) {
 	const { target, label, selected = false } = lead ?? {};
+	const preview = useUnreadAnswer(lead?.unread);
 	const { href } = useLinks();
 	const head = useRef<HTMLDivElement>(null);
 	const own = useMemo<RailModel>(
@@ -44,9 +46,20 @@ export function useProjectLink(
 	// Pi Roam's row takes no label for its link.
 	useLayoutEffect(() => {
 		const link = head.current?.querySelector(`a[data-coding-row="${place}"]`);
-		if (link) link.ariaLabel = label ?? null;
-	}, [place, label]);
-	return { head, own };
+		if (link) {
+			link.ariaLabel = label ?? null;
+			link.ariaDescription = preview ?? null;
+		}
+	}, [place, label, preview]);
+	return {
+		head,
+		own,
+		preview: preview && (
+			<span data-gd-lead-preview="" aria-hidden="true">
+				{preview}
+			</span>
+		),
+	};
 }
 
 export function ProjectHead({
@@ -71,7 +84,7 @@ export function ProjectHead({
 }) {
 	const { t } = useMessages(messages);
 	const place = row.workspace;
-	const { head, own } = useProjectLink(model, place, lead);
+	const { head, own, preview } = useProjectLink(model, place, lead);
 	const fold = () => {
 		const bar = head.current!;
 		const before = bar.getBoundingClientRect().top;
@@ -89,6 +102,7 @@ export function ProjectHead({
 			data-coding-item-of="place"
 			data-gd-slides={`place ${place}`}
 			data-gd-sticks=""
+			data-gd-lead-unread={lead?.unread ? "" : undefined}
 			data-gd-waits={lead?.asks ? "" : undefined}
 			onClickCapture={(event) => {
 				if (lead || !present || (event.target as Element).closest(`a[data-coding-row="${place}"]`) === null) return;
@@ -105,6 +119,7 @@ export function ProjectHead({
 			ref={head}
 		>
 			<RailRowView key={lead ? "lead" : "place"} model={own} row={row} />
+			{preview}
 			{signs}
 			{open ? null : (
 				<>

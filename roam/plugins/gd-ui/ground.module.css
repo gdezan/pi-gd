@@ -16,6 +16,7 @@
 	--gd-panel-active: light-dark(oklch(0% 0 0 / 0.065), oklch(100% 0 0 / 0.085));
 	--gd-panel-shadow: 0 16px 36px -14px light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.6));
 	--gd-warm: light-dark(oklch(60% 0.13 70), oklch(80% 0.12 80));
+	--gd-update: light-dark(oklch(49% 0.11 163), oklch(83% 0.12 163));
 	--gd-space-0: 0;
 	--gd-space-half: 0.125rem;
 	--gd-space-1: 0.25rem;

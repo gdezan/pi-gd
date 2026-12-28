@@ -99,12 +99,22 @@ export const useWaitingLeads = (): readonly (readonly [place: string, waiting: n
 export const ThreadLine = ({ place, session }: { readonly place: WorkspaceId; readonly session: string }) =>
 	useLead(place)?.threads.get(session as never);
 
+function LeadIcon({ lead }: { readonly lead: ProjectLead }) {
+	return lead.unread ? (
+		<span data-gd-lead-unread="" className={styles.unread}>
+			{lead.icon}
+		</span>
+	) : (
+		lead.icon
+	);
+}
+
 /** A session's project in its header, which opens the lead's page. */
 export function LeadCrumb({ lead, name }: { readonly lead: ProjectLead; readonly name: string }) {
 	const links = useLinks();
 	return (
 		<a aria-label={lead.label} className={styles.crumb} data-gd-lead-crumb="" href={links.href(lead.target)}>
-			{lead.icon}
+			<LeadIcon lead={lead} />
 			<span className={styles.crumbName}>{name}</span>
 			{lead.waiting === 0 ? null : <span className={styles.count}>{lead.waiting}</span>}
 		</a>
@@ -117,7 +127,7 @@ export function LeadBack({ lead }: { readonly lead: ProjectLead }) {
 	return (
 		<a aria-label={lead.label} className={styles.back} data-gd-lead-back="" href={links.href(lead.target)}>
 			<ArrowBackIcon />
-			{lead.icon}
+			<LeadIcon lead={lead} />
 		</a>
 	);
 }
@@ -133,7 +143,7 @@ export const LeadButton = ({ lead }: { readonly lead: ProjectLead }) => (
 		onClick={lead.openNote}
 		type="button"
 	>
-		{lead.icon}
+		<LeadIcon lead={lead} />
 		{lead.waiting === 0 ? null : <span>{lead.waiting}</span>}
 	</button>
 );

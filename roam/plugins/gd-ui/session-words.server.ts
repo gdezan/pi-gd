@@ -7,35 +7,38 @@ import {
 	contribute,
 	deny,
 	eq,
+	evolveTable,
 	type FacetHost,
+	json,
 	method,
-	nul,
 	obj,
+	opt,
 	type PiRoamPrincipal,
 	queries,
 	query,
 	SessionId,
 	str,
-	union,
 } from "@earendil-works/pi-roam/v1";
 import { callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
-import { SessionWords } from "./contract.ts";
+import { AnswerLine, Preview, SessionWords } from "./contract.ts";
 import { gdUiPlugin } from "./plugin.ts";
 
-const Words = gdUiPlugin.table("session-words", {
+const WordsV1 = gdUiPlugin.table("session-words", {
 	version: 1,
 	columns: { session: str<SessionId>(), words: str() },
 	key: ["session"],
 });
 
+const Words = evolveTable(WordsV1, (table) => table.add("answer", opt(json(AnswerLine, { version: 1 }))));
+
 /** Server code of this plugin only: it checks no caller. */
 const Store = gdUiPlugin.local("session-words-store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
-		words: queries(str(), { of: obj({ session: SessionId }) }),
-		tell: method(obj({ session: SessionId, words: union([str(), nul()]) })),
+		words: queries(obj(Preview), { of: obj({ session: SessionId }) }),
+		tell: method(obj({ session: SessionId, ...Preview })),
 	},
 });
 
@@ -45,13 +48,17 @@ export function sessionWordsServer(host: FacetHost<PiRoamPrincipal>): void {
 		return {
 			words: self.queries(
 				table,
-				{ map: ({ words }) => words },
+				{ map: ({ words, answer }) => ({ words, answer: answer ?? null }) },
 				{ of: ({ session }: { session: SessionId }) => query(Words).where((row) => eq(row.session, session)) },
 			),
-			tell: ({ session, words }, ctx) =>
+			tell: ({ session, words, answer }, ctx) =>
 				self.tx(async (tx) => {
 					if (words === null) tx.delete(table, { session });
-					else if ((await tx.get(table, { session }))?.words !== words) tx.put(table, { session, words });
+					else {
+						const kept = await tx.get(table, { session });
+						if (kept?.words !== words || kept.answer?.at !== answer?.at || kept.answer?.words !== answer?.words)
+							tx.put(table, { session, words, answer: answer ?? undefined });
+					}
 					return null;
 				}, ctx),
 		};
@@ -60,20 +67,18 @@ export function sessionWordsServer(host: FacetHost<PiRoamPrincipal>): void {
 		SessionWords,
 		({ session }, _principal, _admitted, self) => {
 			const store = self.get(Store, {});
+			const preview = self.liveQuery(store.words.of, { session }, { first: 1 });
 			return {
-				words: () =>
-					self.derive(
-						[self.liveQuery(store.words.of, { session }, { first: 1 })],
-						([{ rows }]) => rows[0] ?? null,
-					),
-				tell: ({ words }, ctx) => store.tell({ session, words }, ctx),
+				words: () => self.derive([preview], ([{ rows }]) => rows[0]?.words ?? null),
+				answer: () => self.derive([preview], ([{ rows }]) => rows[0]?.answer ?? null),
+				tell: (value, ctx) => store.tell({ session, ...value }, ctx),
 			};
 		},
 		{ admit },
 	);
 	contribute(host, gdUiPlugin.id("session-words-removed"), (self) => {
 		self.contribute(SessionRemoved, async (session, ctx) => {
-			await (await ctx.get(Store, {})).tell({ session, words: null }, ctx);
+			await (await ctx.get(Store, {})).tell({ session, words: null, answer: null }, ctx);
 		});
 	});
 }

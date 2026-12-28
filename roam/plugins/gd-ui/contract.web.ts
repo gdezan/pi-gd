@@ -128,6 +128,8 @@ export type ProjectLead = {
 	readonly name: string;
 	/** What the heading says to a screen reader, such as "Chief in pi-gd: 1 needs you". */
 	readonly label: string;
+	/** Its conversation while a new answer there is unread by this person. */
+	readonly unread?: { readonly session: SessionId; readonly at: number } | undefined;
 	/** Its page is open. */
 	readonly selected: boolean;
 	/** How many things there wait for the person. */

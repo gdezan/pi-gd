@@ -17,7 +17,7 @@
 	white-space: nowrap;
 }
 
-.crumb > svg,
+.crumb svg,
 .titleIcon > svg {
 	flex: none;
 	inline-size: 16px;
@@ -76,7 +76,7 @@
 	inline-size: 44px;
 }
 
-.back > svg {
+.back svg {
 	inline-size: 18px;
 	block-size: 18px;
 }
@@ -103,7 +103,7 @@
 	content: "";
 }
 
-.button > svg {
+.button svg {
 	inline-size: 14px;
 	block-size: 14px;
 }
@@ -133,4 +133,33 @@
 
 :root[data-gd-touch] .menu [role="menuitem"] {
 	min-block-size: 44px;
+}
+
+/* The same corner on a project tile and on the links to its lead. */
+.unread,
+[data-gd-lead-unread] [data-gd-project-icon] {
+	position: relative;
+}
+
+.unread {
+	display: inline-flex;
+	flex: none;
+}
+
+.unread::after,
+[data-gd-lead-unread] [data-gd-project-icon]::after {
+	position: absolute;
+	inset-block-start: -3px;
+	inset-inline-end: -4px;
+	inline-size: 9px;
+	block-size: 9px;
+	border-radius: 50%;
+	background: var(--gd-update);
+	box-shadow: 0 0 0 2px var(--gd-ground);
+	content: "";
+	pointer-events: none;
+}
+
+.unread::after {
+	box-shadow: 0 0 0 2px var(--semantic-color-background-canvas);
 }

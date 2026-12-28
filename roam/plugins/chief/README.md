@@ -9,6 +9,12 @@ can't decide itself.
   stay when you start a new conversation.
 - Chief plans, answers threads and reviews. It never codes, merges or pushes.
 
+With [gd-ui](../gd-ui/README.md), a green dot on the project icon and the first line of Chief's message below the
+project name mean you have an unread answer. This includes news of a finished ticket that needs no approval. In a
+phone chat, press the preview to open Chief. The dot and preview go away when you see the answer in the conversation.
+Reading it does not answer any questions or accept work. A later tool step does not replace the preview. If the
+answer has no line to show, only the dot appears.
+
 ## The page
 
 The conversation is on the left and the tickets on the right. Drag the divider or focus it and press Left or Right to
@@ -266,6 +272,7 @@ that directs its own ticket.
 | On the page | Tool | Who has it |
 | --- | --- | --- |
 | A message to Chief, the first one and its suggestions too | `tell` | All but Chief |
+| Chief’s latest answer | `status` for its session, then `pi__agent_to_agent__messages__answer` | With access to that session |
 | What Chief does, the number that wait for you, a hold and its reason | `status` | All |
 | Chief's subagent names, models, status, times and messages | `pi__subagents__tools__list`, `gdezan__subagent_threads__lines__activity` | Chief |
 | Read a report or write to a subagent | `pi__subagents__tools__answer`, `pi__subagents__tools__send` | Chief |
@@ -317,6 +324,7 @@ person's own view, so they have no tool.
 
 ## Limits
 
+- Pi Roam keeps read marks private. An agent cannot read or set the person's unread dot.
 - The server can't check that a person said yes when an agent accepts for them, or that they asked for a start. The
   receipt shows the words the agent gave.
 - The proof of closed tickets stays in Pi's own data, and in its backup.

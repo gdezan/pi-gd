@@ -88,15 +88,18 @@ export const PinnedSessions = gdUiPlugin.selection("pinned-sessions", {
 	sort: [{ by: "touchedAt", dir: "desc" }],
 });
 
-const Words = union([str({ max: 200 }), nul()]);
+const Line = str({ max: 200 });
+export const AnswerLine = obj({ at: EpochMs, words: Line });
+export type AnswerLine = Static<typeof AnswerLine>;
+export const Preview = { words: union([Line, nul()]), answer: union([AnswerLine, nul()]) };
 
 /** The last words of a session's main conversation, on one line. They quote it: only those who may read it get them. */
 export const SessionWords = gdUiPlugin.remote("session-words", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
-	state: { words: Words },
-	methods: { tell: method(obj({ words: Words })) },
-	ticks: { read: { gives: ["words"] }, report: { gives: ["tell"] } },
+	state: Preview,
+	methods: { tell: method(obj(Preview)) },
+	ticks: { read: { gives: ["words", "answer"] }, report: { gives: ["tell"] } },
 });

@@ -920,6 +920,16 @@
 	transition: background-color 120ms ease-out;
 }
 
+.led:has([data-gd-lead-preview]) {
+	box-sizing: border-box;
+	min-block-size: calc(54 * var(--gd-u));
+	padding-block-end: calc(18 * var(--gd-u));
+}
+
+.list .led.led.led:has([data-gd-lead-preview]) :is(.leadActs, [data-coding-more]) {
+	inset-block-end: calc(18 * var(--gd-u));
+}
+
 .led:has([data-active]) {
 	background: var(--semantic-color-background-fill-ghost-neutral-active);
 }

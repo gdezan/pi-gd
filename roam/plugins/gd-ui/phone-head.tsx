@@ -1,8 +1,8 @@
 // A session's one bar on a phone: ☰ and the count of what needs you are others' items, and this one takes the room they
 // leave, with the session's name, its card and its open views. It stands in the title bar,
-// also in the one Radius shares, so the session's own strip of tabs draws nothing.
+// also in the one Radius shares, so the session's own strip only shows an unread preview.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { ChevronRightIcon, useLinks, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import type { SessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import { useHostedView } from "@earendil-works/pi-roam/v1/web/kit";
@@ -16,18 +16,16 @@ import { gdUiPlugin } from "./plugin.ts";
 import { LeadBack, LeadButton, useIsThread, useLead } from "./project-lead.tsx";
 import { useSessionAround, useSessionName, useSessionPlace } from "./session-name.tsx";
 import { SessionMenu } from "./session-title.tsx";
+import { useUnreadAnswer } from "./session-words.tsx";
 import { CHAT } from "./view-tabs.tsx";
 
 export function PhoneHead({ tabs }: { readonly tabs: SessionTabs }) {
 	const probe = useRef<HTMLSpanElement>(null);
 	const session = useSessionAround(probe);
-	// Inside another app's view a title bar item draws nothing.
-	const hosted = useHostedView();
-	const bar = session === undefined ? null : <SessionBar session={session} tabs={tabs} />;
 	return (
 		<>
 			<span data-gd-phone-strip="" hidden ref={probe} />
-			{hosted || bar === null ? bar : <TitleBarItem id={gdUiPlugin.id("session")}>{bar}</TitleBarItem>}
+			{session !== undefined ? <SessionBar session={session} tabs={tabs} /> : null}
 		</>
 	);
 }
@@ -37,10 +35,13 @@ function SessionBar({ session, tabs }: { readonly session: SessionId; readonly t
 	const { place } = useSessionName(session);
 	const project = useSessionPlace(session);
 	const lead = useLead(project);
+	const hosted = useHostedView();
+	const links = useLinks();
+	const preview = useUnreadAnswer(lead?.unread);
 	const isThread = useIsThread(project, session);
 	const [chat] = tabs.views;
 	const shown = tabs.views.find((view) => view.shown && view.pane !== CHAT);
-	return (
+	const bar = (
 		<div className={styles.head} data-gd-phone-head="">
 			{lead && isThread ? <LeadBack lead={lead} /> : null}
 			<h1 className={styles.name} data-gd-phone-title="">
@@ -61,6 +62,20 @@ function SessionBar({ session, tabs }: { readonly session: SessionId; readonly t
 				session={session}
 			/>
 		</div>
+	);
+	if (hosted) return bar;
+	return (
+		<>
+			<TitleBarItem id={gdUiPlugin.id("session")}>{bar}</TitleBarItem>
+			{lead && preview && !shown ? (
+				<a className={styles.preview} data-gd-lead-update="" href={links.href(lead.target)}>
+					{lead.icon}
+					<strong>{lead.name}</strong>
+					<span>{preview}</span>
+					<ChevronRightIcon />
+				</a>
+			) : null}
+		</>
 	);
 }
 

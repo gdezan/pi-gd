@@ -60,7 +60,7 @@
 	pointer-events: none;
 }
 
-.head > :not(:first-child) {
+.head > :not(:first-child, [data-gd-lead-preview]) {
 	position: relative;
 	z-index: 1;
 	flex: none;
@@ -145,4 +145,30 @@
 	.button[data-gd-fold] > svg {
 		transition: none;
 	}
+}
+
+.head:has([data-gd-lead-preview]) {
+	box-sizing: border-box;
+	min-block-size: max(64px, calc(64 * var(--gd-u)));
+	padding-block-end: calc(20 * var(--gd-u));
+}
+
+[data-gd-lead-preview] {
+	position: absolute;
+	inset-inline: calc(var(--gd-pad-row) + 16px + var(--gd-gap-related)) var(--gd-pad-row);
+	inset-block-end: calc(6 * var(--gd-u));
+	overflow: hidden;
+	color: var(--gd-text-quiet);
+	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+.head > [data-gd-lead-preview] {
+	inset-inline-start: calc(var(--gd-row-edge) + 22px + var(--gd-gap-related));
+	inset-inline-end: calc(var(--gd-row-edge) + 88px - var(--gd-gap-related));
+	inset-block-end: calc(8 * var(--gd-u));
+	font-size: calc(13.5 * var(--gd-u));
+	line-height: calc(20 * var(--gd-u));
 }

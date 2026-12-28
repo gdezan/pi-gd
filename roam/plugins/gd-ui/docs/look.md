@@ -33,6 +33,7 @@ for a Pi without gd-ui:
 | A panel | `--gd-panel` | `background-canvas` |
 | Hovered, on a panel | `--gd-panel-hover` | `background-fill-ghost-neutral-hover` |
 | Pressed, chosen, or a chip, on a panel | `--gd-panel-active` | `background-fill-ghost-neutral-active` |
+| Unread update from a project’s lead | `--gd-update` | `icon-information` |
 | Asks for care: a warning, a time that has come | `--gd-warm` | `icon-warning` |
 
 On the ground and on sheets, hovered and pressed are the two `background-fill-ghost-neutral-` colors themselves.
@@ -125,7 +126,7 @@ TypeScript asks `useTouch`, and styles follow `:root[data-gd-touch]`. Don't writ
 - **The bar:** one line, 52 px high, that holds everything over a session or a lead's page. The title is two lines, 16 px
   over 13 px. The buttons are 44 px with 22 px icons and 12 px corners.
 - **The message box:** 24 px corners, with + and Send in it. Every other control is in a quiet line under it.
-- **A project's heading:** 52 px high, on the ground, under the list's head while its project scrolls. Its name is
+- **A project's heading:** 52 px high (64 px with an unread preview), on the ground, under the list's head while its project scrolls. Its name is
   15 px at weight 550, after a 22 px tile (`ProjectTile`). The fold and + are 40 by 44 px. Folded, what needs you is a count on the pill's colors.
 - **A project's lead:** the project name opens its conversation. Threads branch from the tile on 44 px rows.
   Tickets below them are 58 px high. They unfold in 200 ms and push only what is below them.

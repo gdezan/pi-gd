@@ -293,6 +293,7 @@ export const messages = chiefPlugin.messages({
 			`It can't be taken back, because later work changed the same lines: ${files}`,
 		errorNoProject: "Chief needs a project. Start the session in one.",
 
+		unreadUpdate: "Unread update",
 		chiefIn: (project: string, state: string) => `Chief in ${project}: ${state}`,
 		chiefFailed: "Chief failed",
 		forYouCount: (count: number) => `${count} for you`,

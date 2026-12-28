@@ -455,16 +455,19 @@ function LeadHead({
 }) {
 	const { t } = useMessages(messages);
 	const place = row.workspace;
-	const { head, own } = useProjectLink(model, place, useLead(place));
+	const lead = useLead(place);
+	const { head, own, preview } = useProjectLink(model, place, lead);
 	return (
 		<div
 			className={`${styles.head} ${styles.led}`}
+			data-gd-lead-unread={lead?.unread ? "" : undefined}
 			data-coding-item={place}
 			data-coding-item-of="place"
 			data-gd-slides={`place ${place}`}
 			ref={head}
 		>
 			<ProjectRow model={own} row={row} />
+			{preview}
 			{children}
 			<SharedIn place={place} />
 			<span className={styles.leadActs}>

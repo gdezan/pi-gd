@@ -9,6 +9,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { ReadAt } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type Held,
 	inEffectOf,
@@ -19,6 +20,8 @@ import {
 	usePageSlot,
 	useThing,
 	useThings,
+	useWatch,
+	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -116,6 +119,17 @@ const THREAD_WORDS = {
 	cancelled: "executionStopped",
 } as const satisfies Record<Lead["threads"][number]["workState"], string>;
 
+/** An answer is still news while other work runs, even for someone who hasn't opened Chief yet. */
+function useUnreadAt(project: WorkspaceId, session: SessionId | null | undefined) {
+	const place = useWorkspace(session ? project : undefined, []);
+	const children = useWatch(place.kind === "ready" ? place.held.plain.children : undefined);
+	const row = children?.rows.find((child) => child.workspace === session)?.presence;
+	if (!session || row?.kind !== "present") return undefined;
+	const answer = row.summary?.answeredAt;
+	const read = row.marks[ReadAt.name];
+	return typeof answer === "number" && answer > (typeof read === "number" ? read : 0) ? answer : undefined;
+}
+
 export function useProjectLead(project: WorkspaceId): ProjectLead | null | undefined {
 	const { t } = useMessages(messages);
 	const pi = usePi();
@@ -127,6 +141,7 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 	const openNote = useCallback(() => flushSync(() => setNote(project)), [setNote, project]);
 	const thing = chief?.thing;
 	const selected = useAtChief(project, thing);
+	const unreadAt = useUnreadAt(project, chief?.held.data.lead.session);
 	// The board also changes for what stands nowhere here, which must not draw the sidebar again.
 	const told = chief && JSON.stringify(chief.held.data.lead);
 	const lead = useMemo((): ProjectLead | undefined => {
@@ -138,7 +153,8 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 			target: { kind: "thing", workspace: project, thing },
 			icon: <ChiefIcon />,
 			name: t("chief"),
-			label: t("chiefIn", name ?? "", note.text + waits),
+			label: t("chiefIn", name ?? "", note.text + waits + (unreadAt ? `, ${t("unreadUpdate")}` : "")),
+			unread: unreadAt && now.session ? { session: now.session, at: unreadAt } : undefined,
 			selected,
 			waiting: now.waiting,
 			asks: now.live === "asks",
@@ -156,7 +172,7 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 			noteTitle: t("tellChiefShort"),
 			Outline: now.used ? Outline : undefined,
 		};
-	}, [bySession, told, thing, selected, name, project, openNote, t]);
+	}, [bySession, told, unreadAt, thing, selected, name, project, openNote, t]);
 	if (pi === undefined || chief === null) return null;
 	return project === pi ? undefined : lead;
 }

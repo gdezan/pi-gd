@@ -108,6 +108,10 @@ it("gives the owner a session's last words, also with its worker stopped", async
 	assert.deepEqual(failures, []);
 	t = await t.restart(context);
 	await reads(me, session, "Fixed");
+	await as(me, async (ctx) => {
+		const ref = withTicks(await ctx.get(SessionWords, { session }), "read")!;
+		assert.equal(ref.answer.value?.words, "Fixed");
+	});
 	assert.equal(session in (await t.workers(context)), false, "reading the words started a worker");
 });
 
@@ -142,6 +146,7 @@ it("forgets the words of a session that is removed for good", async () => {
 			await above.removeWorkspace({ workspace }, mine);
 		});
 		await until(kept.words, (now) => now === null, within("the words to go", ctx));
+		await until(kept.answer, (now) => now === null, within("the answer to go", ctx));
 	}, context);
 });
 
@@ -172,6 +177,33 @@ it("tells the newest text on one line, without Markdown, also from a message tha
 	]);
 	await h.ask("Go.", context);
 	await reads(me, h.session, "Reading the file.");
+});
+
+it("keeps the last final answer through tool progress, but not through a textless answer", async () => {
+	h = await testHarness(t, { plugins: [PLUGIN] }, context);
+	const session = h.session;
+	const final = fauxAssistantMessage("**Exported.**");
+	h.respond([final]);
+	await h.ask("Export.", context);
+	await reads(me, session, "Exported.");
+	await as(me, async (ctx) => {
+		const ref = withTicks(await ctx.get(SessionWords, { session }), "read")!;
+		let during: unknown;
+		h!.respond([
+			fauxAssistantMessage([fauxText("Checking times."), fauxToolCall("codemode", { code: "return 1;" })], {
+				stopReason: "toolUse",
+			}),
+			async () => {
+				await until(ref.words, (now) => now === "Checking times.", within("the tool step", ctx));
+				during = ref.answer.value;
+				return fauxAssistantMessage([fauxThinking("No words.")]);
+			},
+		]);
+		await h!.ask("Check.", context);
+		assert.deepEqual(during, { at: final.timestamp, words: "Exported." });
+		await until(ref.answer, (now) => now === null, within("no answer preview", ctx));
+		assert.equal(ref.words.value, "Checking times.");
+	});
 });
 
 it("tells the words a session already had, when its worker first runs with gd-ui", async () => {

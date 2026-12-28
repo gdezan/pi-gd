@@ -1,5 +1,6 @@
 // Follows the session's main conversation while its worker runs, and tells the server its last words.
 import {
+	epochOf,
 	type PiRoamPrincipal,
 	reportError,
 	type StoreSelf,
@@ -10,7 +11,7 @@ import {
 import { type ConversationKey, conversationId } from "@earendil-works/pi-roam/v1/harness";
 import { type EntryId, type EntryRecord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { type OpenHarness, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
-import { SessionWords } from "./contract.ts";
+import { type AnswerLine, SessionWords } from "./contract.ts";
 
 const PAGE = 20;
 
@@ -26,7 +27,8 @@ export function sessionWordsWorker(self: StoreSelf<PiRoamPrincipal>) {
 			/** The newest entry read. */
 			let read = 0;
 			let words: string | null = null;
-			let told: string | null | undefined;
+			let answer: AnswerLine | null = null;
+			let told: { words: string | null; answer: AnswerLine | null } | undefined;
 			const failed = (error: unknown) => {
 				if (!stopped && !open.closing && ctx.abortSignal?.aborted !== true)
 					reportError("gd-ui: a session's last words", error, ctx);
@@ -38,17 +40,20 @@ export function sessionWordsWorker(self: StoreSelf<PiRoamPrincipal>) {
 						const since = { minEntryId: (read + 1) as EntryId };
 						let page = await conversation.entries(since, PAGE, undefined, ctx);
 						const newest = page.items[0]?.id ?? read;
-						let found = newestWords(page.items);
-						while (found === undefined && page.next !== undefined) {
+						const found: Lines = {};
+						newestLines(page.items, found);
+						while ((found.words === undefined || found.answer === undefined) && page.next !== undefined) {
 							page = await conversation.entries(since, PAGE, page.next, ctx);
-							found = newestWords(page.items);
+							newestLines(page.items, found);
 						}
 						read = newest;
-						words = found ?? words;
+						words = found.words ?? words;
+						if (found.answer !== undefined) answer = found.answer;
 						await until(server.state, ({ kind }) => kind === "live", ctx);
-						if (words === told || stopped) return;
-						await withTicks(server, "report")!.tell({ words }, ctx);
-						told = words;
+						if (stopped || (words === told?.words && answer === told.answer)) return;
+						const preview = { words, answer };
+						await withTicks(server, "report")!.tell(preview, ctx);
+						told = preview;
 					} catch (error) {
 						failed(error);
 					}
@@ -95,14 +100,27 @@ export function sessionWordsWorker(self: StoreSelf<PiRoamPrincipal>) {
 	});
 }
 
-function newestWords(entries: readonly EntryRecord[]): string | undefined {
+// A session row can quote a tool step. An unread answer must match Pi Roam's SessionSummary.answeredAt:
+// no tool calls, and nonempty text or thinking. A final without a usable line clears the earlier answer.
+type Lines = { words?: string; answer?: AnswerLine | null };
+
+function newestLines(entries: readonly EntryRecord[], found: Lines): void {
 	for (const entry of entries) {
 		const message = entry.kind === "pi.assistant" ? entry.model?.[0] : undefined;
 		if (message?.role !== "assistant") continue;
-		const line = firstLine(message.content.map((part) => (part.type === "text" ? part.text : "")).join("\n"));
-		if (line !== undefined) return line;
+		const parts = message.content;
+		const text = parts.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+		const line = firstLine(text);
+		if (line !== undefined) found.words ??= line;
+		if (
+			found.answer === undefined &&
+			!parts.some((part) => part.type === "toolCall") &&
+			(text.trim() !== "" || parts.some((part) => part.type === "thinking" && part.thinking.trim() !== ""))
+		) {
+			found.answer = line === undefined ? null : { at: epochOf(message.timestamp), words: line };
+		}
+		if (found.words !== undefined && found.answer !== undefined) break;
 	}
-	return undefined;
 }
 
 const FENCE = /^(?:```|~~~)/;

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- An unread answer from Chief puts a green dot on the project icon and a one-line preview under the project name.
+  Both disappear when you see the answer in the conversation.
+
 - On touch screens, the project opens Chief. Running threads and tickets that need you appear under the project.
   **Next** and **Shipped** stay on the board, out of the sessions list. Folding the phone keeps what you write in a ticket.
 - On touch screens with gd-ui, Chief's page has one bar, as a chat has. **Show tickets**, **What it knows**, **Rules**

@@ -23,6 +23,9 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
   untouched for a day fold into "2 quiet". A sign and time tell you how a session stands. Its question, failure or number
   of working subagents appears below its name. "2 need you" at the top opens those one after another. A press on a
   project's name folds it; its + starts a session there.
+- **Unread Chief updates**: a green dot on the project icon and Chief shortcut, with the first line of the message
+  under the project name until you see the answer in Chief. On a phone, press the preview above the chat to open Chief.
+  Agents can use `gdezan__chief__board__status` for Chief's session and `pi__agent_to_agent__messages__answer` for the answer.
 - **Pinned**: the sessions you pin, from every project, in the same rows with their project's name. They never go quiet;
   only a snooze folds one away. Pin and Unpin are in a row's ⋯ menu.
 - **Snooze and archive**: buttons on a session's row, each with Undo for six seconds. A snoozed session comes back at its
@@ -92,6 +95,8 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
 - **Heading**: the project's name opens the page, also in a new tab. The project icon stands before it. How
   the lead stands has no words here: `label` says it to a screen reader. A new session, the fold and ⋯ show at the line's
   end under the pointer or the keyboard's focus. On a touch screen the fold and a new session always show.
+- **Unread answer**: pass `unread` with the session and the answer time from the session summary. The heading and
+  phone chat quote only that final answer, not a tool step. If there is no matching line to show, only the dot appears.
 - **Header**: over a session of the project, the project's name opens the page and `waiting` is counted beside it. Where
   the session works stays in the session's card.
 - **Phone's list**: the same link opens the page. `Outline`, when supplied, groups the lead's work under it. Use
@@ -119,7 +124,7 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
   people who may read the session get it. Agents read a session's answers with `pi__agent_to_agent__messages__answer`.
   At its end stands **Question**, **Stopped**, a sign while it works or is unread, or the time.
 - **A project's tile** has a color made from the project's name, and its first two letters until you choose an icon.
-- **A project's heading** is one line that stays at the top while its sessions scroll by. Press the arrow to fold it. The name
+- **A project's heading** stays at the top while its sessions scroll by. Press the arrow to fold it. The name
   opens Chief, or folds the project if there is no lead. **+** starts a session. With a Chief it first asks: a new session, or a word to Chief. Folded, the
   line says how many sessions and tickets need you, whether something works, and whether something is unread.
 - **Running threads** branch from the heading, above [Chief’s tickets](../chief/README.md) and ordinary sessions.
@@ -361,7 +366,7 @@ line, the list of views, its count and new-view dot, and which view is open chan
 - Outside a project, the machine in use gets a scratch folder; a default folder set there stays.
 - A failure says what Pi Roam keeps of it, which is a short reason. After a day it is quiet, with the others.
 - With all things shown in the sidebar, Pi Roam draws its own list. Archive is always its own.
-- A pin is a person's own mark, which Pi Roam keeps from agents, so they have no tool for it.
+- Pins and read marks are personal. Pi Roam keeps them from agents, so agents have no tool for either.
 - Pi Roam names no API for most of its look, so the style sheets find its elements by their `data-…` attributes. After a
   Pi Roam update that renames one, that part falls back to Pi Roam's own look. The rest is replaced through Pi Roam's
   documented extension points.

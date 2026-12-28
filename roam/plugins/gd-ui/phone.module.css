@@ -486,3 +486,40 @@
 	:is(input, textarea):not([type="checkbox"], [type="radio"]) {
 	font-size: max(16px, 1em);
 }
+
+.preview {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--gd-gap-related);
+	margin: 0 var(--gd-gap-group) var(--gd-gap-atomic);
+	padding-inline: var(--gd-pad-control);
+	min-block-size: max(40px, calc(40 * var(--gd-u)));
+	border-radius: 10px;
+	background: var(--gd-panel-hover);
+	color: var(--gd-text-quiet);
+	font: 400 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	text-decoration: none;
+}
+
+.preview:active {
+	background: var(--gd-panel-active);
+}
+
+.preview > svg {
+	flex: none;
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.preview strong {
+	font-weight: 550;
+}
+
+.preview span {
+	flex: 1;
+	overflow: hidden;
+	color: var(--gd-text);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

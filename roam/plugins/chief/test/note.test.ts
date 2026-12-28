@@ -26,8 +26,9 @@ import {
 	type Viewport,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { hover, tap } from "../../../test/pointer.ts";
+import { assertButtonsReached, hover, tap } from "../../../test/pointer.ts";
 import { EXPORT, GAPS, openShop, type Shop } from "../../../test/shop.ts";
+import { SessionWords } from "../../gd-ui/contract.ts";
 import { type Board, ChiefKind, type Ticket } from "../contract.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -143,7 +144,10 @@ async function opened(
 const heading = () => `[data-gd-slides="place ${shop.shop}"]`;
 /** The project's link says how its Chief stands; the heading doesn't show it. */
 const stands = async (state: string) => {
-	await waits(`document.querySelector(${js(`${heading()} a`)})?.ariaLabel === ${js(`Chief in shop: ${state}`)}`);
+	const label = `Chief in shop: ${state}`;
+	await waits(
+		`${js([label, `${label}, Unread update`])}.includes(document.querySelector(${js(`${heading()} a`)})?.ariaLabel)`,
+	);
 	const shown = await shop.page.browser.evaluate<string>(`document.querySelector(${js(heading())}).textContent`);
 	assert.ok(!shown.includes(state), shown);
 };
@@ -152,7 +156,8 @@ it(
 	"tells a screen reader at the project's name how Chief stands, and lists its threads without its conversation",
 	{ skip: BROWSER_SKIP },
 	async () => {
-		await opened(DESKTOP);
+		const question = "Which format do you prefer?";
+		await opened(DESKTOP, [ANSWER, question]);
 		await stands("Not used yet");
 		const { session } = await asOwner((chief, ctx) => chief.tell({ text: "Get the export out." }, ctx));
 		await stands("Quiet");
@@ -205,6 +210,7 @@ it(
 		await browser.colorScheme("dark");
 		await browser.size(DESKTOP);
 		await asThread(thread, "Which format?");
+		await says(`${heading()} [data-gd-lead-preview]`, question);
 		await stands("1 for you");
 		await gone(row(session));
 		await shows(child);
@@ -219,6 +225,9 @@ it(
 		await open(session);
 		await says(`${PAGE} main`, "Get the export out.");
 		await waits("location.pathname.includes('/t/')");
+		await says(`${PAGE} main`, question);
+		await gone(`${heading()}[data-gd-lead-unread]`);
+		await stands("1 for you");
 		await asOwner((chief, ctx) => chief.startFresh({}, ctx));
 		await open(session);
 		await says("[data-coding-session]", "Get the export out.");
@@ -332,5 +341,172 @@ it("writes a note in a phone's sheet", { skip: BROWSER_SKIP }, async () => {
 	assert.ok(
 		await browser.evaluate("document.querySelector('[data-composer-more-popup] [data-orchestrate]') === null"),
 	);
+	assertNoErrors();
+});
+
+it("marks a finished ticket unread until Chief's answer is visible", { skip: BROWSER_SKIP }, async () => {
+	const first = "I’ll check all 24 stations.";
+	const update = "All 24 stations are in the export. Each has its own column.";
+	const next = "I checked the timestamps too.";
+	const review = callAnswer("codemode", {
+		code: `const board = tools.gdezan.chief.board;
+			const { tickets: [{ id }] } = await board.overview({});
+			await board.review({ taskId: id, commit: null, pass: true });
+			for (let i = 0; i < 20; i++) {
+				const { tickets: [ticket] } = await board.overview({ taskId: id });
+				if (ticket.workState === "resolved") return ticket;
+			}`,
+	});
+	const table = "| Time | Zone |\n|---|---|\n| 09:00 | UTC |";
+	await opened(DESKTOP, [first, review, `${update}\n\nThe times are in UTC.`, next, table]);
+	const { browser, server } = shop.page;
+	const { session } = await asOwner((chief, ctx) => chief.tell({ text: "Check the station export." }, ctx));
+	const head = heading();
+	const link = `${head} a[data-coding-row]`;
+	const preview = `${head} [data-gd-lead-preview]`;
+	const snap = async (name: string) => {
+		await browser.settled(head);
+		await browser.screenshot(join(SHOTS, `chief-unread-${name}.png`));
+	};
+	await says(preview, first);
+	await browser.click(link);
+	await says(`${PAGE} main`, first);
+	await gone(preview);
+	await open(shop.sessions[GAPS]!);
+	await shows("[data-coding-session] [role=textbox]");
+	const [task] = await asOwner((chief, ctx) =>
+		chief.add({ tickets: [{ title: "Check the CSV export", goal: "Check all stations.", useWorktree: false }] }, ctx),
+	);
+	const id = task!.id;
+	const ticket = (
+		await boardWhen(({ tasks }) => tasks[id]?.workState === "working" && tasks[id].childSession !== null)
+	).tasks[id]!;
+	await gone(`${head}[data-gd-lead-unread]`);
+	await server.host.root(
+		async (ctx) =>
+			(await nearest(ticket.childSession!, ctx)).report(
+				{ taskId: id, attemptId: ticket.attempts.at(-1)!.id, status: "done", outcome: "Checked the CSV file." },
+				ctx,
+			),
+		context,
+		{ principal: { kind: "worker", session: ticket.childSession! } },
+	);
+	const resolved = (await boardWhen(({ tasks }) => tasks[id]?.workState === "resolved")).tasks[id]!;
+	assert.equal(resolved.review?.pass, true);
+	assert.equal(resolved.approval, undefined);
+	await says(preview, update);
+	await stands("Quiet");
+	const answer = await asOwner(async (_, ctx) => {
+		const ref = withTicks(await ctx.get(SessionWords, { session }), "read")!;
+		return ref.answer.value;
+	});
+	assert.ok(answer && answer.at >= resolved.shipped!.at);
+	assert.equal(answer.words, update);
+
+	// Replay the worker report from a later tool step. Ordinary rows get new words, Chief keeps the answer.
+	const progress = "Checking the file size.";
+	await server.host.root(
+		async (ctx) => {
+			const ref = withTicks(await ctx.get(SessionWords, { session }), "report")!;
+			await ref.tell({ words: progress, answer }, ctx);
+		},
+		context,
+		{ principal: { kind: "worker", session } },
+	);
+	const checkUnread = async (name: string) => {
+		await says(preview, update);
+		await shows(`${head}[data-gd-lead-unread]`);
+		assert.equal(await browser.evaluate(`document.querySelector(${js(preview)}).textContent`), update);
+		assert.ok(
+			await browser.evaluate(`(() => {
+			const tile = document.querySelector(${js(`${head} [data-gd-project-icon]`)});
+			const dot = getComputedStyle(tile, "::after");
+			const line = document.querySelector(${js(preview)});
+			const {x,y,width,height} = line.getBoundingClientRect();
+			const target = document.elementFromPoint(x + width / 2, y + height / 2);
+			return parseFloat(dot.width) >= 8 && line.clientWidth > 0 && line.scrollHeight === line.clientHeight
+				&& target?.closest(${js(link)}) !== null;
+		})()`),
+		);
+		await waits(`document.querySelector(${js(link)})?.ariaLabel.includes("Unread update")`);
+		await snap(name);
+		await assertButtonsReached(
+			browser,
+			head,
+			name === "desktop"
+				? ["[data-gd-lead-fold]", "[data-gd-new-in]", "[data-coding-more]"]
+				: ["[data-gd-fold]", "[data-gd-new-in]"],
+		);
+	};
+	await checkUnread("desktop");
+	await shows("[data-gd-lead-crumb] [data-gd-lead-unread]");
+	await browser.size(PHONE);
+	const shortcut = "[data-gd-lead-update]";
+	await says(shortcut, update);
+	await browser.settled(shortcut);
+	await browser.screenshot(join(SHOTS, "chief-unread-progress.png"));
+	await browser.size({ ...PHONE, width: 844, height: 390 });
+	await browser.colorScheme("light");
+	await shows(`${head} [data-gd-fold]`);
+	await checkUnread("landscape");
+	await browser.size({ ...PHONE, width: 720 });
+	await tap(browser, "[data-coding-rail-open]");
+	await browser.settled("[data-coding-drawer]");
+	await checkUnread("tablet");
+	await browser.size(PHONE);
+	await browser.colorScheme("dark");
+	await checkUnread("phone");
+	await tap(browser, `${head} [data-gd-fold]`);
+	await shows(`${head} [data-gd-fold][aria-expanded=false]`);
+	await says(preview, update);
+	await tap(browser, `${head} [data-gd-fold]`);
+	await tap(browser, link);
+	await says(`${PAGE} main`, update);
+	await gone("[data-coding-drawer]:not([data-ending-style])");
+	await browser.settled(`${PAGE} main`);
+	await browser.screenshot(join(SHOTS, "chief-unread-open.png"));
+	await tap(browser, "[data-coding-rail-open]");
+	await browser.settled("[data-coding-drawer]");
+	await gone(preview);
+	await gone(`${head}[data-gd-lead-unread]`);
+	await snap("phone-read");
+	await browser.size(DESKTOP);
+	await shows(`${head} [data-gd-lead-fold]`);
+	await gone(preview);
+	await snap("desktop-read");
+
+	// A phone can go straight to the unread answer from another session, even after a reload.
+	await browser.size(PHONE);
+	await open(shop.sessions[GAPS]!);
+	await shows("[data-gd-lead-button]");
+	await says("[data-coding-session]", "Done.");
+	await gone(shortcut);
+	await browser.screenshot(join(SHOTS, "chief-unread-chat-read.png"));
+	await asOwner((chief, ctx) => chief.tell({ text: "Check the times too." }, ctx));
+	await says(shortcut, next);
+	await open(shop.sessions[GAPS]!);
+	await says(shortcut, next);
+	await shows("[data-gd-lead-button] [data-gd-lead-unread]");
+	await says("[data-coding-session]", "Done.");
+	await browser.settled(shortcut);
+	await browser.screenshot(join(SHOTS, "chief-unread-chat.png"));
+	await tap(browser, shortcut);
+	await says(`${PAGE} main`, next);
+	await gone(shortcut);
+	await tap(browser, "[data-coding-rail-open]");
+	await browser.settled("[data-coding-drawer]");
+	await gone(`${head}[data-gd-lead-unread]`);
+	await open(shop.sessions[GAPS]!);
+	await shows("[data-gd-lead-button]");
+	await gone(shortcut);
+
+	// A table has no preview line. Never put the previous answer under the new dot.
+	await asOwner((chief, ctx) => chief.tell({ text: "Show the table." }, ctx));
+	await shows("[data-gd-lead-button] [data-gd-lead-unread]");
+	await tap(browser, "[data-coding-rail-open]");
+	await browser.settled("[data-coding-drawer]");
+	await shows(`${head}[data-gd-lead-unread]`);
+	await snap("table");
+	assert.equal(await browser.evaluate(`document.querySelectorAll(${js(`${shortcut}, ${preview}`)}).length`), 0);
 	assertNoErrors();
 });
