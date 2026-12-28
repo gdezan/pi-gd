@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Search the project's earlier work above the tickets: tickets, closed ones too, and messages. A message opens its
+  conversation at that place. You find only what you may read, and an archived conversation offers to be restored. Chief
+  can search tickets, read the conversations its agent has a role in, and show you its **Sources**. Its tool calls and
+  their results keep no words of those conversations. **Open thread** shows only while you may read the thread. Agent
+  tools: `search`, `read_conversation`, `cite`.
+
 - Chief is told to keep reviews, returned work, merge conflicts and retries out of the conversation. **Activity** on each
   ticket lists these steps. Chief still asks at once what only you can decide, and says once what came of shipped work, also
   after **Start fresh** or a restart. Agent tools: `all_well` ends any routine turn, and `overview` gives each ticket's

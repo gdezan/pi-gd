@@ -169,6 +169,7 @@ export async function world({ workers = false }: { readonly workers?: boolean } 
 		ticket: async (id: string, done: (ticket: Ticket) => boolean): Promise<Ticket> =>
 			(await board(({ tasks }) => tasks[id] !== undefined && done(tasks[id]))).tasks[id]!,
 		lead: (done: (lead: Lead) => boolean) => person((now, ctx) => until(now.lead, done, within("the lead", ctx))),
+		otherProject: (name: string) => made("project", pi, name, { folder: ids.folder(other) }),
 		session: async (name: string, at: WorkspaceId = project): Promise<SessionId> =>
 			sessionOf(await made("session", at, name, { shared: true, model: quiet })),
 		/** A widget in `session`, as its designer makes one. */

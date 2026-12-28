@@ -14,6 +14,7 @@ import { Rift } from "./page.tsx";
 import { groupOf, groupsOf, type HeldChief, openThreadOf, useChief } from "./page-state.ts";
 import { Act, Sign, StateSign, useOpenThread } from "./parts.tsx";
 import { quietTurns } from "./quiet.ts";
+import { BoardOf, IfReadable } from "./readable.tsx";
 import { waitsForYou } from "./standing.ts";
 import { Ask } from "./ticket.tsx";
 import { FEW, MoreButton, ReceiptPop } from "./tickets.tsx";
@@ -59,15 +60,19 @@ function TicketChip({ ticket, held }: { readonly ticket: Ticket; readonly held: 
 			</ReceiptPop>
 		);
 	return (
-		<button
-			className={styles.ticketChip}
-			data-chief-go={ticket.id}
-			disabled={session === null}
-			onClick={() => open(session!)}
-			type="button"
-		>
-			{words}
-		</button>
+		<IfReadable session={session}>
+			{(readable) => (
+				<button
+					className={styles.ticketChip}
+					data-chief-go={ticket.id}
+					disabled={readable !== "yes"}
+					onClick={() => open(session!)}
+					type="button"
+				>
+					{words}
+				</button>
+			)}
+		</IfReadable>
 	);
 }
 
@@ -82,12 +87,14 @@ export function ChiefDispatchRenderer({
 		<section className={styles.news} data-chief-dispatch="">
 			<p className={styles.quiet}>{note ?? t("started", taskIds.length)}</p>
 			{held === undefined ? null : (
-				<div className={styles.chips}>
-					{taskIds.map((id) => {
-						const ticket = held.data.project.tasks[id];
-						return ticket === undefined ? null : <TicketChip held={held} key={id} ticket={ticket} />;
-					})}
-				</div>
+				<BoardOf session={session}>
+					<div className={styles.chips}>
+						{taskIds.map((id) => {
+							const ticket = held.data.project.tasks[id];
+							return ticket === undefined ? null : <TicketChip held={held} key={id} ticket={ticket} />;
+						})}
+					</div>
+				</BoardOf>
 			)}
 		</section>
 	);
@@ -113,7 +120,9 @@ export function ChiefDigestRenderer({
 				{live && chief.lastWakeAt !== null ? <TimeAgo at={chief.lastWakeAt} className={styles.time} /> : null}
 			</Rift>
 			{held === undefined ? null : live ? (
-				<Now held={held} outcomes={outcomes} summary={summary} />
+				<BoardOf session={session}>
+					<Now held={held} outcomes={outcomes} summary={summary} />
+				</BoardOf>
 			) : (
 				<Told words={summary} />
 			)}

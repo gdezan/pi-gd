@@ -67,6 +67,33 @@ On a touch screen with [gd-ui](../gd-ui/README.md), the page has the bar of a ch
 on the conversation where both would be under 640 px wide. **Show tickets** in ⋯ brings the tickets beside it, or in its
 place on a phone. It has no **Back**: the list is beside it, or one press away.
 
+### Search earlier work
+
+The field above the tickets searches the project's work, closed tickets too. A hit has all your words, each by its start.
+
+- **Tickets** match by title, brief, questions, answers, report or review. **Open thread** leads to the conversation.
+- **Messages** are what was said in the project's sessions. Each one opens its conversation at that message. Pi Roam looks
+  for the best 100 in all your projects, and only those of this project show, so some can be missing.
+- **Show more** adds the next ones.
+
+You find only what you may read. A ticket is on the board for everyone who reads the project. Where its conversation is
+not yours to read, the ticket says so and has no link. When you lose access while the hits are on the screen, the messages
+and links go away. A closed ticket's conversation is archived, and Pi Roam lets nobody read it there. **Restore to read it**
+brings it back, for those who may.
+
+Ask Chief about earlier work, and it shows the messages it used as **Sources**. Each one leads to the original message.
+Its name, words and link show only while you may read it.
+
+Chief's own transcript keeps none of what it read. Its calls and their results hold only names such as `chief-page-…`, also
+after a call that failed. The server gives what is behind a name to whoever may read that conversation at the time: the
+text to Chief with each request to its model, and the words of a source to you. A session that moved to another project
+does not count as this project's any more, also once it is archived there.
+
+Chief reads another session only when you give its agent a role there. Without it, Chief finds tickets but can't open
+their conversations. **Viewer** in the project's **Share** lets Chief's agent read every session of the project that is not
+private, now and later. Pi Roam then makes Chief's own session private, so others no longer see it. Share it again only
+with people you trust with all that Chief can read: Chief's own words may tell of it, and they stay in its conversation.
+
 ## In a phone's list of sessions
 
 With [gd-ui](../gd-ui/README.md), press the project's name to open Chief's conversation. The arrow folds the project.
@@ -309,6 +336,8 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report. They go with the
   next report or with the project's Chief.
+- `conversation-pages`: which messages an agent read, by session and number and never their words, with the `query` it
+  looked for. They go with the project's Chief.
 - `board-data`: the board of the old Chief. It keeps old notes and proposals private, even on an otherwise
   empty board. The first change writes `project` and leaves the old board intact.
 - The shared models and the presets are Orchestrate's own setting.
@@ -378,6 +407,9 @@ that directs its own ticket.
 | **Decisions**: the list with the replaced ones, **Record a decision**, **Replace** | `decisions` | All |
 | **Documents**: the list, **Attach a document**, **Detach** | `docs` | All |
 | The documents to attach | `pi__things__workspace__things` | All |
+| The search field, its tickets and **Show more** | `search`, with `next` as the next `cursor` | All |
+| A message of a conversation, and its words | `read_conversation`, with a `query`, and `more` or `from` to read on. The text stands under the script's result, not in it | With access to that session |
+| **Restore to read it** | `pi__things__workspace__restore` | With the right to move it |
 | **Open thread**, the source of a decision, a linked document | `pi__things__workspace__open` | All |
 
 These have no control on the page:
@@ -385,6 +417,7 @@ These have no control on the page:
 | Tool | What it does | Who has it |
 | --- | --- | --- |
 | `ask_person` | Brings a thread's question to you, once | Chief |
+| `cite` | Shows the person messages as **Sources**, each a link to the original | All, with access to that session |
 | `queue` | Adds tickets. A person asks Chief for them | All |
 | `resolve` | Closes a ticket that needs no more work, with a reason | All |
 | `review` | Chief's verdict on a commit | Chief |
@@ -398,6 +431,15 @@ person's own view, so they have no tool.
 
 ## Limits
 
+- Pi Roam's search of messages is for people only, so `search` finds only tickets for an agent. It reads the likely
+  conversations with `read_conversation` and a `query`.
+- That search gives the 100 best messages of all your projects, with no next page, and Chief keeps the project's. The page
+  says when there may be more. More words find the others.
+- An archived conversation can't be read or searched until it is restored.
+- What Chief writes itself stays in its transcript: its answers, its thinking, the briefs it makes and the `query` it looks
+  for. Pi Roam shows these to everyone who reads the transcript, and no plugin can hold them back. Chief is told not to copy
+  a conversation into them. Pi's own tools, such as `pi__agent_to_agent__messages__answer`, keep their results there too.
+- A Gemini agent that runs through Antigravity gets only the names, as its requests don't go through Pi.
 - Pi Roam keeps read marks private. An agent cannot read or set the person's unread dot.
 - The server can't check that a person said yes when an agent accepts for them, or that they asked for a start. The
   receipt shows the words the agent gave.

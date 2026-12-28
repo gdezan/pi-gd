@@ -177,11 +177,12 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 	return project === pi ? undefined : lead;
 }
 
-/** The address of the conversation's session leads to its Chief's page, wherever it was found. */
+/** The address of the conversation's session leads to its Chief's page, wherever it was found. One of a message in it stays. */
 export function ConversationRedirect() {
 	const route = useRoute();
 	const project = useProjectShown();
 	if (route.kind !== "target" || route.target.kind !== "workspace" || route.face.kind === "settings") return null;
+	if (route.face.kind === "app" && route.piece.length > 0) return null;
 	const { workspace } = route.target;
 	return project === undefined || project === workspace ? null : <Redirect project={project} session={workspace} />;
 }

@@ -9,6 +9,7 @@ import type { ProjectDecision, ProjectDocLink } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { type HeldChief, openThreadOf } from "./page-state.ts";
 import { Act, Main, passesFocus, Segments, Sign, useOpenThread } from "./parts.tsx";
+import { IfReadable } from "./readable.tsx";
 
 type Place = { readonly held: HeldChief; readonly workspace: WorkspaceId };
 type Shelf = "decisions" | "documents";
@@ -122,12 +123,18 @@ function DecisionSource({ held, decision }: { readonly held: HeldChief; readonly
 	const name = title ?? from?.title;
 	if (name === undefined) return null;
 	const session = from === undefined ? null : openThreadOf(from);
-	return session === null ? (
-		<span className={styles.fact}>{t("decidedIn", name)}</span>
-	) : (
-		<button className={styles.link} data-chief-source="" onClick={() => open(session)} type="button">
-			{t("decidedIn", name)}
-		</button>
+	return (
+		<IfReadable session={session}>
+			{(readable) =>
+				readable === "yes" ? (
+					<button className={styles.link} data-chief-source="" onClick={() => open(session!)} type="button">
+						{t("decidedIn", name)}
+					</button>
+				) : (
+					<span className={styles.fact}>{t("decidedIn", name)}</span>
+				)
+			}
+		</IfReadable>
 	);
 }
 

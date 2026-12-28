@@ -1,8 +1,9 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { command, pageHold, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { entryRenderer, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
-import { ALL_WELL, ChiefKind } from "./contract.ts";
+import { ALL_WELL, ChiefKind, CITE } from "./contract.ts";
 import { ChiefCheckpoint, ChiefDigest, ChiefDispatch, ChiefSwitched } from "./entry.ts";
+import { CITE_CARD } from "./history.tsx";
 import { ChiefIcon } from "./icon.tsx";
 import { ConversationRedirect, ProjectLeadHooks, useProjectLead } from "./lead.tsx";
 import { messages } from "./messages.ts";
@@ -51,6 +52,8 @@ export default defineFacet((_host, self) => {
 	entryRenderer(self, ChiefCheckpoint, ChiefCheckpointRenderer);
 	// A row of its own, never shown: it tells the page that the turn before it ended well.
 	toolCard(self, ALL_WELL, { standalone: true, item: Well });
+
+	toolCard(self, CITE, CITE_CARD);
 
 	self.contribute(Translations, messages.translations);
 });

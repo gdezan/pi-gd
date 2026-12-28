@@ -55,10 +55,11 @@ import {
 	threadInstructions,
 	ticketOf,
 } from "./instructions.ts";
+import { pageHook } from "./pages.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { ANSWER_FOLLOWS, askedInCall, askInCall, type HeldBoard } from "./routed.ts";
 import { rulesOf } from "./rules.ts";
-import { roleTools, SHARED_TOOLS, tellingOf } from "./tools.ts";
+import { pageReader, roleTools, SHARED_TOOLS, tellingOf } from "./tools.ts";
 import { type ArmedResume, type ProviderCooldown, ProviderUsageKind } from "./usage-contract.ts";
 
 type ProviderLimitState = {
@@ -189,6 +190,7 @@ export default defineFacet((host, facet) => {
 					),
 				],
 				hooks: [
+					pageHook(pageReader(here)),
 					...allWellHooks({
 						isThread: (id) => Object.values(nearest.value.tasks).some(({ childSession }) => childSession === id),
 						speaks: (conversation) =>

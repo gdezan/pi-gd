@@ -1,5 +1,5 @@
 // The project's running threads and tickets under its heading in the touch list.
-import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import type { HTMLAttributes, ReactNode } from "react";
@@ -9,6 +9,7 @@ import { ChiefKind, type Ticket } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { type Group, groupsOf, type HeldChief, openThreadOf, READ, useOpened, useThingInEffect } from "./page-state.ts";
 import { useOpenThread } from "./parts.tsx";
+import { BoardProject, IfReadable } from "./readable.tsx";
 import { useSetup, useTicketExit } from "./ticket.tsx";
 import { Answer, isAnswered, Row, Todo, UndoBar } from "./tickets.tsx";
 
@@ -35,7 +36,11 @@ function holdStill(row: HTMLElement) {
 
 export function Outline({ project, ...parts }: LeadOutlineProps) {
 	const hold = useThing(ChiefKind, project, useThingInEffect(project), READ);
-	return hold.kind === "ready" ? <Tickets held={hold.held} project={project} {...parts} /> : null;
+	return hold.kind === "ready" ? (
+		<BoardProject value={project}>
+			<Tickets held={hold.held} project={project} {...parts} />
+		</BoardProject>
+	) : null;
 }
 
 type ListProps = { readonly held: HeldChief } & LeadOutlineProps;
@@ -50,7 +55,14 @@ function Tickets({ held, project, Machine, threads }: ListProps) {
 	const route = useRoute();
 	const shown = route.kind === "target" && route.target.kind === "workspace" ? route.target.workspace : undefined;
 	const rowOf = (group: Group) => (ticket: Ticket) => {
-		const thread = openThreadOf(ticket);
+		const session = openThreadOf(ticket);
+		return (
+			<IfReadable key={ticket.id} session={session}>
+				{(readable) => drawn(group, ticket, readable === "yes" ? session : null)}
+			</IfReadable>
+		);
+	};
+	const drawn = (group: Group, ticket: Ticket, thread: SessionId | null) => {
 		const waits = group === "needs" || group === "asks" || group === "ready";
 		const failed = ticket.workState === "failed" || ticket.shipProblem !== undefined;
 		const word = failed ? "stoppedShort" : group === "ready" ? "ready" : "question";
@@ -71,20 +83,11 @@ function Tickets({ held, project, Machine, threads }: ListProps) {
 			ticket,
 		};
 		if ((group === "asks" || group === "working") && thread !== null) {
-			return (
-				<Row
-					key={ticket.id}
-					{...common}
-					current={thread === shown}
-					onPress={() => openThread(thread)}
-					open={false}
-				/>
-			);
+			return <Row {...common} current={thread === shown} onPress={() => openThread(thread)} open={false} />;
 		}
 		const open = opened === ticket.id;
 		return (
 			<Row
-				key={ticket.id}
 				{...common}
 				onPress={(row) => {
 					if (!open) holdStill(row);

@@ -10,21 +10,27 @@ import {
 	idOf,
 	type PiRoamPrincipal,
 	type SessionId,
+	SIGN_IN_STORAGE,
 	sleep,
 	ThingsList,
 	until,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	BROWSER_SKIP,
 	callAnswer,
 	DESKTOP,
 	ids,
+	person as newPerson,
 	PHONE,
+	ROOT_CONVERSATION,
 	SHOTS,
 	testModelProvider,
 	type Viewport,
@@ -1778,3 +1784,255 @@ for (const viewport of [DESKTOP, PHONE]) {
 		assertNoErrors();
 	});
 }
+
+const FIELD = `${SIDE} [data-chief-search-field]`;
+const TANK = "Read the tank gauge at night";
+const LIME = "The tank gauge at the north pier drifts when it rains.";
+
+it(
+	"finds earlier tickets and messages, opens a message, and drops what the reader may no longer read",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		const cites = callAnswer("codemode", {
+			code: `
+				const board = tools.gdezan.chief.board;
+				for (;;) {
+					const [hit] = (await board.search({ query: "tank gauge" })).hits;
+					const cited = hit?.reach === "open" && await board.read_conversation({ session: hit.session, query: "drifts" })
+						.then(({ page }) => board.cite({ messages: [page + "/1"] })).then(() => true, () => false);
+					if (cited) return;
+					await tools.bash({ command: "sleep 0.3" });
+				}`,
+		});
+		await openFirst(DESKTOP, { chiefs: [PLAN, cites, "It was seen before."] });
+		const { browser, server } = shop.page;
+		await sendFirst();
+		const { session: chiefs } = (await boardWhen(({ chief }) => chief.session !== null)).chief;
+		const shared = (at: WorkspaceId, ctx: Call) =>
+			ctx.get(Workspace, { workspace: at }).then((place) => withTicks(place, "share")!);
+		const byOwner = { principal: shop.page.as };
+		const party = { kind: "agent", session: chiefs! } as const;
+		await server.host.root(
+			async (ctx) => (await shared(shop.shop, ctx)).setRole({ party, role: "viewer" }, ctx),
+			context,
+			byOwner,
+		);
+		await asOwner(async (chief, ctx) => {
+			await chief.setRules({ threads: 2 }, ctx);
+			const tickets = [
+				{ title: TANK, goal: "Show the level in the dark." },
+				{ title: DOES, goal: "Store what every tank reports while the pier has no signal." },
+				...Array.from({ length: 20 }, (_, at) => ({
+					title: `Check the tank at pier ${at + 1}`,
+					goal: "Compare it with the chart.",
+					holdQueue: true,
+				})),
+				{ title: LATER, goal: "Draw each station.", holdQueue: true },
+			];
+			await chief.add({ tickets: tickets.map((each) => ({ ...each, useWorktree: false })) }, ctx);
+		});
+		const isRunning = (now: Board) => [TANK, DOES].every((title) => titled(now, title)?.workState === "working");
+		const board = await boardWhen(isRunning);
+		const [tank, does] = [titled(board, TANK)!, titled(board, DOES)!];
+		await asOwner((chief, ctx) => chief.sendToChild({ taskId: tank.id, text: LIME }, ctx));
+		await asOwner((chief, ctx) => chief.resolve({ taskId: does.id, reason: "Another team keeps it." }, ctx));
+		await boardWhen((now) => now.tasks[does.id]!.execution === "archived");
+		for (const waits = within("the message in the index", context); ; await sleep(200, waits)) {
+			const { hits } = await asOwner((chief, ctx) => chief.search({ query: "drifts" }, ctx));
+			if (hits.length > 0) break;
+		}
+
+		const searches = async (words: string) => {
+			await click(FIELD);
+			await browser.escape();
+			await waits(`document.querySelector(${js(FIELD)}).value === ""`);
+			await browser.type(FIELD, words);
+		};
+		await browser.type(`${TALK} [role=textbox]`, "Is the gauge right?");
+		await click(`${TALK} [data-composer-send]`);
+		await says(TALK, "It was seen before.");
+		await says(`${TALK} [data-chief-source-message]`, LIME);
+		assert.equal(
+			await browser.evaluate(`document.querySelectorAll(${js(`${TALK} [data-chief-sources]`)}).length`),
+			1,
+			"those that failed before show nothing",
+		);
+		await shot("cited-dark");
+		await searches("drifts");
+		const found = `${SIDE} [data-chief-message]`;
+		await says(found, "north pier drifts");
+		await searches("signal");
+		await shows(`${SIDE} [data-chief-found="${does.id}"] [data-chief-reach="archived"]`);
+		await shot("search-archived-dark");
+		await click(`${SIDE} [data-chief-found="${does.id}"] [data-chief-restore]`);
+		await click(`${SIDE} [data-chief-found="${does.id}"] [data-chief-found-open]`);
+		await waits(`location.pathname.includes(${js(does.childSession)})`);
+		await shows("[data-coding-session]");
+
+		const sam = await newPerson(server, { name: "Sam", in: [shop.shop], role: "viewer" }, context);
+		// Pi Roam made Chief's session private as its agent was let into the project.
+		const reader = { party: { kind: "person", person: sam.person }, role: "viewer" } as const;
+		await server.host.root(async (ctx) => (await shared(chiefs!, ctx)).setRole(reader, ctx), context, byOwner);
+		const { token } = await server.host.root(async (ctx) => {
+			const by = { provider: "test", subject: sam.person, label: "browser test", kind: "browser" } as const;
+			return (await ctx.get(SignIns, {})).issue({ person: sam.person, name: sam.name, ...by }, ctx);
+		}, context);
+		await browser.evaluate(`localStorage.setItem(${js(SIGN_IN_STORAGE)}, ${js(token)})`);
+		const { thing } = await server.host.root((ctx) => nearest(shop.shop, ctx), context, { principal: shop.page.as });
+		await shop.page.open(`/w/${shop.pi}/${shop.shop}/t/${thing}?app=pi.coding.app`);
+		await shows(FIELD);
+		await browser.type(FIELD, "tank");
+		const hits = `document.querySelectorAll(${js(`${SIDE} [data-chief-found], ${found}`)}).length`;
+		await waits(`${hits} === 20`);
+		assert.equal(
+			await browser.evaluate(`document.querySelector(${js(SIDE)}).innerText.includes(${js(LATER)})`),
+			false,
+		);
+		await shot("search-dark");
+		await click(`${SIDE} [data-chief-search-more]`);
+		await says(found, "north pier drifts");
+		await gone(`${SIDE} [data-chief-search-more]`);
+
+		await searches("tank gauge");
+		await says(found, "north pier drifts");
+		const row = `${SIDE} [data-chief-found="${tank.id}"]`;
+		await shows(`${row} [data-chief-found-open]`);
+		await shot("search-few-dark");
+		await browser.colorScheme("light");
+		await shot("search-few-light");
+		await browser.colorScheme("dark");
+		await assertButtonsReached(browser, row, ["[data-chief-found-open]"]);
+		await browser.size(PHONE);
+		await turnTickets();
+		await says(found, "north pier drifts");
+		await assertButtonsReached(browser, row, ["[data-chief-found-open]"]);
+		await shot("search-phone-dark");
+		await browser.size(DESKTOP);
+		await click(found);
+		await waits(`location.pathname.includes(${js(tank.childSession)})`);
+		await says("[data-coding-session]", LIME);
+		await shot("search-opened-dark");
+		await browser.evaluate("history.back()");
+		await says(found, "north pier drifts");
+
+		const source = `${TALK} [data-chief-source-message]`;
+		await says(source, LIME);
+		await click(source);
+		await waits(`location.pathname.includes(${js(tank.childSession)})`);
+		await says("[data-coding-session]", LIME);
+		await browser.evaluate("history.back()");
+		await says(source, TANK);
+
+		await click(`${row} [data-chief-unfold]`);
+		await shows(`${row} [data-chief-open]`);
+		await shows(`${row} [data-chief-found-open]`);
+		await rests(`${row} [data-chief-found-open]`);
+		await assertButtonsReached(browser, row, ["[data-chief-open]", "[data-chief-found-open]"]);
+		const chip = `${TALK} [data-chief-go="${tank.id}"]`;
+		await shows(`${chip}:enabled`);
+		await shot("search-unfolded-dark");
+		/** All that Pi Roam gives Sam's browser of Chief's conversation. */
+		const feed = () =>
+			server.host.root(
+				async (ctx) => {
+					const at = { session: chiefs!, conversation: ROOT_CONVERSATION };
+					const held = withTicks(await ctx.get(AgentConversation, at), "read")!;
+					return JSON.stringify(await held.entries({ order: "descending", limit: 100 }, ctx));
+				},
+				context,
+				{ principal: sam },
+			);
+		assert.match(await feed(), /chief-page-/);
+		assert.doesNotMatch(await feed(), /north pier/, "also while Sam may read the source");
+
+		await server.host.root(
+			async (ctx) => (await shared(tank.childSession!, ctx)).setPrivate({ private: true }, ctx),
+			context,
+			byOwner,
+		);
+		await gone(source);
+		await says(TALK, "It was seen before.");
+		await shows(`${TALK} [data-chief-source-gone]`);
+		await gone(found);
+		await shows(`${row} [data-chief-reach="unavailable"]`);
+		await gone(`${row} [data-chief-found-open]`);
+		await gone(`${row} [data-chief-open]`);
+		await shows(`${row}:has([data-open])`);
+		await shows(`${chip}:disabled`);
+		assert.equal(await browser.evaluate(`document.body.innerText.includes("drifts")`), false);
+		await shot("search-revoked-dark");
+
+		await searches("submarine");
+		await shows(`${SIDE} [data-chief-search-none]`);
+		await shot("search-none-dark");
+		assertNoErrors();
+	},
+);
+
+it("shows more of a search past 500 tickets, each once", { skip: BROWSER_SKIP }, async () => {
+	const COUNT = 505;
+	await openFirst(DESKTOP);
+	const { browser } = shop.page;
+	await sendFirst();
+	const tickets = Array.from({ length: COUNT }, (_, at) => ({
+		title: `Check pier ${at + 1}`,
+		goal: "Compare it with the chart.",
+		holdQueue: true,
+	}));
+	await asOwner((chief, ctx) => chief.add({ tickets }, ctx));
+	await browser.type(FIELD, "pier");
+	const more = `${SIDE} [data-chief-search-more]`;
+	const hits = `document.querySelectorAll(${js(`${SIDE} [data-chief-found]`)}).length`;
+	for (let shown = 20; shown < COUNT; shown += 20) {
+		await waits(`${hits} === ${shown}`);
+		await browser.evaluate(`document.querySelector(${js(more)}).click()`);
+	}
+	await waits(`${hits} === ${COUNT}`);
+	await gone(more);
+	const ids = `new Set([...document.querySelectorAll(${js(`${SIDE} [data-chief-found]`)})].map((each) => each.dataset.chiefFound)).size`;
+	assert.equal(await browser.evaluate(ids), COUNT);
+	assert.equal(
+		await browser.evaluate(`document.querySelector(${js(`${SIDE} [data-chief-search="failed"]`)}) === null`),
+		true,
+	);
+	assertNoErrors();
+});
+
+it("opens a thread from Chief's own session only while it is in the project", { skip: BROWSER_SKIP }, async () => {
+	await openFirst(DESKTOP);
+	const { browser, server, as } = shop.page;
+	await sendFirst();
+	const { session: chiefs } = (await boardWhen(({ chief }) => chief.session !== null)).chief;
+	await asOwner((chief, ctx) =>
+		chief.add({ tickets: [{ title: TANK, goal: "Show the level.", useWorktree: false }] }, ctx),
+	);
+	const isWorking = (now: Board) => titled(now, TANK)?.workState === "working";
+	const tank = titled(await boardWhen(isWorking), TANK)!;
+	for (const waits = within("the message in the index", context); ; await sleep(200, waits)) {
+		const { hits } = await asOwner((chief, ctx) => chief.search({ query: "export week" }, ctx));
+		if (hits.some(({ kind }) => kind === "message")) break;
+	}
+	await browser.type(FIELD, "export week");
+	await click(`${SIDE} [data-chief-message]`);
+	await waits(`location.pathname.includes(${js(chiefs)}) && document.querySelector("[data-chief-page]") === null`);
+	const chip = `[data-coding-session] [data-chief-go="${tank.id}"]`;
+	await shows(`${chip}:enabled`);
+	await shot("own-session-dark");
+	await click(chip);
+	await waits(`location.pathname.includes(${js(tank.childSession)})`);
+	await browser.evaluate("history.back()");
+	await shows(`${chip}:enabled`);
+
+	await server.host.root(
+		async (ctx) =>
+			withTicks(await ctx.get(Workspace, { workspace: shop.shop }), "move")!.moveWorkspace(
+				{ workspace: tank.childSession!, to: shop.notes },
+				ctx,
+			),
+		context,
+		{ principal: as },
+	);
+	await shows(`${chip}:disabled`);
+	await shot("own-session-moved-dark");
+	assertNoErrors();
+});

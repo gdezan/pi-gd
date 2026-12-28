@@ -31,6 +31,7 @@ import styles from "./chief.module.css";
 import type { Ship, Ticket, TicketEvent, TicketSlot } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { attemptOf, type Group, openThreadOf, questionOf, type Standing, useSeconds } from "./page-state.ts";
+import { WhileReadable } from "./readable.tsx";
 
 // Named here, not imported from provider-usage's web code: Chief works with provider-usage uninstalled, and the slot
 // then keeps its empty first value.
@@ -463,9 +464,11 @@ export function OpenThread({ ticket, look }: { readonly ticket: Ticket; readonly
 	const open = useOpenThread();
 	const session = openThreadOf(ticket);
 	return session === null ? null : (
-		<Act data-chief-open={ticket.id} look={look ?? "plain"} onClick={() => open(session)}>
-			{t("openThread")}
-		</Act>
+		<WhileReadable session={session}>
+			<Act data-chief-open={ticket.id} look={look ?? "plain"} onClick={() => open(session)}>
+				{t("openThread")}
+			</Act>
+		</WhileReadable>
 	);
 }
 

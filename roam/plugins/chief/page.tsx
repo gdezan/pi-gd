@@ -27,6 +27,7 @@ import { LeadHeads } from "./lead.tsx";
 import { messages } from "./messages.ts";
 import { ChiefHere, type HeldChief, lastShown, type READ, useOpened, useProjectName } from "./page-state.ts";
 import { Act, Drawer, Main, Pop, SHIP_WORDS, Sign, type SignName, useOpenThread } from "./parts.tsx";
+import { BoardProject, WhileReadable } from "./readable.tsx";
 import { ownCount, RulesSheet } from "./rules-sheet.tsx";
 import { SideDrawer, type SideView, useSide } from "./side-view.tsx";
 import { type Setup, useSetup } from "./ticket.tsx";
@@ -115,117 +116,132 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 		/>
 	);
 	return (
-		<div
-			className={styles.page}
-			data-chief-page={thing}
-			data-orchestrate-none=""
-			data-tab={column.room === undefined ? tab : undefined}
-			ref={root}
-		>
-			{Head !== undefined ? (
-				<Head project={workspace}>{menu}</Head>
-			) : (
-				<header className={styles.head}>
-					<div className={styles.crumb}>
-						<ChiefIcon />
-						<h1>{name}</h1>
-					</div>
-					<SegmentedControl.Root<"talk" | "tickets">
-						aria-label={t("chief")}
-						className={styles.tabs}
-						onValueChange={([next]) => {
-							if (next !== undefined) setTab(next);
-						}}
-						value={[tab]}
-					>
-						<SegmentedControl.Item data-chief-tab="talk" value="talk">
-							{t("conversation")}
-						</SegmentedControl.Item>
-						<SegmentedControl.Item data-chief-tab="tickets" value="tickets">
-							{t("tickets")}
-							{count === 0 ? null : <span data-warm={waits ? "" : undefined}>{count}</span>}
-						</SegmentedControl.Item>
-					</SegmentedControl.Root>
-					<span className={styles.gap} />
-					{column.room === undefined ? (
-						menu
-					) : (
-						<>
-							{lead.used ? (
+		<BoardProject value={workspace}>
+			<div
+				className={styles.page}
+				data-chief-page={thing}
+				data-orchestrate-none=""
+				data-tab={column.room === undefined ? tab : undefined}
+				ref={root}
+			>
+				{Head !== undefined ? (
+					<Head project={workspace}>{menu}</Head>
+				) : (
+					<header className={styles.head}>
+						<div className={styles.crumb}>
+							<ChiefIcon />
+							<h1>{name}</h1>
+						</div>
+						<SegmentedControl.Root<"talk" | "tickets">
+							aria-label={t("chief")}
+							className={styles.tabs}
+							onValueChange={([next]) => {
+								if (next !== undefined) setTab(next);
+							}}
+							value={[tab]}
+						>
+							<SegmentedControl.Item data-chief-tab="talk" value="talk">
+								{t("conversation")}
+							</SegmentedControl.Item>
+							<SegmentedControl.Item data-chief-tab="tickets" value="tickets">
+								{t("tickets")}
+								{count === 0 ? null : <span data-warm={waits ? "" : undefined}>{count}</span>}
+							</SegmentedControl.Item>
+						</SegmentedControl.Root>
+						<span className={styles.gap} />
+						{column.room === undefined ? (
+							menu
+						) : (
+							<>
+								{lead.used ? (
+									<Tool
+										data-chief-knows=""
+										expanded={beside === "knowledge"}
+										name={t("whatItKnows")}
+										onClick={() => show("knowledge")}
+										sign="knowledge"
+									/>
+								) : null}
+								{lead.session === null ? null : <StartFresh held={held} />}
 								<Tool
-									data-chief-knows=""
-									expanded={beside === "knowledge"}
-									name={t("whatItKnows")}
-									onClick={() => show("knowledge")}
-									sign="knowledge"
+									data-chief-rules-open=""
+									expanded={beside === "rules"}
+									fact={!lead.used ? undefined : own === 0 ? t("allShared") : t("onlyHereCount", own)}
+									name={t("rules")}
+									onClick={() => show("rules")}
+									sign="rules"
 								/>
-							) : null}
-							{lead.session === null ? null : <StartFresh held={held} />}
-							<Tool
-								data-chief-rules-open=""
-								expanded={beside === "rules"}
-								fact={!lead.used ? undefined : own === 0 ? t("allShared") : t("onlyHereCount", own)}
-								name={t("rules")}
-								onClick={() => show("rules")}
-								sign="rules"
-							/>
-						</>
-					)}
-					<button aria-label={t("back")} className={styles.tool} data-chief-back="" onClick={back} type="button">
-						<Sign name="back" />
-						<span>{t("back")}</span>
-						<kbd>Esc</kbd>
-					</button>
-					<TicketToggle column={column} />
-				</header>
-			)}
-			<div className={styles.in}>
-				<main className={styles.talk} ref={talk} tabIndex={-1}>
-					{lead.session === null ? (
-						<NewConversation held={held} name={name} setup={setup} workspace={workspace} />
-					) : (
-						<SessionSideProvider value={side}>
-							<ChiefHere value={held}>
-								<Conversation key={lead.session} session={lead.session} />
-							</ChiefHere>
-						</SessionSideProvider>
-					)}
-				</main>
-				<TicketColumn column={column}>
-					<Tickets held={held} opened={opened} setOpened={setOpened} setup={setup} toCard={toCard} />
-				</TicketColumn>
-			</div>
-			{beside === undefined ? null : typeof beside === "object" ? (
-				lead.session === null ? null : (
-					<SessionSideProvider value={side}>
-						<SideDrawer
-							key={beside.part}
-							onClose={sheet.close}
-							main={talk}
-							opener={opener}
-							onPiece={(piece) => setBeside({ ...beside, piece })}
-							session={lead.session}
-							view={beside}
+							</>
+						)}
+						<button
+							aria-label={t("back")}
+							className={styles.tool}
+							data-chief-back=""
+							onClick={back}
+							type="button"
+						>
+							<Sign name="back" />
+							<span>{t("back")}</span>
+							<kbd>Esc</kbd>
+						</button>
+						<TicketToggle column={column} />
+					</header>
+				)}
+				<div className={styles.in}>
+					<main className={styles.talk} ref={talk} tabIndex={-1}>
+						{lead.session === null ? (
+							<NewConversation held={held} name={name} setup={setup} workspace={workspace} />
+						) : (
+							<SessionSideProvider value={side}>
+								<ChiefHere value={held}>
+									<Conversation key={lead.session} session={lead.session} />
+								</ChiefHere>
+							</SessionSideProvider>
+						)}
+					</main>
+					<TicketColumn column={column}>
+						<Tickets
+							held={held}
+							opened={opened}
+							setOpened={setOpened}
+							setup={setup}
+							toCard={toCard}
+							workspace={workspace}
 						/>
-					</SessionSideProvider>
-				)
-			) : (
-				<Drawer
-					key={beside}
-					name={beside}
-					onClose={sheet.close}
-					main={talk}
-					opener={opener}
-					title={t(beside === "rules" ? "howChiefWorks" : "whatItKnows")}
-				>
-					{beside === "rules" ? (
-						<RulesSheet models={setup.models} project={{ held, workspace, name }} ways={setup.ways} />
-					) : (
-						<Knowledge held={held} workspace={workspace} />
-					)}
-				</Drawer>
-			)}
-		</div>
+					</TicketColumn>
+				</div>
+				{beside === undefined ? null : typeof beside === "object" ? (
+					lead.session === null ? null : (
+						<SessionSideProvider value={side}>
+							<SideDrawer
+								key={beside.part}
+								onClose={sheet.close}
+								main={talk}
+								opener={opener}
+								onPiece={(piece) => setBeside({ ...beside, piece })}
+								session={lead.session}
+								view={beside}
+							/>
+						</SessionSideProvider>
+					)
+				) : (
+					<Drawer
+						key={beside}
+						name={beside}
+						onClose={sheet.close}
+						main={talk}
+						opener={opener}
+						title={t(beside === "rules" ? "howChiefWorks" : "whatItKnows")}
+					>
+						{beside === "rules" ? (
+							<RulesSheet models={setup.models} project={{ held, workspace, name }} ways={setup.ways} />
+						) : (
+							<Knowledge held={held} workspace={workspace} />
+						)}
+					</Drawer>
+				)}
+			</div>
+		</BoardProject>
 	);
 }
 
@@ -439,9 +455,11 @@ function Earlier({ held }: { readonly held: HeldChief }) {
 	const open = useOpenThread();
 	const session = held.data.lead.past.at(-1);
 	return session === undefined ? null : (
-		<button className={styles.link} data-chief-earlier="" onClick={() => open(session)} type="button">
-			{t("readEarlier")}
-		</button>
+		<WhileReadable session={session}>
+			<button className={styles.link} data-chief-earlier="" onClick={() => open(session)} type="button">
+				{t("readEarlier")}
+			</button>
+		</WhileReadable>
 	);
 }
 

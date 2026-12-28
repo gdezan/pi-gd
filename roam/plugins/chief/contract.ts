@@ -29,6 +29,16 @@ import { ConversationKey, type InputAuthor, ModelChoice } from "@earendil-works/
 import { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ShipHow, ShipRefusal } from "../gd-git/worktrees/contract.ts";
 import { Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
+import {
+	MessageRef,
+	PageMade,
+	PageRead,
+	PageRef,
+	ReadArgs,
+	SearchArgs,
+	SearchPage,
+	Source,
+} from "./history-contract.ts";
 import { messages } from "./messages.ts";
 import { chiefPlugin } from "./plugin.ts";
 
@@ -626,7 +636,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 11,
+	version: 12,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -690,6 +700,14 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		 */
 		checkIn: method(obj({ taskId: str(), minutes: num({ min: 0, max: CHECK_MAX }) }), obj({ at: EpochMs })),
 		inspectThread: method(Task, ThreadSnapshot),
+		/** The tickets and the messages of the project with these words. A conversation counts by what the caller may read. */
+		search: method(SearchArgs, SearchPage),
+		/** Finds messages in a conversation of Chief or of a ticket, and answers only a name for them. It starts a worker that is down. */
+		readConversation: method(ReadArgs, PageMade),
+		/** What is behind a page, for a caller who may read it now. `known`: only whether they still may. */
+		conversationPage: method(obj({ page: PageRef, known: opt(bool()) }), PageRead),
+		/** The messages in the order asked; `null` for one the caller may not read, or that is not there. */
+		sources: method(obj({ messages: arr(MessageRef, { min: 1, max: 10 }) }), arr(union([Source, nul()]))),
 		/**
 		 * What the person has to hear before Chief ends a turn in silence. `waits`: the titles of those of `taskIds`, and of
 		 * those reviewed `since` then, that wait for the person or for Chief's own answer, or whose thread stopped. `untold`: the news with outcomes no
@@ -753,7 +771,16 @@ export const ChiefKind = chiefPlugin.thing("board", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["project", "lead", "proofUrls", "proofFile"],
+			gives: [
+				"project",
+				"lead",
+				"proofUrls",
+				"proofFile",
+				"search",
+				"readConversation",
+				"conversationPage",
+				"sources",
+			],
 			atLeast: viewer,
 		},
 		use: {
@@ -814,6 +841,9 @@ export const REVIEWER = "reviewer-";
 
 /** The tool that ends a routine turn with nothing to show, by the name agents call it. */
 export const ALL_WELL = agentTool(ChiefKind.name, "all-well");
+
+/** The tool that shows the person messages as links. */
+export const CITE = agentTool(ChiefKind.name, "cite");
 
 /** Every board, which the server follows to reconcile it. */
 export const ProjectChiefThings = chiefPlugin.selection("project-chief", {

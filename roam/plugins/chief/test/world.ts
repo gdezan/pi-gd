@@ -199,7 +199,8 @@ export async function world({ stallMs, usage }: { readonly stallMs?: number; rea
 			const { status } = await h.ask("Go on.", context);
 			const { text } = h.results().at(-1)!;
 			if (status !== "done" || !text.startsWith("Script completed")) throw new Error(text);
-			return JSON.parse(text.slice(text.indexOf("Output:") + 7)) as T;
+			// Under the script's own output stands the text of the pages it read.
+			return JSON.parse(text.slice(text.indexOf("Output:") + 7).split(/chief-page-\w+: /)[0]!) as T;
 		},
 		/** Everything session `session`, or its subagent `name`, was told so far, by the server's own worker of it. */
 		heard: (session: SessionId, name?: string): Promise<Heard> =>

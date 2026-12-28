@@ -4,7 +4,14 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, sleep, until, withTicks } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as context,
+	type SessionId,
+	sleep,
+	until,
+	Workspace,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { callAnswer, within } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
@@ -60,6 +67,9 @@ const PICTURE = Buffer.from(
 );
 type Asked = Partial<NewTicket> & { readonly title: string };
 /** In a script: the tickets it adds, in the project's own folder where they don't say. */
+type Call = Parameters<Parameters<World["person"]>[0]>[1];
+const shareOf = async (ctx: Call) => withTicks(await ctx.get(Workspace, { workspace: w.project }), "share")!;
+type Shared = Awaited<ReturnType<typeof shareOf>>;
 const adding = (...tickets: readonly Asked[]) =>
 	`(await board.queue({ tickets: ${js(tickets.map((each) => ({ goal: `${each.title}, please.`, useWorktree: false, ...each })))} })).tickets`;
 const presence = (session: SessionId | null) => w.server.host.root((root) => presenceOf(session!, root), context);
@@ -780,6 +790,60 @@ it("closes and stops threads, starts a failed one again, and holds what is done"
 	assert.partialDeepStrictEqual(status, { holdReason: "Three threads run", heldTaskIds: [broken!.id] });
 	assert.deepEqual(await w.script("return board.hold_updates({ minutes: null });"), { holdUntil: null });
 	assert.match((await told(2)).at(-1)!, /Ready for review: "Back it up"/);
+});
+
+it("reads and cites earlier work as far as a person lets it, and keeps none of it in its own transcript", async () => {
+	await w.lead();
+	const SAID = "Marigold suits the notes.";
+	const model = await w.model("Painter", [SAID]);
+	const [notes] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Export notes", goal: "As a spreadsheet.", model })};`,
+	);
+	const { childSession } = await w.ticket(notes!.id, ({ childSession, workState }) => {
+		return childSession !== null && workState === "working";
+	});
+	await heardOnce(childSession!, ({ answers }) => answers.length > 0);
+	const read = `board.read_conversation({ session: ${js(childSession)}, query: "suits" })`;
+	const without = await w.script<Record<string, unknown>>(
+		`return { found: await board.search({ query: "spreadsheet" }), read: await failed(${read}) };`,
+	);
+	assert.partialDeepStrictEqual(without.found, {
+		hits: [{ kind: "ticket", taskId: notes!.id, reach: "unavailable", session: null }],
+		next: null,
+		messages: "people",
+	});
+	assert.match(String(without.read), /not available to you/);
+
+	const party = { kind: "agent", session: w.h.session } as const;
+	const share = (run: (held: Shared, ctx: Call) => Promise<unknown>) =>
+		w.person(async (_board, ctx) => run(await shareOf(ctx), ctx));
+	await share((held, ctx) => held.setRole({ party, role: "viewer" }, ctx));
+	const given = () =>
+		w.h
+			.results()
+			.map(({ text }) => text)
+			.join("\n");
+	const { page } = await w.script<{ page: string }>(`return ${read};`);
+	assert.match(given(), new RegExp(`${page}: .*${SAID}`), "the model reads the page under the call's result");
+	const { wrong } = await w.script<{ wrong: string }>(`
+		await board.cite({ messages: ["${page}/1"] });
+		return { wrong: await failed(board.cite({ messages: ["${page}/1", "${page}/50"] })) };`);
+	assert.match(wrong, /can't read chief-page-\w+\/50, so nothing is shown/);
+	assert.match(given(), new RegExp(SAID), "with each request");
+
+	await share((held, ctx) => held.unsetRole({ party }, ctx));
+	const { refused } = await w.script<{ refused: string }>(
+		`return { refused: await failed(board.cite({ messages: ["${page}/1"] })) };`,
+	);
+	assert.match(refused, /nothing is shown/);
+	assert.match(given(), new RegExp(`${page}: not available to you`));
+	assert.doesNotMatch(given(), /Marigold/, "nor does the model keep it");
+
+	const root = await (await w.h.harness(context)).durable.root(context);
+	const { items } = await root.entries({ order: "descending" }, 100, undefined, context);
+	const kept = JSON.stringify(items);
+	assert.ok(kept.includes(page));
+	assert.doesNotMatch(kept, /Marigold/, "its calls, their results and the failed ones hold only names");
 });
 
 it("keeps the project's decisions and documents", async () => {

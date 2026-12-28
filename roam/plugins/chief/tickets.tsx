@@ -1,6 +1,7 @@
 // The project's tickets beside the conversation: what waits for the person, what is at work, what is next and what
 // shipped.
-import { ConfirmPopover, ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { ConfirmPopover, ErrorLine, SearchField, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
 	type DragEvent,
@@ -16,8 +17,17 @@ import {
 import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
 import styles from "./chief.module.css";
 import type { Ticket } from "./contract.ts";
+import { SearchResults, useSearchQuery } from "./history.tsx";
 import { messages } from "./messages.ts";
-import { type Group, groupsOf, type HeldChief, type Standing, standingOf, useLastAnswered } from "./page-state.ts";
+import {
+	type Group,
+	groupOf,
+	groupsOf,
+	type HeldChief,
+	type Standing,
+	standingOf,
+	useLastAnswered,
+} from "./page-state.ts";
 import {
 	Act,
 	Fold,
@@ -49,6 +59,7 @@ export const FEW = 3;
 const UNDO_MS = 8_000;
 
 type ListProps = {
+	readonly workspace: WorkspaceId;
 	readonly held: HeldChief;
 	readonly setup: Setup;
 	readonly opened: string;
@@ -57,9 +68,11 @@ type ListProps = {
 	readonly toCard: (id: string) => boolean;
 };
 
-export function Tickets({ held, setup, opened, setOpened, toCard }: ListProps) {
+export function Tickets({ held, workspace, setup, opened, setOpened, toCard }: ListProps) {
 	const { t } = useMessages(messages);
 	const [all, setAll] = useState(false);
+	const [search, setSearch] = useSearchQuery(workspace);
+	const query = search.trim();
 	const [saveRef, leave] = useTicketExit(setOpened);
 	const { project: board, lead } = held.data;
 	const { needs, asks, ready, working, queued, closed } = groupsOf(board, lead);
@@ -103,8 +116,34 @@ export function Tickets({ held, setup, opened, setOpened, toCard }: ListProps) {
 		</Row>
 	);
 	if (!lead.used) return <p className={styles.empty}>{t("ticketsAppear")}</p>;
+	const field = (
+		<SearchField
+			autoFocus={false}
+			clearLabel={t("clearSearch")}
+			data={{ "data-chief-search-field": "" }}
+			onChange={setSearch}
+			placeholder={t("searchHint")}
+			value={search}
+		/>
+	);
+	if (query !== "")
+		return (
+			<div className={styles.tickets} ref={root}>
+				{field}
+				<SearchResults
+					held={held}
+					query={query}
+					rowOf={(ticket) => {
+						const group = groupOf(ticket, lead);
+						return group === "closed" ? <Receipt held={held} ticket={ticket} /> : rowOf(ticket, group);
+					}}
+					workspace={workspace}
+				/>
+			</div>
+		);
 	return (
 		<div className={styles.tickets} ref={root}>
+			{field}
 			{forYou.length === 0 ? null : (
 				<section data-chief-section="for-you">
 					<Head count={forYou.length} title={t("forYou")} warm />

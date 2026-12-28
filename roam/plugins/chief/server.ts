@@ -43,6 +43,7 @@ import {
 	type TicketEvent,
 	type TicketState,
 } from "./contract.ts";
+import { PageStore, pageFor, readConversation, searchHistory, servePages, sourcesFor } from "./history.ts";
 import { conversationOf, startFresh } from "./home.ts";
 import { addTicket, branchOf, checkRevision, checkWaitsOn, isNotStarted, take, takeReady } from "./launch.ts";
 import { ProviderLimits, serveLimits } from "./limits.ts";
@@ -82,9 +83,11 @@ export default defineFacet((host) => {
 		implement: ({ thing, workspace, caller, self }) => boardMembers(self, thing, workspace, caller),
 		deleted: async (thing, ctx) => {
 			await (await ctx.get(ProofStore, {})).clear({ thing }, ctx);
+			await (await ctx.get(PageStore, {})).clear({ thing }, ctx);
 		},
 	});
 	serveProof(host);
+	servePages(host);
 	serveLimits(host);
 	serveReconciler(host);
 	keepBoards(host);
@@ -356,6 +359,13 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			const ticket = ticketIn(board.value.value, taskId);
 			return host.root((root) => snapshotOf(side, ticket, root), within(ASIDE_WITHIN, ctx));
 		},
+		search: (args, ctx) => searchHistory(side, caller, args, ctx),
+		readConversation: (args, ctx) =>
+			host.root((root) => readConversation(side, { caller, ctx }, args, root), within(SEND_WITHIN, ctx)),
+		conversationPage: (args, ctx) =>
+			host.root((root) => pageFor(side, { caller, ctx }, args, root), within(ASIDE_WITHIN, ctx)),
+		sources: ({ messages }, ctx) =>
+			host.root((root) => sourcesFor(side, { caller, ctx }, messages, root), within(ASIDE_WITHIN, ctx)),
 		owed: async ({ taskIds, since }) => {
 			const tickets = Object.values(board.value.value.tasks);
 			return {

@@ -590,6 +590,7 @@
 }
 
 .empty.empty {
+	display: block;
 	padding: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	color: var(--quiet);
 	font-size: calc(12.5 * var(--u));
@@ -736,6 +737,65 @@
 	font-size: calc(12 * var(--u));
 	text-decoration: underline var(--line-strong);
 	text-underline-offset: 3px;
+}
+
+.searchNote {
+	display: grid;
+	justify-items: start;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	padding: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
+}
+
+/* Under a ticket that was found, at the start of its title. */
+.foundMore {
+	padding-inline: var(--gd-space-8, var(--semantic-dimension-space-padding-xxx-large))
+		var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
+	padding-block-end: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	color: var(--quiet);
+	font-size: calc(12 * var(--u));
+	line-height: calc(17 * var(--u));
+	overflow-wrap: anywhere;
+}
+
+.foundMore .act {
+	margin-inline-start: calc(-1 * var(--gd-pad-control, var(--semantic-dimension-space-padding-medium)));
+}
+
+.foundMore p strong,
+.foundMessage span strong {
+	color: var(--text);
+}
+
+.foundMessage {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 0 var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	padding: var(--gd-gap-related, var(--semantic-dimension-space-gap-small))
+		var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
+	border-radius: 9px;
+	color: var(--text);
+	text-decoration: none;
+	transition: background-color 120ms ease;
+}
+
+.foundMessage:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+.foundMessage > strong {
+	overflow: hidden;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.foundMessage > span:last-child {
+	grid-column: 1 / -1;
+	color: var(--quiet);
+	font-size: calc(12 * var(--u));
+	line-height: calc(17 * var(--u));
+	overflow-wrap: anywhere;
 }
 
 .undo {
