@@ -45,6 +45,7 @@ import { textBeside } from "../questions/beside.ts";
 import { ASK_TOOL, type Asked, refusal } from "../questions/contract.ts";
 import { ActionHolds, QuestionTakers } from "../questions/contract.worker.ts";
 import { allWellHooks, EndQuietly } from "./all-well.ts";
+import { reviewsItself } from "./checks.ts";
 import { type Board, CHIEF, ChiefKind } from "./contract.ts";
 import { ChiefDigest, ChiefDispatch } from "./entry.ts";
 import { heldToDesign, holdsOwnAction } from "./held-to-design.ts";
@@ -53,6 +54,7 @@ import {
 	chiefContext,
 	type ProviderLimit,
 	type Role,
+	reviewTask,
 	roleOf,
 	threadContext,
 	threadInstructions,
@@ -224,10 +226,15 @@ export default defineFacet((host, facet) => {
 						beforeTool: async (call, api, context) => {
 							if (own === "session") return undefined;
 							if (own === "thread" && call.name === ASK_TOOL) return askChief(call, api, context);
+							const ticket = own === "thread" ? ticketOf(nearest.value, session) : undefined;
+							const reviewed = ticket !== undefined && reviewsItself(ticket) ? ticket : undefined;
+							const roleNamed =
+								own === "chief" ? readerRole : reviewed === undefined ? () => undefined : reviewerRole;
 							const refused =
 								refusePolling(call) ??
+								(await heldToRole(call, api, roleNamed, { settings, harness }, context)) ??
 								(own === "chief"
-									? await heldToRole(call, api, readerRole, { settings, harness }, context)
+									? undefined
 									: await heldToDesign(
 											call,
 											{
@@ -237,13 +244,31 @@ export default defineFacet((host, facet) => {
 											},
 											context,
 										));
-							if (refused !== undefined || own !== "chief" || !isMain(api.conversationId)) return refused;
+							if (refused !== undefined || (own === "chief" && !isMain(api.conversationId))) return refused;
 							const args = call.arguments as Arguments;
-							if (call.name === UPDATE) return { arguments: asUpdate(args, readerRole(args.name)) };
+							const helper = roleNamed(args.name);
+							if (helper === undefined) return undefined;
+							if (call.name === UPDATE) {
+								// A thread's reviewer stays where it started: in the ticket's folder.
+								const { location: _elsewhere, ...rest } = args;
+								return { arguments: asUpdate(reviewed === undefined ? args : rest, helper) };
+							}
 							if (call.name !== SPAWN) return undefined;
 							const defaults = await chord((ctx) => defaultsOf(here, ctx), context);
 							const { models } = rulesOf(defaults, shared.value.rules, nearest.value.rules);
-							return { arguments: asHelper(args, readerRole(args.name), (slot) => models[slot]) };
+							if (reviewed === undefined) return { arguments: asHelper(args, helper, (slot) => models[slot]) };
+							// Fresh, in the thread's own folder and with an answer in words that stays, whatever the call asked for.
+							const { context: _fork, location: _elsewhere, once: _archived, schema: _data, ...given } = args;
+							const task = reviewTask(reviewed, String(args.task ?? ""));
+							// The thread keeps the models it started with, also where the rules changed since.
+							let kept = {};
+							await withOrchestration(async (orchestration) => {
+								const { chosen } = withTicks(orchestration, "read")!;
+								kept = (await until(chosen, (now) => now !== null, context))!.models;
+							}, context);
+							return {
+								arguments: asHelper({ ...given, task }, helper, (slot) => ({ ...models, ...kept })[slot]),
+							};
 						},
 						// A blocked call reads as failed.
 						afterTool: async (call, result, api, context) =>
@@ -311,6 +336,9 @@ function readerRole(name: unknown) {
 	const role = subagentRole(name);
 	return role !== undefined && ROLES[role].readOnly ? role : "researcher";
 }
+
+/** Of a solo thread's subagents, only its reviewers have a role. */
+const reviewerRole = (name: unknown) => (subagentRole(name) === "reviewer" ? "reviewer" : undefined);
 
 /** Kept in a call that asked: what it is given. */
 const ANSWERED = chiefPlugin.id("answered");

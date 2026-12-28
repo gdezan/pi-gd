@@ -21,7 +21,15 @@ import { GH, onGitHub } from "../../gd-git/test/fake-gh.ts";
 import { standInGh } from "../../gd-git/test/world.ts";
 import { type Chosen, OrchestrationKind, SessionOrchestration } from "../../orchestrate/contract.ts";
 import { prototypePage } from "../../orchestrate/prototype-page.ts";
-import type { DesignRules, NewTicket, ProjectDecision, Rules, ThreadSnapshot, Ticket } from "../contract.ts";
+import {
+	type DesignRules,
+	type NewTicket,
+	type ProjectDecision,
+	REVIEW_CHECK,
+	type Rules,
+	type ThreadSnapshot,
+	type Ticket,
+} from "../contract.ts";
 import { ChiefCheckpoint, ChiefDigest, ChiefDispatch } from "../entry.ts";
 import { CHANGE_OPTIONS } from "../fidelity.ts";
 import { chiefContext } from "../instructions.ts";
@@ -48,7 +56,7 @@ const commits = (file: string, passed = true) =>
 		const { output } = await tools.bash({ command: "echo ${file} > ${file} && git add . && git commit -qm Work && git rev-parse HEAD" });
 		return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, status: "done",
 			outcome: "${file} is there.", briefing: "There is a new file.",
-			commit: output.trim(), checks: [{ command: "npm test", result: "${passed ? "passed" : "failed"}" }] });`);
+			commit: output.trim(), checks: ${js([{ command: "npm test", result: passed ? "passed" : "failed" }])} });`);
 const DONE = {
 	status: "done",
 	outcome: "Notes export as CSV.",
@@ -236,11 +244,19 @@ it("ships by each rule what Chief reviewed, for the person only with their words
 	const [merge, ask, pull] = await w.script<Ticket[]>(`
 		await board.rules({ change: { ship: "merge" } });
 		return ${adding(
-			{ title: "Merge it", useWorktree: true, branch: "merge-it", model: await thread("merge.txt") },
-			{ title: "Ask me", useWorktree: true, branch: "ask-me", ship: "ask", model: await thread("ask.txt") },
+			{ title: "Merge it", useWorktree: true, slot: "worker", branch: "merge-it", model: await thread("merge.txt") },
+			{
+				title: "Ask me",
+				useWorktree: true,
+				slot: "worker",
+				branch: "ask-me",
+				ship: "ask",
+				model: await thread("ask.txt"),
+			},
 			{
 				title: "Pull it",
 				useWorktree: true,
+				slot: "worker",
 				branch: "pull-it",
 				ship: "pull",
 				model: await thread("pull.txt", false),
@@ -302,7 +318,7 @@ it("ships by each rule what Chief reviewed, for the person only with their words
 
 	// What builds on the open pull request would bring its work into main with a merge.
 	const [next] = await w.script<Ticket[]>(
-		`return ${adding({ title: "Go on", useWorktree: true, branch: "go-on", dependsOn: [ask!.id, pull!.id], model: await thread("next.txt") })};`,
+		`return ${adding({ title: "Go on", useWorktree: true, slot: "worker", branch: "go-on", dependsOn: [ask!.id, pull!.id], model: await thread("next.txt") })};`,
 	);
 	const built = await ready(next!.id);
 	assert.ok(existsSync(join(built.worktreePath!, "pull.txt")));
@@ -329,7 +345,7 @@ it("ships the other way where the first is refused", async () => {
 	await w.lead();
 	const model = await w.model("Doer", [commits("notes.csv"), "Reported."]);
 	const [{ id } = { id: "" }] = await w.script<Ticket[]>(
-		`return ${adding({ title: "Export notes", useWorktree: true, branch: "export-notes", ship: "pull", model })};`,
+		`return ${adding({ title: "Export notes", useWorktree: true, slot: "worker", branch: "export-notes", ship: "pull", model })};`,
 	);
 	const { latestReport } = await w.ticket(id, ({ workState }) => workState === "ready");
 	const review = { taskId: id, revision: latestReport!.revision, commit: latestReport!.commit, pass: true };
@@ -1642,7 +1658,7 @@ it("keeps a review, a conflict and its retry on the ticket, and tells the person
 		await board.all_well({});`);
 	const outcome = "You can save your notes as a spreadsheet. It is not tried on Windows.";
 	const session = await chiefOf(
-		runs(`${adding({ title: "Export notes", useWorktree: true, ship: "merge", model: doer })};`),
+		runs(`${adding({ title: "Export notes", useWorktree: true, slot: "worker", ship: "merge", model: doer })};`),
 		"It started.",
 		runs(`await tools.pi__subagents__tools__spawn({ name: "reviewer-export", task: "Review it." });
 			await board.all_well({});`),
@@ -1669,6 +1685,131 @@ it("keeps a review, a conflict and its retry on the ticket, and tells the person
 	assert.equal(tickets[0]!.history![2]!.said, "notes.ts");
 });
 
+it("has a solo thread's own reviewer read each commit, and Chief judge what it found", async () => {
+	const looks = callAnswer("codemode", {
+		code: `const git = (...args) => tools.gdezan__orchestrate__mode__read_git({ args });
+			return { can: "bash" in tools ? "shell" : "no shell", head: await git("rev-parse", "HEAD") };`,
+	});
+	const NOW = `const { ticket } = await board.status({}); const commit = (await tools.bash({ command: "git rev-parse HEAD" })).output.trim();`;
+	const saves = (text: string) =>
+		`await tools.bash({ command: "echo ${text} > csv.ts && git add . && git commit -qm Work" }); ${NOW}`;
+	const starts = (round: number) =>
+		`await tools.pi__subagents__tools__spawn({ name: "reviewer-csv-export-${round}", task: "Round: ${round} of 2, commit " + commit,
+			tools: ["bash", "write"], model: ${js(w.quiet)}, location: null, once: true });`;
+	const report = (more: string) =>
+		`board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, commit, ...${js(DONE)}, ${more} })`;
+	const test = '{ command: "npm test", result: "passed" }';
+	const review = (result: string, detail = "APPROVE") => js({ command: REVIEW_CHECK, result, detail });
+	const doer = await w.model("Doer", [
+		runs(`${saves("rows")} await ${report(`checks: [${test}]`)};`),
+		"Reported without a review.",
+		runs(
+			`${NOW} const forged = await failed(${report(`checks: [${test}, ${review("passed")}]`)}); ${starts(1)} return { forged };`,
+		),
+		"The review runs.",
+		runs(
+			`${NOW} await ${report(`checks: [${test}, ${review("failed", "reviewer-csv-export-1: CHANGES, 1 blocker")}], evidence: "S1: open"`)};`,
+		),
+		"Reported the finding.",
+		runs(`${saves("header")}
+			const forged = await failed(${report(`checks: [${test}, ${review("passed")}]`)});
+			const stale = await failed(${report(`checks: [${test}], stillApplies: [{ command: ${js(REVIEW_CHECK)}, why: "Only the header" }]`)});
+			await ${report(`checks: [${test}], evidence: "S1: fixed in " + commit`)};
+			return { forged, stale };`),
+		"Reported the fix without a review.",
+		runs(`${NOW} ${starts(2)}`),
+		"The second review runs.",
+		runs(`await tools.pi__subagents__tools__update({ name: "reviewer-csv-export-2", location: { folder: ${js(w.folder)} },
+				model: ${js(w.quiet)}, tools: ["bash", "write"] });
+			await tools.pi__subagents__tools__send({ to: "reviewer-csv-export-2", message: "Look once more." });`),
+		"It looks once more.",
+		runs(
+			`${NOW} await ${report(`checks: [${test}, ${review("passed", "reviewer-csv-export-2: APPROVE")}], evidence: "S1: fixed in " + commit`)};`,
+		),
+		"Reported.",
+	]);
+	await w.lead();
+	const [made] = await w.script<Ticket[]>(`
+		await board.rules({ change: { ship: "merge" } });
+		return ${adding({ title: "Export notes", done: "A CSV with a header.", useWorktree: true, model: doer })};`);
+	const { id } = made!;
+	/** The next report that Chief may judge, after revision `last`. A refused one takes a number too. */
+	const next = (last: number) =>
+		w.ticket(id, ({ workState, latestReport }) => workState === "ready" && latestReport!.revision! > last);
+	const verdict = () =>
+		w.script<
+			string[]
+		>(`const { tickets: [{ latestReport: { revision, commit } }] } = await board.overview({ taskId: ${js(id)} });
+			return [await failed(board.review({ taskId: ${js(id)}, revision, commit, pass: true }))];`);
+	const back = (note: string) => w.script(`return board.return_for_fixes({ taskId: ${js(id)}, note: ${js(note)} });`);
+	/** Has the thread's next reviewer answer with `script`. */
+	const reviewedBy = async (session: SessionId, name: string, script: readonly string[]) => {
+		const reviewer = await w.model(name, script);
+		await w.person(async (_board, ctx) =>
+			withTicks(await ctx.get(SessionOrchestration, { session }), "send")!.choose({ models: { reviewer } }, ctx),
+		);
+	};
+	const inspected = async () =>
+		(await w.script<ThreadSnapshot>(`return board.inspect_thread({ taskId: ${js(id)} });`)).subagents;
+
+	const bare = await next(0);
+	const { childSession, worktreePath } = bare;
+	const commitOf = ({ latestReport }: Ticket) => latestReport!.commit!;
+	assert.match((await verdict())[0]!, /has no "independent code review" among its required checks/);
+	const findings = `VERDICT: CHANGES, 1 blocker, 3 nits\nCOMMIT: ${commitOf(bare)}\nS1 [blocker] csv.ts:1 The header is missing. Fix: Write it.\n${[2, 3, 4].map((at) => `S${at} [nit] csv.ts:${at} ${"The name says too little. ".repeat(8)}`).join("\n")}\nThe end.`;
+	await reviewedBy(childSession!, "Reviewer", [looks, findings]);
+	await back("Have it reviewed.");
+	const found = await next(bare.latestReport!.revision!);
+	assert.match((await verdict())[0]!, /independent code review failed \(reviewer-csv-export-1: CHANGES, 1 blocker\)/);
+	const [first] = await inspected();
+	assert.partialDeepStrictEqual(first, { name: "reviewer-csv-export-1", state: "idle" });
+	assert.equal(first!.said, findings, "Chief reads each finding whole");
+
+	await back("Fix S1.");
+	const fixed = await next(found.latestReport!.revision!);
+	assert.notEqual(commitOf(fixed), commitOf(found));
+	assert.match((await verdict())[0]!, /independent code review failed/);
+	const approval = `VERDICT: APPROVE, 0 blockers\nCOMMIT: ${commitOf(fixed)}`;
+	await reviewedBy(childSession!, "Approver", [looks, approval, looks, `${approval}\nStill so.`]);
+	await back("Have the fix reviewed.");
+	const reviewed = await next(fixed.latestReport!.revision!);
+	assert.equal(commitOf(reviewed), commitOf(fixed));
+	const second = (await inspected()).find(({ name }) => name === "reviewer-csv-export-2");
+	assert.equal(second!.said, `${approval}\n\n${approval}\nStill so.`);
+
+	assert.match(w.h.sections().get("chief")!, /start no reviewer of code here/);
+	const thread = await w.heard(childSession!);
+	assert.match(thread.sections["chief-thread"]!, /\*\*Independent review:\*\*/);
+	const results = thread.results.join("\n");
+	assert.equal(results.match(/has answered with a verdict on [0-9a-f]{40}/g)?.length, 2, results);
+	assert.match(results, /a review counts only for the commit it read/);
+	assert.ok(thread.inputs.some((text) => text.includes("VERDICT: CHANGES, 1 blocker")));
+	for (const [round, ticket] of [
+		[1, found],
+		[2, reviewed],
+	] as const) {
+		const { inputs, results } = await w.heard(childSession!, `reviewer-csv-export-${round}`);
+		assert.match(inputs[0]!, /^Act as the reviewer sub-agent/m);
+		for (const part of [
+			`Round: ${round} of 2`,
+			"Done: A CSV with a header.",
+			worktreePath!,
+			"VERDICT: APPROVE or CHANGES",
+			"COMMIT: <full id>",
+		])
+			assert.ok(inputs[0]!.includes(part), part);
+		assert.match(inputs[0]!, round === 1 ? /Have it reviewed\./ : /Have the fix reviewed\./);
+		assert.equal(results.length, round, "the second looks again after the update, on its own model");
+		for (const result of results) {
+			assert.match(result, /no shell/);
+			assert.ok(result.includes(commitOf(ticket)), "it reads the reported commit in the thread's worktree");
+		}
+	}
+	// Its thread is archived with the merge.
+	assert.deepEqual(await verdict(), [""]);
+	await w.ticket(id, ({ workState }) => workState === "resolved");
+});
+
 it("settles a thread's routine question in silence, and brings the person a real blocker at once", async () => {
 	const blocked = { status: "blocked", outcome: "Two stations in the archive have the number 12." };
 	const asker = await w.model("Asker", [reports(ASKS), "Asked.", reports(blocked), "Blocked."]);
@@ -1691,7 +1832,9 @@ it("settles a thread's routine question in silence, and brings the person a real
 			return early;`),
 		runs("return failed(board.all_well({}));"),
 		question,
-		runs(`return (${adding({ title: "Export notes", useWorktree: true, ship: "ask", model: done })}).length;`),
+		runs(
+			`return (${adding({ title: "Export notes", useWorktree: true, slot: "worker", ship: "ask", model: done })}).length;`,
+		),
 		"That started too.",
 		runs(`const { tickets: [{ id, latestReport: { revision, commit } }] } = await board.overview({ workStates: ["ready"] });
 			await board.review({ taskId: id, revision, commit, pass: true });
@@ -1733,7 +1876,7 @@ const READY = `const { tickets: [{ id, latestReport: { revision, commit } }] } =
 
 it("ends no turn in silence where a call after all_well, or beside it, leaves work for the person", async () => {
 	const [one, two] = [await w.model("One", [exports("one"), "Ok."]), await w.model("Two", [exports("two"), "Ok."])];
-	const asks = { useWorktree: true, ship: "ask" } as const;
+	const asks = { useWorktree: true, slot: "worker", ship: "ask" } as const;
 	const session = await chiefOf(
 		runs(`${adding({ title: "Export notes", model: one, ...asks })};`),
 		"It started.",
@@ -1759,7 +1902,7 @@ it("hands an outcome that no answer gave to the conversation started fresh, and 
 	const outcome = "You can save your notes as a spreadsheet. It is not tried on Windows.";
 	const doer = await w.model("Doer", [exports("one"), "Reported."]);
 	const first = await chiefOf(
-		runs(`${adding({ title: "Export notes", useWorktree: true, ship: "merge", model: doer })};`),
+		runs(`${adding({ title: "Export notes", useWorktree: true, slot: "worker", ship: "merge", model: doer })};`),
 		"It started.",
 		runs(`${READY} await review(); await board.all_well({});`),
 		runs("await new Promise(() => {});"),
@@ -1791,10 +1934,10 @@ it("asks for one answer where an outcome comes with routine work", async () => {
 	const [one, two] = [await w.model("One", [exports("one"), "Ok."]), await w.model("Two", [exports("two"), "Ok."])];
 	const outcome = "You can save your notes as a spreadsheet. It is not tried on Windows.";
 	const session = await chiefOf(
-		runs(`${adding({ title: "Export notes", useWorktree: true, ship: "merge", model: one })};`),
+		runs(`${adding({ title: "Export notes", useWorktree: true, slot: "worker", ship: "merge", model: one })};`),
 		"It started.",
 		runs(`${READY} await board.hold_updates({ minutes: 60 }); await review();
-			${adding({ title: "Import notes", useWorktree: true, ship: "ask", model: two })};
+			${adding({ title: "Import notes", useWorktree: true, slot: "worker", ship: "ask", model: two })};
 			await board.all_well({});`),
 		runs("return failed(board.all_well({}));"),
 		outcome,
@@ -1813,7 +1956,7 @@ it("asks for one answer where an outcome comes with routine work", async () => {
 	assert.match(both, /Ready for review: "Import notes"/);
 	assert.match(
 		both,
-		/1\. Start the review .*leave it out of the answer\.\n2\. End the turn with one answer that says/s,
+		/1\. Review what is ready\. .*leave it out of the answer\.\n2\. End the turn with one answer that says/s,
 	);
 	assert.doesNotMatch(both, /all_well/);
 	assert.deepEqual(heard.answers.filter(Boolean), ["It started.", outcome]);

@@ -27,10 +27,12 @@ import {
 import type { ConversationView } from "@earendil-works/pi-roam/v1/worker";
 import type { Condition, SessionNow } from "../orchestrate/condition.ts";
 import { agentOf, callsOf, questionOf, slotsOf } from "../orchestrate/session-agent.ts";
+import { reviewsItself } from "./checks.ts";
 import { lineBeside } from "./condition.ts";
 import { CHIEF, type ExecutionState, type ThreadSnapshot, type Ticket } from "./contract.ts";
 import { type BoardSide, type Call, isClosed, plain, projectOf, ticketIn } from "./project-board.ts";
 import { isAtWork } from "./queue.ts";
+import { answersOf, isReviewer } from "./reviews.ts";
 import { short } from "./short.ts";
 import { callKey } from "./standing.ts";
 
@@ -280,6 +282,8 @@ export async function snapshotOf(
 	task: Ticket,
 	{ condition, session: held }: Holds,
 	root: Call,
+	/** With the whole answers of a solo thread's own reviewers, and all of these. */
+	{ reviews = false }: { readonly reviews?: boolean } = {},
 ): Promise<ThreadSnapshot> {
 	const { id: taskId, title, workState, branch, checkAt = null, updatedAt, childSession: session } = task;
 	const startedAt = task.attempts.at(-1)?.startedAt ?? task.createdAt;
@@ -311,10 +315,14 @@ export async function snapshotOf(
 		const now = conditionOf(row);
 		return now !== undefined && now.kind !== "active" ? 0 : row.run.kind === "busy" ? 1 : 2;
 	};
-	const shown = subagents.rows.toSorted((a, b) => rankOf(a) - rankOf(b)).slice(0, SUBAGENTS_MAX);
-	const [mine, ...theirs] = await Promise.all(
-		[lead, ...shown].map((each) => closeUp(host, session, each, callsOnBoard(task), root)),
-	);
+	const isRead = ({ name }: SubagentRow) => reviews && reviewsItself(task) && isReviewer(name);
+	const shown = subagents.rows
+		.toSorted((a, b) => rankOf(a) - rankOf(b))
+		.filter((row, at) => at < SUBAGENTS_MAX || isRead(row));
+	const [[mine, ...theirs], answers] = await Promise.all([
+		Promise.all([lead, ...shown].map((each) => closeUp(host, session, each, callsOnBoard(task), root))),
+		Promise.all(shown.map((row) => (isRead(row) ? wholeAnswers(host, session, row, root) : undefined))),
+	]);
 	const { execution, line } = threadOf(lead, subagents.rows);
 	const { run } = lead;
 	return plain<ThreadSnapshot>({
@@ -338,6 +346,7 @@ export async function snapshotOf(
 				name,
 				state: question === undefined ? run.kind : "asks",
 				...now,
+				...(isRead(row) ? { said: answers[at] } : {}),
 				question,
 				condition: conditionOf(row),
 				startedAt: asked ?? (working ? run.work?.startedAt : undefined) ?? lastActivityAt,
@@ -346,6 +355,26 @@ export async function snapshotOf(
 		}),
 		activityLine: lineBeside(line, known.condition),
 	});
+}
+
+/** `undefined` where there are none, or they can't be read now: the start of one could pass for all of it. */
+async function wholeAnswers(
+	host: BoardSide["host"],
+	session: SessionId,
+	{ conversation }: ConversationInfo,
+	context: Call,
+): Promise<string | undefined> {
+	try {
+		const { answers } = await host.root(
+			(root) => answersOf(session, conversation, root),
+			within(LOOK_WITHIN, context),
+		);
+		return answers.length === 0 ? undefined : answers.join("\n\n");
+	} catch (error) {
+		context.abortSignal?.throwIfAborted();
+		reportError("chief: reading a reviewer's answers", error, context);
+		return undefined;
+	}
 }
 
 type CloseUp = Partial<Record<"tool" | "args" | "question" | "said", string>> & { readonly asked?: EpochMs };

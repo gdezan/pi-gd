@@ -50,16 +50,13 @@ import {
 	wouldCycle,
 } from "./queue.ts";
 import { cooldownOf, modelOf } from "./rules.ts";
+import { briefFields, labelled } from "./short.ts";
 import { openQuestions } from "./standing.ts";
 import { presenceOf, sendTo, within } from "./thread.ts";
 
 /** A new worktree fetches its base and runs the project's setup, and a new session starts a worker. */
 const START_WITHIN = 15 * 60_000;
 const NAME_MAX = 200;
-
-/** The fields that say something, each after its label. */
-export const labelled = (fields: readonly (readonly [string, string | undefined])[], between: string) =>
-	fields.flatMap(([label, text]) => (text?.trim() ? [`${label}: ${text.trim()}`] : [])).join(between);
 
 /** Puts a new ticket behind the queued ones. A request seen before answers its ticket. */
 export function addTicket(board: Board, asked: NewTicket): Ticket {
@@ -328,7 +325,7 @@ async function workplaceOf(side: BoardSide, project: WorkspaceId, ticket: Ticket
 /** Gives a made thread its mode, the project's own models and its brief. Safe to repeat: the brief is placed once per attempt. */
 async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 	const ticket = ticketIn(side.board.value.value, id);
-	const { workState, childSession: session, mode, worktreeId, goal, context, constraints, done, proof } = ticket;
+	const { workState, childSession: session, mode, worktreeId } = ticket;
 	if (workState !== "launching" || session === null) return;
 	const { models } = await rulesAt(side, root);
 	const orchestration = withTicks(await root.get(SessionOrchestration, { session }), "send")!;
@@ -336,11 +333,7 @@ async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 	await until(orchestration.chosen, (chosen) => chosen?.mode === mode, root);
 	const brief = labelled(
 		[
-			["Goal", goal],
-			["Context", context],
-			["Constraints", constraints],
-			["Done", done],
-			["Proof", proof],
+			...briefFields(ticket),
 			["Setup", worktreeId === null ? undefined : SETUP],
 			["Builds on", worktreeId === null ? undefined : builtOn(side.board.value.value, ticket)],
 			["Report", worktreeId === null ? undefined : REPORT],

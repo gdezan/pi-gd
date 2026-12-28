@@ -103,6 +103,7 @@ import {
 } from "./questions.ts";
 import { buildsOnPull, isNotStarted, queuedIn, renumber } from "./queue.ts";
 import { Reconciler, serveReconciler } from "./reconcile.ts";
+import { checkReviewed } from "./reviews.ts";
 import { checkNothingLeft, checkVerdict, inReview, ship, shipIfCleared, takeBack } from "./shipping.ts";
 import {
 	awaitsMergeCheck,
@@ -574,6 +575,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				const at = epochNow();
 				return { at, revision: nextRevision(ticketIn(draft, taskId)) };
 			}, ctx);
+			await host.root(
+				(root) => checkReviewed(now, { checks: ran, commit: report.commit }, root),
+				within(ASIDE_WITHIN, ctx),
+			);
 			const { prototype } = report;
 			const version = prototype && (await host.root((root) => versionOf(threadOf(now), prototype, root), ctx));
 			if (prototype !== undefined && version === undefined)

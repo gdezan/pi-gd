@@ -1,14 +1,18 @@
 // What a ticket's reports say was run: which checks count now, and which a later run took the place of. Pure, for every
 // facet.
 import { invalid, uuidv7 } from "@earendil-works/pi-roam/v1";
-import type { ReportedCheck, StillApplies, Ticket, TicketCheck } from "./contract.ts";
+import { REVIEW_CHECK, type ReportedCheck, type StillApplies, type Ticket, type TicketCheck } from "./contract.ts";
 
-type Checked = Pick<Ticket, "latestReport" | "earlierChecks" | "attempts">;
+type Kept = Pick<Ticket, "latestReport" | "earlierChecks" | "attempts">;
+type Checked = Kept & Pick<Ticket, "mode" | "slot">;
+
+/** Whether its thread has its code change reviewed, as a team and a relay do by themselves. Chief reads simple work itself. */
+export const reviewsItself = ({ mode, slot }: Pick<Ticket, "mode" | "slot">) => mode === "solo" && slot === "lead";
 
 /** How many checks of earlier reports a ticket keeps, besides the required ones of the current attempt. */
 const EARLIER_MAX = 60;
 
-const allChecks = ({ earlierChecks = [], latestReport }: Omit<Checked, "attempts">): readonly TicketCheck[] => [
+const allChecks = ({ earlierChecks = [], latestReport }: Omit<Kept, "attempts">): readonly TicketCheck[] => [
 	...earlierChecks,
 	...(latestReport?.checks ?? []),
 ];
@@ -22,7 +26,7 @@ function currentOf(all: readonly TicketCheck[], check: TicketCheck): TicketCheck
 }
 
 /** What the current attempt has to show. An earlier attempt's checks were of another thread's work. */
-function requiredChecks(ticket: Checked): TicketCheck[] {
+function requiredChecks(ticket: Kept): TicketCheck[] {
 	const attemptId = ticket.attempts.at(-1)?.id;
 	return allChecks(ticket).filter((check) => isKnown(check) && check.attemptId === attemptId);
 }
@@ -63,14 +67,21 @@ export function checksOf(ticket: Checked) {
 		unmet,
 		required: required.length,
 		passed: required.length - unmet.length,
-		/** A commit with no required run of its own shows nothing of itself. */
-		lacksRun: commit !== undefined && !required.some((check) => check.commit === commit),
+		/** A commit with no required run of its own shows nothing of itself. A thread's own review runs nothing. */
+		lacksRun:
+			commit !== undefined &&
+			!required.some(
+				(check) => check.commit === commit && !(reviewsItself(ticket) && check.command === REVIEW_CHECK),
+			),
+		/** A commit that needs a review of its thread's own and has none, not even one that failed or read another commit. */
+		lacksReview:
+			commit !== undefined && reviewsItself(ticket) && !required.some(({ command }) => command === REVIEW_CHECK),
 		replacedBy,
 	};
 }
 
 /** The checks to keep once `latestReport` goes. */
-export function keptChecks(ticket: Checked): TicketCheck[] {
+export function keptChecks(ticket: Kept): TicketCheck[] {
 	const all = allChecks(ticket);
 	const required = new Set(requiredChecks(ticket));
 	return all.filter((check, at) => at >= all.length - EARLIER_MAX || required.has(check));
@@ -128,6 +139,11 @@ export function applyChecks(
 ): void {
 	for (const { command, why } of claims) {
 		if (commit === undefined) throw invalid("args", "chief: `stillApplies` needs the `commit` it speaks of");
+		if (command === REVIEW_CHECK)
+			throw invalid(
+				"args",
+				`chief: a review counts only for the commit it read, so \`stillApplies\` can't name "${command}": have this commit reviewed`,
+			);
 		const passes = earlier.filter(
 			(each) =>
 				isKnown(each) && each.attemptId === attemptId && each.command === command && each.result === "passed",
@@ -170,13 +186,22 @@ export function saidOf(check: TicketCheck, commit?: string): string {
 
 /** What keeps the work from passing review, for agents, or nothing. */
 export function heldUpBy(ticket: Checked): string | undefined {
-	const { unmet, lacksRun } = checksOf(ticket);
+	const { unmet, lacksRun, lacksReview } = checksOf(ticket);
 	const commit = ticket.latestReport?.commit;
 	const said = unmet.map((check) =>
 		check.result === "passed" && check.commit !== undefined
-			? `${saidOf(check, commit)}, and the report says not whether that still applies: run it again or name it in \`stillApplies\``
+			? `${saidOf(check, commit)}, and ${
+					check.command === REVIEW_CHECK
+						? "the reported commit has no review of its own: its thread has it reviewed"
+						: "the report says not whether that still applies: run it again or name it in `stillApplies`"
+				}`
 			: saidOf(check, commit),
 	);
-	if (lacksRun) said.push("no required check ran on the reported commit");
+	if (lacksRun)
+		said.push(
+			`no required check ran on the reported commit${reviewsItself(ticket) ? "; an independent review does not count as a project check" : ""}`,
+		);
+	if (lacksReview)
+		said.push(`the report has no "${REVIEW_CHECK}" among its required checks: its thread has the commit reviewed`);
 	return said.length === 0 ? undefined : said.join("; ");
 }

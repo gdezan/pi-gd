@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Solo work on the Default model is reviewed in its own thread, by a fresh reviewer that only reads, and no longer in Chief's
+  conversation. Chief gets the findings with what became of each, and still decides alone. Work doesn't pass while that
+  review is missing, failed or of an older commit. Work that was reported but not reviewed at the update goes back to its thread once
+  for it. Pi refuses a report of a passed review unless a reviewer that started in this attempt gave a verdict on that very commit, and a
+  review alone doesn't stand for the project's own checks. Agent tools: `report` and `overview` have it as the check
+  `independent code review`, and `inspect_thread` gives the whole answers of these reviewers in `said`.
 - Each open ticket says why its work goes on or doesn't: at work, queued for a resource and on which machine, waiting on other
   tickets, a usage limit, you or Chief, a machine Pi can't reach, or stalled. Where the evidence is missing it says **Unknown**.
   The words go as soon as the cause is gone. A long command is never called a stall, and a thread that waits, or whose

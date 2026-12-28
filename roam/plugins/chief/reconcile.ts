@@ -45,7 +45,7 @@ import { answerOf, approvedRounds } from "./design-rounds.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
 import { nameOf, unpaired } from "./fidelity.ts";
 import { conversationOf, tellChief } from "./home.ts";
-import { dropWorktree, hasReady, isLeftBehind, labelled, pullReady, start } from "./launch.ts";
+import { dropWorktree, hasReady, isLeftBehind, pullReady, start } from "./launch.ts";
 import { DEFER_MS, ProviderLimits } from "./limits.ts";
 import { FRESH_MS, MachineHealth, RETRY_MS } from "./machines.ts";
 import { lookAtMachines, machinesKey, tellOfOutages, untoldOutages } from "./outages.ts";
@@ -69,6 +69,7 @@ import { ProofStore } from "./proof.ts";
 import { nextMail, sending, showAgain, undoId, unversioned } from "./questions.ts";
 import { isAtWork, outageOf, queuedIn, startableIn } from "./queue.ts";
 import { checkMerge, shipOut } from "./shipping.ts";
+import { labelled } from "./short.ts";
 import { awaitsMergeCheck, isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
 import {
 	ARCHIVED,
@@ -514,7 +515,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			shown: self.derive([board.value, conditions], ([now, known]) => withConditions(now, known)),
 			inspect: async ({ taskId }, ctx) => {
 				const ticket = ticketIn(board.value.value, taskId);
-				return snapshotOf(side, ticket, holdsOf(ticket), ctx);
+				return snapshotOf(side, ticket, holdsOf(ticket), ctx, { reviews: true });
 			},
 			reclaim: async (_args, ctx) => {
 				try {
@@ -718,7 +719,7 @@ function whatToDo(news: readonly Ticket[]): string {
 		...(routine
 			? [
 					urgent || outcomes
-						? "Start the review of what is ready with a reviewer, whose report wakes you again, so that the answer does not wait for it. The review is routine: leave it out of the answer."
+						? "Review what is ready. The review is routine: leave it out of the answer."
 						: "Review what is ready. That is routine: the person hears the outcome once it shipped.",
 				]
 			: []),

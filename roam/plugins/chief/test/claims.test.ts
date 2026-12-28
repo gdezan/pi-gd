@@ -42,7 +42,17 @@ const isShipped = ({ workState }: Ticket) => workState === "resolved";
 type Wanted = Partial<NewTicket> & { readonly title: string };
 const added = (...wanted: Wanted[]): Promise<Ticket[]> =>
 	w.person((board, ctx) =>
-		board.add({ tickets: wanted.map((each) => ({ goal: `${each.title}.`, ship: "merge" as const, ...each })) }, ctx),
+		board.add(
+			{
+				tickets: wanted.map((each) => ({
+					goal: `${each.title}.`,
+					slot: "worker" as const,
+					ship: "merge" as const,
+					...each,
+				})),
+			},
+			ctx,
+		),
 	);
 const started = async (...wanted: Wanted[]) =>
 	Promise.all((await added(...wanted)).map(({ id }) => w.ticket(id, isAtWork)));

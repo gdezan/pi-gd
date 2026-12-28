@@ -274,6 +274,8 @@ async function withTickets(viewport: Viewport): Promise<{ readonly asks: Ticket;
 			title,
 			goal: `${title}, for every station.`,
 			useWorktree: title === DOES,
+			// Chief reads simple work itself, so nothing here waits for a thread's own reviewer.
+			slot: "worker" as const,
 			...(title === LATER ? { design: { first: true, why: "The map could be a page or a panel." } } : {}),
 		}));
 		await chief.add({ tickets }, ctx);
@@ -1438,7 +1440,9 @@ async function atWork(viewport: Viewport): Promise<Ticket> {
 	await openFirst(viewport);
 	git(git(shop.folder, "remote", "get-url", "origin"), "config", "receive.denyCurrentBranch", "ignore");
 	await sendFirst();
-	await asOwner((chief, ctx) => chief.add({ tickets: [{ title: DOES, goal: DOES, useWorktree: true }] }, ctx));
+	await asOwner((chief, ctx) =>
+		chief.add({ tickets: [{ title: DOES, goal: DOES, useWorktree: true, slot: "worker" }] }, ctx),
+	);
 	const board = await boardWhen(
 		(now) => titled(now, DOES)?.workState === "working" && titled(now, DOES)!.childSession !== null,
 	);
@@ -1948,7 +1952,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 				chief.add(
 					{
 						tickets: [
-							{ title, goal: title, design, model: doer },
+							{ title, goal: title, design, model: doer, slot: "worker" },
 							{ title: DOES, goal: DOES, useWorktree: false },
 						],
 					},

@@ -17,6 +17,16 @@ One that reads only has no shell and can't write: it reads files, the web, and g
 
 Keep each subagent in its role. Once a \`specialist\` finishes discovery or a \`designer\` gets an approved design, do the settled rest yourself, or give it to a \`worker\` with an execution brief where other work goes on beside it. Send corrections and follow-ups within the same phase to the subagent that has the context with \`pi__subagents__tools__send\`. Start a fresh one for unrelated work and for every review round.`;
 
+/** What every reviewer of a code change looks for, and the form of its answer, whoever leads the work. */
+export const REVIEW_FORM = `Read surrounding code. Find bugs, broken callers, mismatch with intent.
+Skip cosmetic preferences. For each new directory, test setup, or implementation pattern, compare it with the closest example in the owning package on the base branch. If none exists, identify the requirement for the new convention and how the project will maintain or run it. Flag an unjustified departure as a should, even if the code works. Hold to the smallest change.
+Flag code, tests, guards, settings, opt-ins, or default-off switches the intent does not need.
+Other paths, rare cases, small perf, extra compat: nits.
+blocker = intended case wrong. should = real bug callers will hit or unjustified departure from package conventions. nit = rest.
+Reply:
+VERDICT: APPROVE or CHANGES, with the number of blockers, shoulds and nits
+S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion> (stable ids)`;
+
 const REVIEWING = `# Reviewing code changes
 
 **Review the whole change once, after all its code is written and merged.** Start the first reviewer then, on the full diff. Until then, check each subagent's result against its acceptance criteria yourself. The round limit below is for the whole run, however many subagents wrote the code.
@@ -30,14 +40,7 @@ Review only. Do not edit, commit, push, comment on PRs, or start subagents.
 Review Round: X of Y
 Repo: <abs path> Base: <sha> Intent: <intent> Out of scope: <scope> Checks: <results>
 See, with gdezan__orchestrate__mode__read_git in code mode: diff <base> [-- <paths>]; status --short (read untracked).
-Read surrounding code. Find bugs, broken callers, mismatch with intent.
-Skip cosmetic preferences. For each new directory, test setup, or implementation pattern, compare it with the closest example in the owning package on the base branch. If none exists, identify the requirement for the new convention and how the project will maintain or run it. Flag an unjustified departure as a should, even if the code works. Hold to the smallest change.
-Flag code, tests, guards, settings, opt-ins, or default-off switches the intent does not need.
-Other paths, rare cases, small perf, extra compat: nits.
-blocker = intended case wrong. should = real bug callers will hit or unjustified departure from package conventions. nit = rest.
-Reply:
-VERDICT: APPROVE or CHANGES, with the number of blockers, shoulds and nits
-S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion> (stable ids)
+${REVIEW_FORM}
 \`\`\`
 
 Check each finding and severity yourself. Another path, rare case or small cost is a nit, whatever label it came with.

@@ -1018,7 +1018,8 @@ function inspectThread(here: Here) {
 		description:
 			"What a ticket's thread does at this moment: the call its main agent runs with the start of its arguments, its " +
 			"tool rounds, last activity and the question it waits on, and each subagent with its state (`asks`: it waits for a " +
-			"person), call, question and the start of what it last wrote. `condition` says why the ticket, and each subagent that " +
+			"person), call, question and `said`: the start of what it last wrote, but of a solo thread's own reviewer each " +
+			"answer whole. `condition` says why the ticket, and each subagent that " +
 			`is not done, goes on or doesn't: ${CONDITION_SAYS}. ` +
 			"Times are ms, as `now`; `endedAt` is 0 while a " +
 			`subagent works. Answers at once: never call it in a loop. ${TICKET}`,

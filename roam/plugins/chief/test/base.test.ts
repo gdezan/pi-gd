@@ -28,7 +28,12 @@ const isShipped = ({ workState }: Ticket) => workState === "resolved";
 
 type Wanted = { readonly title: string; readonly baseBranch?: string };
 async function started(...wanted: Wanted[]): Promise<Ticket[]> {
-	const tickets = wanted.map((each) => ({ ...each, goal: `${each.title}.`, ship: "merge" as const }));
+	const tickets = wanted.map((each) => ({
+		...each,
+		goal: `${each.title}.`,
+		slot: "worker" as const,
+		ship: "merge" as const,
+	}));
 	const made = await w.person((board, ctx) => board.add({ tickets }, ctx));
 	return Promise.all(made.map(({ id }) => w.ticket(id, isAtWork)));
 }

@@ -417,7 +417,7 @@ export const ThreadSnapshot = obj({
 			startedAt: EpochMs,
 			/** 0 while it works. */
 			endedAt: EpochMs,
-			/** The start of the last thing it wrote. */
+			/** The start of the last thing it wrote; of a solo thread's own reviewer, each of its answers whole. */
 			said: opt(str()),
 			/** Why it goes on or doesn't; left out once it is done. */
 			condition: opt(Condition),
@@ -1233,6 +1233,9 @@ export const CHECK_NAME = "Chief checkpoint";
 
 /** How the name of a subagent that reviews a ticket's work begins. */
 export const REVIEWER = "reviewer-";
+
+/** The `command` a thread reports the review of its own code change under, among the checks of that commit. */
+export const REVIEW_CHECK = "independent code review";
 
 /** The tool that ends a routine turn with nothing to show, by the name agents call it. */
 export const ALL_WELL = agentTool(ChiefKind.name, "all-well");

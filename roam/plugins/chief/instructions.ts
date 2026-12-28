@@ -3,6 +3,8 @@
 import { agentTool, type SessionId } from "@earendil-works/pi-roam/v1";
 import { BATCHES } from "../orchestrate/batches.ts";
 import { OrchestrationKind, PROTOTYPER } from "../orchestrate/contract.ts";
+import { briefOf, REVIEW_FORM } from "../orchestrate/instructions.ts";
+import { reviewsItself } from "./checks.ts";
 import { claimLines, claimsInForce, takesPlace } from "./claims.ts";
 import {
 	type Board,
@@ -11,6 +13,8 @@ import {
 	type DesignRules,
 	type OwnDesignRules,
 	type OwnRules,
+	REVIEW_CHECK,
+	REVIEWER,
 	type Rules,
 	type Ticket,
 	type TicketAnswer,
@@ -19,7 +23,7 @@ import {
 import { chooserOf, comesFirst, designRulesOf } from "./design-rules.ts";
 import { blockersOf, queuedIn } from "./queue.ts";
 import { waysOf } from "./rules.ts";
-import { short } from "./short.ts";
+import { briefFields, labelled, short } from "./short.ts";
 import { awaitsMergeCheck, isUndecided, openQuestions, waitsForYou } from "./standing.ts";
 import { nextCount, wishesInForce, wishLine } from "./wishes.ts";
 
@@ -73,7 +77,7 @@ Honor the person's choices. Otherwise decide separately for each thread:
 
 - Use a worktree for every code change, even a small one. Set \`useWorktree: false\` for read-only work.
 - **\`mode: "solo"\`**, one agent, is for almost all work, and what a ticket has when you leave \`mode\` out. A team costs far more and is no faster on work whose parts need each other.
-- **\`"team"\`** only when the work has two or more parts that are truly independent and large enough to go on at the same time. Name those parts in the brief. A review is no reason: you have the work reviewed.
+- **\`"team"\`** only when the work has two or more parts that are truly independent and large enough to go on at the same time. Name those parts in the brief. A review is no reason: a solo thread on the Default model gets a reviewer of its own.
 - **\`"relay"\`** when the work got stuck, has phases that build on each other, or is an optimization with many tries. Its thread then goes through short, fresh legs.
 
 Decide too whether the design of each ticket that changes what people see or do is still open. This has nothing to do with its model or mode. Give it in \`design\`, with the reason in \`why\`:
@@ -100,11 +104,11 @@ A thread that reports \`done\` is not finished. Pi first tries the merge of its 
 
 - **Team or relay:** read its reviewer's evidence, and the diff.
 - **Solo, \`worker\`:** read the diff yourself.
-- **Solo, \`lead\`:** start one subagent whose name begins with \`reviewer-\` with \`pi__subagents__tools__spawn\`, and give it the brief, the worktree's path, the report's \`revision\` and the commit. It gets the Reviewer model by itself. Judge its findings yourself.
+- **Solo, \`lead\`:** its thread had an independent reviewer read that commit, and reports it as the check \`${REVIEW_CHECK}\`, with each finding and what became of it in the evidence. Judge both yourself. ${tool("inspect-thread")} has each reviewer's own answers whole as \`said\` under \`subagents\`, with the commit each one read: compare them with what was reported, also where two read the same commit. Read the diff wherever a finding was declined or the evidence is thin. A pass is refused while that review is missing, failed or of another commit: return the work for it. The thread has its code reviewed again after each fix, so start no reviewer of code here.
 
 Your subagents can only read: files, the web, and git with \`gdezan__orchestrate__mode__read_git\` and the worktree as \`folder\`. One named \`researcher-\` gets the Simple model. None can run a check, so take those from the thread's report.
 
-Reviews, returned work, conflicts and retries stay on the ticket. End each turn of them with ${tool("all-well")}, also the one that starts a reviewer. See "What the person hears".
+Reviews, returned work, conflicts and retries stay on the ticket. End each turn of them with ${tool("all-well")}, also the one that starts a comparison with a design. See "What the person hears".
 
 Compare the work with the brief's \`done\` and \`proof\`, the checks, and what the report says is not verified. Only required checks hold work up, and one of an earlier report still does until its rerun passed. One that passed on an earlier commit counts only with the thread's reason in \`applies\`: judge that against the diff, and ask for no whole suite again where it holds. Return work that leaves out something the brief asks for, or marks it \`optional\` or \`informational\`. Read its \`briefing\` as the person will, and look at its \`visuals\` with ${tool("save-proof")}: they are what the person decides on. Return work whose briefing is technical, tells only of the last fixes or claims more than was done, and visible work without pictures that show it. Then call ${tool("review")} with the \`revision\` and the commit you judged. If it is refused because a newer report came in, read that one, judge what changed in its proof, its pictures beside the design and its checks, and review it. If it does not pass, send the exact gap with ${tool("return-for-fixes")}. Accept no claim without evidence, and ask for nothing else the brief did not. Where a design was chosen, by the person or by you, compare the work with it first. See "The approved design".
 
@@ -463,7 +467,7 @@ export function threadInstructions(ticket: Ticket, board: Pick<Board, "decisions
 	return `You work on ticket \`${id}\` ("${short(title, 100)}") for this project's Chief, the session that leads the project. This adds to your other instructions, Orchestrate's included: they say how to work, this says who you answer to.
 
 - **The bar:** your brief's \`done\` and \`proof\`. Add no requirements of your own.${designLine(ticket)}${wishesLine(ticket)}${answersLine([...decided, ...answers])}${withdrawnLine(ticket)}
-- **Before you report \`done\`:** for a code change, commit all your work to your branch, leave nothing uncommitted, and run the project's checks on that commit. Your subagents must be finished too.
+- **Before you report \`done\`:** for a code change, commit all your work to your branch, leave nothing uncommitted, and run the project's checks on that commit. Your subagents must be finished too.${reviewSaid(ticket)}
 - **Report:** when you are done, blocked, failed or need a decision, call ${tool("report")} in code mode with \`taskId: "${id}"\` and \`attemptId: "${attempts.at(-1)!.id}"\`. Your final text alone does NOT reach Chief. Give the \`outcome\`, the \`evidence\` your brief asks for, the \`commit\` if you made one, each of the \`checks\` with its real \`result\`, and what is \`notVerified\`. A failed check you report is no shame; one you hide reaches everyone.
 - **\`checks\`:** what \`done\`, \`proof\` or the project asks for is \`required\`, also what you could not run: report that as \`skipped\` with the reason. Your work passes review only once each required one passed. Mark other checks \`optional\`, and comparisons \`informational\`. Give a rerun after the run it replaces, with \`rerunOf\`. Pi keeps the checks of earlier reports: the same \`command\` in a new report counts as its rerun, and a required one that failed or was skipped holds the work up until a rerun passes. One that passed on an earlier commit counts for a new one only if you run it again, or name it in \`stillApplies\` with why your changes since don't touch it. So check in proportion: after a small change or a trivial conflict, run the focused checks and name the rest. One run takes the place of one check. Never call a check optional to get past it.
 - **\`briefing\`:** the person reads this first and may read nothing else. Say in one to four plain sentences what they can do or see now that they could not before, and anything they must know. Write it for someone who knows the product but not the code or this conversation: no commits, branches, files, commands, code names, checks or test counts. Those go in \`outcome\`, \`evidence\` and \`checks\`, which stay folded under "Technical details".
@@ -476,6 +480,55 @@ export function threadInstructions(ticket: Ticket, board: Pick<Board, "decisions
 - **Decisions:** settle yourself what your brief or the project answers. For the rest ask Chief, never the person: report \`needs_decision\` with \`question\`, \`options\`, \`recommendedOption\`, \`reason\` and \`holdsUp\`. With a \`prototype\`, leave out \`recommendedOption\` and \`reason\` and recommend none: the choice is not yours, and nothing is built before it. For any other question, go on with what does not depend on the answer, then end your turn: the answer comes as a message. A question you or a subagent asks with a question tool of your own goes to Chief as well. That call only ends: the answer, and who gave it, is in the message from Chief that follows. Set \`approval: true\` where you need a yes to a destructive, costly or risky step: only the person may give it. An answer that Chief gave is never such a yes.
 - **Consent:** your own guess, or silence, is never the person's approval of a destructive or risky step.`;
 }
+
+function reviewSaid(ticket: Ticket): string {
+	if (!reviewsItself(ticket)) return "";
+	return `
+- **Independent review:** Chief starts no code reviewer for this ticket, and reads code itself only where a finding is disputed or the evidence is thin. So have each code change reviewed here before you report \`done\`, also after returned work or a merged conflict. A review counts only for the exact commit it read.
+  1. Commit, run the checks, then start one subagent whose name is \`${REVIEWER}\`, what it reviews and the round, such as \`${REVIEWER}csv-export-1\`, with \`pi__subagents__tools__spawn\` and without \`wait\`. Its \`task\` has \`Round: X of Y\`, \`Base:\` and \`Commit:\` as full ids, and \`Checks:\` with their results. From round 2 on it has \`Read before:\`, the commit of the last round, and \`Open findings:\` too, and that round covers only these and what changed. Leave out your own opinion of the work. Pi adds this ticket's brief, your folder, how to review and the Reviewer model, and the subagent only reads. End your turn: its answer wakes you.
+  2. Check each finding yourself. Fix a blocker or a should with the smallest change, or decline it with evidence (file:line, test, output). Decline a nit or what is out of scope in one line, and change nothing for it.
+  3. Any new commit needs the next round, with a fresh reviewer. Plan one round for small work and up to three for larger.
+  4. Report the last round in \`checks\` as \`${REVIEW_CHECK}\`, with the reviewer's name and verdict as \`detail\`. \`passed\`: it read the reported commit, and each blocker and should is fixed or declined with evidence. \`failed\`: one is still open. \`skipped\`: it gave no verdict. Pi refuses \`passed\` unless a reviewer you started in this attempt answered with a verdict on that very commit, and \`stillApplies\` can't carry it. An independent review does not count as a project check: at least one of those has to run on the reported commit too. In \`evidence\`, list the findings of all rounds: id, severity, claim, and the commit that fixed it or why you declined it. Chief judges both.
+  - Where no reviewer can start or finish, such as a model that is not available, report \`blocked\` with the reason. Your own reading, or another model, is no review.`;
+}
+
+/** What the reviewer of a thread's work is asked: the thread's `task`, and what no thread may leave out or change. */
+export const reviewTask = (ticket: Ticket, task: string): string =>
+	briefOf(
+		"reviewer",
+		`Review only. You did not write this change. Judge the commit named below against the ticket, not against what its author says of it.
+
+${task}
+
+# The ticket
+
+${labelled(
+	[
+		["Title", ticket.title],
+		...briefFields(ticket),
+		[
+			"Answers since",
+			(ticket.answers ?? [])
+				.filter(({ withdrawn }) => withdrawn !== true)
+				.map(({ question, choice, about }) => `${question} → ${choice}${about === undefined ? "" : ` (${about})`}`)
+				.join("\n"),
+		],
+		["Chief returned the last work with", ticket.reviewNote],
+	],
+	"\n\n",
+)}
+
+# How to review
+
+See it with \`gdezan__orchestrate__mode__read_git\` in code mode: \`diff <base> <commit> [-- <paths>]\`.${
+			ticket.worktreePath === null
+				? ""
+				: ` The work is in \`${ticket.worktreePath}\`. Check first that \`rev-parse HEAD\` there is the commit you were given and that \`status --short\` lists nothing. Otherwise say so and give no verdict.`
+		}
+${REVIEW_FORM}
+
+Give one \`VERDICT:\` line in your answer, and right under it \`COMMIT: <full id>\` with the commit you read, neither quoted nor in a code block. Otherwise your review counts for nothing. If you can't give a verdict, write neither line.`,
+	);
 
 function claimsSaid(ticket: Ticket, board: Pick<Board, "tasks">): string {
 	const lines = claimLines(board, ticket);

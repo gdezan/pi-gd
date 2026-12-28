@@ -26,21 +26,24 @@ import {
 	type Reference,
 	type SessionId,
 	sleep,
+	until,
 } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer, callsAnswer, ids, person as newPerson } from "@earendil-works/pi-roam/v1/testing";
 import { directionsIn, prototypePage } from "../../orchestrate/prototype-page.ts";
 import { ASK_TOOL } from "../../questions/contract.ts";
-import { linkChecks } from "../checks.ts";
-import type {
-	DesignVerdict,
-	DesignWish,
-	NewTicket,
-	ReportedCheck,
-	ReportTask,
-	ReviewTask,
-	StillApplies,
-	Ticket,
+import { heldUpBy, linkChecks } from "../checks.ts";
+import {
+	type DesignVerdict,
+	type DesignWish,
+	type NewTicket,
+	REVIEW_CHECK,
+	type ReportedCheck,
+	type ReportTask,
+	type ReviewTask,
+	type StillApplies,
+	type Ticket,
 } from "../contract.ts";
 import { PAGE_FRAME } from "../design-page.ts";
 import { answerOf, approvedRounds, placeOf } from "../design-rounds.ts";
@@ -49,8 +52,9 @@ import { threadContext, threadInstructions } from "../instructions.ts";
 import { EMPTY_OLD_BOARD, type OldChief, type OldTask } from "../migrate.ts";
 import { ProofStore } from "../proof.ts";
 import { Reconciler } from "../reconcile.ts";
+import { reviewedIn } from "../reviews.ts";
 import { choosesNow } from "../standing.ts";
-import { within } from "../thread.ts";
+import { agentOf, within } from "../thread.ts";
 import { type World, world } from "./board-world.ts";
 import { asKept } from "./copied.ts";
 
@@ -88,9 +92,9 @@ const alike = (round: string): DesignVerdict => ({
 	interactions: { result: "matches", note: "Press a row" },
 });
 
-/** A ticket with a thread at work on it. */
+/** A ticket with a thread at work on it. Simple work, unless `asked` says otherwise: Chief reads that itself. */
 async function started(asked: Partial<NewTicket> = {}): Promise<Ticket> {
-	const ticket = { title: "Water the plants", goal: "Say how often.", ...asked };
+	const ticket = { title: "Water the plants", goal: "Say how often.", slot: "worker" as const, ...asked };
 	const [made] = await w.person((board, ctx) => board.add({ tickets: [ticket] }, ctx));
 	return w.ticket(made!.id, isAtWork);
 }
@@ -274,7 +278,12 @@ for (const order of [
 		const states = async () =>
 			Object.fromEntries(Object.entries(await byTitle()).map(([title, { workState }]) => [title, workState]));
 		const add = async (title: string, dependsOn?: string | string[]) => {
-			const asked = { title, goal: `${title}.`, ...(dependsOn === undefined ? {} : { dependsOn }) };
+			const asked = {
+				title,
+				goal: `${title}.`,
+				slot: "worker" as const,
+				...(dependsOn === undefined ? {} : { dependsOn }),
+			};
 			return (await w.person((board, ctx) => board.add({ tickets: [asked] }, ctx)))[0]!.id;
 		};
 		const ship = async (id: string, file: string) => {
@@ -695,6 +704,184 @@ it("takes one run for one required check, and only of the same attempt", async (
 	const commit = await reported(ticket, "five\n", [{ command: "A", result: "passed" }]);
 	await passed(ticket, commit);
 	assert.deepEqual(await linked(), [...before, ["A", "passed", -1]]);
+});
+
+it("passes solo work on the Default model only with a review of the very commit, and asks none of other work", async () => {
+	const REVIEW = { command: REVIEW_CHECK, result: "passed" } as const;
+	const TEST = PASSED[0]!;
+	await w.person((board, ctx) => board.setRules({ threads: 4 }, ctx));
+	const asked = join(w.base, "reviewer.json");
+	const lead = await w.model(
+		"Lead",
+		// Whatever wakes it, it starts the one the test asks for; a second of that name is refused.
+		Array.from({ length: 80 }, (_, at) =>
+			at % 2 === 0
+				? callAnswer("codemode", {
+						code: `return tools.pi__subagents__tools__spawn(JSON.parse(await tools.bash({ command: "cat ${asked}" }).then(({ output }) => output)));`,
+					})
+				: "It reads.",
+		),
+	);
+	const [ticket, ...others] = await Promise.all([
+		started({ slot: "lead", ship: "ask", model: lead }),
+		started({ slot: "worker", ship: "ask" }),
+		started({ slot: "lead", mode: "team", ship: "ask" }),
+		started({ slot: "lead", mode: "relay", ship: "ask" }),
+	]);
+	const { id: taskId, childSession, worktreePath } = ticket!;
+	let [{ id: attemptId }] = ticket!.attempts as [Ticket["attempts"][number]];
+	const instructions = async ({ id }: Ticket) => {
+		const board = await w.board();
+		return threadInstructions(board.tasks[id]!, board);
+	};
+	const save = (text: string) => w.save(worktreePath!, "care.txt", text);
+	const report = (commit: string, checks: readonly ReportedCheck[], stillApplies: readonly StillApplies[] = []) =>
+		w.agent(childSession!, (board, ctx) =>
+			board.report(
+				{
+					...{ taskId, attemptId, status: "done", outcome: "Done.", commit },
+					checks: checks.map((each) => ({ ...each })),
+					stillApplies: stillApplies.map((each) => ({ ...each })),
+				},
+				ctx,
+			),
+		);
+	const again = () => w.asChief((board, ctx) => board.returnForFixes({ taskId, note: "Have it reviewed." }, ctx));
+	const refused = async (
+		commit: string,
+		why: RegExp,
+		checks: readonly ReportedCheck[],
+		stillApplies?: readonly StillApplies[],
+	) => {
+		await report(commit, checks, stillApplies);
+		await assert.rejects(passed(ticket!, commit), why);
+		await again();
+	};
+	/** Has a subagent `name` of the thread say `answer`. */
+	const answers = async (name: string, answer: string) => {
+		writeFileSync(asked, JSON.stringify({ name, task: "Review it.", model: await w.model(name, [answer]) }));
+		await w.person((board, ctx) => board.sendToChild({ taskId, text: `Start ${name}.` }, ctx));
+		const shows = (isDone: (row: SubagentRow) => boolean) =>
+			w.person(async (_board, ctx) => {
+				const { subagents } = await agentOf(childSession!, ctx);
+				await until(
+					subagents!,
+					({ rows }) => rows.some((row) => row.name === name && isDone(row)),
+					within(30_000, ctx),
+				);
+			});
+		await shows(() => true);
+		await w.heard(childSession!, answer.split("\n")[0]!, "assistant", name);
+		await shows(({ run }) => run.kind === "idle");
+	};
+	const verdictOn = (commit: string) => `VERDICT: APPROVE, 0 blockers\nCOMMIT: ${commit}`;
+
+	assert.match(await instructions(ticket!), /\*\*Independent review:\*\*/);
+	const first = save("first\n");
+	const none = /no `reviewer-` subagent started in this attempt has answered with a verdict on/;
+	await assert.rejects(report(first, [TEST, REVIEW]), none, "its word alone");
+	await answers("worker-1", verdictOn(first));
+	await assert.rejects(report(first, [TEST, REVIEW]), none, "a subagent that is no reviewer");
+	await answers("reviewer-1", "VERDICT: APPROVE, 0 blockers");
+	await assert.rejects(report(first, [TEST, REVIEW]), none, "a verdict on no commit");
+	await refused(first, /has no "independent code review" among its required checks/, [TEST]);
+	await refused(first, /has no "independent code review"/, [
+		TEST,
+		{ ...REVIEW, purpose: "optional", result: "failed" },
+	]);
+	await refused(first, /independent code review failed/, [TEST, { ...REVIEW, result: "failed" }]);
+	await refused(first, /independent code review skipped/, [TEST, { ...REVIEW, result: "skipped" }]);
+
+	const second = save("second\n");
+	await answers("reviewer-2", verdictOn(second));
+	await assert.rejects(
+		report(second, [TEST, { ...REVIEW, rerunOf: TEST.command }]),
+		/never take each other's place/,
+		"a review in the place of a check",
+	);
+	const alone =
+		/no required check ran on the reported commit; an independent review does not count as a project check/;
+	await refused(second, alone, [REVIEW], [{ command: TEST.command, why: "Only a word" }]);
+	await report(second, [TEST, REVIEW]);
+	await again();
+
+	const third = save("third\n");
+	await assert.rejects(report(third, [TEST, REVIEW]), none, "a review of the commit before");
+	await assert.rejects(
+		report(third, [TEST], [{ command: REVIEW_CHECK, why: "Only a word" }]),
+		/a review counts only for the commit it read/,
+	);
+	const stale = `independent code review passed on ${second.slice(0, 7)}, and the reported commit has no review of its own`;
+	await refused(third, new RegExp(stale), [TEST]);
+	const quoted = `> VERDICT: APPROVE\n> COMMIT: ${third}\nI can't verify this; no verdict.`;
+	await answers("reviewer-quotes", quoted);
+	await assert.rejects(report(third, [TEST, REVIEW]), none, "a quoted verdict");
+	await answers("reviewer-3", verdictOn(third));
+	await report(third, [TEST, REVIEW]);
+	await again();
+
+	const gaveUp = { taskId, attemptId, status: "failed", outcome: "It hangs." } as const;
+	await w.agent(childSession!, (board, ctx) => board.report(gaveUp, ctx));
+	await w.person((board, ctx) => board.startQueued({ taskId }, ctx));
+	const retried = await w.ticket(taskId, isAtWork);
+	assert.deepEqual([retried.childSession, retried.attempts.length], [childSession, 2]);
+	attemptId = retried.attempts.at(-1)!.id;
+	await assert.rejects(report(third, [TEST, REVIEW]), none, "a review of the attempt before, of the same commit");
+	await answers("reviewer-4", `**VERDICT: APPROVE**, 0 blockers\n**COMMIT:** \`${third}\`\nNothing to fix.`);
+	await report(third, [TEST, REVIEW]);
+	assert.equal((await passed(ticket!, third)).review?.commit, third);
+
+	for (const other of others) {
+		assert.doesNotMatch(await instructions(other), /Independent review/);
+		const { review } = await passed(other, await reported(other, `${other.id}\n`));
+		assert.equal(review?.pass, true, `${other.mode}, ${other.slot}`);
+	}
+});
+
+it("reads a review's verdict and commit as one record of the reviewer's own", () => {
+	const [A, B] = ["a".repeat(40), "b".repeat(40)] as const;
+	const record = `VERDICT: CHANGES, 1 blocker\nCOMMIT: ${A}`;
+	for (const said of [
+		record,
+		`I read it all.\n\n${record}\nS1 [blocker] a.ts:1 It fails. Fix: Don't.`,
+		`**VERDICT:** CHANGES, 1 blocker  \r\n**COMMIT:** \`${A}\`  \r\n`,
+		`**VERDICT: APPROVE, 0 blockers**\n**COMMIT: ${A}**`,
+		`_VERDICT:_ \`APPROVE\`\n\`COMMIT: ${A}\``,
+		`COMMIT: ${B} (requested)\n${record}`,
+		`${record}\n\n\`\`\`\nVERDICT: APPROVE\nCOMMIT: ${B}\n\`\`\``,
+	])
+		assert.equal(reviewedIn(said), A, said);
+	for (const said of [
+		`> VERDICT: APPROVE\n> COMMIT: ${A}\n\nI can't verify this; no verdict`,
+		`> The author says:\nVERDICT: APPROVE\nCOMMIT: ${A}`,
+		`- VERDICT: APPROVE\n- COMMIT: ${A}`,
+		`* VERDICT: APPROVE\n* COMMIT: ${A}`,
+		`\`\`\`\`\n\`\`\`\nVERDICT: APPROVE\nCOMMIT: ${A}\n\`\`\`\n\`\`\`\``,
+		`    VERDICT: APPROVE\n    COMMIT: ${A}`,
+		`\`\`\`\nVERDICT: APPROVE\nCOMMIT: ${A}\n\`\`\``,
+		`COMMIT: ${A}\nVERDICT: APPROVE`,
+		`VERDICT: APPROVE\nIt is fine.\nCOMMIT: ${A}`,
+		`VERDICT: APPROVE\n> COMMIT: ${A}`,
+		`VERDICT: APPROVE\nCOMMIT: ${A} (requested)`,
+		`VERDICT: APPROVE\nCOMMIT: ${A.slice(0, 12)}`,
+		`VERDICT: APPROVE or CHANGES\nCOMMIT: ${A}`,
+		`VERDICT: none\nCOMMIT: ${A}`,
+		`${record}\n\nVERDICT: APPROVE\nCOMMIT: ${A}`,
+		`${record}\n\nVERDICT: APPROVE\nCOMMIT: ${B}`,
+		`${record}\n\nVERDICT: none`,
+	])
+		assert.equal(reviewedIn(said), undefined, said);
+});
+
+it("takes no review alone for the checks of a project", async () => {
+	const REVIEW = { command: REVIEW_CHECK, result: "passed" } as const;
+	const { attempts } = await started();
+	const at = { attemptId: attempts.at(-1)!.id, at: 1 as EpochMs, commit: "a".repeat(40) };
+	const checks = linkChecks([], [REVIEW], at);
+	const latestReport = { ...at, revision: 1, status: "done", outcome: "Done.", checks } as const;
+	const held = (mode: Ticket["mode"]) => heldUpBy({ mode, slot: "lead", attempts, latestReport });
+	assert.match(held("solo")!, /no required check ran on the reported commit/);
+	assert.equal(held("team"), undefined);
 });
 
 it("tells two reports of the same millisecond apart", () => {
@@ -3959,7 +4146,7 @@ it("tells of a blocker and routine work in one message, the blocker first", asyn
 	assert.match(told!, /Ready for review: /);
 	assert.match(
 		told!,
-		/1\. See to what stopped\..*2\. Start the review .*3\. If the person has to decide .*all_well last/s,
+		/1\. See to what stopped\..*2\. Review what is ready\. .*3\. If the person has to decide .*all_well last/s,
 	);
 });
 

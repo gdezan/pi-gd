@@ -555,7 +555,9 @@ it(
 		const code = (script: string) =>
 			callAnswer("codemode", { code: `const board = tools.gdezan.chief.board; ${script}` });
 		const adds = (title: string, useWorktree: boolean) =>
-			code(`await board.queue({ tickets: [${js({ title, goal: `${title}, for every station.`, useWorktree })}] });`);
+			code(
+				`await board.queue({ tickets: [${js({ title, goal: `${title}, for every station.`, useWorktree, slot: "worker" })}] });`,
+			);
 		const passes =
 			code(`const { tickets: [{ id, latestReport: { revision, commit } }] } = await board.overview({ workStates: ["ready"] });
 			await board.review({ taskId: id, revision, commit, pass: true });

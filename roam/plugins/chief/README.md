@@ -374,10 +374,18 @@ not with how the screen looked before.
    A message to Chief that could not be sent is brought up to date before the next try: work that was reported anew, or
    that conflicts by now, is no longer in it. Work that waited for its review since before Pi asked for full ids goes back
    to its thread once, to be reported again with one.
-6. **Review.** Chief reviews one exact report and its commit. The server refuses a verdict once the thread sent a newer
+   **Before it reports**, a Solo thread on the Default model has its code change read by a reviewer of its own: a fresh
+   subagent on the ticket's Reviewer model that only reads. It gets the ticket's brief, the worktree and the review rules
+   from Pi, whatever the thread writes. The thread fixes or declines each finding, and a new commit gets a new round. The
+   reviewer stays in that worktree, on that model and without tools that write, also after an `update`. It
+   shows among the thread's subagents, and a ticket keeps its place among the threads meanwhile. A team and a relay
+   have their own reviewers, and Chief reads simple work itself.
+6. **Review.** Chief judges what the thread's reviewer found and what became of it. It starts no code reviewer of its own,
+   only one that compares work with an approved design. Chief alone gives the verdict, on one exact report and its commit. The server refuses a verdict once the thread sent a newer
    report, also one of the same commit or without a commit, so changed pictures or checks never pass unread. Chief then
    reads the new one and reviews that. The server also refuses a pass on another commit, or while a required check
-   failed, was skipped or is missing. See "Checks".
+   failed, was skipped or is missing. See "Checks". That counts for the thread's
+   own review too: a missing, failed or older one keeps the work from passing.
 7. **Ship.** See "Shipping". Then the thread is archived, which also happens when a ticket is closed or stopped.
 
 ### A report
@@ -425,6 +433,11 @@ ran on and the reason. Without either it shows as **Passed on another commit** a
 was reported without a commit: it shows as **Passed without a commit** and has to run again. So a small change or a
 trivial conflict needs only the focused checks. When a ticket starts again as a new attempt, the checks of the earlier
 one stay visible and no longer count.
+
+A Solo thread on the Default model reports its review as the required check `independent code review`, with the findings in
+the evidence. Pi reads the answers of the thread's reviewers itself: it refuses a report of a pass unless one that
+started in this attempt gave one verdict with that very commit on the line under it, not quoted. `stillApplies` is refused for it, and `rerunOf` between it and a check of the
+project. An independent review does not count as a project check: at least one of those has to run on the reported commit too.
 
 **Technical details** shows the checks that count first, then those of earlier reports that were not run again. A ticket
 keeps the last 60 checks of earlier reports, and each required one of the current attempt. In a report from before this,
@@ -747,7 +760,7 @@ These have no control on the page:
 | `resolve` | Closes a ticket that needs no more work, with a reason | All |
 | `review` with `revision`, `commit` and `designs` | Chief's verdict on the report with that revision, and what each approved design came to | Chief |
 | `check_in`, `all_well` | See "Check-ins" | Chief |
-| `inspect_thread` | What a thread and its subagents do now. A person opens the thread | Chief |
+| `inspect_thread` | What a thread and its subagents do now, with the whole answers of a solo thread's own reviewers. A person opens the thread | Chief |
 | `hold_updates` with `minutes` | Collects finished tickets into one message. A question or a failure still comes at once | Chief |
 | `claim` | Says what a ticket changes that no other may change meanwhile, and answers whose turn it is | A ticket's thread |
 | `queue` and `set_ticket` with `claims` | The same, from outside the ticket. `overview` has them, and the page shows them as **Changes alone** | All |
@@ -780,6 +793,8 @@ person's own view, so they have no tool.
 - While the prototype itself has the keyboard, Escape does not close it. Pi Roam's frame keeps its keys from the page.
 - A report that is on its way while a new version of Chief with another board goes in is refused. The board stays as it
   was, and the thread sends its report again.
+- Pi checks that a solo thread's reviewer gave a verdict on the commit, not whether the thread dealt with each finding.
+  Chief judges that: `inspect_thread` gives it each answer of these reviewers whole.
 - A thread's checks and pictures are its own claim. Chief's review and **Take it back** make a false one less costly.
 - Two tickets can merge without a conflict and still break each other. The checks don't run again after a merge.
 - An outage is found when a step needs the machine, or at a look once a minute. A command that a thread runs before that
