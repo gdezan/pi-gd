@@ -31,6 +31,7 @@ import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { listOffers } from "@earendil-works/pi-roam/v1/server/providers";
+import { BaseTold } from "../gd-git/contract.ts";
 import { OrchestrationKind, type SlotModels } from "../orchestrate/contract.ts";
 import { STARTING_MODELS } from "../orchestrate/presets.ts";
 import { OldValue } from "./board-store.ts";
@@ -73,13 +74,15 @@ export const ProjectValue = union([
 		...BOARD,
 		/** The models of the levels and helper roles from before the three slots, kept as they were. */
 		before: opt(obj({ levels: Models, helpers: Models })),
+		/** What each ticket's thread was told of its base last, by the ticket's id. Only the server needs it. */
+		baseTold: opt(map(BaseTold)),
 	}),
 	nul(),
 ]);
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 15,
+	version: 16,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -91,7 +94,7 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// optional `revision` of a report and `reportRevision` of its ticket, and version 13 the optional design rules, of a
 	// place and of a ticket, and a design's optional `major`. Version 14 lacks only the optional `design` of a visual,
 	// `designs` of a review, `change` of a question, and `agreed`, `change` and `withdrawn` of an answer. Until version 15 work passed review without
-	// a word on its design.
+	// a word on its design. Version 15 lacks only the optional `baseTold`.
 	migrate: (old, from) => {
 		if (old === null) return null;
 		const now =
@@ -112,14 +115,17 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 
 const { rules: _rules, revision: _revision, ...NOTHING_KEPT } = fromOld(EMPTY_OLD_BOARD);
 
+export type StoredBoard = Board & Pick<NonNullable<Static<typeof ProjectValue>>, "baseTold">;
+
 /** One board and what the server reaches its threads with. */
 export type BoardSide = {
 	readonly thing: ChiefThingId;
 	readonly board: {
 		readonly value: Watchable<Board>;
+		readonly baseTold: Watchable<Readonly<Record<string, BaseTold>>>;
 		setRules(change: RulesChange, ctx: Call): Promise<null>;
 		/** Edits the board in one transaction. Answers a copy of what `edit` returns, as it is after the edit. */
-		change<T>(edit: (board: Board) => T, ctx: Call): Promise<T>;
+		change<T>(edit: (board: StoredBoard) => T, ctx: Call): Promise<T>;
 		/** Each file its tickets name, once every change asked for before is through, also one whose caller went away. */
 		files(ctx: Call): Promise<ReadonlySet<string>>;
 	};
@@ -136,7 +142,7 @@ export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPi
 	const stored = BoardValue.at(self, thing);
 	const old = OldValue.at(self, thing);
 	const runtime = self.registry(ServerRuntime);
-	const update = (edit: (board: Board) => void, ctx: Call) =>
+	const update = (edit: (board: StoredBoard) => void, ctx: Call) =>
 		stored.update((now) => {
 			const board = now ?? plain(fromOld(old.value.value.board));
 			edit(board);
@@ -152,15 +158,17 @@ export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPi
 					rules,
 					revision,
 					before: _levels,
+					baseTold: _told,
 					...kept
-				} = now ?? { ...fromOld(before.board), before: undefined };
+				} = now ?? { ...fromOld(before.board), before: undefined, baseTold: undefined };
 				return { ...(only ? NOTHING_KEPT : kept), rules, revision };
 			}),
+			baseTold: self.derive([stored.value], ([now]) => now?.baseTold ?? {}),
 			setRules: (change, ctx) =>
 				update((board) => {
 					board.rules = changeRules(board.rules, change);
 				}, ctx),
-			change: async <T>(edit: (board: Board) => T, ctx: Call) => {
+			change: async <T>(edit: (board: StoredBoard) => T, ctx: Call) => {
 				if (isPis.value) throw refused("this board is in no project", "errorNoProject");
 				let answer: T | undefined;
 				await update((board) => {

@@ -71,9 +71,18 @@ export type World = Awaited<ReturnType<typeof world>>;
 
 /**
  * `workers`: the sessions run Chief's own worker code too, so their calls ask Chief. `from`: the folder of an older
- * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`.
+ * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`. `baseMs`: how often a base is
+ * asked for what others pushed, which is minutes otherwise.
  */
-export async function world({ workers = false, from }: { readonly workers?: boolean; readonly from?: string } = {}) {
+export async function world({
+	workers = false,
+	from,
+	baseMs,
+}: {
+	readonly workers?: boolean;
+	readonly from?: string;
+	readonly baseMs?: number;
+} = {}) {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "chief-board-")));
 	const repo = join(base, "plants");
 	const remote = join(base, "remote.git");
@@ -106,6 +115,7 @@ export async function world({ workers = false, from }: { readonly workers?: bool
 		return copy;
 	});
 	addOldBoards(plugins[0]!);
+	if (baseMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "BASE_MS = 5 * MINUTE", `BASE_MS = ${baseMs}`);
 	const sent = join(base, "stop-once-sent");
 	const settles = "await board.change(({ chief, tasks }) => {\n\t\t// Started fresh meanwhile";
 	const waits = `while (existsSync(${JSON.stringify(sent)})) await sleep(50, root);`;

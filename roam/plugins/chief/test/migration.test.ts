@@ -1263,3 +1263,43 @@ for (const [version, before] of [
 			assert.throws(() => ship(structuredClone(tasks[id]!)), unseen, "nor any other way");
 		assert.throws(() => shipIfCleared({ ...task, review, approval }), unseen);
 	});
+
+/** The board of version 15, before it kept what each thread was told of its base. */
+const fifteenthProject = union([
+	obj({ ...BOARD, before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })) }),
+	nul(),
+]) as unknown as Schema<Board | null>;
+const fifteenth = chiefOf(15, fifteenthProject);
+
+it("opens a version 15 board, and leaves its reviewed work, design rules and activity as they were", async () => {
+	assert.equal(schemaFingerprint(fifteenthProject, "project"), "f95107c85bd27997", "as it shipped");
+	const old = fromOld(board);
+	const { shipped: _shipped, approval: _approval, ...open } = old.tasks.t!;
+	const reviewed: Ticket = {
+		...open,
+		workState: "ready",
+		history,
+		design: { first: true, why: "Tabs or a drawer" },
+		designRules: { when: "never" },
+		designAs: { when: "never", variants: 4, approver: "chief", exact: true },
+		designChoice: { choice: "Tabs", by: "Ann", at, questionId: "q", prototype, version: 1 },
+		review: { commit: null, pass: true, at },
+	};
+	const rules = { ship: "merge", designRules: { variants: 4 } } as const;
+	const stored = JSON.parse(JSON.stringify({ ...old, rules, tasks: { t: reviewed } })) as Board;
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: fifteenth.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const thing = await k.thingIn(await k.workspace(ids.session("project")));
+		await k.host.root((ctx) => fifteenth.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		await k.host.root(async (ctx) => {
+			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
+		}, context);
+	} finally {
+		await k.close();
+	}
+});

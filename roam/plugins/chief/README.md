@@ -438,6 +438,7 @@ commit on the base, and no checkout is touched.
 
 - **Conflict**: the thread is told, fixes it and reports a new commit. Chief reviews that. Your yes stays. After a trivial
   conflict the thread runs only the checks of what it touched, not whole suites again.
+- **The base moves while a thread works**: see "When the base moves".
 - **Refused**: the ticket says why. **Try again** once the cause is gone, or choose the other way. **Rules** says beforehand
   which ways can't work in the project.
 - **Building on a pull request**: a ticket that waited on one which went out as a pull request starts from that branch, and
@@ -446,6 +447,26 @@ commit on the base, and no checkout is touched.
   not report.
 - **Take it back**: a new commit undoes the merge. A ticket without a commit goes back to review. A pull request is closed
   or reverted on GitHub.
+
+### When the base moves
+
+Other tickets ship while a thread works. Pi tells a thread of it only when something landed on its base in a file that the
+thread changes too, committed or not. The message names the new base commit, the files and what landed, and goes to the
+thread at its next step.
+
+- **Once for each change.** The board keeps what a thread was told of, so a restart or another look repeats nothing. That
+  also holds when the thread leaves a file and returns to it. A later change to the same files is news again. After a merge conflict, the message about the conflict stands for both.
+- **Threads that work elsewhere** hear nothing. Neither does one whose work is reported, waits for an answer or a design,
+  was stopped or failed. When it goes back to work, Pi looks again.
+- **What the thread does:** it reads the difference when it suits it. If neither its lines nor behavior it relies on changed,
+  its branch and its checks stay as they are. Otherwise it merges the base once and runs again only the checks that cover
+  the change. It names the others in `stillApplies`.
+- **When Pi looks:** at once when a ticket ships by a merge, when one is taken back, and when a thread goes to work. For what
+  others push, and for pull requests merged on GitHub, every 5 minutes while a thread works.
+- Prose, such as a changelog or a `.md` file, counts only for a ticket that changes nothing else.
+
+**Activity** shows it as **Message to the thread by Chief**, with the base and the files. Agents read it in `history` of
+`overview`.
 
 ## Moving over from the old Chief
 
@@ -512,7 +533,7 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   direction still counts, not the words of a decision nor an answer from before version 7: such a design is asked for again.
   Version 9 added a ticket's own answers, version 10 the result, the purpose and the reruns of checks, version 11 what you
   asked of its design, version 12 the rounds of a design, version 13 the number of a report, version 14 the design rules,
-  and version 15 the views and the verdict of work beside its design. A report from before
+  version 15 the views and the verdict of work beside its design, and version 16 what a thread was told of its base. A report from before
   version 13 has none until the next one comes. A round from before version 12 is not known. One whose
   directions were still there then becomes a round once you answer it or ask for another one.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
@@ -652,6 +673,8 @@ person's own view, so they have no tool.
   was, and the thread sends its report again.
 - A thread's checks and pictures are its own claim. Chief's review and **Take it back** make a false one less costly.
 - Two tickets can merge without a conflict and still break each other. The checks don't run again after a merge.
+- Pi compares files, not meaning. A thread is not told when a file changed that its own code only uses, nor once its work is
+  reported.
 - After a check-in woke Chief, the next one is Chief's to set. If it sets none, only a thread that rests is still noticed.
 - Only a person can answer Pi Roam's own requests, such as a sign-in or a permission. A thread that meets one waits, and its
   ticket stands under **For you**.

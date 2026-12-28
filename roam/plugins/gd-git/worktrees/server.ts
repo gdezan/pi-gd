@@ -65,6 +65,7 @@ import {
 } from "./git-ops.ts";
 import { hasWork, revertWork, shipWays, shipWork } from "./ship.ts";
 import { forgetIfGone, removeAbandoned, sessionsOf, sweep, worktreeInfo } from "./sweep.ts";
+import { type Asked, baseNews } from "./upstream.ts";
 
 /** Long enough that a restart's own work comes first. */
 const FIRST_SWEEP_MS = 60_000;
@@ -461,6 +462,19 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 					said(async () => {
 						const record = await recordOf(worktreeId, ctx);
 						return hasWork(await on(record.machine, ctx), record, ctx);
+					}),
+				baseNews: ({ asked }, ctx) =>
+					said(async () => {
+						const records = new Map((await store.of({ thing }, ctx)).map((record) => [record.id, record]));
+						const byMachine = new Map<MachineId, Asked[]>();
+						for (const { worktreeId, ...each } of asked) {
+							const record = records.get(worktreeId);
+							if (record === undefined) continue;
+							byMachine.set(record.machine, [...(byMachine.get(record.machine) ?? []), { record, ...each }]);
+						}
+						const failed = (what: string, error: unknown) =>
+							reportError(`git: looking for news of ${what}`, error, ctx);
+						return baseNews(byMachine, on, failed, ctx);
 					}),
 				setSettings: (change, ctx) => store.configure({ thing, change }, ctx),
 			};

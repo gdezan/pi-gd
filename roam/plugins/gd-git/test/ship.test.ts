@@ -16,11 +16,13 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { NodeExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import type { ShipWork } from "../contract.ts";
 import { createWorktree } from "../worktrees/git-ops.ts";
 import { revertWork, shipWays, shipWork } from "../worktrees/ship.ts";
+import { baseNews } from "../worktrees/upstream.ts";
 import { GH } from "./fake-gh.ts";
 import { world } from "./worktrees-world.ts";
 import { standInGh } from "./world.ts";
@@ -167,7 +169,11 @@ it("names the files in conflict and changes nothing", async () => {
 	save(other, "é b.txt", "theirs\n");
 	const theirs = save(other, "care.txt", "water more\nsun\nsoil\n");
 	git(other, "push", "--quiet");
-	assert.deepEqual(await ship(from, commit), { kind: "conflict", files: ["care.txt", "é b.txt"] });
+	assert.deepEqual(await ship(from, commit), {
+		kind: "conflict",
+		files: ["care.txt", "é b.txt"],
+		tip: git(remote, "rev-parse", "main"),
+	});
 	assert.equal(git(remote, "rev-parse", "main"), theirs);
 	assert.equal(git(from.path, "status", "--short"), "");
 });
@@ -211,7 +217,11 @@ it("takes a merge back once, and ships the same work again after that", async ()
 	git(other, "pull", "--quiet");
 	const theirs = save(other, "care.txt", "water never\nsun\nsoil\n");
 	git(other, "push", "--quiet");
-	assert.deepEqual(await revert(again), { kind: "conflict", files: ["care.txt"] });
+	assert.deepEqual(await revert(again), {
+		kind: "conflict",
+		files: ["care.txt"],
+		tip: git(remote, "rev-parse", "main"),
+	});
 	assert.equal(git(remote, "rev-parse", "main"), theirs);
 });
 
@@ -359,6 +369,95 @@ it("says why a way to ship can't work, and pushes nothing then", async () => {
 	assert.deepEqual(await shipWays(host, repo, context), { merge: null, pull: "no-remote" });
 	assert.equal(((await refusal("pull")) || [])[0], "no-remote");
 	assert.deepEqual(await shipWays(host, base, context), { merge: "failed", pull: "failed" });
+});
+
+it("finds what landed in files a worktree changes too, not what it has already, also without a remote", async () => {
+	const from = await worktree();
+	const { path } = from;
+	const asked = (told?: { commit: string; files?: string[] }) =>
+		baseNews(
+			new Map([["desk" as MachineId, [{ record: { ...from, id: "w" }, ...(told === undefined ? {} : { told }) }]]]),
+			async () => host,
+			(what, error) => assert.fail(`${what}: ${error}`),
+			context,
+		);
+	const push = (file: string, text: string) => {
+		const landed = save(other, file, text);
+		git(other, "push", "--quiet", "--force", "origin", "main");
+		return landed;
+	};
+	save(path, "care.txt", "water\nsun\nsand\n");
+	writeFileSync(join(path, "ferns.txt"), "shade\n");
+	// Without a commit of its own before it, the same change in the same second would be the very same commit.
+	push("soil.txt", "loam\n");
+	push("care.txt", "water\nsun\nsand\n");
+	assert.deepEqual(await asked(), [], "the same change is there already");
+
+	const first = push("ferns.txt", "sun\n");
+	const [news] = await asked();
+	assert.deepEqual([news?.base, news?.commit, news?.fresh], ["main", first, ["ferns.txt"]]);
+	assert.deepEqual(await asked({ commit: first, files: ["ferns.txt"] }), []);
+	assert.deepEqual((await asked({ commit: first, files: [] }))[0]?.fresh, ["ferns.txt"], "taken up since");
+
+	const second = push("pests.txt", "aphids\n");
+	writeFileSync(join(path, "pests.txt"), "mites\n");
+	const [after] = await asked({ commit: first });
+	assert.deepEqual(
+		[after?.fresh, after?.files.sort()],
+		[["pests.txt"], ["care.txt", "ferns.txt", "pests.txt", "soil.txt"]],
+	);
+	rmSync(join(path, "pests.txt"));
+	assert.deepEqual(await asked({ commit: second, files: after!.files }), [], "all up to a conflict stays told");
+	git(other, "reset", "--quiet", "--hard", "HEAD~1");
+
+	git(other, "reset", "--quiet", "--hard", "HEAD~1");
+	const rewritten = push("ferns.txt", "mist\n");
+	assert.equal((await asked({ commit: first, files: ["ferns.txt"] }))[0]?.commit, rewritten);
+
+	git(repo, "remote", "remove", "origin");
+	assert.deepEqual(await asked(), [], "the local base has none of it");
+	const local = save(repo, "ferns.txt", "moss\n");
+	assert.equal((await asked())[0]?.commit, local);
+});
+
+it("finds the news of a healthy base beside a missing branch, a remote and a machine out of reach", async () => {
+	const from = await worktree();
+	save(from.path, "care.txt", "water\nsun\nsand\n");
+	const landed = save(other, "care.txt", "water more\nsun\nsoil\n");
+	git(other, "push", "--quiet");
+	const lost = ids.folder(join(base, "lost"));
+	git(base, "clone", "--quiet", repo, lost);
+	git(lost, "remote", "set-url", "origin", join(base, "nowhere.git"));
+	const [desk, laptop] = ["desk" as MachineId, "laptop" as MachineId];
+	const failures: string[] = [];
+	const news = await baseNews(
+		new Map([
+			[laptop, [{ record: { ...from, id: "asleep" } }]],
+			[
+				desk,
+				[
+					{ record: { ...from, id: "missing" }, base: "gone" },
+					{ record: { ...from, id: "lost", repoRoot: lost, path: lost } },
+					{ record: { ...from, id: "healthy" } },
+				],
+			],
+		]),
+		async (machine) => {
+			if (machine === laptop) throw new Error("asleep");
+			return host;
+		},
+		(what) => void failures.push(what),
+		context,
+	);
+	assert.deepEqual(
+		news.map(({ worktreeId, commit }) => [worktreeId, commit]),
+		[["healthy", landed]],
+	);
+	assert.deepEqual(failures.sort(), [
+		`the base by default of ${lost}`,
+		`the base gone of ${from.repoRoot}`,
+		`the machine ${laptop}`,
+	]);
 });
 
 it("ships and takes back through a project's worktrees", async () => {

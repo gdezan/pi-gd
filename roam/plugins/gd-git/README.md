@@ -126,8 +126,8 @@ there is more by the time you confirm, it asks again. A worktree that can't be c
 
 ### Shipping
 
-Chief ships a finished ticket's worktree with `ship`, `revert`, `canShip` and `hasWork` of the worktrees thing
-(`worktrees/ship.ts`). They run on the machine that holds the repository. They have no control and no agent tool here:
+Chief ships a finished ticket's worktree with `ship`, `revert`, `canShip`, `hasWork` and `baseNews` of the worktrees
+thing (`worktrees/ship.ts`, `worktrees/upstream.ts`). They run on the machine that holds the repository. They have no control and no agent tool here:
 Chief checks the work first, and its own page and tools are the way in.
 
 - **Merge** puts the work on the base as one commit with one parent, and pushes it without force. No checkout is touched,
@@ -141,6 +141,9 @@ Chief checks the work first, and its own page and tools are the way in.
 - **Pull request** pushes the branch without force and opens one, or answers the one that is open.
 - **Taking back** adds a commit to the base that undoes the merge, unless later work conflicts with it. A pull request
   isn't taken back here.
+- **What landed on the base**: `baseNews` answers the files that a worktree and its base both changed, and the newest commits
+  that changed them. It asks the remote and fetches what is missing, but moves no branch. A file that is the same on both
+  sides doesn't count. A machine, remote or branch it can't reach is logged and left out, and the others are still answered.
 - **Called again**, each finds what it already did. The commit says `Ticket:` and `Ticket-Commit:`, and one that takes it
   back says `This reverts commit …`, as `git revert` does.
 

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- When something lands on the base in files that a thread changes too, Pi tells that thread once: the new base, the files and
+  what landed. It looks at the difference when it suits it, keeps the checks that still count and runs only those that the
+  change touches. Threads that work elsewhere hear nothing. **Activity** on the ticket shows it. Agent tools:
+  `overview` gives it in `history`.
+
 - Choose when designs are prototyped (automatic, every UI change, on request, never), how many alternatives there are
   (2 to 5, exactly as many as you set) and who chooses: you, Chief, or you for major changes only. Set it for the project under **Rules**, or for one
   ticket in the sentence under its brief, which shows what applies. **As the project does** takes a ticket's own value

@@ -214,6 +214,8 @@ async function openThread(side: BoardSide, id: string, root: Call): Promise<void
 	await board.change((now) => {
 		const started = ticketIn(now, id);
 		Object.assign(started, { childSession: session, model });
+		// A new thread knows nothing of what the last one was told.
+		delete now.baseTold?.[id];
 		latestAttempt(started).session = session;
 		return null;
 	}, root);

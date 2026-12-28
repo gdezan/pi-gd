@@ -9,7 +9,7 @@ import { changesIn, type Host, isCheckedOut, line, must, repositoryOf, run } fro
 
 type Refused = Extract<ShipResult, { kind: "refused" }>;
 type Conflict = Extract<ShipResult, { kind: "conflict" }>;
-type Onto = { readonly remote: string; readonly base: string };
+export type Onto = { readonly remote: string; readonly base: string };
 
 const FETCH_S = 60;
 const MERGE_S = 2 * 60;
@@ -17,7 +17,7 @@ const GH_S = 15;
 const RETRIES = 3;
 const SAID_LINES = 40;
 /** The remote's name for the repository itself. */
-const ITSELF = ".";
+export const ITSELF = ".";
 
 const refused = (reason: ShipRefusal, said: string): Refused => ({ kind: "refused", reason, said });
 
@@ -150,7 +150,7 @@ async function repositoryIn({ env }: Host, folder: string, context: Context) {
 	return repo;
 }
 
-async function remoteOf(at: Machine, context: Context): Promise<string> {
+export async function remoteOf(at: Machine, context: Context): Promise<string> {
 	const names = (await must(at, ["remote"], context)).trim().split("\n");
 	return names.includes("origin") ? "origin" : names[0] || ITSELF;
 }
@@ -197,7 +197,7 @@ async function commitOnto(
 		const merged = await run(at, argv, context, MERGE_S);
 		if (merged.exitCode > 1) throw new CommandFailed(argv, merged);
 		const [tree, ...files] = merged.stdout.split("\0").filter((part) => part !== "");
-		if (merged.exitCode === 1) return { kind: "conflict", files };
+		if (merged.exitCode === 1) return { kind: "conflict", files, tip };
 		const commit = (await must(at, ["commit-tree", tree!, "-p", tip, ...paragraphs], context)).trim();
 		const problem = await push(at, onto.remote, commit, onto.base, context);
 		if (problem === undefined) return commit;

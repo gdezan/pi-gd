@@ -227,7 +227,8 @@ export const ShipWork = obj({
 });
 export type ShipWork = Static<typeof ShipWork>;
 
-const Conflict = obj({ kind: lit("conflict"), files: arr(str()) });
+/** `tip`: the commit of the base that it conflicts with. */
+const Conflict = obj({ kind: lit("conflict"), files: arr(str()), tip: str() });
 /** `said`: git's or GitHub's own words. */
 const Refused = obj({ kind: lit("refused"), reason: ShipRefusal, said: str() });
 
@@ -246,8 +247,27 @@ export type RevertResult = Static<typeof RevertResult>;
 export const ShipWays = obj({ merge: union([ShipRefusal, nul()]), pull: union([ShipRefusal, nul()]) });
 export type ShipWays = Static<typeof ShipWays>;
 
+/** What was told of a base before: the commit it was at, and the files told of up to there; left out: all of them. */
+export const BaseTold = obj({ commit: str(), files: opt(arr(str())) });
+export type BaseTold = Static<typeof BaseTold>;
+
+/** What landed on a base in files that a worktree changes too. */
+export const BaseNews = obj({
+	worktreeId: str(),
+	base: str(),
+	/** Where the base is now. */
+	commit: str(),
+	/** All files told of up to `commit`, with these: the next `told`. */
+	files: arr(str()),
+	/** Those of them that both changed and that were not told of before. */
+	fresh: arr(str()),
+	/** The newest commits that changed those, each with its short id and title. */
+	commits: arr(str()),
+});
+export type BaseNews = Static<typeof BaseNews>;
+
 export const WorktreesKind = gitPlugin.thing("worktrees", {
-	version: 2,
+	version: 3,
 	// The one seeded in Pi and one the server makes in each project: the nearest applies.
 	override: true,
 	state: {
@@ -293,6 +313,14 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 		canShip: method(obj({ location: Location }), ShipWays),
 		/** Whether a worktree holds commits its base has not, or changes nobody committed. */
 		hasWork: method(obj({ worktreeId: str() }), bool()),
+		/**
+		 * Which of these worktrees change files that something landed in on their base since they parted, or since `told`.
+		 * It asks the remote, and moves no branch. `base` left out: the repository's default branch. Only those with news.
+		 */
+		baseNews: method(
+			obj({ asked: arr(obj({ worktreeId: str(), base: opt(str()), told: opt(BaseTold) })) }),
+			arr(BaseNews),
+		),
 		setSettings: method(WorktreeSettingsChange),
 		/** Records the name a worktree's first branch was given (or kept). */
 		markRenamed: method(obj({ worktreeId: str(), branch: str() })),
@@ -300,7 +328,17 @@ export const WorktreesKind = gitPlugin.thing("worktrees", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["settings", "worktrees", "lastSweepAt", "revision", "branches", "list", "canShip", "hasWork"],
+			gives: [
+				"settings",
+				"worktrees",
+				"lastSweepAt",
+				"revision",
+				"branches",
+				"list",
+				"canShip",
+				"hasWork",
+				"baseNews",
+			],
 			atLeast: viewer,
 		},
 		use: {

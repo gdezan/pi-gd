@@ -16,6 +16,7 @@ import {
 	projectOf,
 	putToWork,
 	refused,
+	type StoredBoard,
 	tellOf,
 	ticketIn,
 	touch,
@@ -96,11 +97,11 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 	const ticket = ticketIn(side.board.value.value, id);
 	const { worktreeId, latestReport, shipAs, title, baseBranch, childSession, review } = ticket;
 	const commit = latestReport?.commit;
-	const settle = (edit: (now: Ticket) => void) =>
+	const settle = (edit: (now: Ticket, board: StoredBoard) => void) =>
 		side.board.change((board) => {
 			const now = ticketIn(board, id);
 			if (now.workState !== "shipping") return null;
-			edit(now);
+			edit(now, board);
 			if (now.shipProblem !== undefined || now.shipped !== undefined) tellOf(board, now);
 			touch(now);
 			return null;
@@ -122,7 +123,7 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 		const work = { worktreeId, commit, how, ...base, ticket: id, title, body: latestReport!.outcome } as const;
 		result = await worktrees.ship(work, root);
 		if (result.kind === "conflict") {
-			const text = `Your work passed review, but it can't merge: ${baseBranch ?? "the default branch"} changed the same lines in ${result.files.join(", ")}. Get its newest commit, merge it into your branch and resolve the conflicts. Then commit, check that commit and report it. ${AFTER_CONFLICT}`;
+			const text = `Your work passed review, but it can't merge: ${baseBranch ?? "the default branch"} changed the same lines in ${result.files.join(", ")}. Get its newest commit, ${result.tip}, merge it into your branch and resolve the conflicts. Then commit, check that commit and report it. ${AFTER_CONFLICT}`;
 			await sendTo(side, childSession!, { text, requestId: `chief-conflict:${id}:${review!.at}` }, root);
 		}
 	} catch (error) {
@@ -139,9 +140,12 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 			break;
 		// The approval stays, so the person is not asked twice.
 		case "conflict": {
+			const { tip } = result;
 			const files = result.files.join(", ");
-			await settle((now) => {
+			await settle((now, board) => {
 				putToWork(now);
+				// The thread is to merge all of it, so nothing up to there is news.
+				board.baseTold = { ...board.baseTold, [id]: { commit: tip } };
 				log(now, "conflict", files);
 			});
 			break;

@@ -25,6 +25,7 @@ import {
 import { effectsOpen } from "@earendil-works/pi-roam/v1/server";
 import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
 import type { ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
+import { baseKey, hearsOfBase, tellOfBase } from "./base-news.ts";
 import { checksOf, heldUpBy, saidOf } from "./checks.ts";
 import { type Board, CHECK_NAME, ChiefKind, Live, type Shipped, type Ticket, type TicketQuestion } from "./contract.ts";
 import { answerOf, approvedRounds } from "./design-rounds.ts";
@@ -81,6 +82,8 @@ const STALL_MS = 2 * MINUTE;
 const LINES_MS = 5_000;
 /** How long a call runs before its conversation is read for a question, and how often again: each time is a whole read. */
 const ASKS_MS = 10_000;
+/** How often a base is asked for what others pushed. What the project ships itself is looked at once. */
+const BASE_MS = 5 * MINUTE;
 const NUDGE =
 	"Chief: you stopped without a report on this task. If work is left, go on with it. Otherwise report it to Chief now, as done, blocked, needs_decision or failed.";
 
@@ -201,6 +204,26 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			}
 		};
 
+		let baseAt = 0;
+		let lookedFor = "";
+		/** One that fails waits for the next time, so that a remote out of reach is not asked again and again. */
+		const lookAtBase = (tasks: readonly Ticket[], context: Context) => {
+			if (!tasks.some(hearsOfBase)) return;
+			const key = baseKey(tasks);
+			if (key !== lookedFor || baseAt <= Date.now())
+				run(
+					"look at the base",
+					(root) => {
+						lookedFor = key;
+						baseAt = Date.now() + BASE_MS;
+						return tellOfBase(side, root);
+					},
+					context,
+				);
+			// While one runs, its end looks again.
+			if (baseAt > Date.now()) dueBy(baseAt);
+		};
+
 		let linesAt = 0;
 		/** Writes what the threads do now, and answers the threads to remind. */
 		const settle = async (context: Context): Promise<Ticket[]> => {
@@ -286,6 +309,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				if (isLeftOpen(task)) run(`put away ${task.id}`, (root) => putAway(side, task, root), context);
 				if (isLeftBehind(task)) run(`put away ${task.id}`, (root) => dropWorktree(side, task, root), context);
 			}
+			lookAtBase(tasks, context);
 			for (const { id, checkAt } of tasks) {
 				if (checkAt == null) continue;
 				if (checkAt > Date.now()) dueBy(checkAt);
