@@ -31,6 +31,7 @@ import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts"
 import { checksOf, lastApplied } from "./checks.ts";
 import styles from "./chief.module.css";
 import type { DecisionOption, Rules, Ship, Ticket, TicketCheck, TicketQuestion, TicketReport } from "./contract.ts";
+import { DesignChosen, DesignRounds } from "./design.tsx";
 import { messages } from "./messages.ts";
 import {
 	groupOf,
@@ -239,6 +240,7 @@ function Decision({
 				</span>
 			)}
 			<div className={styles.report}>
+				<DesignRounds held={held} ticket={ticket} />
 				<Activity ticket={ticket} />
 			</div>
 			{inWords && use !== undefined ? (
@@ -282,16 +284,6 @@ function useClamped() {
 	return [clamped, measure] as const;
 }
 
-/** Which direction of its prototype the ticket builds. */
-function DesignChosen({ ticket: { designChoice } }: Pick<TicketProps, "ticket">) {
-	const { t } = useMessages(messages);
-	return designChoice === undefined ? null : (
-		<p className={styles.fact} data-chief-design-chosen="" data-selectable="">
-			{t("designChosen", designChoice.choice, designChoice.by)}
-		</p>
-	);
-}
-
 /** What the directions have to follow, and what is built of them too. */
 function DesignWishes({ ticket, prototype }: Pick<TicketProps, "ticket"> & Pick<TicketQuestion, "prototype">) {
 	const { t } = useMessages(messages);
@@ -328,7 +320,7 @@ export function Reported({ ticket, held, inPopup }: TicketProps & { readonly inP
 					{words}
 				</p>
 			)}
-			<DesignChosen ticket={ticket} />
+			<DesignChosen held={held} inPopup={inPopup} ticket={ticket} />
 			<Visuals held={held} inPopup={inPopup} ticket={ticket} />
 			{report && (
 				<Technical
@@ -342,6 +334,7 @@ export function Reported({ ticket, held, inPopup }: TicketProps & { readonly inP
 					{t(REFUSAL_WORDS[shipProblem.reason])} <span className={styles.fact}>{shipProblem.said}</span>
 				</p>
 			)}
+			<DesignRounds held={held} inPopup={inPopup} ticket={ticket} />
 			<Activity ticket={ticket} />
 		</div>
 	);
@@ -663,9 +656,10 @@ export function Work({ ticket, held, setup }: TicketProps & { readonly setup: Se
 					{t("nextRound")}
 				</p>
 			) : null}
-			<DesignChosen ticket={ticket} />
+			<DesignChosen held={held} ticket={ticket} />
 			<DesignWishes ticket={ticket} />
 			{ticket.branch === null ? null : <BranchChip branch={ticket.branch} />}
+			<DesignRounds held={held} ticket={ticket} />
 			<Activity ticket={ticket} />
 			{use === undefined || ticket.childSession === null ? null : (
 				<form

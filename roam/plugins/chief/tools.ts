@@ -31,7 +31,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
-import { chord } from "@earendil-works/pi-roam/v1/worker";
+import { chord, type ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	defineTool,
@@ -57,6 +57,7 @@ import {
 	CHECK_MAX,
 	ChiefKind,
 	DesignChoice,
+	DesignRound,
 	DesignWish,
 	ExecutionState,
 	Live,
@@ -80,6 +81,7 @@ import {
 	TicketState,
 	VISUALS_MAX,
 } from "./contract.ts";
+import { approvedRounds, filesOf, placeOf } from "./design-rounds.ts";
 import { MessageRef, PageMade, type PageRead, ReadArgs, SearchArgs, SearchPage } from "./history-contract.ts";
 import { isClosed, type Role, roleOf, ticketOf } from "./instructions.ts";
 import { queuedIn } from "./queue.ts";
@@ -162,6 +164,7 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 		readConversation(here),
 		cite(here),
 		saveProof(here),
+		saveDesign(here),
 		startFresh(here),
 		rules(here),
 		queue(here),
@@ -456,6 +459,7 @@ function overview(here: Here) {
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
 			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
 			"A check with `supersededBy` was replaced by that later run, and `earlierChecks` has those of earlier reports. `applies` says for which later commits an earlier pass still counts, and why. " +
+			`\`designRounds\` keeps what the person was shown of a design each time and what they said, which ${named("save-design")} gets. ` +
 			"`closed: false` leaves out resolved and cancelled " +
 			"tickets, `workStates` keeps those in these states, `taskId` only that one. Return only what you need of it.",
 		parameters: obj({ closed: opt(bool()), workStates: opt(arr(TicketState)), taskId: opt(str()) }),
@@ -760,15 +764,85 @@ function saveProof(here: Here) {
 		structuredOutputSchema: obj({ path: str(), mime: str() }),
 		execute: async (args, { env }, context) => {
 			if (env === undefined) throw invalid("args", "chief: your conversation works on no machine");
-			const { mime, data } = await chord(
-				async (ctx) => (await opened(here, "read", "any", ctx)).proofFile(args, ctx),
-				context,
+			return answered(
+				await savedFile(
+					env,
+					await chord(async (ctx) => (await opened(here, "read", "any", ctx)).proofFile(args, ctx), context),
+					context,
+				),
 			);
-			const made = await env.createTempFile({ prefix: "proof-", suffix: `.${mime.split("/")[1]}` }, context);
-			if (!made.ok) throw made.error;
-			const written = await env.writeFile(made.value, data, context);
-			if (!written.ok) throw written.error;
-			return answered({ path: made.value, mime });
+		},
+	});
+}
+
+async function savedFile(
+	env: ExecutionEnv,
+	{ mime, data }: { readonly mime: string; readonly data: Uint8Array },
+	context: Context,
+) {
+	const made = await env.createTempFile({ prefix: "proof-", suffix: `.${mime.split("/")[1]}` }, context);
+	if (!made.ok) throw made.error;
+	const written = await env.writeFile(made.value, data, context);
+	if (!written.ok) throw written.error;
+	return { path: made.value, mime };
+}
+
+function saveDesign(here: Here) {
+	return defineTool({
+		name: "save-design",
+		description:
+			"Saves a round of a ticket's design on your machine, exactly as the person saw it, also once the thread, its " +
+			`widget and its folder are gone. ${TICKET} \`round\`: the \`id\` of one of its \`designRounds\` in ` +
+			`${named("overview")}; left out: the newest approved one. Answers the \`round\` with its options and \`feedback\`: all ` +
+			"that was said of it, the last one without `takenBack` counts, and its `choice` is empty where another round was asked for. Also `approved` (the rounds whose choice counts now), `page` and `pictures`. Try " +
+			`\`page\` with ${agentTool(OrchestrationKind.name, "try-prototype")} and this \`direction\`, the place of the chosen one in it, and look at ` +
+			"`pictures` with `read`. No `direction` for a round with a choice: its page has none of that name, so what it opens on " +
+			"is not what was chosen. The approved round is the reference to build and to review by. Never change it to fit the work.",
+		parameters: obj({ taskId: str(), round: opt(str()) }),
+		structuredOutputSchema: obj({
+			round: DesignRound,
+			approved: arr(str()),
+			page: opt(described(str(), "Left out: the round is older than the copies")),
+			direction: opt(int()),
+			pictures: arr(obj({ caption: str(), path: str(), before: opt(str()) })),
+		}),
+		execute: async ({ taskId, round: id }, { env }, context) => {
+			if (env === undefined) throw invalid("args", "chief: your conversation works on no machine");
+			const { round, approved, files } = await chord(async (ctx) => {
+				const board = await opened(here, "read", "any", ctx);
+				const ticket = board.project.value.tasks[taskId];
+				if (ticket === undefined) throw invalid("args", "chief: there is no such ticket on this board");
+				const approved = approvedRounds(ticket);
+				const round = id === undefined ? approved.at(-1) : ticket.designRounds?.find((each) => each.id === id);
+				if (round === undefined)
+					throw invalid(
+						"args",
+						id === undefined
+							? "chief: no design is approved on this ticket; name a `round` to see one of the others"
+							: "chief: the ticket has no such design round",
+					);
+				const ids = [...filesOf(round.visuals).map((file) => file.id), ...(round.page ? [round.page.id] : [])];
+				const files = new Map<string, Awaited<ReturnType<typeof board.proofFile>>>();
+				for (const file of ids) files.set(file, await board.proofFile({ taskId, file }, ctx));
+				return { round, approved: approved.map((each) => each.id), files };
+			}, context);
+			const save = async (file: string) => (await savedFile(env, files.get(file)!, context)).path;
+			const pictures: { caption: string; path: string; before?: string }[] = [];
+			for (const { caption, file, before } of round.visuals ?? [])
+				pictures.push({
+					caption,
+					path: await save(file.id),
+					...(before === undefined ? {} : { before: await save(before.id) }),
+				});
+			const page = round.page && (await save(round.page.id));
+			const direction = placeOf(round);
+			return answered({
+				round,
+				approved,
+				pictures,
+				...(page === undefined ? {} : { page }),
+				...(direction === undefined ? {} : { direction }),
+			});
 		},
 	});
 }

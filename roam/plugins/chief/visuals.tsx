@@ -13,6 +13,7 @@ import { CommandScopeProvider, useOverlayCommandScope } from "@earendil-works/pi
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import chief from "./chief.module.css";
 import type { ProofFile, ReportVisual, Ticket } from "./contract.ts";
+import { mediaOf } from "./design-rounds.ts";
 import { messages } from "./messages.ts";
 import type { HeldChief } from "./page-state.ts";
 import styles from "./visuals.module.css";
@@ -23,20 +24,36 @@ const VIEWER = "viewer";
 
 type Side = "before" | "after";
 type Sides = Side | "both";
-type Proof = {
+export type Proof = {
 	readonly urls?: Readonly<Record<string, string>>;
 	readonly error?: string;
 	/** Asks for new addresses: each one lasts a day. */
 	readonly renew: () => void;
 };
 
-function useProof(held: HeldChief, { id, latestReport }: Ticket): Proof {
+/** Whether a viewer over the page is open. */
+export function useViewer(name: string, inPopup: boolean) {
+	// A sheet of the page's history, so that a phone's Back closes it.
+	const sheet = useSheet();
+	const [overPopup, setOverPopup] = useState(false);
+	const setOpen = (next: boolean) => {
+		if (inPopup) setOverPopup(next);
+		else if (next) sheet.open(name);
+		else sheet.close();
+	};
+	return [inPopup ? overPopup : sheet.isOpen(name), setOpen] as const;
+}
+
+export function useProof(held: HeldChief, ticket: Ticket): Proof {
 	const { overlap } = useAction(held);
 	const { read } = held.can;
-	const at = latestReport?.at;
+	const { id } = ticket;
+	const files = mediaOf(ticket)
+		.map((file) => file.id)
+		.join();
 	const [asked, setAsked] = useState(0);
 	const [answer, setAnswer] = useState<Omit<Proof, "renew">>({});
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a new report has new files, and `asked` asks again.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: new files need addresses too, and `asked` asks again.
 	useEffect(() => {
 		let current = true;
 		void overlap((ctx) => read!.proofUrls({ taskId: id }, ctx)).then((result) => {
@@ -45,7 +62,7 @@ function useProof(held: HeldChief, { id, latestReport }: Ticket): Proof {
 		return () => {
 			current = false;
 		};
-	}, [read, overlap, id, at, asked]);
+	}, [read, overlap, id, files, asked]);
 	return {
 		...answer,
 		renew: () => {
@@ -156,26 +173,22 @@ type VisualsProps = {
 /** What a report shows of the work; nothing where it shows nothing. */
 export function Visuals(props: VisualsProps) {
 	const visuals = props.ticket.latestReport?.visuals;
-	return visuals === undefined || visuals.length === 0 ? null : <Gallery {...props} visuals={visuals} />;
+	return visuals === undefined || visuals.length === 0 ? null : <WithProof {...props} visuals={visuals} />;
 }
 
-function Gallery({
-	held,
-	ticket,
-	inPopup = false,
-	visuals,
-}: VisualsProps & { readonly visuals: readonly ReportVisual[] }) {
+const WithProof = ({ held, ticket, ...shown }: VisualsProps & Pick<GalleryProps, "visuals">) => (
+	<Gallery {...shown} proof={useProof(held, ticket)} />
+);
+
+type GalleryProps = {
+	readonly visuals: readonly ReportVisual[];
+	readonly proof: Proof;
+	readonly inPopup?: boolean;
+};
+
+export function Gallery({ visuals, proof, inPopup = false }: GalleryProps) {
 	const { t } = useMessages(messages);
-	const proof = useProof(held, ticket);
-	// A sheet of the page's history, so that a phone's Back closes the viewer.
-	const sheet = useSheet();
-	const [overPopup, setOverPopup] = useState(false);
-	const viewing = inPopup ? overPopup : sheet.isOpen(VIEWER);
-	const setViewing = (next: boolean) => {
-		if (inPopup) setOverPopup(next);
-		else if (next) sheet.open(VIEWER);
-		else sheet.close();
-	};
+	const [viewing, setViewing] = useViewer(VIEWER, inPopup);
 	const narrow = useNarrowViewport();
 	const opener = useRef<HTMLElement>(null);
 	const [at, setAt] = useState(0);

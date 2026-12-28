@@ -6,7 +6,10 @@
   some, change anything, or start over. What you asked before still holds until you start over, and the ticket lists it. None
   of it chooses a direction, so nothing is built until you press one. A wish or a choice about directions that a newer round
   replaced is refused. Agent tools: `refine_design`, and `overview` gives `designWishes`.
-
+- A ticket keeps each round of its design: the options, the pictures, all that was said of it, and the working prototype as you saw
+  it. **Open the chosen design** opens the approved one, also after later reports, on closed tickets, and when the thread and
+  its files are gone. Threads build by it, and reviewers compare the work with it. Agent tools: `overview` gives
+  `designRounds`, and `save_design` gets a round with its page and pictures.
 - A ticket's checks say whether each passed, failed or was skipped, and whether it is required, optional or informational.
   Only required ones decide whether work passes review, and leaving out one that failed doesn't settle it. A rerun shows the
   run it replaced below it, also from an earlier report. Agent tools: a check in `report` takes `result` in place of

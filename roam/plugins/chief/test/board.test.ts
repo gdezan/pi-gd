@@ -25,9 +25,12 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { callAnswer, callsAnswer, ids, person as newPerson } from "@earendil-works/pi-roam/v1/testing";
+import { directionsIn, prototypePage } from "../../orchestrate/prototype-page.ts";
 import { ASK_TOOL } from "../../questions/contract.ts";
 import { linkChecks } from "../checks.ts";
 import type { DesignWish, NewTicket, ReportedCheck, StillApplies, Ticket } from "../contract.ts";
+import { PAGE_FRAME } from "../design-page.ts";
+import { answerOf, approvedRounds, placeOf } from "../design-rounds.ts";
 import { threadContext, threadInstructions } from "../instructions.ts";
 import { EMPTY_OLD_BOARD, type OldChief, type OldTask } from "../migrate.ts";
 import { within } from "../thread.ts";
@@ -2033,6 +2036,181 @@ it("copies only real pictures and videos of the thread, and serves them to those
 	assert.deepEqual(w.errors(), []);
 });
 
+it("keeps both rounds of a design and the approved one when all they came from is gone, for readers of the board only", async () => {
+	const ticket = await started({ title: "Redesign the list", ship: "ask", design: { first: true, why: "Open" } });
+	const { id: taskId, childSession, worktreePath, attempts } = ticket;
+	const own = childSession!;
+	const picture = (name: string) => {
+		writeFileSync(
+			join(worktreePath!, name),
+			Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from(name)]),
+		);
+		return [{ caption: name, path: name }];
+	};
+	const base = { taskId, attemptId: attempts.at(-1)!.id, outcome: "Try them." };
+	/** Names a direction it does not have, as the data of a picker does. */
+	const lookalike = `<title>List</title><p>Tabs</p><script>console.log({"directions":[{"name":"Columns"}]});</script>`;
+	const prototype = await w.widget(own, lookalike);
+	const ask = (labels: readonly string[], name: string) => {
+		const options = labels.map((label) => ({ label, detail: `${label} it is` }));
+		const visuals = picture(name);
+		const asks = { ...base, status: "needs_decision", question: "Which one?", options, prototype, visuals } as const;
+		return w.agent(own, (board, ctx) => board.report(asks, ctx));
+	};
+	const answer = async (choice: string, customText?: string) => {
+		const questionId = (await w.ticket(taskId, () => true)).questions.at(-1)!.id;
+		const said = { taskId, questionId, choice, ...(customText === undefined ? {} : { customText }) };
+		return w.person((board, ctx) => board.answerDecision(said, ctx));
+	};
+	const direction = (name: string) => ({ name, axis: "Layout", wins: "Speed", costs: "Room", html: `<p>${name}</p>` });
+	const picker = prototypePage({
+		title: 'A "list"',
+		directions: ["Tabs", "Columns"].map(direction),
+		picker: "bottom",
+		replay: false,
+	});
+	assert.deepEqual(directionsIn(picker), ["Tabs", "Columns"]);
+	for (const changed of [
+		picker.replace('.get("v")', '.get("x")'),
+		picker.replace('"name":"Columns"', '"name":"Search"'),
+	])
+		assert.deepEqual([changed === picker, directionsIn(changed)], [false, []]);
+	const [shown] = (await ask(["Tabs", "Drawer"], "one.png")).designRounds!;
+	const again = (await ask(["Tabs", "Drawer"], "one.png")).designRounds!;
+	assert.deepEqual(
+		[again.length, again[0]!.id, again[0]!.page],
+		[1, shown!.id, shown!.page],
+		"asked twice, kept once",
+	);
+	await answer("", "Compare more at once");
+	await w.ticket(taskId, ({ mail, halt }) => mail.length === 0 && halt === undefined);
+	await w.rewrite(own, prototype, picker);
+	await ask(["Tabs", "Columns"], "two.png");
+	await answer("Tabs");
+	const taken = await given({ taskId, questionId: (await w.ticket(taskId, () => true)).questions.at(-1)!.id });
+	const undone = await w.person((board, ctx) => board.undoDecision(taken, ctx));
+	assert.equal(answerOf(undone.designRounds![1]!), undefined);
+	const chosen = await answer("Columns", "With wide gaps");
+	const rounds = chosen.designRounds!;
+	assert.partialDeepStrictEqual(rounds, [
+		{ prototype, version: 1, feedback: [{ how: "adjust", choice: "", customText: "Compare more at once" }] },
+		{
+			prototype,
+			version: 2,
+			feedback: [
+				{ choice: "Tabs", takenBack: true },
+				{ choice: "Columns", customText: "With wide gaps" },
+			],
+		},
+	]);
+	assert.deepEqual(
+		rounds.map(({ options }) => options!.map(({ detail }) => detail)),
+		[
+			["Tabs it is", "Drawer it is"],
+			["Tabs it is", "Columns it is"],
+		],
+	);
+	assert.deepEqual(
+		approvedRounds(chosen).map(({ id }) => id),
+		[rounds[1]!.id],
+	);
+	assert.equal(chosen.designChoice!.questionId, rounds[1]!.id);
+	assert.deepEqual(
+		rounds.map(({ page }) => page!.directions),
+		[[], ["Tabs", "Columns"]],
+	);
+	assert.equal(placeOf(rounds[1]!), 2);
+	const notInIt = { ...rounds[0]!, feedback: rounds[1]!.feedback };
+	assert.equal(placeOf(notInIt), undefined, "a page with no such direction is not said to show it");
+
+	await w.discard(own, prototype);
+	for (const name of ["one.png", "two.png"]) rmSync(join(worktreePath!, name));
+	const commit = w.save(worktreePath!, "care.txt", "columns\n");
+	const done = { ...base, status: "done", briefing: "Columns.", commit } as const;
+	for (const name of ["work.png", "fixed.png"]) {
+		await w.agent(own, (board, ctx) => board.report({ ...done, checks: [...PASSED], visuals: picture(name) }, ctx));
+		rmSync(join(worktreePath!, name));
+	}
+	await passed(ticket, commit);
+	await w.person((board, ctx) => board.accept({ taskId }, ctx));
+	await w.ticket(taskId, ({ workState, execution }) => workState === "resolved" && execution === "archived");
+	await w.restart();
+	const kept = await w.ticket(taskId, () => true);
+	assert.deepEqual(kept.designRounds, rounds, "no later report changes what was shown");
+	assert.deepEqual(kept.designChoice, chosen.designChoice);
+
+	const files = rounds.flatMap(({ page, visuals }) => [page!.id, visuals![0]!.file.id]);
+	const contents = [lookalike, "one.png", picker, "two.png"];
+	const another = await w.session("Another");
+	for (const [at, file] of files.entries()) {
+		const { data } = await w.agent(another, (board, ctx) => board.proofFile({ taskId, file }, ctx));
+		assert.equal(
+			Buffer.from(data)
+				.subarray(at % 2 === 1 ? 8 : 0)
+				.toString(),
+			contents[at],
+		);
+	}
+
+	const signedIn = (person: typeof w.owner.person) =>
+		w.asServer(async (ctx) => {
+			const args = { person, name: "Ann", provider: "test", subject: person, label: "", kind: "browser" } as const;
+			return (await (await ctx.get(SignIns, {})).issue(args, ctx)).signIn;
+		});
+	const signIn = await signedIn(w.owner.person);
+	const urls = await w.as({ ...w.owner, signIn }, async (ctx) =>
+		(await w.held(w.project, ctx)).proofUrls({ taskId }, ctx),
+	);
+	const get = (url: string) => fetch(new URL(url, `http://127.0.0.1:${w.server().port}`));
+	const pages = rounds.map(({ page }) => page!.id);
+	const pictures = files.filter((file) => !pages.includes(file));
+	assert.deepEqual(
+		Object.keys(urls)
+			.filter((file) => files.includes(file))
+			.sort(),
+		[...pictures].sort(),
+	);
+	const pathOf = (file: string) => new URL(urls[pictures[0]!]!, "http://x").pathname.replace(pictures[0]!, file);
+	assert.equal((await get(urls[pictures[1]!]!)).status, 200);
+	for (const file of files) assert.equal((await get(pathOf(file))).status, 401, "nobody gets in without a sign-in");
+	const urlFor = async (signedAs: typeof signIn, file: string) =>
+		w.asServer(async (ctx) => {
+			const args = { signIn: signedAs, path: pathOf(file), lasts: "day" } as const;
+			return (await (await ctx.get(SignIns, {})).urlToken(args, ctx)).url;
+		});
+	for (const page of pages)
+		assert.equal(
+			(await get(await urlFor(signIn, page))).status,
+			404,
+			"no address with a sign-in in it runs a prototype",
+		);
+	const frame = await get(PAGE_FRAME);
+	const empty = await frame.text();
+	assert.equal(frame.status, 200);
+	assert.match(
+		frame.headers.get("content-security-policy")!,
+		/sandbox allow-scripts allow-modals; frame-ancestors 'self'/,
+	);
+	assert.equal(frame.headers.get("referrer-policy"), "no-referrer");
+	assert.equal(await (await get(`${PAGE_FRAME}?v=2`)).text(), empty, "it is the same for everybody");
+	assert.doesNotMatch(empty, /Tabs/);
+	const { person: stranger } = await w.asServer(() => newPerson(w.server(), { name: "Sam" }, context));
+	const theirs = await signedIn(stranger);
+	for (const file of files) assert.equal((await get(await urlFor(theirs, file))).status, 403);
+	await assert.rejects(
+		w.as({ ...w.owner, person: stranger, signIn: theirs }, async (ctx) =>
+			(await w.held(w.project, ctx)).proofFile({ taskId, file: pages[1]! }, ctx),
+		),
+		(error) => isChordError(error, "forbidden") || isChordError(error, "gone"),
+	);
+	const elsewhere = await w.session("Elsewhere", await w.otherProject("trees"));
+	await assert.rejects(
+		w.agent(elsewhere, (board, ctx) => board.proofFile({ taskId, file: files[2]! }, ctx)),
+		refusal("errorNoTask"),
+	);
+	assert.deepEqual(w.errors(), []);
+});
+
 it("sends an outcome once where Pi stops before it noted that, also with newer news", async () => {
 	const [plants, trees] = [await started({ ship: "merge" }), await started({ title: "Plant trees", ship: "merge" })];
 	const ship = async (ticket: Ticket, text: string) => {
@@ -2134,4 +2312,86 @@ it("keeps a report the thread's own, and brings a helper's question back to the 
 	await w.heard(childSession!, "In their words: The new one", "user", "map-reader");
 	const main = await w.heard(childSession!, "");
 	assert.ok(!main.some((each) => each.includes("The new one")), "the main conversation did not ask");
+});
+
+it("keeps what was said of each round through chat refinements, and the reference of the fresh choice", async () => {
+	const { session: chief } = await w.person((board, ctx) => board.open({}, ctx));
+	const { ticket, taskId, own, prototype, choose, undo } = await designAsked();
+	const menu = await w.widget(own, "<p>Menu</p>");
+	const now = () => w.ticket(taskId, () => true);
+	const quiet = () => w.ticket(taskId, ({ mail, halt }) => mail.length === 0 && halt === undefined);
+	const report = (more: object) => {
+		const at = { taskId, attemptId: ticket.attempts.at(-1)!.id };
+		return w.agent(own, (board, ctx) =>
+			board.report({ ...at, status: "needs_decision", outcome: "They work.", ...more }, ctx),
+		);
+	};
+	const directions = (...labels: string[]) => ({ options: labels.map((label) => ({ label })) });
+	type Wish = Parameters<Parameters<Parameters<typeof w.asChief>[0]>[0]["refineDesign"]>[0];
+	const refine = (wish: Omit<Wish, "taskId">) =>
+		w.agent(chief, (board, ctx) => board.refineDesign({ taskId, ...wish }, ctx));
+	const approved = (ticket: Ticket) => approvedRounds(ticket).map((round) => answerOf(round)!.choice);
+	const said = ({ designRounds }: Ticket) =>
+		designRounds!.map(({ feedback }) =>
+			feedback.map(({ how, choice, customText, takenBack }) => [how ?? choice, customText, takenBack === true]),
+		);
+
+	await choose("Tabs");
+	await quiet();
+	await report({ question: "Which menu?", prototype: menu, ...directions("Rail", "Dock") });
+	await choose("Dock");
+	assert.deepEqual(approved(await quiet()), ["Tabs", "Dock"]);
+	const [{ id: questionId, answer }] = (await now()).questions as [Ticket["questions"][number]];
+	const riff = { questionId, how: "riff" as const, directions: ["Tabs"], words: "Flatter" };
+	await assert.rejects(refine(riff), refusal("errorChosenSince"));
+	assert.deepEqual(said(await now()), [[["Tabs", undefined, false]], [["Dock", undefined, false]]]);
+	const refined = await refine({ ...riff, decisionId: answer!.decisionId });
+	assert.deepEqual(approved(refined), ["Dock"], "the other widget's choice stays");
+	await refine({ questionId, how: "adjust", directions: [], words: "And wider" });
+	await w.heard(own, "And wider");
+	await quiet();
+	const decisionId = (await now()).designWishes!.at(-1)!.id;
+	const back = await w.asChief((board, ctx) => board.undoDecision({ taskId, questionId, decisionId }, ctx));
+	const first = [
+		["Tabs", undefined, true],
+		["riff", "Flatter", false],
+		["adjust", "And wider", true],
+	];
+	assert.deepEqual(said(back)[0], first);
+	assert.partialDeepStrictEqual(answerOf(back.designRounds![0]!), { customText: "Flatter", directions: ["Tabs"] });
+	await w.heard(own, "go on with what was asked before it");
+	await quiet();
+
+	await w.rewrite(own, prototype, "<p>Flat</p>");
+	await report({ question: "Which one?", prototype, ...directions("Flat", "Flatter") });
+	assert.deepEqual(approved(await now()), ["Dock"]);
+	await choose("Flat");
+	await undo();
+	const chosen = await choose("Flatter");
+	assert.deepEqual(approved(chosen).toSorted(), ["Dock", "Flatter"]);
+	const all = [
+		first,
+		[["Dock", undefined, false]],
+		[
+			["Flat", undefined, true],
+			["Flatter", undefined, false],
+		],
+	];
+	assert.deepEqual(said(chosen), all);
+	await quiet();
+	for (const each of [prototype, menu]) await w.discard(own, each);
+	await w.restart();
+	const kept = await now();
+	assert.deepEqual(kept.designRounds, chosen.designRounds);
+	const pages: string[] = [];
+	for (const { page } of kept.designRounds!) {
+		const { data } = await w.asChief((board, ctx) => board.proofFile({ taskId, file: page!.id }, ctx));
+		pages.push(Buffer.from(data).toString());
+	}
+	assert.deepEqual(pages, ["<p>Tabs</p>", "<p>Menu</p>", "<p>Flat</p>"]);
+	const design = { first: true, why: "Start over" };
+	const reopened = await w
+		.person((board, ctx) => board.setTicket({ taskId, design: { ...design, first: false } }, ctx))
+		.then(() => w.person((board, ctx) => board.setTicket({ taskId, design }, ctx)));
+	assert.deepEqual([reopened.designWishes, approved(reopened), said(reopened)], [undefined, [], all]);
 });

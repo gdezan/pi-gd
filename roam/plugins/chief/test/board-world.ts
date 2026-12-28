@@ -14,6 +14,7 @@ import {
 	sleep,
 	ThingsList,
 	until,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -186,16 +187,22 @@ export async function world({ workers = false }: { readonly workers?: boolean } 
 		session: async (name: string, at: WorkspaceId = project): Promise<SessionId> =>
 			sessionOf(await made("session", at, name, { shared: true, model: quiet })),
 		/** A widget in `session`, as its designer makes one. */
-		widget: (session: SessionId) =>
+		widget: (session: SessionId, html = "<p>Tabs</p>") =>
 			asServer(async (ctx) => {
-				const args = { workspace: session, name: "Directions", input: { html: "<p>Tabs</p>" }, by };
+				const args = { workspace: session, name: "Directions", input: { html }, by };
 				return (await makeThing(await ctx.get(Things, {}), WidgetKind, args, ctx)).thing;
 			}),
 		/** Writes a prototype's next version in place. */
-		rewrite: (session: SessionId, widget: WidgetId) =>
+		rewrite: (session: SessionId, widget: WidgetId, html = "<p>Tabs, changed</p>") =>
 			asServer(async (ctx) => {
 				const held = await ctx.get(WidgetKind.contract, { workspace: session, thing: widget });
-				return withTicks(held, "write")!.writeVersion({ html: "<p>Tabs, changed</p>" }, ctx);
+				return withTicks(held, "write")!.writeVersion({ html }, ctx);
+			}),
+		/** Removes a prototype for good, with every version. */
+		discard: (session: SessionId, widget: WidgetId) =>
+			asServer(async (ctx) => {
+				const place = withTicks(await ctx.get(Workspace, { workspace: session }), "move")!;
+				return place.removeThing({ thing: widget }, ctx);
 			}),
 		isArchived: (session: SessionId) =>
 			asServer(async (ctx) => {

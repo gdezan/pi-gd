@@ -38,6 +38,8 @@ import {
 } from "@earendil-works/pi-roam/v1/server/environments";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { ChiefKind, type ProofFile, ReportVisual, type Ticket, VisualAsked } from "./contract.ts";
+import { PAGE_FRAME, PAGE_READY } from "./design-page.ts";
+import { filesOf, mediaOf } from "./design-rounds.ts";
 import { messages } from "./messages.ts";
 import { chiefPlugin } from "./plugin.ts";
 import type { Call, ChiefThingId } from "./project-board.ts";
@@ -71,9 +73,6 @@ export function typeOf(head: Uint8Array): Pick<ProofFile, "kind" | "mime"> | und
 	return undefined;
 }
 
-const filesOf = (visuals: readonly ReportVisual[] = []): readonly ProofFile[] =>
-	visuals.flatMap(({ file, before }) => (before === undefined ? [file] : [before, file]));
-
 export const idsOf = (visuals?: readonly ReportVisual[]): string[] => filesOf(visuals).map(({ id }) => id);
 
 const Files = chiefPlugin.table("proof-files", {
@@ -100,6 +99,8 @@ export const ProofStore = chiefPlugin.local("proof-store", {
 			obj({ thing: ThingId, session: SessionId, caller: Caller, visuals: arr(VisualAsked) }),
 			arr(ReportVisual),
 		),
+		/** A copy of a prototype's page. */
+		keepPage: method(obj({ thing: ThingId, html: str() }), obj({ id: str(), size: int() })),
 		info: method(OneFile, union([obj({ mime: str(), size: int() }), nul()])),
 		piece: method(obj({ thing: ThingId, file: str(), piece: int() }), str()),
 		remove: method(obj({ thing: ThingId, files: arr(str()) })),
@@ -122,8 +123,11 @@ async function readFrom(store: Store, thing: ThingId, file: string, offset: numb
 	return new Uint8Array(Buffer.concat(pieces).subarray(from, from + length));
 }
 
-/** Where the signed-in person who calls loads each file of `ticket`'s report for a day. */
-export async function urlsOf({ latestReport }: Ticket, workspace: WorkspaceId, thing: ThingId, ctx: Call) {
+/**
+ * Where the signed-in person who calls loads each picture and video `ticket` keeps for a day. A prototype's page has no
+ * address: its scripts could read it, and it is good for a day. See `PAGE_FRAME`.
+ */
+export async function urlsOf(ticket: Ticket, workspace: WorkspaceId, thing: ThingId, ctx: Call) {
 	const { principal } = ctx;
 	if (principal?.kind !== "person" || principal.signIn === undefined)
 		throw forbidden("chief: only a signed-in person's browser loads proof by address", {
@@ -133,7 +137,7 @@ export async function urlsOf({ latestReport }: Ticket, workspace: WorkspaceId, t
 	const signIns = await ctx.get(SignIns, {});
 	return Object.fromEntries(
 		await Promise.all(
-			filesOf(latestReport?.visuals).map(async ({ id }) => {
+			mediaOf(ticket).map(async ({ id }) => {
 				const path = [PROOF_PATH, workspace, thing, id].join("/");
 				return [id, (await signIns.urlToken({ signIn, path, lasts: "day" }, ctx)).url] as const;
 			}),
@@ -141,14 +145,58 @@ export async function urlsOf({ latestReport }: Ticket, workspace: WorkspaceId, t
 	);
 }
 
-/** One file of `ticket`'s report, whole. */
-export async function fileOf({ latestReport }: Ticket, thing: ThingId, file: string, ctx: Call) {
-	const found = filesOf(latestReport?.visuals).find(({ id }) => id === file);
+/** One file `ticket` keeps, whole. */
+export async function fileOf(ticket: Ticket, thing: ThingId, file: string, ctx: Call) {
+	const pages = (ticket.designRounds ?? []).flatMap(({ page }) => (page ? [{ ...page, mime: PAGE }] : []));
+	const found = [...mediaOf(ticket), ...pages].find(({ id }) => id === file);
 	if (found === undefined) throw gone();
 	return { mime: found.mime, data: await readFrom(await ctx.get(ProofStore, {}), thing, file, 0, found.size, ctx) };
 }
 
 const PROOF_PATH = chiefPlugin.route("proof");
+const PAGE = "text/html";
+/**
+ * What an agent wrote runs in it, so it gets what Pi Roam gives a widget: an origin of its own without the person's
+ * sign-in, and nothing of Pi's.
+ */
+const PAGE_CSP = [
+	"default-src 'none'",
+	"script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https:",
+	"style-src 'unsafe-inline' https:",
+	"img-src data: blob: https:",
+	"font-src data: https:",
+	"media-src data: blob: https:",
+	"connect-src https:",
+	"worker-src blob:",
+	"frame-src 'none'",
+	"object-src 'none'",
+	"base-uri 'none'",
+	"form-action 'none'",
+	"sandbox allow-scripts allow-modals",
+].join("; ");
+/**
+ * An empty page that becomes the one its parent hands it. It is the same for everybody and has no sign-in in its
+ * address, so what runs in it finds none. Who may read a prototype is asked where the parent gets it, in `proofFile`.
+ */
+const FRAME = `<!doctype html><script>(() => {
+	addEventListener("message", ({ source, data }) => {
+		if (source !== parent || typeof data?.html !== "string") return;
+		document.open();
+		document.write(data.html);
+		document.close();
+	});
+	parent.postMessage(${JSON.stringify(PAGE_READY)}, "*");
+})()</script>`;
+
+const framed = async ({ framer }: HttpRequest): Promise<HttpResponse> => ({
+	kind: "html",
+	body: FRAME,
+	headers: {
+		"Content-Security-Policy": `${PAGE_CSP}; frame-ancestors 'self'${framer === undefined ? "" : ` ${framer}`}`,
+		"Referrer-Policy": "no-referrer",
+		...(framer === undefined ? { "X-Frame-Options": "SAMEORIGIN" } : {}),
+	},
+});
 
 export function serveProof(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(ProofStore, (_params, self) => {
@@ -251,6 +299,26 @@ export function serveProof(host: FacetHost<PiRoamPrincipal>): void {
 					throw error;
 				}
 			},
+			keepPage: async ({ thing, html }, ctx) => {
+				const id = uuidv7();
+				const bytes = Buffer.from(html);
+				const size = bytes.length;
+				try {
+					await self.tx(async (tx) => {
+						tx.put(files, { thing, file: id, mime: PAGE, size });
+					}, ctx);
+					for (let piece = 0; piece * PIECE < size; piece++) {
+						const data = bytes.subarray(piece * PIECE, (piece + 1) * PIECE).toString("base64");
+						await self.tx(async (tx) => {
+							tx.put(pieces, { thing, file: id, piece, data });
+						}, ctx);
+					}
+					return { id, size };
+				} catch (error) {
+					await runtime.value.host.root((root) => remove(thing, [id], root), BACKGROUND_CONTEXT);
+					throw error;
+				}
+			},
 			info: (key, ctx) =>
 				self.tx(async (tx) => {
 					const row = await tx.get(files, key);
@@ -272,11 +340,20 @@ export function serveProof(host: FacetHost<PiRoamPrincipal>): void {
 		};
 	});
 	contribute(host, chiefPlugin.id("proof-route"), (self) => {
-		self.contribute(Http, { routes: { [`GET ${PROOF_PATH}/:workspace/:thing/:file`]: { handler: served } } });
+		self.contribute(Http, {
+			csp: { "frame-src": ["'self'"] },
+			routes: {
+				[`GET ${PROOF_PATH}/:workspace/:thing/:file`]: { handler: served },
+				[`GET ${PAGE_FRAME}`]: { public: true, handler: framed },
+			},
+		});
 	});
 }
 
-/** One file, for a person who may read the board now. A navigation to it saves it, so nothing opens as a page of Pi's. */
+/**
+ * One file, for a person who may read the board now. A navigation to it saves it, so nothing opens as a page of Pi's.
+ * What a prototype's scripts run in never has such an address, so its page is refused here.
+ */
 async function served({ params }: HttpRequest, ctx: Ctx): Promise<HttpResponse> {
 	const { workspace, thing, file } = params;
 	if (checkValue(WorkspaceId, workspace) !== undefined || checkValue(ThingId, thing) !== undefined || !file)
@@ -291,7 +368,7 @@ async function served({ params }: HttpRequest, ctx: Ctx): Promise<HttpResponse> 
 	}
 	const store = await ctx.get(ProofStore, {});
 	const info = await store.info(key, ctx);
-	if (info === null) return { kind: "error", status: 404 };
+	if (info === null || info.mime === PAGE) return { kind: "error", status: 404 };
 	return {
 		kind: "bytes",
 		...info,

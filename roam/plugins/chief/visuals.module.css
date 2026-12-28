@@ -319,6 +319,11 @@
 	min-block-size: 0;
 }
 
+.page {
+	border: 0;
+	inline-size: 100%;
+}
+
 .foot {
 	display: flex;
 	align-items: center;

@@ -159,6 +159,12 @@ export async function versionOf(session: SessionId, widget: WidgetId, root: Call
 	return (await until(withTicks(held, "read")!.newest, () => true, root)).version;
 }
 
+/** A version of a widget of the thread's own making, whole. */
+export async function pageHtml(session: SessionId, widget: WidgetId, version: number, root: Call): Promise<string> {
+	const held = await root.get(WidgetKind.contract, { workspace: session, thing: widget });
+	return (await withTicks(held, "source")!.readVersion({ version }, root)).html;
+}
+
 /** Archives a session of the board's project, which stops its worker, or restores it. A removed one stays gone. */
 export async function archiveSession(
 	side: BoardSide,

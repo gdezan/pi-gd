@@ -3,7 +3,17 @@
 import { isDeepStrictEqual } from "node:util";
 import { type EpochMs, epochNow, uuidv7 } from "@earendil-works/pi-roam/v1";
 import type { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
-import type { AskedInCall, Board, CallState, DecisionAnswer, DesignWish, Ticket, TicketQuestion } from "./contract.ts";
+import type {
+	AskedInCall,
+	Board,
+	CallState,
+	DecisionAnswer,
+	DesignFeedback,
+	DesignRound,
+	DesignWish,
+	Ticket,
+	TicketQuestion,
+} from "./contract.ts";
 import { holdDesign, latestAttempt, log, plain, putToWork, refused, tellOf } from "./project-board.ts";
 import { isOpen, isUndecided, openQuestions } from "./standing.ts";
 import { NEXT_ROUND, wishesInForce, wishLine } from "./wishes.ts";
@@ -143,7 +153,7 @@ export function keepAsked(ticket: Ticket, round?: Pick<TicketQuestion, "prototyp
  * if all they read is the same. An approval has the report's outcome and commit too: they say what the yes is for.
  * Between a prototype's directions the person chooses, and nothing recommends one.
  */
-export function askInReport(ticket: Ticket, approval: boolean, at: EpochMs, version?: number): void {
+export function askInReport(ticket: Ticket, approval: boolean, at: EpochMs, version?: number): TicketQuestion {
 	const { question, outcome, options, recommendedOption, reason, holdsUp, commit, prototype, ...report } =
 		ticket.latestReport!;
 	const about = [
@@ -164,14 +174,59 @@ export function askInReport(ticket: Ticket, approval: boolean, at: EpochMs, vers
 			each.call === undefined && isDeepStrictEqual(plain(each), asked),
 	);
 	// Its pictures are the new report's.
-	if (same !== undefined) same.at = at;
-	else
-		ticket.questions.push({
-			...asked,
-			id: uuidv7(),
-			waitsFor: approval || prototype !== undefined ? "person" : "chief",
-			at,
-		});
+	if (same !== undefined) {
+		same.at = at;
+		return same;
+	}
+	const added: TicketQuestion = {
+		...asked,
+		id: uuidv7(),
+		waitsFor: approval || prototype !== undefined ? "person" : "chief",
+		at,
+	};
+	ticket.questions.push(added);
+	return added;
+}
+
+/** Keeps what the person is shown by a question about a prototype, once however often it is asked. */
+export function keepRound(ticket: Ticket, asked: TicketQuestion, shown: Pick<DesignRound, "page" | "visuals">): void {
+	const { id, at, question, questionDetail, options, prototype, version } = asked;
+	if (prototype === undefined) return;
+	ticket.designRounds ??= [];
+	const known = ticket.designRounds.find((round) => round.id === id);
+	if (known !== undefined) return void Object.assign(known, plain(shown));
+	const feedback = feedbackSoFar(ticket, asked);
+	ticket.designRounds.push(
+		plain({ id, at, question, questionDetail, options, prototype, version, ...shown, feedback }),
+	);
+}
+
+/** What was said of a question from before version 12, as far as the ticket still has it. */
+const feedbackSoFar = ({ designWishes = [] }: Ticket, { id, answer }: TicketQuestion): DesignFeedback[] => [
+	...designWishes.filter(({ questionId }) => questionId === id).map(feedbackOf),
+	...(answer === undefined || answer.choice === "" ? [] : [chosenAs(answer)]),
+];
+
+const feedbackOf = ({ id, how, directions, words, by, byPerson, at }: DesignWish): DesignFeedback => ({
+	decisionId: id,
+	choice: "",
+	customText: words,
+	how,
+	directions: directions.map(({ label }) => label),
+	by,
+	byPerson,
+	at,
+});
+const chosenAs = ({ choice, customText, by, byPerson, at, decisionId }: DecisionAnswer): DesignFeedback =>
+	plain({ decisionId, choice, customText, by, byPerson, at });
+
+const hear = (ticket: Ticket, { id }: TicketQuestion, said: DesignFeedback) =>
+	void ticket.designRounds?.find((round) => round.id === id)?.feedback.push(said);
+
+/** An answer that counts no more stays in its round, which says so. */
+function markTakenBack({ designRounds = [] }: Ticket, decisionId: string): void {
+	for (const { feedback } of designRounds)
+		for (const said of feedback) if (said.decisionId === decisionId) said.takenBack = true;
 }
 
 /** Where the questions of `call` stand; `undefined`: they were not asked yet. */
@@ -210,11 +265,14 @@ export function answer(
 	given: Pick<DecisionAnswer, "choice" | "customText" | "by" | "byPerson">,
 	/** The newest version of its prototype. A question that names none was asked before version 8: see `showAgain`. */
 	newest?: number,
+	/** A copy of that version, for a round from before each had one. */
+	page?: DesignRound["page"],
 ): void {
 	const asked = answeredIn(ticket, id);
 	if (asked.waitsFor === "person" && !given.byPerson)
 		throw refused("only the person answers this question, on its card", "errorPersons");
 	const { prototype, version, options = [] } = asked;
+	keepRound(ticket, asked, { page });
 	if (prototype !== undefined && given.choice === "") {
 		const { customText: words = "", by, byPerson } = given;
 		wish(ticket, asked, { how: "adjust", directions: [], words, by, byPerson });
@@ -228,6 +286,7 @@ export function answer(
 	const at = epochNow();
 	const decisionId = uuidv7();
 	asked.answer = plain({ ...given, at, decisionId });
+	if (isDesign) hear(ticket, asked, chosenAs(asked.answer));
 	if (isDesign) {
 		const { byPerson: _byPerson, ...chosen } = given;
 		ticket.designChoice = plain({ ...chosen, at, questionId: id, prototype, version });
@@ -265,6 +324,7 @@ function wish(ticket: Ticket, asked: TicketQuestion, given: Asked): void {
 	const { id: questionId, prototype, version } = asked;
 	const wished: DesignWish = plain({ id, ...given, at, questionId, prototype: prototype!, version });
 	ticket.designWishes = [...(ticket.designWishes ?? []), wished];
+	hear(ticket, asked, feedbackOf(wished));
 	ticket.mail.push({ id: answerMail(asked, asked.answer), text: wishText(ticket, asked, wished) });
 	log(ticket, "answered", words, by);
 	goOn(ticket);
@@ -288,6 +348,8 @@ export function refineDesign(
 	},
 	/** The newest version of its prototype that the caller can open. */
 	newest: number | undefined,
+	/** See `answer`. */
+	page?: DesignRound["page"],
 ): void {
 	const asked = ticket.questions.find((each) => each.id === id);
 	if (asked?.prototype === undefined || asked.version === undefined)
@@ -295,6 +357,7 @@ export function refineDesign(
 			"these are not the directions of the newest round; read the ticket's questions again",
 			"errorOldRound",
 		);
+	keepRound(ticket, asked, { page });
 	const { answer: before, options = [] } = asked;
 	if (before !== undefined && before.choice !== "" && before.decisionId !== decisionId)
 		throw refused(
@@ -327,6 +390,7 @@ export function refineDesign(
 	if (before !== undefined && before.choice !== "") {
 		withdraw(ticket, asked, before);
 		forgetAnswer(board, ticket, before);
+		markTakenBack(ticket, before.decisionId);
 		holdDesign(ticket, "all");
 	}
 	wish(ticket, asked, { ...given, directions });
@@ -435,6 +499,7 @@ export function takeBackAnswer(
 	if (ticket.designWishes !== undefined)
 		ticket.designWishes = ticket.designWishes.filter((each) => each.id !== decisionId);
 	const earlier = ticket.designWishes?.findLast((each) => each.questionId === id);
+	markTakenBack(ticket, decisionId);
 	log(ticket, "answerTakenBack", wordsOf(before));
 	if (earlier !== undefined) {
 		const still = `go on with what was asked before it: ${wishesInForce(ticket, asked.prototype).map(wishLine).join("; ")}`;

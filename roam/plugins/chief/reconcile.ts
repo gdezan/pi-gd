@@ -27,6 +27,7 @@ import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
 import type { ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
 import { checksOf, heldUpBy, saidOf } from "./checks.ts";
 import { type Board, CHECK_NAME, ChiefKind, Live, type Shipped, type Ticket, type TicketQuestion } from "./contract.ts";
+import { answerOf, approvedRounds } from "./design-rounds.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
 import { tellChief } from "./home.ts";
 import { dropWorktree, isLeftBehind, labelled, pullReady, start } from "./launch.ts";
@@ -676,6 +677,14 @@ function newsOf(task: Ticket): string {
 		[
 			[heads[report?.status ?? "failed"], named],
 			["Briefing for the person", report?.briefing],
+			[
+				"Approved design",
+				report?.status === "done"
+					? approvedRounds(task)
+							.map((round) => `"${answerOf(round)!.choice}" (round ${round.id}), which \`save_design\` gets`)
+							.join("; ")
+					: undefined,
+			],
 			[
 				"Visual proof",
 				report?.visuals

@@ -46,6 +46,27 @@ export function prototypePage({ title, directions, picker, replay }: PrototypePa
 `;
 }
 
+/**
+ * The names of the directions in a page of `prototypePage`, in their places, which its `?v=` opens. Only a page that is
+ * what these directions make, to the letter: any other one may name directions that it doesn't have or can't open.
+ */
+export function directionsIn(html: string): string[] {
+	const at = html.indexOf('({"directions":');
+	const end = html.indexOf(");</script>", at);
+	const title = /<title>(.*?)<\/title>/s.exec(html)?.[1];
+	if (at < 0 || end < 0 || title === undefined) return [];
+	try {
+		const { directions } = JSON.parse(html.slice(at + 1, end)) as Pick<PrototypePage, "directions">;
+		const page = { title: title.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code))), directions };
+		const isOurs = (["bottom", "top"] as const).some((picker) =>
+			[false, true].some((replay) => prototypePage({ ...page, picker, replay }) === html),
+		);
+		return isOurs ? directions.map(({ name }) => name) : [];
+	} catch {
+		return [];
+	}
+}
+
 const escaped = (text: string) => text.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
 /** JSON that no `</script>` or comment in it ends. */
 const inScript = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");

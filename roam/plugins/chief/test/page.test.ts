@@ -1,7 +1,7 @@
 // Chief's page in an untidy project, on a real server: threads run, and the test reports in their place.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
@@ -20,6 +20,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { type WidgetId, WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
@@ -40,6 +41,7 @@ import {
 import { assertButtonsReached, tap, tapInGear } from "../../../test/pointer.ts";
 import { GAPS, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
 import { GdUiKind, type LookChange } from "../../gd-ui/contract.ts";
+import { prototypePage } from "../../orchestrate/prototype-page.ts";
 import { type Board, ChiefKind, type Ticket } from "../contract.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -2074,6 +2076,18 @@ for (const viewport of [DESKTOP, PHONE]) {
 			"a restart sets the earlier wishes aside",
 		);
 		await shot(`refine-4-${device}-dark`);
+		const rounds = `${open} [data-chief-design-rounds]`;
+		await middle(`${rounds} > summary`);
+		await press(`${rounds} > summary`);
+		const said = `${rounds} [data-chief-round-said]`;
+		for (const words of ["more like Dot", "combine Corner + Subtitle", "start over", WANTS.adjust])
+			await says(rounds, words);
+		assert.equal(await browser.evaluate(`document.querySelectorAll(${js(said)}).length`), 4);
+		await browser.evaluate(
+			`document.querySelectorAll(${js(`${rounds} [data-chief-round]`)})[1].scrollIntoView({ block: "start", behavior: "instant" })`,
+		);
+		await rests(rounds);
+		await shot(`refine-rounds-${device}-dark`);
 		await middle(`${open} [data-chief-option="2"]`);
 		await press(`${open} [data-chief-option="2"]`);
 		const { decisions, tasks } = await boardWhen(({ tasks }) => tasks[ticket.id]!.designChoice !== undefined);
@@ -2082,6 +2096,220 @@ for (const viewport of [DESKTOP, PHONE]) {
 		assert.equal(tasks[ticket.id]!.attempts.length, 1);
 		assertNoErrors();
 	});
+}
+
+const PROTOTYPE_VIEWER = "[data-chief-prototype-viewer]";
+
+/** A ticket at work whose thread shows prototypes of its design. */
+async function designing(viewport: Viewport) {
+	const { id: taskId, childSession, worktreePath } = await atWork(viewport);
+	const own = childSession!;
+	const { browser } = shop.page;
+	const touch = viewport === PHONE;
+	const press = touch ? (selector: string) => tap(browser, selector) : click;
+	const asServer = <T>(run: (ctx: Call) => Promise<T>) => shop.page.server.host.root(run, context);
+	const pageWith = (names: readonly string[]) =>
+		prototypePage({
+			title: DOES,
+			picker: "bottom",
+			replay: false,
+			directions: DIRECTIONS.filter(({ name }) => names.includes(name)).map(({ file, ...direction }) => ({
+				...direction,
+				html: readFileSync(join(MEDIA, "directions", `${file}.html`), "utf8"),
+			})),
+		});
+	const by = { kind: "person", person: shop.page.as.person } as const;
+	takePictures(worktreePath!);
+	const now = async () => (await boardWhen(() => true)).tasks[taskId]!;
+	return {
+		taskId,
+		touch,
+		press,
+		now,
+		make: (...names: readonly string[]) =>
+			asServer(async (ctx) => {
+				const args = { workspace: own, name: "Directions", input: { html: pageWith(names) }, by };
+				return (await makeThing(await ctx.get(Things, {}), WidgetKind, args, ctx)).thing;
+			}),
+		write: (prototype: WidgetId, ...names: readonly string[]) =>
+			asServer(async (ctx) => {
+				const held = await ctx.get(WidgetKind.contract, { workspace: own, thing: prototype });
+				await withTicks(held, "write")!.writeVersion({ html: pageWith(names) }, ctx);
+			}),
+		remove: (prototype: WidgetId) =>
+			asServer(async (ctx) => {
+				const place = withTicks(await ctx.get(Workspace, { workspace: own }), "move")!;
+				await place.removeThing({ thing: prototype }, ctx);
+			}),
+		ask: async (
+			prototype: WidgetId,
+			names: readonly string[],
+			path: string,
+			question = "Which direction should the list take?",
+		) =>
+			report(await now(), {
+				status: "needs_decision",
+				outcome: "They work.",
+				question,
+				options: DIRECTIONS.filter(({ name }) => names.includes(name)).map(({ name, wins, costs }) => ({
+					label: name,
+					detail: `Best for: ${wins}. Cost: ${costs}.`,
+				})),
+				prototype,
+				visuals: [{ caption: "The list with its directions", path }],
+			}),
+		answer: async (choice: string, customText: string) => {
+			const questionId = (await now()).questions.at(-1)!.id;
+			await asOwner((chief, ctx) => chief.answerDecision({ taskId, questionId, choice, customText }, ctx));
+			await boardWhen(({ tasks }) => tasks[taskId]!.mail.length === 0 && tasks[taskId]!.halt === undefined);
+		},
+		/** Opens a kept prototype, sees which direction it opens on, uses it, and closes it. */
+		opened: async (from: string, name: string, file: string, picture?: string) => {
+			await middle(from);
+			await press(from);
+			await shows(`${PROTOTYPE_VIEWER} iframe`);
+			await still();
+			const frame = await widgetFrame();
+			await frame.until(`document.querySelector('[data-direction="${file}"]') !== null`);
+			const picker = 'document.querySelector("#prototype-chrome").shadowRoot';
+			assert.equal(await frame.read(`${picker}.querySelector("[aria-current]").textContent`), name);
+			const [address, referrer, origin] = (await frame.read<string[]>(
+				"[location.href, document.referrer, String(self.origin)]",
+			))!;
+			assert.match(address!, /\/design-page(\?v=\d)?$/, "nothing in its address lets anybody in");
+			assert.deepEqual([referrer, origin], ["", "null"]);
+			await frame.press(`document.querySelectorAll("[data-direction] nav button")[1]`, touch);
+			await frame.until(`document.querySelector("[data-direction] p").textContent === "Replaced is shown."`);
+			if (picture !== undefined) await shot(picture);
+			await frame.press(`${picker}.querySelector(".proto-picker-item:not([aria-current])")`, touch);
+			await frame.until(`${picker}.querySelector("[aria-current]").textContent !== ${js(name)}`);
+			if (touch) await browser.evaluate("history.back()");
+			else await press(`${PROTOTYPE_VIEWER} button[aria-label="Close"]`);
+			await gone(PROTOTYPE_VIEWER);
+			await holdsFocus(from);
+		},
+	};
+}
+
+for (const viewport of [DESKTOP, PHONE]) {
+	const device = viewport === DESKTOP ? "desktop" : "phone";
+	it(
+		`shows both design rounds and opens the approved one after its widget is gone, on ${device}`,
+		{
+			skip: BROWSER_SKIP,
+		},
+		async () => {
+			const { taskId, now, make, write, remove, ask, answer, opened, press, touch } = await designing(viewport);
+			const { browser } = shop.page;
+			const prototype = await make("Tabs", "Search");
+			await ask(prototype, ["Tabs", "Search"], "before.png");
+			await answer("", "Let me compare the decisions side by side.");
+			await write(prototype, "Tabs", "Columns");
+			await ask(prototype, ["Tabs", "Columns"], "after.png");
+			await answer("Columns", "Keep the filter on top.");
+			await remove(prototype);
+			await finish(await now(), "The list shows its columns side by side.", {
+				briefing: "You see all decisions side by side, in columns.",
+			});
+			await shop.page.open(await browser.evaluate<string>("location.pathname + location.search"));
+			const card = `${TALK} [data-chief-ask="${taskId}"]`;
+			await says(`${card} [data-chief-design-chosen]`, "Design: Columns, chosen by");
+			await middle(card);
+			await rests(card);
+			await shot(`design-kept-${device}-dark`);
+			const opener = `${card} [data-chief-design-chosen] [data-chief-saved-prototype]`;
+			await opened(opener, "Columns", "columns", `design-kept-columns-${device}`);
+
+			const rounds = `${card} [data-chief-design-rounds]`;
+			await middle(`${rounds} > summary`);
+			await press(`${rounds} > summary`);
+			const places = (await now()).designRounds!.map(({ id }) => `${rounds} [data-chief-round="${id}"]`);
+			const [first, second] = places as [string, string];
+			await says(first, "asked for another round");
+			await says(first, "Let me compare the decisions side by side.");
+			await says(second, "chose Columns");
+			await says(second, "Keep the filter on top.");
+			await shows(`${second} [data-chief-round-approved]`);
+			await gone(`${first} [data-chief-round-approved]`);
+			for (const each of places) {
+				await loaded(each);
+				await middle(`${each} [data-chief-saved-prototype]`);
+				await assertButtonsReached(browser, each, ["[data-chief-saved-prototype]", "[data-chief-frame] button"]);
+			}
+			await browser.evaluate(
+				`document.querySelector(${js(rounds)}).scrollIntoView({ block: "start", behavior: "instant" })`,
+			);
+			await rests(rounds);
+			await bothThemes(`design-rounds-${device}`);
+			await opened(`${first} [data-chief-saved-prototype]`, "Tabs", "tabs", `design-kept-tabs-${device}`);
+
+			await asOwner((chief, ctx) => chief.accept({ taskId }, ctx));
+			await boardWhen(({ tasks }) => tasks[taskId]!.execution === "archived");
+			if (touch) await turnTickets();
+			const receipt = `${SIDE} [data-chief-shipped="${taskId}"] button`;
+			await middle(receipt);
+			await press(receipt);
+			await press(`[data-chief-popup] [data-chief-design-chosen] [data-chief-saved-prototype]`);
+			await shows(`${PROTOTYPE_VIEWER} iframe`);
+			await (await widgetFrame()).until(`document.querySelector('[data-direction="columns"]') !== null`);
+			assertNoErrors();
+		},
+	);
+
+	it(
+		`keeps the pages of designs that still wait after Undo and cleanup, and shows no other direction as the chosen one, on ${device}`,
+		{
+			skip: BROWSER_SKIP,
+		},
+		async () => {
+			const { taskId, now, make, remove, ask, answer, opened, press, touch } = await designing(viewport);
+			const { browser } = shop.page;
+			const list = await make("Tabs", "Search");
+			await ask(list, ["Tabs", "Columns"], "before.png");
+			await answer("Columns", "Side by side, please.");
+			if (touch) await turnTickets();
+			const row = `${SIDE} [data-chief-ticket="${taskId}"]`;
+			await press(`${row} [data-chief-unfold]`);
+			const chosen = `${row} [data-chief-design-chosen]`;
+			await says(chosen, "Design: Columns, chosen by");
+			await says(`${chosen} [data-chief-not-in-prototype]`, "finds no direction “Columns”");
+			await says(`${chosen} [data-chief-saved-prototype]`, "Open the prototype");
+			await rests(chosen);
+			await shot(`design-not-in-prototype-${device}-dark`);
+			await opened(`${chosen} [data-chief-saved-prototype]`, "Tabs", "tabs");
+
+			const answered = (await now()).questions.at(-1)!;
+			await asOwner((chief, ctx) =>
+				chief.undoDecision({ taskId, questionId: answered.id, decisionId: answered.answer!.decisionId }, ctx),
+			);
+			const detail = await make("Tabs", "Columns");
+			await ask(detail, ["Tabs", "Columns"], "after.png", "And how should one decision open?");
+			assert.equal((await now()).questions.filter(({ answer }) => answer === undefined).length, 2);
+			for (const each of [list, detail]) await remove(each);
+			await shop.page.open(await browser.evaluate<string>("location.pathname + location.search"));
+
+			const card = `${TALK} [data-chief-ask="${taskId}"]`;
+			const rounds = `${card} [data-chief-design-rounds]`;
+			await middle(`${rounds} > summary`);
+			await press(`${rounds} > summary`);
+			const places = (await now()).designRounds!.map(({ id }) => `${rounds} [data-chief-round="${id}"]`);
+			assert.equal(places.length, 2);
+			await says(`${places[0]} [data-chief-round-said="taken-back"]`, "Side by side, please.");
+			for (const each of places) {
+				await says(`${each} [data-chief-round-open]`, "Waits for a choice");
+				await gone(`${each} [data-chief-round-approved]`);
+				await gone(`${each} [data-chief-not-in-prototype]`);
+				await loaded(each);
+				await opened(`${each} [data-chief-saved-prototype]`, "Tabs", "tabs");
+			}
+			await browser.evaluate(
+				`document.querySelector(${js(rounds)}).scrollIntoView({ block: "start", behavior: "instant" })`,
+			);
+			await rests(rounds);
+			await shot(`design-rounds-wait-${device}-dark`);
+			assertNoErrors();
+		},
+	);
 }
 
 for (const viewport of [DESKTOP, PHONE]) {

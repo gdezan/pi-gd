@@ -26,8 +26,10 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { InputAuthor } from "@earendil-works/pi-roam/v1/harness";
+import type { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ServerRuntime, serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
+import { directionsIn } from "../orchestrate/prototype-page.ts";
 import { refusal } from "../questions/contract.ts";
 import { OldValue } from "./board-store.ts";
 import { applyChecks, keptChecks, linkChecks } from "./checks.ts";
@@ -35,6 +37,7 @@ import {
 	type Board,
 	CHIEF,
 	ChiefKind,
+	type DesignRound,
 	type Live,
 	ProjectChiefThings,
 	type ProjectDecision,
@@ -43,6 +46,7 @@ import {
 	type TicketEvent,
 	type TicketState,
 } from "./contract.ts";
+import { keptFiles, pageOf } from "./design-rounds.ts";
 import { PageStore, pageFor, readConversation, searchHistory, servePages, sourcesFor } from "./history.ts";
 import { conversationOf, startFresh } from "./home.ts";
 import { addTicket, branchOf, checkRevision, checkWaitsOn, isNotStarted, take, takeReady } from "./launch.ts";
@@ -78,6 +82,7 @@ import {
 	checkRound,
 	inCall,
 	keepAsked,
+	keepRound,
 	leaveToPerson,
 	refineDesign,
 	reopenDesign,
@@ -88,7 +93,17 @@ import { buildsOnPull, queuedIn, renumber, wouldCycle } from "./queue.ts";
 import { Reconciler, serveReconciler } from "./reconcile.ts";
 import { checkNothingLeft, checkVerdict, inReview, ship, shipIfCleared, takeBack } from "./shipping.ts";
 import { isStalled, isUndecided, lacksDesign, leadOf, openQuestions, waitsForYou } from "./standing.ts";
-import { ASIDE_WITHIN, agentOf, isArchived, SEND_WITHIN, sendTo, snapshotOf, versionOf, within } from "./thread.ts";
+import {
+	ASIDE_WITHIN,
+	agentOf,
+	isArchived,
+	pageHtml,
+	SEND_WITHIN,
+	sendTo,
+	snapshotOf,
+	versionOf,
+	within,
+} from "./thread.ts";
 
 export default defineFacet((host) => {
 	thingServer(host, ChiefKind, {
@@ -170,6 +185,44 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				async (root) => (await root.get(ProofStore, {})).remove({ thing, files }, root),
 				BACKGROUND_CONTEXT,
 			);
+	};
+	/** The server's copy of a prototype's version, and whether it was made for this call. */
+	const keepPage = async (ticket: Ticket, asked: { prototype: WidgetId; version: number }, ctx: Call) => {
+		const known = pageOf(ticket, asked);
+		if (known !== undefined) return { page: known, made: [] };
+		const page = await host.root(async (root) => {
+			const html = await pageHtml(threadOf(ticket), asked.prototype, asked.version, root);
+			const kept = await (await root.get(ProofStore, {})).keepPage({ thing, html }, root);
+			return { ...kept, directions: directionsIn(html) };
+		}, ctx);
+		return { page, made: [page.id] };
+	};
+	/** Those of `files` that `ticket` no longer names. */
+	const unnamed = (files: readonly string[], ticket: Ticket) => {
+		const kept = new Set(keptFiles(ticket));
+		return files.filter((id) => !kept.has(id));
+	};
+	/** Runs `edit` with the page of what a question showed, for a round that has no copy of it yet. */
+	const withPage = async (
+		ticket: Ticket,
+		questionId: string,
+		newest: number | undefined,
+		ctx: Call,
+		edit: (page: DesignRound["page"]) => Promise<Ticket>,
+	): Promise<Ticket> => {
+		const { prototype, version } = ticket.questions.find(({ id }) => id === questionId) ?? {};
+		const shown =
+			prototype !== undefined && version !== undefined && newest !== undefined
+				? await keepPage(ticket, { prototype, version }, ctx)
+				: undefined;
+		let unused = shown?.made ?? [];
+		try {
+			const edited = await edit(shown?.page);
+			unused = unnamed(unused, edited);
+			return edited;
+		} finally {
+			await dropProof(unused);
+		}
 	};
 	/** The reconciler stops and archives the thread. */
 	const close = (taskId: string, workState: "resolved" | "cancelled", reason: string | undefined, ctx: Call) =>
@@ -332,8 +385,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			let replaced: string[] = [];
 			const ticket = await direct(taskId, ctx, (ticket, draft) => {
 				checkRevision(ticket, expectedRevision);
-				replaced = idsOf(ticket.latestReport?.visuals);
+				const before = keptFiles(ticket);
 				take(draft, ticket);
+				replaced = unnamed(before, ticket);
 			});
 			await dropProof(replaced);
 			return ticket;
@@ -476,12 +530,15 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 						);
 			let unused = idsOf(visuals);
 			try {
+				const shown = prototype && version ? await keepPage(now, { prototype, version }, ctx) : undefined;
+				unused = [...unused, ...(shown?.made ?? [])];
+				const added = unused;
 				const { ticket, replaced } = await board.change((draft) => {
 					const ticket = ticketIn(draft, taskId);
-					if (isLate(ticket)) return { ticket, replaced: idsOf(visuals) };
+					if (isLate(ticket)) return { ticket, replaced: added };
 					checkDesign(ticket, report);
 					if (prototype !== undefined) checkRound(ticket, prototype, version!);
-					const replaced = idsOf(ticket.latestReport?.visuals);
+					const before = keptFiles(ticket);
 					const { status } = report;
 					const { attemptId, commit } = report;
 					const earlier = keptChecks(ticket);
@@ -490,7 +547,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					if (earlier.length > 0) ticket.earlierChecks = earlier;
 					ticket.latestReport = plain({ ...report, checks, visuals, at });
 					keepAsked(ticket, prototype && plain({ prototype, version }));
-					if (REPORTED[status] === "needs_you") askInReport(ticket, approval, at, version);
+					if (REPORTED[status] === "needs_you") {
+						const question = askInReport(ticket, approval, at, version);
+						keepRound(ticket, question, { page: shown?.page, visuals });
+					}
 					if (prototype !== undefined) holdDesign(ticket, "helpers");
 					ticket.workState = openQuestions(ticket).length > 0 ? "needs_you" : REPORTED[status];
 					ticket.stalledNudges = 0;
@@ -512,7 +572,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					});
 					tellOf(draft, ticket);
 					touch(ticket);
-					return { ticket, replaced };
+					return { ticket, replaced: unnamed([...before, ...added], ticket) };
 				}, ctx);
 				unused = replaced;
 				return ticket;
@@ -551,7 +611,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			const asked = ticketIn(board.value.value, taskId);
 			const newest = await newestOf(asked, questionId, ctx);
 			const given = { choice, customText: words, by, byPerson: caller.kind === "person" };
-			return direct(taskId, ctx, (ticket) => answer(ticket, questionId, given, newest));
+			return withPage(asked, questionId, newest, ctx, (page) =>
+				direct(taskId, ctx, (ticket) => answer(ticket, questionId, given, newest, page)),
+			);
 		},
 		refineDesign: async ({ taskId, questionId, words, ...wished }, ctx) => {
 			checkSteers();
@@ -561,10 +623,12 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			checkOpen(now);
 			const newest = await newestOf(now, questionId, ctx);
 			const given = { ...wished, words, by, byPerson: caller.kind === "person" };
-			return direct(taskId, ctx, (ticket, draft) => {
-				checkOpen(ticket);
-				refineDesign(draft, ticket, questionId, given, newest);
-			});
+			return withPage(now, questionId, newest, ctx, (page) =>
+				direct(taskId, ctx, (ticket, draft) => {
+					checkOpen(ticket);
+					refineDesign(draft, ticket, questionId, given, newest, page);
+				}),
+			);
 		},
 		mayBuild: async () => {
 			if (caller.kind !== "agent") throw forbidden("chief: only a session's own agents ask this");

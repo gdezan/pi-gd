@@ -185,6 +185,26 @@ ticket and its thread stay the same, and the new round takes the question's plac
   you choose from the round it asked for.
 - **Undo** takes back the last wish. The one before it holds again.
 
+### Design rounds
+
+A ticket keeps every round of its design under **Design rounds**, the newest first: the question, its options and what each
+costs, the pictures, all that was said of it and by whom, and the working prototype as it was then. The round whose choice
+counts now has the mark **Approved**, and **Open the chosen design** opens its prototype on the direction that was chosen.
+Later reports, the end of the thread, its widget and its files, and a restart change nothing of it. Closed tickets have it too.
+
+- Pi copies the page of a prototype when its question comes in. A copy that can't be made refuses the report.
+- The approval ends with **Undo**, another round of that prototype or a design that is opened again. The round itself stays,
+  with each choice and each wish, also after you start over. What counts no more has the mark **Taken back**.
+- Whoever may read the board can open the copies. A page runs in a sandbox: it can't reach Pi or save anything, and neither
+  it nor its address holds a sign-in. Your browser asks Pi for the page and hands it to an empty one. The page has no
+  address of its own, so there is nothing to open or pass on.
+- It opens on the direction that was chosen, not on the one you left open. Pi knows the directions only of a page that
+  `make_prototype` made and nobody changed. For any other page the ticket says that it finds no such direction, and the
+  button only opens the prototype.
+- A round that still waits is listed too, so its page and pictures stay at hand after a later report, **Undo**, or when the
+  widget is gone. You still choose only from the live prototype.
+- The thread builds by the approved round and its reviewer compares the work with it. Both get it with `save_design`.
+
 ### While a design waits
 
 - The ticket stands under **For you** with its directions, for as long as you like. A reload or a restart of Pi changes
@@ -271,7 +291,8 @@ A finished ticket shows its report in this order:
 A report from before this has no briefing. Its outcome stands in that place, and the rest is under **Technical details**.
 
 The thread attaches files of its machine by path, and Pi keeps a copy of its own when the report comes in. So the proof stays
-when the worktree or a temporary folder goes. The next report of the ticket replaces it.
+when the worktree or a temporary folder goes. The next report of the ticket replaces it. What a design round showed stays: see
+"Design rounds".
 
 - Up to 12 entries, each with a caption and maybe the same view before the work.
 - PNG, JPEG, GIF, WebP and AVIF up to 10 MB, MP4 and WebM up to 25 MB, and 60 MB in one report. Pi goes by what the file
@@ -421,10 +442,12 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   version of the prototype they saw. A question that was open before version 7 stays yours. The version of a prototype that was
   shown before version 8 is not known, so its question is asked anew. Of an earlier choice only a person's own pick of a
   direction still counts, not the words of a decision nor an answer from before version 7: such a design is asked for again.
-  Version 9 added a ticket's own answers, and version 11 what you asked of its design.
+  Version 9 added a ticket's own answers, version 10 the result, the purpose and the reruns of checks, version 11 what you
+  asked of its design, and version 12 the rounds of a design. A round from before version 12 is not known. One whose
+  directions were still there then becomes a round once you answer it or ask for another one.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
-- `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report. They go with the
-  next report or with the project's Chief.
+- `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report, and of the pictures and pages of its design rounds.
+  Those of a report go with the next one, unless a round has them too, and those of a round with the project's Chief.
 - `conversation-pages`: which messages an agent read, by session and number and never their words, with the `query` it
   looked for. They go with the project's Chief.
 - `board-data`: the board of the old Chief. It keeps old notes and proposals private, even on an otherwise
@@ -471,6 +494,7 @@ that directs its own ticket.
 | The four sections and their order, and all that a ticket or its receipt shows | `overview` | All |
 | The briefing, the captions of the proof and all of **Technical details** | `overview`, in `latestReport` | All |
 | A picture or video of the proof | `save_proof` puts a copy on the agent's machine | All |
+| **Design rounds**, **Approved**, **Open the chosen design**, **Open the prototype** | `overview`, in `designRounds`. `save_design` answers a round, which ones are approved, and puts copies of its page and pictures on the agent's machine. `gdezan__orchestrate__mode__try_prototype` shows the page, on the `direction` that `save_design` answers. None: the page doesn't have the one that was chosen | All |
 | **Try the directions** | `pi__things__workspace__open` with the question's `prototype` in `questions` of `overview`. `pi__html_widgets__widget__read` has its source, with the names and trade-offs | With access to the thread |
 | Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | All |
 | Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | All |
@@ -536,11 +560,11 @@ person's own view, so they have no tool.
 - Pi Roam keeps read marks private. An agent cannot read or set the person's unread dot.
 - The server can't check that a person said yes when an agent accepts for them, or that they asked for a start. The
   receipt shows the words the agent gave.
-- The proof of closed tickets stays in Pi's own data, and in its backup.
+- The proof and the design rounds of closed tickets stay in Pi's own data, and in its backup.
 - No tool chooses a prototype's direction: that is the person's approval of the design.
 - What holds a thread while its design waits refuses the tool calls of its agents. It is no sandbox: a program that was
   started before and left running outside its call is not stopped.
-- A prototype goes with its thread: once the thread is archived, the ticket no longer opens it.
+- A round from before Pi kept copies has no prototype to open.
 - While the prototype itself has the keyboard, Escape does not close it. Pi Roam's frame keeps its keys from the page.
 - A thread's checks and pictures are its own claim. Chief's review and **Take it back** make a false one less costly.
 - Two tickets can merge without a conflict and still break each other. The checks don't run again after a merge.

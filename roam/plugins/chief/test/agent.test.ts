@@ -2,6 +2,7 @@
 // other session, each a real session on a model that follows a script.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import {
@@ -18,6 +19,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import { GH } from "../../gd-git/test/fake-gh.ts";
 import { standInGh } from "../../gd-git/test/world.ts";
 import { type Chosen, OrchestrationKind, SessionOrchestration } from "../../orchestrate/contract.ts";
+import { prototypePage } from "../../orchestrate/prototype-page.ts";
 import type { NewTicket, ProjectDecision, Rules, ThreadSnapshot, Ticket } from "../contract.ts";
 import { ChiefCheckpoint, ChiefDigest, ChiefDispatch } from "../entry.ts";
 import { chiefContext } from "../instructions.ts";
@@ -1239,6 +1241,88 @@ it("keeps the pictures a thread shows its work with, and gives any session a cop
 	for (const { path } of saved) rmSync(path);
 	assert.match(wrong, /there is no such proof/);
 	assert.match((await told(1)).join("\n"), /Visual proof: The export button \(picture, with before\)/);
+});
+
+it("gives any session the approved design exactly as it was, also once its widget is gone", async () => {
+	await w.lead();
+	writeFileSync(join(w.folder, "tabs.png"), PICTURE);
+	const LONG = "é".repeat(90_000);
+	const page = (round: number) => ({
+		title: `Round ${round}`,
+		directions: (round === 1 ? ["Tabs", "Wide"] : ["Tabs", "Drawer"]).map((name) => ({
+			...{ name, axis: "Layout", wins: "“Wide”", costs: "Room" },
+			html: `<p>${name} LONG</p>`,
+		})),
+	});
+	const html = (round: number) =>
+		prototypePage({ ...page(round), picker: "bottom", replay: false }).replaceAll("LONG", LONG);
+	const FIND = `(await tools.pi__things__workspace__things({})).find(({ kind }) => kind === "pi__html_widgets__widget")?.thing`;
+	const asks = (round: number) => `
+		const { ticket: { taskId, attemptId } } = await board.status({});
+		const { tickets: [{ childSession }] } = await board.overview({ taskId });
+		const { title, directions } = ${js(page(round))};
+		for (const each of directions) {
+			each.file = ${js(join(tmpdir(), "prototype-"))} + childSession + "/" + each.name + ".html";
+			await tools.write({ path: each.file, content: each.html.replace("LONG", "é".repeat(90000)) });
+			delete each.html;
+		}
+		const widget = await ${FIND};
+		const { widget: prototype } = await tools.gdezan__orchestrate__mode__make_prototype({ title, directions, ...(widget && { widget }) });
+		return (await board.report({ taskId, attemptId, status: "needs_decision", outcome: "Two.", question: "Which one?",
+			options: [{ label: "Tabs" }, { label: "Drawer" }], prototype, visuals: [{ caption: "Tabs", path: "tabs.png" }] })).workState;`;
+	const model = await w.model("Doer", [
+		runs(asks(1)),
+		"Asked.",
+		runs(asks(2)),
+		"Asked again.",
+		runs(`await tools.pi__things__workspace__remove({ thing: await ${FIND} }); return "gone";`),
+		"Building.",
+	]);
+	const [{ id } = { id: "" }] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Redesign notes", model, design: { first: true, why: "Open" } })};`,
+	);
+	const answer = async (round: number, choice: string, customText?: string) => {
+		const { questions } = await w.ticket(
+			id,
+			({ designRounds = [], workState }) => designRounds.length === round && workState === "needs_you",
+		);
+		const said = { taskId: id, questionId: questions.at(-1)!.id, choice };
+		await w.person((board, ctx) =>
+			board.answerDecision({ ...said, ...(customText === undefined ? {} : { customText }) }, ctx),
+		);
+	};
+	await answer(1, "", "Wider");
+	await answer(2, "Drawer");
+	const { childSession } = await w.ticket(id, ({ designChoice }) => designChoice !== undefined);
+	await heardOnce(childSession!, ({ answers }) => answers.includes("Building."));
+	type Saved = {
+		round: { id: string };
+		approved: string[];
+		page: string;
+		direction?: number;
+		pictures: { path: string }[];
+	};
+	const { approved, first, wrong } = await w.script<{ approved: Saved; first: Saved; wrong: string }>(`
+		const taskId = ${js(id)};
+		const { tickets: [{ designRounds }] } = await board.overview({ taskId });
+		return {
+			approved: await board.save_design({ taskId }),
+			first: await board.save_design({ taskId, round: designRounds[0].id }),
+			wrong: await failed(board.save_design({ taskId, round: "none" })),
+		};`);
+	assert.partialDeepStrictEqual(approved, { round: { version: 2, feedback: [{ choice: "Drawer" }] }, direction: 2 });
+	assert.partialDeepStrictEqual(first, { round: { version: 1, feedback: [{ customText: "Wider" }] } });
+	assert.equal(first.direction, undefined);
+	assert.deepEqual([approved.approved, first.approved], [[approved.round.id], [approved.round.id]]);
+	assert.equal(readFileSync(approved.page, "utf8"), html(2));
+	assert.equal(readFileSync(first.page, "utf8"), html(1));
+	for (const { page, pictures } of [approved, first]) {
+		assert.deepEqual(readFileSync(pictures[0]!.path), PICTURE);
+		rmSync(page);
+		rmSync(pictures[0]!.path);
+	}
+	assert.match(wrong, /no such design round/);
+	assert.match((await w.heard(childSession!)).sections["chief-thread"] ?? "", /save_design/);
 });
 
 it("keeps a review, a conflict and its retry on the ticket, and tells the person once what came of it", async () => {

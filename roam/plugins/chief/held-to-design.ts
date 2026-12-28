@@ -19,8 +19,8 @@ import { ChiefKind } from "./contract.ts";
 const ALSO: ReadonlySet<string> = new Set([
 	...["tool_search", "show_image_sequence", "list_conversation_images", "handoff"],
 	...["things", "workspaces"].map((name) => `pi__things__workspace__${name}`),
-	...["status", "overview", "search", "read-conversation", "cite", "report", "tell"].map((name) =>
-		agentTool(ChiefKind.name, name),
+	...["status", "overview", "search", "read-conversation", "cite", "report", "tell", "save-proof", "save-design"].map(
+		(name) => agentTool(ChiefKind.name, name),
 	),
 	...["make-prototype", "try-prototype"].map((name) => agentTool(OrchestrationKind.name, name)),
 	agentTool(SubagentToolsKind.name, "stop"),

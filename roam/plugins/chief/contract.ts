@@ -238,6 +238,48 @@ export const DesignWish = obj({
 });
 export type DesignWish = Static<typeof DesignWish>;
 
+/** What was said of a round of a design. Nothing removes one, also not a new round or a design that starts over. */
+export const DesignFeedback = obj({
+	decisionId: str(),
+	/** The direction a person chose, or `""` where another round was asked for. */
+	choice: str(),
+	customText: opt(str()),
+	/** How they want the next round, and the names of the directions that is about. */
+	how: opt(Refining),
+	directions: opt(arr(str())),
+	by: str(),
+	byPerson: bool(),
+	at: EpochMs,
+	/** It was undone, or a wish took the place of the choice. */
+	takenBack: opt(bool()),
+});
+export type DesignFeedback = Static<typeof DesignFeedback>;
+
+/** One round of a design, as the person saw it. Nothing that comes after it changes what was shown. */
+export const DesignRound = obj({
+	/** Its question's id. */
+	id: str(),
+	at: EpochMs,
+	question: str(),
+	questionDetail: opt(str()),
+	options: opt(arr(DecisionOption)),
+	prototype: WidgetId,
+	version: opt(WidgetVersion),
+	/** The server's own copy of that version, which still works. Left out: it was gone before there were copies. */
+	page: opt(
+		obj({
+			id: str(),
+			size: int(),
+			/** The names of the directions in it, in their places. Empty: Pi did not make the page, or it was changed. */
+			directions: arr(str()),
+		}),
+	),
+	visuals: opt(arr(ReportVisual)),
+	/** All they said of it, the oldest first. The last one that was not taken back counts: see `answerOf`. */
+	feedback: arr(DesignFeedback),
+});
+export type DesignRound = Static<typeof DesignRound>;
+
 /** What a call of a thread asks: its questions are answered together. */
 const ASKED = {
 	call: str(),
@@ -575,6 +617,8 @@ export const Ticket = obj({
 	designChoice: opt(DesignChoice),
 	/** What was asked of its prototypes in every round, the oldest first. `wishesInForce` says which still hold. */
 	designWishes: opt(arr(DesignWish)),
+	/** What the person was shown of its design each time, the oldest first. */
+	designRounds: opt(arr(DesignRound)),
 	/** Work that is still to be stopped because the design waits. `helpers`: also a call of the main agent that hangs. */
 	halt: opt(obj({ id: str(), who: oneOf("helpers", "all") })),
 	review: opt(TicketReview),
@@ -739,7 +783,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 16,
+	version: 17,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -825,9 +869,12 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		outcomesTold: method(obj({ batchIds: arr(str()) })),
 		/** Copies the files of `visuals` from the thread's machine first; refused whole if one can't be kept. */
 		report: method(ReportTask, Ticket),
-		/** Where the browser of the person who asks loads each file of a ticket's report for a day, by the file's id. */
+		/**
+		 * Where the browser of the person who asks loads each file of a ticket's report and of its design's rounds for a
+		 * day, by the file's id.
+		 */
 		proofUrls: method(Task, map(str())),
-		/** One file of a ticket's report, for agents. */
+		/** One of the same files, for agents. */
 		proofFile: method(obj({ taskId: str(), file: str() }), obj({ mime: str(), data: bytes() })),
 		/** Shows the person the question a thread asked Chief, and leaves its answer to them. */
 		askPerson: method(Question, Ticket),

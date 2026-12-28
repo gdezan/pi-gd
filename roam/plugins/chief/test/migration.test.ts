@@ -33,6 +33,7 @@ import {
 	ProjectDecision,
 	Ship,
 	Ticket,
+	type TicketCheck,
 	type TicketEvent,
 	TicketQuestion,
 	TicketReport,
@@ -250,10 +251,12 @@ const BEFORE_HISTORY = { ...BEFORE_ABOUT, chief: without(BOARD.chief, ["sending"
 const ACTIVITY = ["history", "untold"] as const;
 /** Until version 8: a ticket without its design's choice, and a question without its prototype's version. */
 const DESIGN_WAIT = ["designChoice", "halt"] as const;
+/** Until version 12: a ticket without its design's rounds. */
+const ROUNDS = ["designRounds"] as const;
 /** Until version 10: a ticket without the checks of its earlier reports. */
 const CHECKS = ["earlierChecks"] as const;
 /** Until version 11: a ticket without what was asked of its design. */
-const WISHES = ["designWishes"] as const;
+const WISHES = ["designWishes", ...ROUNDS] as const;
 /** Until version 9: a ticket without the answers it got. */
 const ANSWERS = ["answers"] as const;
 /** Until version 7: a ticket's one question was its report's. */
@@ -847,4 +850,80 @@ it("keeps the checks, answers and design choice of a version 10 board, and refin
 	);
 	assert.deepEqual([task.answers, task.designChoice, task.workState], [[icons], undefined, "working"]);
 	assert.partialDeepStrictEqual(task.designWishes, [{ how: "riff", words: "Calmer", version: 2 }]);
+});
+
+/** The board of version 11, where a design's earlier rounds were gone. */
+const eleventhProject = union([
+	obj({
+		...BOARD,
+		tasks: map(without(Ticket, ROUNDS, {})),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<Board | null>;
+
+it("opens a version 11 board as it was, and makes a round of directions that are answered or refined after that", async () => {
+	assert.equal(schemaFingerprint(eleventhProject, "project"), "8a8595bb394417cc", "as it shipped");
+	const before = chiefOf(11, eleventhProject);
+	const base = fromOld(board);
+	const answer = { choice: "Tabs", by: "Ann", byPerson: true, at, decisionId: "d2", told: true };
+	const options = [{ label: "Tabs" }];
+	const asks = { waitsFor: "person", question: "Which one?", options, at, prototype, version: 2 } as const;
+	const of = { questionId: "q", prototype, version: 2, by: "Chief", byPerson: false, at };
+	const wished = { id: "d1", how: "riff", directions: [{ label: "Tabs" }], words: "Flatter", ...of } as const;
+	const run = { command: "npm test", purpose: "required", attemptId: "a", commit: "87d29b9", at } as const;
+	const again: TicketCheck = {
+		...run,
+		id: "c2",
+		result: "passed",
+		applies: [{ commit: "9a", why: "Words only", at }],
+	};
+	const t: Ticket = {
+		...base.tasks.t!,
+		workState: "working",
+		design,
+		designChoice: { choice: "Tabs", by: "Ann", at, questionId: "q", prototype, version: 2 },
+		designWishes: [{ ...wished, directions: [{ label: "Tabs" }] }],
+		questions: [{ ...asks, options, id: "q", answer }],
+		answers: [{ id: "d2", question: "Which one?", choice: "Tabs", prototype, by: "Ann", at }],
+		earlierChecks: [{ ...run, id: "c1", result: "failed", supersededBy: "c2" }],
+		latestReport: { ...report, commit: "87d29b9", checks: [again] },
+	};
+	const old: Board = { ...base, tasks: { t } };
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const project = await k.workspace(ids.session("project"));
+		const person = await k.person("Ann", project);
+		const thing = await k.thingIn(project);
+		await k.host.root((ctx) => before.value.start(thing, old, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, server);
+		await k.holding(person, project, thing, async (ref, ctx) => {
+			assert.deepEqual(await until(withTicks(ref, "use")!.project, () => true, ctx), old, "it opens as it was");
+		});
+	} finally {
+		await k.close();
+	}
+	const wish = {
+		how: "adjust",
+		directions: [],
+		words: "Wider",
+		by: "Chief",
+		byPerson: false,
+		decisionId: "d2",
+	} as const;
+	refineDesign(old, t, "q", wish, 2);
+	assert.deepEqual(
+		t.designRounds!.map(({ feedback }) => feedback.map((said) => [said.how ?? said.choice, said.takenBack === true])),
+		[
+			[
+				["riff", false],
+				["Tabs", true],
+				["adjust", false],
+			],
+		],
+	);
 });
