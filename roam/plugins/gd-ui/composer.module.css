@@ -367,6 +367,8 @@
 :root[data-gd-touch][data-gd-ui~="box"] [data-coding-app] [data-composer]:not([data-coding-start-composer] *) {
 	--gd-composer-button: 40px;
 	--gd-line-height: max(40px, calc(36 * var(--gd-u)));
+	--gd-pill-line: calc(24 * var(--gd-u));
+	--gd-pill-inset: calc(var(--gd-pad-panel) + var(--gd-pill-line) / 2 - 21px);
 
 	[data-composer-field] {
 		gap: var(--gd-gap-atomic);
@@ -397,7 +399,7 @@
 		}
 
 		[data-next-prompt-accept] {
-			inset-block-start: var(--gd-space-2);
+			inset-block-start: calc(var(--gd-pad-panel) + var(--gd-pill-line) / 2 - 15px);
 			inset-inline-end: 49px;
 			block-size: 32px;
 			margin: 0;
@@ -423,7 +425,7 @@
 
 		:is([data-composer-attach], [data-composer-send], [data-composer-stop])[class] {
 			position: absolute;
-			inset-block-end: calc(var(--gd-line-height) + var(--gd-gap-atomic) + 3px);
+			inset-block-end: calc(var(--gd-line-height) + var(--gd-gap-atomic) + var(--gd-pill-inset));
 			inline-size: 44px;
 			min-inline-size: 44px;
 			block-size: 44px;
@@ -433,7 +435,7 @@
 		}
 
 		[data-composer-attach] {
-			inset-inline-start: 3px;
+			inset-inline-start: clamp(1px, var(--gd-pill-inset), 6px);
 			border-radius: 12px;
 			color: var(--semantic-color-icon-primary);
 
@@ -453,7 +455,7 @@
 		}
 
 		:is([data-composer-send], [data-composer-stop])[class] {
-			inset-inline-end: 3px;
+			inset-inline-end: clamp(1px, var(--gd-pill-inset), 6px);
 			border-radius: 50%;
 			background: transparent;
 			color: var(--semantic-color-background-canvas);
@@ -462,9 +464,11 @@
 				position: absolute;
 				z-index: -1;
 				inset: 0;
+				box-sizing: border-box;
 				inline-size: 36px;
 				block-size: 36px;
 				margin: auto;
+				padding: 0;
 				border: 0;
 				border-radius: 50%;
 				background: var(--gd-text);
@@ -489,6 +493,12 @@
 				background: var(--gd-panel-active);
 			}
 		}
+	}
+}
+
+@supports (-webkit-touch-callout: none) {
+	:root[data-gd-touch][data-gd-ui~="box"] [data-coding-app] [data-composer]:not([data-coding-start-composer] *) {
+		--gd-pill-line: max(24px, calc(24 * var(--gd-u)));
 	}
 }
 

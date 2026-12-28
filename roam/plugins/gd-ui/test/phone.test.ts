@@ -1180,9 +1180,48 @@ it("keeps the composer controls in reach over a phone keyboard", { skip: BROWSER
 		await assertTargets(row);
 		await assertButtonsReached(browser, FIELD, row);
 	}
+	assert.deepEqual(
+		await browser.evaluate(`(() => {
+			const field = document.querySelector("${FIELD}");
+			const pill = field.querySelector(":scope > :has([data-message])").getBoundingClientRect();
+			const mid = (r) => (r.top + r.bottom) / 2;
+			const attach = field.querySelector("[data-composer-attach]").getBoundingClientRect();
+			const btn = field.querySelector("${stop}");
+			const stopBox = btn.getBoundingClientRect();
+			const circle = getComputedStyle(btn, "::before");
+			const orch = field.querySelector("[data-orchestrate]").getBoundingClientRect();
+			return [
+				circle.width,
+				circle.height,
+				circle.paddingLeft,
+				circle.paddingRight,
+				Math.abs(mid(attach) - mid(pill)) <= 0.5,
+				Math.abs(mid(stopBox) - mid(pill)) <= 0.5,
+				orch.top - pill.bottom >= 4,
+			];
+		})()`),
+		["36px", "36px", "0px", "0px", true, true, true],
+		"attach and the circular stop button stay centred in the pill, clear of the controls below",
+	);
 	await press(stop);
 	await there(send);
 	await assertTargets([send]);
+	await turn({ sizes: { conversation: { phone: 14 } } });
+	await browser.wait(`document.documentElement.style.getPropertyValue("--gd-conversation-phone") !== ""`);
+	assert.deepEqual(
+		await browser.evaluate(`(() => {
+			const field = document.querySelector("${FIELD}");
+			const pill = field.querySelector(":scope > :has([data-message])").getBoundingClientRect();
+			const mid = (r) => (r.top + r.bottom) / 2;
+			const attach = field.querySelector("[data-composer-attach]").getBoundingClientRect();
+			const sendBox = field.querySelector("${send}").getBoundingClientRect();
+			return [Math.abs(mid(attach) - mid(pill)) <= 0.5, Math.abs(mid(sendBox) - mid(pill)) <= 0.5];
+		})()`),
+		[true, true],
+		"attach and send stay centred at a smaller conversation text size",
+	);
+	await turn({ sizes: { conversation: { phone: 16 } } });
+	await browser.wait(`document.documentElement.style.getPropertyValue("--gd-conversation-phone") === ""`);
 	await picksThinking(FIELD, ['[data-figure="context"]', send]);
 	await shot("thinking");
 
