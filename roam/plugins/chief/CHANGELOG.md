@@ -14,6 +14,11 @@
   nothing: **Ask me** still asks. **Ask for other directions** gets another round, and **Undo** stops the work again. A
   question from before this version is asked anew, and an earlier choice counts only where you picked a direction. Agent
   tools: `overview` has `designChoice`, and `undo_decision` takes the `decisionId` of the answer.
+
+- An answer to a thread's question now stays on its ticket, and other threads no longer get it. Only a decision that you
+  or Chief records is shared with the project. The decisions you have stay as they are. Agent tools: `overview` gives each
+  ticket's `answers`, and `decisions` records what is to last.
+
 - Chief is told to keep reviews, returned work, merge conflicts and retries out of the conversation. **Activity** on each
   ticket lists these steps. Chief still asks at once what only you can decide, and says once what came of shipped work, also
   after **Start fresh** or a restart. Agent tools: `all_well` ends any routine turn, and `overview` gives each ticket's

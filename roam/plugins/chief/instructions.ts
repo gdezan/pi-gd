@@ -6,9 +6,9 @@ import {
 	type Board,
 	ChiefKind,
 	type OwnRules,
-	type ProjectDecision,
 	type Rules,
 	type Ticket,
+	type TicketAnswer,
 	type TicketDesign,
 	type TicketState,
 } from "./contract.ts";
@@ -107,7 +107,9 @@ A thread's question comes to you, and the person is not shown it, unless the thr
 
 Where a thread reports a \`prototype\`, the person tries its directions on the ticket and chooses: say that it is there, recommend none, and never choose for them. Its thread builds nothing until then, however long that takes, and other tickets use its place. Words alone choose nothing: they ask for another round.
 
-Never invent their approval. Record a lasting choice with ${tool("decisions")}.
+Never invent their approval.
+
+An answer, yours or the person's, stays on its ticket, and no other thread is told of it. Record a decision with ${tool("decisions")} only where a choice is meant to last beyond the ticket: the person says so, or it is a convention that later tickets must follow. Write it so that it makes sense without the ticket. Never record what holds for one ticket, such as which branch or checkout to use, a one-time approval or how to get past a problem.
 
 When a ticket is blocked or failed, read its report and give the thread what it needs. Do not repeat an attempt without a change. When a thread goes in circles, its long conversation is the problem: replace the ticket by one with \`mode: "relay"\`. Its brief has only what is clean: the goal and its measure, the last good commit or branch as \`baseBranch\`, the proven facts, and one line for each approach that failed. Leave out the transcript, guesses and probe scripts. To replace a ticket, such as one that could not start, add the new one with ${tool("queue")}, make what waits on the old one wait on the new one with ${tool("set-ticket")}, then ${tool("cancel")} the old one. If a model is not available, ask the person which one to use.
 
@@ -277,35 +279,41 @@ function listed<T>(items: readonly T[], line: (item: T) => string): string {
 	return lines.join("\n") || "None yet.";
 }
 
-/** The answers stand beside the classification, so a thread that no longer has its transcript doesn't ask again. */
-function designLine(ticket: Ticket, { first, why }: TicketDesign, answers: readonly ProjectDecision[]): string {
+/** So a thread that no longer has its transcript doesn't ask again. */
+function answersLine(answers: readonly TicketAnswer[]): string {
+	if (answers.length === 0) return "";
+	const inLine = (text: string) => text.replace(/\s+/g, " ").trim();
+	const given = answers.map(
+		({ question, choice, about }) =>
+			`\n  - ${short(question)} → ${inLine(choice)}${about === undefined ? "" : ` (${inLine(about)})`}`,
+	);
+	return `\n- **Answers on this ticket so far:**${given.join("")}`;
+}
+
+function designLine(ticket: Ticket, { first, why }: TicketDesign): string {
 	const because = why.trim() === "" ? "" : ` Why: ${short(why).replace(/\.$/, "")}.`;
 	if (!first)
 		return `\n- **The design is settled:** build what the brief says, and don't open that choice again.${because}`;
-	const given = answers.map(
-		({ question, choice, about }) =>
-			`\n  - ${short(question)} → ${choice.replace(/\s+/g, " ").trim()}${about === undefined ? "" : ` (${about.replace(/\s+/g, " ").trim()})`}`,
-	);
-	const told = given.length === 0 ? "" : `\n\n  Answers on this ticket so far:${given.join("")}`;
 	const { designChoice: chosen } = ticket;
 	if (ticket.questions.some(isUndecided))
-		return `\n- **The design waits for the person:** they were shown your prototype and chose none of its directions. Build nothing and end your turn: their choice comes as a message. Neither silence nor an agent's word is a choice. If a message asks for other directions, send the wish to the same prototyping subagent, which writes a new version of that widget, and report again.${told}`;
+		return `\n- **The design waits for the person:** they were shown your prototype and chose none of its directions. Build nothing and end your turn: their choice comes as a message. Neither silence nor an agent's word is a choice. If a message asks for other directions, send the wish to the same prototyping subagent, which writes a new version of that widget, and report again.`;
 	if (chosen !== undefined)
-		return `\n- **The design is approved:** ${chosen.by} chose "${chosen.choice}". Build that direction with the project's own components, and don't ask for it again. Take no file of the prototype into the project. This is no yes to ship.${told}`;
+		return `\n- **The design is approved:** ${chosen.by} chose "${chosen.choice}". Build that direction with the project's own components, and don't ask for it again. Take no file of the prototype into the project. This is no yes to ship.`;
 	return `\n- **Design first:** this ticket was queued with its layout or interaction open.${because} Only the person chooses, between the options of a prototype you report, and \`done\` is refused until they did. If a decision in force already makes that very choice, report \`blocked\` and say which: Chief then marks the design as settled.
   - Until they chose, nothing can be built, by you or a subagent: no shell, no \`write\` or \`edit\` in the project. You read, with \`gdezan__orchestrate__mode__read_git\` for git. Pictures of how it looks today can wait for the choice.
   - Have it prototyped first. Start one subagent whose name begins with \`${PROTOTYPER}\` with \`pi__subagents__tools__spawn\`, without \`wait\`. Give it the goal, who uses it, what is settled already and where the code is. It is told by itself how to make three working directions behind a picker, outside your folder. Check its pictures. Then report \`needs_decision\` with its widget as \`prototype\`, a direction in each of the \`options\` (its name as \`label\`, when it is right and what it costs as \`detail\`) and a picture of each in \`visuals\`. Recommend none of them. Then end your turn: you wait, and build nothing meanwhile.
-  - An answer about anything else chooses no direction.${told}`;
+  - An answer about anything else chooses no direction.`;
 }
 
 export function threadInstructions(ticket: Ticket, { decisions }: Pick<Board, "decisions">): string {
-	const { id, title, attempts, design } = ticket;
-	const answers = decisions.filter(
+	const { id, title, attempts, design, answers = [] } = ticket;
+	// Earlier versions kept a ticket's answers among the project's decisions.
+	const decided = decisions.filter(
 		({ sourceTaskId, supersededBy }) => sourceTaskId === id && supersededBy === undefined,
 	);
 	return `You work on ticket \`${id}\` ("${short(title, 100)}") for this project's Chief, the session that leads the project. This adds to your other instructions, Orchestrate's included: they say how to work, this says who you answer to.
 
-- **The bar:** your brief's \`done\` and \`proof\`. Add no requirements of your own.${design === undefined ? "" : designLine(ticket, design, answers)}
+- **The bar:** your brief's \`done\` and \`proof\`. Add no requirements of your own.${design === undefined ? "" : designLine(ticket, design)}${answersLine([...decided, ...answers])}
 - **Before you report \`done\`:** for a code change, commit all your work to your branch, leave nothing uncommitted, and run the project's checks on that commit. Your subagents must be finished too.
 - **Report:** when you are done, blocked, failed or need a decision, call ${tool("report")} in code mode with \`taskId: "${id}"\` and \`attemptId: "${attempts.at(-1)!.id}"\`. Your final text alone does NOT reach Chief. Give the \`outcome\`, the \`evidence\` your brief asks for, the \`commit\` if you made one, each of the \`checks\` with whether it really passed, and what is \`notVerified\`. A failed check you report is no shame; one you hide reaches everyone.
 - **\`briefing\`:** the person reads this first and may read nothing else. Say in one to four plain sentences what they can do or see now that they could not before, and anything they must know. Write it for someone who knows the product but not the code or this conversation: no commits, branches, files, commands, code names, checks or test counts. Those go in \`outcome\`, \`evidence\` and \`checks\`, which stay folded under "Technical details".

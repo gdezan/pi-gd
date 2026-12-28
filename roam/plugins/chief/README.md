@@ -47,7 +47,8 @@ says how many wait for you, else how many are open.
 The header has:
 
 - **What it knows**: the decisions in force and the linked documents. Every thread gets both. Use the arrow keys and
-  Enter to switch between them. **Replaced** shows earlier decisions.
+  Enter to switch between them. **Replaced** shows earlier decisions. An answer to a thread's question is not added here:
+  use **Record a decision**, or tell Chief, for what is to last. See "Answers and decisions".
 - **Start fresh**: ends the conversation and stops Chief's turn. It keeps the tickets, the threads at work, the rules and
   what Chief knows. **Read the earlier conversation** opens the last one.
 - **Rules**: a drawer with how Chief works. Beside the button stands how many rules are only this project's.
@@ -225,6 +226,7 @@ folder, so your project doesn't change until you choose. See [Orchestrate](../or
    A new report keeps the questions you were shown and the answers its thread did not hear yet. **Undo** stops an answer
    that was not sent yet. One that is on its way may still arrive; then a message that takes it back follows it.
    After that Chief is told.
+   An answer counts on its ticket only. See "Answers and decisions".
 4. **Report.** For a code change the thread commits, runs the checks on that commit and reports both. It also writes a
    briefing for you and attaches pictures of the work. See "A report". Its own "done" ships nothing.
 5. **Review.** Chief reviews the exact commit that was reported. The server refuses a pass on another commit, or with a
@@ -346,6 +348,18 @@ For each of the three models, the first of these that has one applies:
 Choosing a shared model in Chief's rules, under **Every project**, removes the one of step 3 and sets Orchestrate's
 default. From then on the two are one setting.
 
+## Answers and decisions
+
+- **An answer** to a thread's question, yours or Chief's, stays on its ticket. That ticket's thread keeps it in its
+  instructions, also after a compaction. No other thread is told of it. **Activity** on the ticket shows it, and **Undo**
+  removes it there.
+- **A decision** is for the whole project: Chief and every thread get it. It is there only because somebody recorded it,
+  with **Record a decision** or by asking Chief. Chief is told to record only what is meant to last. **Undo** of an
+  answer leaves recorded decisions alone.
+
+Before version 9 of the board each answer became a decision by itself. Those stay in force, since nothing tells which of
+them were meant to last. **Replace** one that no longer holds. **Undo** still removes one whose thread works on it.
+
 ## Storage
 
 Everything is in the project's Chief thing, on the server. Pi has one too, which holds only the shared rules.
@@ -358,6 +372,7 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   version of the prototype they saw. A question that was open before version 7 stays yours. The version of a prototype that was
   shown before version 8 is not known, so its question is asked anew. Of an earlier choice only a person's own pick of a
   direction still counts, not the words of a decision nor an answer from before version 7: such a design is asked for again.
+  Version 9 added a ticket's own answers.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report. They go with the
   next report or with the project's Chief.
@@ -420,7 +435,7 @@ that directs its own ticket.
 | **Expedite** | `expedite` | All |
 | **Start now**, **Start again** and dragging to **At work** | `start_queued` | All |
 | **Delete ticket** | `delete_queued` | All |
-| A ticket's questions, their answers and whom each waits for | `overview`, in `questions` | All |
+| A ticket's questions, their answers and whom each waits for | `overview`, in `questions`. `answers` has all that are in force | All |
 | A choice, or **Answer in words** | `answer_decision`, for a question that waits for Chief. One that is yours only you answer | Chief |
 | **Ask for other directions** | None: it is an answer to a question that is yours only | |
 | Which direction was chosen, and by whom | `overview`, in `designChoice` | All |

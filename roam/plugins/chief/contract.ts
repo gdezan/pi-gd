@@ -127,7 +127,7 @@ export const DecisionAnswer = obj({
 	/** A person gave it, so only a person takes it back. */
 	byPerson: bool(),
 	at: EpochMs,
-	/** What the project's decisions keep of it. */
+	/** What `answers` of the ticket keep of it, or the project's decisions if it was given before there were any. */
 	decisionId: str(),
 	/** The thread has it, or it is on its way. */
 	told: opt(bool()),
@@ -295,7 +295,7 @@ export const ProjectDecision = obj({
 	id: str(),
 	question: str(),
 	choice: str(),
-	/** Of a thread's question: what it was about, and what the choice stood for. */
+	/** Of a thread's question, whose answer became a decision by itself in earlier versions: what it was about. */
 	about: opt(str()),
 	reason: opt(str()),
 	sourceTaskId: opt(str()),
@@ -306,6 +306,20 @@ export const ProjectDecision = obj({
 	supersededBy: opt(str()),
 });
 export type ProjectDecision = Static<typeof ProjectDecision>;
+
+/** An answer a ticket's thread got. It counts on that ticket only, and stays when a later report drops its question. */
+export const TicketAnswer = obj({
+	id: str(),
+	question: str(),
+	choice: str(),
+	/** What the question was about, and what the choice stood for. */
+	about: opt(str()),
+	/** The prototype it is about: it picked a direction, or asked for others. The next round of that prototype drops it. */
+	prototype: opt(WidgetId),
+	by: str(),
+	at: EpochMs,
+});
+export type TicketAnswer = Static<typeof TicketAnswer>;
 
 export const ProjectDocLink = obj({ thingId: str(), title: str(), note: opt(str()), addedAt: EpochMs });
 export type ProjectDocLink = Static<typeof ProjectDocLink>;
@@ -489,6 +503,8 @@ export const Ticket = obj({
 	latestReport: union([TicketReport, nul()]),
 	/** The ticket is `needs_you` while one is open. */
 	questions: arr(TicketQuestion),
+	/** Those in force, the oldest first. One that was taken back is gone. */
+	answers: opt(arr(TicketAnswer)),
 	/** What the thread is still to be told, in order. */
 	mail: arr(Letter),
 	/** It lets the thread build that direction, and is no `approval` to ship. A newer prototype drops it. */
@@ -655,7 +671,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 13,
+	version: 14,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -754,7 +770,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		/** Whether the calling session's ticket may be built now, for its worker to ask before each call that could. */
 		mayBuild: method(obj({}), bool()),
 		/**
-		 * Of the agents only Chief may, and only a question that waits for it. Of a `prototype` an option is the person's
+		 * For this ticket only. Of the agents only Chief may, and only a question that waits for it. Of a `prototype` an option is the person's
 		 * `designChoice`, and words alone ask for another round. Refused where the prototype has a newer version by now.
 		 */
 		answerDecision: method(obj({ taskId: str(), questionId: str(), choice: str(), customText: opt(str()) }), Ticket),
@@ -768,6 +784,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		/** As `resolve`, for work nobody wants any more. What waited on it waits no more. */
 		cancel: method(obj({ taskId: str(), reason: opt(str()) }), Ticket),
 
+		/** For every ticket. */
 		recordDecision: method(
 			obj({
 				question: str({ min: 1 }),

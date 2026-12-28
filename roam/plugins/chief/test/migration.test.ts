@@ -243,7 +243,11 @@ const DESIGN_WAIT = ["designChoice", "halt"] as const;
 const answered = { decisionAnswer: union([Answer, nul()]) };
 const leveledTicket = without(
 	Ticket,
-	["slot", "slotWhy", "mode", "heavy", "design", "latestReport", "questions", "mail", ...ACTIVITY, ...DESIGN_WAIT],
+	[
+		...["slot", "slotWhy", "mode", "heavy", "design", "latestReport", "questions", "mail", "answers"],
+		...ACTIVITY,
+		...DESIGN_WAIT,
+	],
 	{
 		...answered,
 		...unprototyped,
@@ -430,7 +434,7 @@ const slottedWith = (gone: readonly string[], report: object) =>
 		obj({
 			...(gone.some((name) => name === "history") ? BEFORE_HISTORY : BEFORE_ABOUT),
 			tasks: map(
-				without(Ticket, [...gone, ...DESIGN_WAIT, ...Object.keys(report), "questions", "mail"], {
+				without(Ticket, [...gone, ...DESIGN_WAIT, ...Object.keys(report), "questions", "mail", "answers"], {
 					...answered,
 					...report,
 				}),
@@ -507,7 +511,9 @@ const seventhProject = union([
 	obj({
 		...BOARD,
 		tasks: map(
-			without(Ticket, [...DESIGN_WAIT, "questions"], { questions: arr(without(TicketQuestion, ["version"], {})) }),
+			without(Ticket, [...DESIGN_WAIT, "questions", "answers"], {
+				questions: arr(without(TicketQuestion, ["version"], {})),
+			}),
 		),
 		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
 	}),
@@ -575,6 +581,93 @@ it("opens a version 7 board with its questions, letters, activity and news, and 
 				);
 			assert.deepEqual(now.value!.chief.sending, sending);
 		}, context);
+	} finally {
+		await k.close();
+	}
+});
+
+/** The board of version 8, where each answer became a decision of the project. */
+const eighthProject = union([
+	obj({
+		...BOARD,
+		tasks: map(without(Ticket, ["answers"], {})),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<Board | null>;
+
+it("keeps every decision and design choice of a version 8 board, and undoes an answer that became one", async () => {
+	assert.equal(schemaFingerprint(eighthProject, "project"), "8d393a9e975c7b41", "as it shipped");
+	const before = chiefOf(8, eighthProject);
+	const base = fromOld(board);
+	const answered = (id: string, workState: "working" | "resolved") => ({
+		...base.tasks.t!,
+		id,
+		workState,
+		questions: [
+			{
+				id: `${id}-asks`,
+				waitsFor: "chief" as const,
+				question: `Which ${id}?`,
+				at,
+				answer: { choice: "This", by: "Ann", byPerson: true, at, decisionId: `${id}-decision`, told: true },
+			},
+		],
+	});
+	const decisionOf = (id: string) => ({
+		id: `${id}-decision`,
+		question: `Which ${id}?`,
+		choice: "This",
+		sourceTaskId: id,
+		by: "Ann",
+		at,
+	});
+	const lasting = { id: "lasting", question: "Which dates?", choice: "UTC", by: "Ann", at };
+	const folder = answered("folder", "resolved");
+	const picked = {
+		...folder.questions[0]!,
+		waitsFor: "person" as const,
+		prototype,
+		version: 2,
+		options: [{ label: "This" }],
+	};
+	const designChoice = { choice: "This", by: "Ann", at, questionId: "folder-asks", prototype, version: 2 };
+	const old: Board = {
+		...base,
+		tasks: {
+			branch: answered("branch", "working"),
+			folder: { ...folder, design, designChoice, questions: [picked] },
+			reopened: { ...folder, id: "reopened", design, questions: [picked] },
+		},
+		decisions: [decisionOf("branch"), lasting, decisionOf("folder")],
+	};
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const project = await k.workspace(ids.session("project"));
+		const person = await k.person("Ann", project);
+		const thing = await k.thingIn(project);
+		await k.host.root((ctx) => before.value.start(thing, old, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, server);
+		await k.holding(person, project, thing, async (ref, ctx) => {
+			const held = withTicks(ref, "use")!;
+			assert.deepEqual(await until(held.project, () => true, ctx), old, "it opens as it was");
+			const back = await held.undoDecision(
+				{ taskId: "branch", questionId: "branch-asks", decisionId: "branch-decision" },
+				ctx,
+			);
+			assert.equal(back.workState, "needs_you");
+		});
+		await k.world.reload(chiefPlugin.name, context, server);
+		await k.holding(person, project, thing, async (ref, ctx) => {
+			const now = await until(withTicks(ref, "read")!.project, () => true, ctx);
+			assert.deepEqual(now.decisions, [lasting, decisionOf("folder")]);
+			assert.deepEqual(now.tasks.folder, old.tasks.folder);
+			assert.deepEqual(now.tasks.reopened, old.tasks.reopened, "a choice that was dropped stays so");
+		});
 	} finally {
 		await k.close();
 	}

@@ -79,10 +79,22 @@ function answeredIn(ticket: Ticket, id: string): TicketQuestion {
 }
 
 /**
+ * A choice of a direction, or a wish for others, says nothing of the directions that come after it. `of`: the prototype
+ * with a new round, since a ticket can have several; left out: all of them.
+ */
+function forgetDirections(ticket: Ticket, of?: TicketQuestion["prototype"]): void {
+	if (ticket.answers !== undefined)
+		ticket.answers = ticket.answers.filter(
+			({ prototype }) => prototype === undefined || (of !== undefined && prototype !== of),
+		);
+}
+
+/**
  * What stays when the thread reports again: what the person was shown, untold answers, what a call asked, and a design
  * nobody chose yet. A new round of directions is what they asked for, and takes the place of the same widget's last one.
  */
 export function keepAsked(ticket: Ticket, round?: Pick<TicketQuestion, "prototype" | "version">): void {
+	if (round?.prototype !== undefined) forgetDirections(ticket, round.prototype);
 	ticket.questions = ticket.questions.filter((asked) => {
 		const { call, answer, waitsFor, prototype, version } = asked;
 		if (round !== undefined && isUndecided(asked))
@@ -159,7 +171,6 @@ export function inCall(
 }
 
 export function answer(
-	board: Board,
 	ticket: Ticket,
 	id: string,
 	given: Pick<DecisionAnswer, "choice" | "customText" | "by" | "byPerson">,
@@ -188,13 +199,13 @@ export function answer(
 	log(ticket, "answered", wordsOf(asked.answer), given.by);
 	goOn(ticket);
 	const about = aboutOf(asked);
-	board.decisions.push({
+	ticket.answers ??= [];
+	ticket.answers.push({
 		id: decisionId,
 		question: asked.question,
 		choice: wordsOf(asked.answer),
 		...(about.length === 0 ? {} : { about: about.join("\n") }),
-		sourceTaskId: ticket.id,
-		sourceTitle: ticket.title,
+		...(prototype === undefined ? {} : { prototype }),
 		by: given.by,
 		at,
 	});
@@ -225,10 +236,10 @@ export function leaveToPerson(ticket: Ticket, id: string): void {
 }
 
 /**
- * Takes the answer `decisionId` back, never a newer one, and the project's decisions forget it. One nothing sent yet
- * is never sent. The word that takes
- * back one on its way goes in its place, under its id, so whichever of the two arrives first keeps the other out;
- * `deliver` says it once more only where that was the answer.
+ * Takes the answer `decisionId` back, never a newer one, and the ticket forgets it, or the project's decisions where an
+ * earlier version kept it. One nothing sent yet is never sent. The word that takes back one on its way goes in its
+ * place, under its id, so whichever of the two arrives first keeps the other out; `deliver` says it once more only
+ * where that was the answer.
  */
 export function takeBackAnswer(
 	board: Board,
@@ -253,6 +264,7 @@ export function takeBackAnswer(
 	delete asked.answer;
 	if (asked.prototype !== undefined) holdDesign(ticket, "all");
 	if (byPerson) asked.waitsFor = "person";
+	ticket.answers = ticket.answers?.filter((each) => each.id !== before.decisionId) ?? [];
 	board.decisions = board.decisions.filter((each) => each.id !== before.decisionId);
 	ticket.workState = "needs_you";
 	if (asked.call === undefined) Object.assign(latestAttempt(ticket), { status: "reported", endedAt: epochNow() });
@@ -281,6 +293,7 @@ const tell = (ticket: Ticket, text: string) => void ticket.mail.push({ id: `chie
 
 /** What was chosen, built or accepted of the design before counts no more, and the thread goes back to its directions. */
 export function reopenDesign(ticket: Ticket): void {
+	forgetDirections(ticket);
 	ticket.questions = ticket.questions.filter((asked) => asked.prototype === undefined || isUndecided(asked));
 	holdDesign(ticket, "all");
 	if (ticket.workState === "ready") putToWork(ticket);
@@ -289,6 +302,8 @@ export function reopenDesign(ticket: Ticket): void {
 
 /** A person wants no choice between directions, so none is asked any more. */
 export function settleDesign(ticket: Ticket): void {
+	const wishes = new Set(ticket.questions.filter(isUndecided).map(({ answer }) => answer?.decisionId));
+	if (ticket.answers !== undefined) ticket.answers = ticket.answers.filter(({ id }) => !wishes.has(id));
 	ticket.questions = ticket.questions.filter((asked) => !isUndecided(asked));
 	if (ticket.workState === "needs_you") goOn(ticket);
 	tell(ticket, DESIGN_SETTLED);

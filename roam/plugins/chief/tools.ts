@@ -256,7 +256,8 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 					name: "answer-decision",
 					description:
 						"Answers a question that waits for you, and its thread goes on. `choice` is the `label` of one of its options, " +
-						"or empty with the whole answer in `customText`. The thread is told that no person gave the answer. Refused " +
+						"or empty with the whole answer in `customText`. The thread is told that no person gave the answer. It counts on " +
+						`this ticket only: ${named("decisions")} records what is to last for all. Refused ` +
 						`for a question that is the person's: only their own answer on its card counts. ${QUESTION}`,
 					parameters: obj({ taskId: str(), questionId: str(), choice: str(), customText: opt(str()) }),
 					act: (board, args, ctx) => board.answerDecision(args, ctx),
@@ -414,7 +415,7 @@ function overview(here: Here) {
 	return defineTool({
 		name: "overview",
 		description:
-			"Reads the project's tickets, each with its brief, slot, mode, design, thread, attempts, latest report, questions, review, `history` and how it shipped, " +
+			"Reads the project's tickets, each with its brief, slot, mode, design, thread, attempts, latest report, questions, `answers`, review, `history` and how it shipped, " +
 			"and the project's decisions and linked documents. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
 			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
@@ -856,7 +857,8 @@ function decisions(here: Here) {
 			"The project's decisions, which Chief and every thread is given. `list` (when left out) answers all of them; one " +
 			"with `supersededBy` is no longer in force. `record` takes `question` and `choice`; `supersede` replaces " +
 			"`decisionId` with a new `choice` (and `question`, when it changed). Both answer the new decision. Record only " +
-			"what was really decided, by the person or inside your authority.",
+			"what was really decided, by the person or inside your authority, and is meant to last for later tickets: an " +
+			"answer to a thread's question stays on its ticket.",
 		parameters: obj({
 			action: opt(oneOf("list", "record", "supersede")),
 			decisionId: opt(described(str(), "The `id` of a listed one")),

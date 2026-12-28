@@ -672,6 +672,53 @@ it("gives a design-first thread the answers on its ticket, and forgets one that 
 	await told(session, (line) => line.includes("Material") && !line.includes(chosen));
 });
 
+it("keeps an answer on its ticket, and shares only a decision that was recorded", async () => {
+	await w.lead();
+	const checkout = "Use the dirty checkout?";
+	const [asker, other] = [
+		await w.model("Asker", [
+			reports({ ...ASKS, question: checkout, options: [{ label: "Only today" }], recommendedOption: "Only today" }),
+			"Asked.",
+			"Going on.",
+			"Waiting.",
+		]),
+		await w.model("Other", ["Working."]),
+	];
+	const [{ id } = { id: "" }] = await w.script<Ticket[]>(`return ${adding({ title: "Export", model: asker })};`);
+	const { questions, childSession } = await w.ticket(
+		id,
+		({ workState, execution }) => workState === "needs_you" && execution === "idle",
+	);
+	const q = `{ taskId: ${js(id)}, questionId: ${js(questions[0]!.id)} }`;
+	const [ticket] = await w.script<Ticket[]>(`
+		await board.answer_decision({ ...${q}, choice: "Only today" });
+		await board.decisions({ action: "record", question: "Which dates?", choice: "UTC everywhere", sourceTaskId: ${js(id)} });
+		return ${adding({ title: "Import", model: other })};`);
+	const sectionsOf = async (session: SessionId, done: (all: string) => boolean) => {
+		const { sections } = await heardOnce(session, (heard) => done(Object.values(heard.sections).join()));
+		return { own: sections["chief-thread"]!, shared: sections["chief-context"]! };
+	};
+	const { childSession: second } = await w.ticket(ticket!.id, (now) => now.childSession !== null);
+	const inherited = await sectionsOf(second!, (all) => all.includes("Which dates? → UTC everywhere"));
+	assert.match(inherited.shared, /Which dates\? → UTC everywhere/);
+	assert.doesNotMatch(Object.values(inherited).join(), /dirty checkout|Only today/);
+
+	const answered = await sectionsOf(childSession!, (all) => all.includes(`${checkout} → Only today`));
+	assert.match(answered.own, /Answers on this ticket so far:.*Use the dirty checkout\? → Only today/s);
+	assert.doesNotMatch(answered.shared, /dirty checkout/);
+	await w.ticket(id, ({ execution, mail }) => execution === "idle" && mail.length === 0);
+	const [given] = (await w.ticket(id, () => true)).answers!;
+	await w.script(`return board.undo_decision({ ...${q}, decisionId: ${js(given!.id)} });`);
+	const undone = await sectionsOf(childSession!, (all) => !all.includes("Only today"));
+	assert.match(undone.shared, /Which dates\? → UTC everywhere/);
+	const { decisions, tasks } = await w.board();
+	assert.deepEqual(
+		decisions.map(({ choice }) => choice),
+		["UTC everywhere"],
+	);
+	assert.deepEqual(tasks[id]!.answers, []);
+});
+
 it("tells a thread what the project knows, and takes a request sent twice once", async () => {
 	await w.lead();
 	const model = await w.model("Doer", [
@@ -734,19 +781,21 @@ it("answers a thread and takes the answer back, then opens work without a commit
 	assert.match(answered.early!, /nothing to review/);
 	assert.match(answered.empty!, /the answer is empty/);
 	assert.equal(answered.ticket!.workState, "working");
-	assert.partialDeepStrictEqual((await w.board()).decisions, [
-		{ question: "Which format?", choice: "Parquet: Types matter.", by: "Chief", sourceTaskId: id },
+	const answers = async () => (await w.ticket(id, () => true)).answers;
+	assert.partialDeepStrictEqual(await answers(), [
+		{ question: "Which format?", choice: "Parquet: Types matter.", by: "Chief" },
 	]);
-	const [parquet] = (await w.board()).decisions;
+	const [parquet] = (await answers())!;
 	await rests("working");
 	assert.equal(
 		(await w.script<Ticket>(`return board.undo_decision({ ...${q}, decisionId: ${js(parquet!.id)} });`)).workState,
 		"needs_you",
 	);
-	assert.deepEqual((await w.board()).decisions, []);
+	assert.deepEqual(await answers(), []);
 	await rests("needs_you");
 	await w.script(`return board.answer_decision({ ...${q}, choice: "CSV" });`);
-	const [csv] = (await w.board()).decisions;
+	const [csv] = (await answers())!;
+	assert.deepEqual((await w.board()).decisions, []);
 	assert.notEqual(csv!.id, parquet!.id);
 	const { childSession } = await rests("ready");
 
@@ -970,7 +1019,7 @@ it("takes what a thread and its subagent ask the person to Chief, and gives each
 	const lead = await heardOnce(own, ({ answers }) => answers.includes("Thank you."));
 	const sub = await w.heard(own, "map-reader");
 	const pointer = /The answer, and who gave it, is in the message from Chief that follows\./;
-	const [mapped, burned] = (await w.board()).decisions;
+	const [mapped, burned] = (await w.ticket(id, () => true)).answers!;
 	assert.match(sub.results[0]!, pointer);
 	assert.match(
 		sub.inputs[1]!,

@@ -534,7 +534,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				return prototype && versionOf(session, prototype, root);
 			}, ctx);
 			const given = { choice, customText: words, by, byPerson: caller.kind === "person" };
-			return direct(taskId, ctx, (ticket, draft) => answer(draft, ticket, questionId, given, newest));
+			return direct(taskId, ctx, (ticket) => answer(ticket, questionId, given, newest));
 		},
 		mayBuild: async () => {
 			if (caller.kind !== "agent") throw forbidden("chief: only a session's own agents ask this");

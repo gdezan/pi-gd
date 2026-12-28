@@ -330,6 +330,18 @@ it(
 	},
 );
 
+it("lists a recorded decision under What it knows, and no answer to a thread", { skip: BROWSER_SKIP }, async () => {
+	const { asks } = await withTickets(DESKTOP);
+	const questionId = titled(await boardWhen(() => true), ASKS)!.questions[0]!.id;
+	await asOwner((chief, ctx) => chief.answerDecision({ taskId: asks.id, questionId, choice: "CSV" }, ctx));
+	await asOwner((chief, ctx) => chief.recordDecision({ question: "Which time zone?", choice: "UTC" }, ctx));
+	await click("[data-chief-knows]");
+	await says("[data-chief-shelf]", "Which time zone?");
+	await shot("answer-not-shared-dark");
+	assert.equal(await shop.page.browser.evaluate('document.querySelectorAll("[data-chief-decision]").length'), 1);
+	assertNoErrors();
+});
+
 it(
 	"keeps keyboard focus while recording and replacing decisions and linking documents",
 	{ skip: BROWSER_SKIP },
@@ -1722,8 +1734,9 @@ for (const viewport of [DESKTOP, PHONE]) {
 		await shot(`design-waits-${device}-light`);
 		await browser.colorScheme("dark");
 		await press(`${ask} [data-chief-option="2"]`);
-		const decided = await boardWhen(({ decisions }) => decisions.length > 0);
-		assert.equal(decided.decisions[0]!.choice, "Columns");
+		const answersIn = ({ tasks }: Board) => Object.values(tasks).flatMap(({ answers = [] }) => answers);
+		const decided = await boardWhen((now) => answersIn(now).length > 0);
+		assert.equal(answersIn(decided)[0]!.choice, "Columns");
 		assert.deepEqual(state(), before);
 
 		await boardWhen(({ tasks }) => tasks[ticket.id]!.execution === "idle");
