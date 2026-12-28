@@ -312,6 +312,9 @@ not with how the screen looked before.
    and the project folder for read-only work. A ticket starts solo, even with a worktree. Chief chooses a team only for two
    or more independent parts, and a relay for work that is stuck, has several phases or improves one thing step by step. It
    says why in the brief.
+   Where the project declares a setup in its `t3.json`, that runs first in a new worktree that starts from origin's default branch (see
+   [Git](../gd-git/README.md#a-projects-own-setup)). If it fails, no thread starts, the ticket shows the setup's last lines, and
+   **Start again** makes a new worktree and tries again.
    A ticket that can't start fails, and Chief is told why. Its model is never replaced by another one.
 3. **Work.** The thread has the brief and what the project knows. It asks Chief, not you. Chief answers what the brief or
    the project settles, and brings you real choices. Until then the question stands under **At work**. A thread that needs

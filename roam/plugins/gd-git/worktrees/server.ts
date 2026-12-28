@@ -341,13 +341,13 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 						records.map((record) => worktreeInfo(things, (each) => on(each.machine, ctx), record, ctx)),
 					);
 				},
-				create: ({ location, baseBranch, startFromOrigin, branch }, ctx) =>
+				create: ({ location, baseBranch, startFromOrigin, branch, setUp }, ctx) =>
 					said(async () => {
 						const { machine, folder } = location;
 						const at = await on(machine, ctx);
-						const { envSymlinked, envCopied, fetchedRemote, ...made } = await createWorktree(
+						const { envSymlinked, envCopied, fetchedRemote, setup, ...made } = await createWorktree(
 							at,
-							{ repoPath: folder, baseBranch, startFromOrigin, branch },
+							{ repoPath: folder, baseBranch, startFromOrigin, branch, setUp },
 							ctx,
 						);
 						const now = Date.now() as EpochMs;
@@ -367,7 +367,13 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 							await discardWorktree(at, worktree);
 							throw error;
 						}
-						return { worktree, envSymlinked, envCopied, fetchedRemote };
+						return {
+							worktree,
+							envSymlinked,
+							envCopied,
+							fetchedRemote,
+							...(setup === undefined ? {} : { setup }),
+						};
 					}),
 				attachSession: async ({ worktreeId, session }, ctx) =>
 					found(await store.attach({ thing, id: worktreeId, session }, ctx)),

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runToolkitCommand, ToolkitCancelled } from "./toolkit-command.mjs";
 
@@ -12,12 +12,35 @@ function runtimeLockHash(root) {
     .digest("hex");
 }
 
+/** What is installed is not what the lockfile says. An optional or peer package may be left out. */
+function lockfileDiffers(root) {
+  const lock = join(root, "package-lock.json");
+  if (!existsSync(lock)) return false;
+  const installed = join(root, "node_modules/.package-lock.json");
+  if (!existsSync(installed)) return true;
+  const packagesIn = (path) => JSON.parse(readFileSync(path, "utf8")).packages;
+  const wanted = packagesIn(lock);
+  const present = packagesIn(installed);
+  return (
+    Object.keys(present).some((path) => !(path in wanted)) ||
+    Object.entries(wanted).some(([path, { version, integrity, optional, peer }]) => {
+      if (path === "") return false;
+      const found = present[path];
+      if (found === undefined) return !optional && !peer;
+      return found.version !== version || found.integrity !== integrity;
+    })
+  );
+}
+
+/** Whether a checkout's development dependencies are not the ones its lockfile names. */
+export const toolkitDependenciesMissing = (root) => dependenciesMissing(root, true);
+
 function dependenciesMissing(root, includeDev) {
   if (existsSync(join(root, ".toolkit-dependencies.pending"))) return true;
   if (!includeDev) {
     const stamp = join(root, "node_modules/.toolkit-lock-hash");
     if (!existsSync(stamp) || readFileSync(stamp, "utf8") !== runtimeLockHash(root)) return true;
-  }
+  } else if (lockfileDiffers(root)) return true;
   const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   return Object.entries({
     ...packageJson.dependencies,
@@ -120,6 +143,9 @@ export async function ensureToolkitDependencies(
   }
   try {
     if (!retry) writeFileSync(pending, PENDING, { flag: "wx", mode: 0o600 });
+    // npm ci empties node_modules through a link, which would strip the checkout it leads to.
+    const modules = join(root, "node_modules");
+    if (lstatSync(modules, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(modules);
     const lockHash = includeDev ? undefined : runtimeLockHash(root);
     onOutput(
       `Installing locked ${includeDev ? "setup" : "extension runtime"} dependencies in ${root}…\n`,

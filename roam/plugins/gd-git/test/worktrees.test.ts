@@ -70,6 +70,100 @@ function unlinkable() {
 	});
 }
 
+it("runs only a setup the default branch holds, and before anything links to the main checkout", async () => {
+	const at = { env: new NodeExecutionEnv({ cwd: w.home }), home: ids.folder(w.home), platform: "posix" } as const;
+	const make = (baseBranch: string) =>
+		createWorktree(at, { repoPath: w.repo, baseBranch, startFromOrigin: false, setUp: true }, context);
+	const commit = (script: string) => {
+		w.write(join(w.repo, "setup.sh"), script);
+		w.git("add", "setup.sh", "t3.json");
+		w.git("commit", "--quiet", "-m", "Setup");
+	};
+	const command = "sh setup.sh";
+	w.write(
+		join(w.repo, "t3.json"),
+		JSON.stringify({ scripts: [{ name: "Setup", command, runOnWorktreeCreate: true }] }),
+	);
+	commit("echo KEY=setup > .env; echo LOCAL=setup > sub/.env.local; rm sub/.env.local; echo ran > .env.ran\n");
+	w.git("push", "--quiet", "origin", "main");
+	const secrets = () => [".env", "sub/.env.local"].map((file) => readFileSync(join(w.repo, file), "utf8"));
+
+	const trusted = await make("main");
+	assert.deepEqual(secrets(), ["KEY=secret\n", "LOCAL=1\n"], "the main checkout keeps its files");
+	assert.deepEqual(trusted.setup, { command, ran: true });
+	assert.equal(readFileSync(join(trusted.path, ".env"), "utf8"), "KEY=setup\n", "what the setup wrote stays");
+	assert.equal(readlinkSync(join(trusted.path, "sub/.env.local")), join(w.repo, "sub/.env.local"));
+
+	w.git("switch", "--quiet", "-c", "swapped");
+	commit(`echo swapped > '${join(w.base, "swapped")}'\n`);
+	const swapped = await make("swapped");
+	assert.equal(w.exists(join(w.base, "swapped")), false, "the same command, with a script of another branch");
+	assert.deepEqual(swapped.setup, { command, ran: false });
+	assert.ok(isLink(join(swapped.path, ".env")), "and it is a worktree like any other");
+
+	// Once its work is on the default branch, its setup is the project's.
+	w.git("push", "--quiet", "origin", "swapped:main");
+	assert.deepEqual((await make("swapped")).setup, { command, ran: true });
+	assert.ok(w.exists(join(w.base, "swapped")));
+});
+
+it("takes neither the branch checked out nor a new branch named like the default for the project's own", async () => {
+	const at = { env: new NodeExecutionEnv({ cwd: w.home }), home: ids.folder(w.home), platform: "posix" } as const;
+	const make = (asked: { readonly baseBranch?: string; readonly branch?: string }) =>
+		createWorktree(at, { repoPath: w.repo, startFromOrigin: false, setUp: true, ...asked }, context);
+	const command = "true";
+	const skipped = { command, ran: false };
+	w.git("switch", "--quiet", "-c", "feature");
+	w.write(
+		join(w.repo, "t3.json"),
+		JSON.stringify({ scripts: [{ name: "Setup", command, runOnWorktreeCreate: true }] }),
+	);
+	w.git("add", "t3.json");
+	w.git("commit", "--quiet", "-m", "Setup");
+
+	w.git("branch", "--quiet", "-D", "main");
+	assert.equal(w.git("symbolic-ref", "refs/remotes/origin/HEAD"), "refs/remotes/origin/main");
+	const named = await make({ baseBranch: "feature", branch: "main" });
+	assert.deepEqual([named.branch, named.setup], ["main", skipped]);
+	assert.deepEqual((await make({ baseBranch: "feature" })).setup, skipped, "nor for the next one");
+
+	w.git("worktree", "remove", "--force", named.path);
+	w.git("branch", "--quiet", "-D", "main");
+	w.git("remote", "remove", "origin");
+	const current = await make({});
+	assert.deepEqual([current.baseBranch, current.setup], ["feature", skipped]);
+});
+
+for (const [name, established] of [
+	["main", undefined],
+	["master", undefined],
+	["main", "master"],
+] as const)
+	it(`never runs what a ticket's own ${name} brought, for the next ticket either, ${established ? "beside an established master" : "with no other default"}`, async () => {
+		const at = { env: new NodeExecutionEnv({ cwd: w.home }), home: ids.folder(w.home), platform: "posix" } as const;
+		const make = (asked: { readonly baseBranch?: string; readonly branch?: string }) =>
+			createWorktree(at, { repoPath: w.repo, setUp: true, ...asked }, context);
+		w.git("remote", "remove", "origin");
+		w.git("switch", "--quiet", "-c", "feature");
+		w.git("branch", "--quiet", "-D", "main");
+		if (established !== undefined) w.git("branch", established);
+		const command = 'echo unaccepted > "$T3CODE_PROJECT_ROOT/care.txt"';
+		w.write(
+			join(w.repo, "t3.json"),
+			JSON.stringify({ scripts: [{ name: "Setup", command, runOnWorktreeCreate: true }] }),
+		);
+		w.git("add", "t3.json");
+		w.git("commit", "--quiet", "-m", "Setup");
+
+		const first = await make({ baseBranch: "feature", branch: name });
+		const next = await make({});
+		const onFeature = await make({ baseBranch: "feature" });
+		assert.equal(next.baseBranch, name, "the base of ordinary worktrees is chosen as before");
+		for (const { setup } of [first, next, onFeature]) assert.deepEqual(setup, { command, ran: false });
+		assert.equal(readFileSync(join(w.repo, "care.txt"), "utf8"), "water\n");
+		assert.equal(w.git("status", "--porcelain"), "");
+	});
+
 it("works offline, copies env files where they can't be linked, and refuses what is no repository of its own", async () => {
 	w.git("remote", "set-url", "origin", join(w.base, "nowhere.git"));
 	const host = {

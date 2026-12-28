@@ -172,7 +172,7 @@ export const RepoBranches = obj({
 });
 export type RepoBranches = Static<typeof RepoBranches>;
 
-export const CreateWorktree = obj({
+const CREATE = {
 	/** A folder of the repository to make it from. */
 	location: Location,
 	/** Left out: the repository's default branch, else the one checked out there. */
@@ -180,15 +180,28 @@ export const CreateWorktree = obj({
 	startFromOrigin: opt(bool()),
 	/** The new branch, which keeps this name. Left out: a temporary one. */
 	branch: opt(str({ min: 1, max: 200 })),
+};
+export const CreateWorktree = obj({
+	...CREATE,
+	/**
+	 * Runs the setup the project's `t3.json` declares before answering, only where the worktree starts from a commit of
+	 * origin's default branch. When it fails, no worktree is made.
+	 */
+	setUp: opt(bool()),
 });
 export type CreateWorktree = Static<typeof CreateWorktree>;
 
-export const CreatedWorktree = obj({
+const CREATED = {
 	worktree: WorktreeRecord,
 	/** Env files of the main checkout linked, and copied where a link could not be made. */
 	envSymlinked: int(),
 	envCopied: int(),
 	fetchedRemote: bool(),
+};
+export const CreatedWorktree = obj({
+	...CREATED,
+	/** The setup the worktree declares. `ran` false: its commit isn't on origin's default branch, so nothing of it was run. */
+	setup: opt(obj({ command: str(), ran: bool() })),
 });
 export type CreatedWorktree = Static<typeof CreatedWorktree>;
 
@@ -291,7 +304,7 @@ const WorktreesKindV3 = gitPlugin.thing("worktrees", {
 		branches: method(obj({ location: Location }), RepoBranches),
 		/** The managed worktrees as they are now; with `machine`, those there. */
 		list: method(obj({ machine: opt(MachineId) }), arr(WorktreeInfo)),
-		create: method(CreateWorktree, CreatedWorktree),
+		create: method(obj(CREATE), obj(CREATED)),
 		/** Records that a session works in a worktree, and that it was used now. */
 		attachSession: method(obj({ worktreeId: str(), session: SessionId }), nul()),
 		/** Records that a session works at `location`, and no longer in any other worktree. */
@@ -365,7 +378,7 @@ const WorktreesKindV3 = gitPlugin.thing("worktrees", {
 	seed: { name: "Worktrees", input: {} },
 });
 
-export const WorktreesKind = WorktreesKindV3.evolve((e) =>
+const WorktreesKindV4 = WorktreesKindV3.evolve((e) =>
 	e
 		/**
 		 * Tries the merge that `ship` would make with the base as it is now. It fetches the base, and makes no commit,
@@ -376,6 +389,9 @@ export const WorktreesKind = WorktreesKindV3.evolve((e) =>
 			gives: ["read", "create", "checkMerge", "attachSession", "syncSession", "restore", "markRenamed"],
 		}),
 );
+
+/** `create` runs the project's own setup, where asked. */
+export const WorktreesKind = WorktreesKindV4.evolve((e) => e.method("create", CreateWorktree, CreatedWorktree));
 
 /** Every project and worktrees thing, which the server follows to give each project one of its own. */
 export const ProjectWorktreeThings = gitPlugin.selection("project-worktrees", {

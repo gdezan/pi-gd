@@ -261,6 +261,39 @@ it("never swaps a model it lacks, starts that ticket again, and fills the room i
 	assert.equal(await w.isArchived(childSession!), true);
 });
 
+it("sets a ticket's worktree up before its thread starts, and leaves nothing of one whose setup fails", async () => {
+	const declare = (command: string) => {
+		const scripts = [
+			{ name: "Test", command: "false" },
+			{ name: "Setup", command, runOnWorktreeCreate: true },
+		];
+		w.save(w.repo, "t3.json", JSON.stringify({ scripts }));
+		w.git(w.repo, "push", "--quiet", "origin", "main");
+	};
+	const before = w.git(w.repo, "worktree", "list");
+	declare("echo half > made.txt; echo 'oxlint is missing: run npm ci' >&2; exit 3");
+	await w.person((board, ctx) => board.open({}, ctx));
+	const [asked] = await w.person((board, ctx) =>
+		board.add({ tickets: [{ title: "Prune", goal: "Do it.", branch: "prune" }] }, ctx),
+	);
+	const { id } = asked!;
+	const failed = await w.ticket(id, ({ workState }) => workState === "failed");
+	assert.deepEqual([failed.childSession, failed.worktreeId, failed.branch], [null, null, "prune"]);
+	assert.match(
+		failed.latestReport!.outcome,
+		/^the worktree.s setup \(echo half.*failed: oxlint is missing: run npm ci/s,
+	);
+	assert.equal(w.git(w.repo, "worktree", "list").split("\n").length, before.split("\n").length);
+	assert.equal(w.git(w.repo, "branch", "--list", "prune"), "");
+
+	declare('test "$PWD" = "$T3CODE_WORKTREE_PATH" && git -C "$T3CODE_PROJECT_ROOT" rev-parse HEAD > made.txt');
+	await w.person((board, ctx) => board.startQueued({ taskId: id }, ctx));
+	const { worktreePath } = await w.ticket(id, isAtWork);
+	assert.equal(readFileSync(join(worktreePath!, "made.txt"), "utf8").trim(), w.git(w.repo, "rev-parse", "HEAD"));
+	assert.equal(existsSync(join(w.repo, "made.txt")), false);
+	assert.equal(w.git(w.repo, "status", "--porcelain"), "");
+});
+
 it("hands a question Chief left open to the conversation started fresh", async () => {
 	const { session: before } = await w.person((board, ctx) => board.open({}, ctx));
 	const { questionId } = await asks(await started({ useWorktree: false }), "Mail or phone?");

@@ -7,9 +7,11 @@ while read -r _ local _ remote; do
   git cat-file -e "$remote^{commit}" 2>/dev/null || remote=$(git merge-base "$local" origin/main)
   changed=$(git diff --name-only "$remote" "$local" -- ':!*.md')
   [ -n "$changed" ] || continue
+  node scripts/setup-worktree.mjs --check . </dev/null
   npm run lint </dev/null
   npm test </dev/null
   if printf '%s\n' "$changed" | grep -q '^roam/'; then
+    node scripts/setup-worktree.mjs --check roam </dev/null
     npm --prefix roam run check </dev/null
   fi
 done

@@ -43,8 +43,8 @@ import { blockerOf, buildsOnPull, queuedIn, renumber, startableIn } from "./queu
 import { modelOf } from "./rules.ts";
 import { locationOf, presenceOf, sendTo, within } from "./thread.ts";
 
-/** A new worktree fetches its base and a new session starts a worker. */
-const START_WITHIN = 5 * 60_000;
+/** A new worktree fetches its base and runs the project's setup, and a new session starts a worker. */
+const START_WITHIN = 15 * 60_000;
 const NAME_MAX = 200;
 
 /** The fields that say something, each after its label. */
@@ -165,7 +165,7 @@ export async function start(side: BoardSide, id: string, root: Call): Promise<vo
 	} catch (error) {
 		// Pi stops: the next one goes on.
 		root.abortSignal?.throwIfAborted();
-		const outcome = (error instanceof Error ? error.message : String(error)).replace(/^chief: /, "");
+		const outcome = (error instanceof Error ? error.message : String(error)).replace(/^(chief|git): /, "");
 		await side.board.change((board) => {
 			const ticket = ticketIn(board, id);
 			if (ticket.workState !== "launching") return null;
@@ -245,6 +245,7 @@ async function workplaceOf(side: BoardSide, project: WorkspaceId, ticket: Ticket
 	const baseBranch = ticket.baseBranch ?? waitedOn?.name;
 	const from = {
 		location,
+		setUp: true,
 		startFromOrigin: waitedOn?.hasLocal !== true,
 		...(baseBranch === undefined ? {} : { baseBranch }),
 		...(ticket.branch === null ? {} : { branch: ticket.branch }),
@@ -274,6 +275,7 @@ async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 			["Constraints", constraints],
 			["Done", done],
 			["Proof", proof],
+			["Setup", worktreeId === null ? undefined : SETUP],
 			["Report", worktreeId === null ? undefined : REPORT],
 		],
 		"\n\n",
@@ -289,6 +291,9 @@ async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 		return null;
 	}, root);
 }
+
+const SETUP =
+	"Where the project's `t3.json` declares a setup (`runOnWorktreeCreate`), Pi ran it in your worktree, unless the worktree starts from work that isn't on origin's default branch yet, or there is no such branch. If dependencies are missing, read what that setup runs here, then run it yourself.";
 
 const REPORT =
 	"When the work is done, commit it, run the checks on that commit, and report the commit with each check and its result. Don't push, merge or open a pull request: Chief ships the commit once it passed review. Leave the commit out only if you changed no files.";

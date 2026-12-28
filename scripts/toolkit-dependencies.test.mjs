@@ -6,13 +6,16 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { ensureToolkitDependencies, toolkitDependenciesMissing } from "./toolkit-dependencies.mjs";
 import { toolkitPathHash } from "./toolkit-files.mjs";
 
 const source = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -122,4 +125,91 @@ test("a dead dependency-bootstrap lock is recovered", (t) => {
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(existsSync(join(f.root, ".toolkit-dependencies.lock")), false);
   assert.equal(existsSync(join(f.root, ".toolkit-dependencies.pending")), false);
+});
+
+test("a changed lockfile reinstalls, and a linked node_modules of another checkout survives it", async (t) => {
+  const base = mkdtempSync(join(tmpdir(), "pi-locked-dependencies-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const project = (name, transitive) => {
+    const root = join(base, name);
+    mkdirSync(root);
+    const packages = {
+      "": { name },
+      "node_modules/direct": { version: "1.0.0" },
+      "node_modules/transitive": { version: transitive },
+      "node_modules/other-platform": { version: "1.0.0", optional: true },
+    };
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { direct: "1.0.0" } }),
+    );
+    writeFileSync(join(root, "package-lock.json"), JSON.stringify({ packages }));
+    return root;
+  };
+  // Like npm ci, which empties node_modules, also through a link.
+  const install = async ({ cwd }) => {
+    const modules = join(cwd, "node_modules");
+    if (existsSync(modules))
+      for (const name of readdirSync(modules)) rmSync(join(modules, name), { recursive: true });
+    mkdirSync(join(modules, "direct"), { recursive: true });
+    writeFileSync(join(modules, "direct/package.json"), JSON.stringify({ version: "1.0.0" }));
+    const { packages } = JSON.parse(readFileSync(join(cwd, "package-lock.json"), "utf8"));
+    delete packages[""];
+    delete packages["node_modules/other-platform"];
+    writeFileSync(join(modules, ".package-lock.json"), JSON.stringify({ packages }));
+  };
+  const source = project("source", "1.0.0");
+  await ensureToolkitDependencies(source, {}, install);
+  assert.equal(toolkitDependenciesMissing(source), false);
+
+  const worktree = project("worktree", "2.0.0");
+  symlinkSync(join(source, "node_modules"), join(worktree, "node_modules"), "junction");
+  assert.equal(toolkitDependenciesMissing(worktree), true);
+  await ensureToolkitDependencies(worktree, {}, install);
+  assert.equal(toolkitDependenciesMissing(worktree), false);
+  assert.equal(toolkitDependenciesMissing(source), false);
+});
+
+test("the worktree setup and its check name a missing lockfile, and change nothing", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pi-worktree-setup-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "scripts"));
+  for (const name of ["setup-worktree.mjs", "toolkit-command.mjs", "toolkit-dependencies.mjs"])
+    cpSync(join(source, "scripts", name), join(root, "scripts", name));
+  const folders = [".", "roam", "extensions/pi-gd-ui"];
+  for (const folder of folders) {
+    const bin = join(root, folder, "node_modules/.bin");
+    mkdirSync(join(root, folder, "node_modules/direct"), { recursive: true });
+    mkdirSync(bin);
+    const put = (file, value) => writeFileSync(join(root, folder, file), JSON.stringify(value));
+    put("package.json", { dependencies: { direct: "1.0.0" } });
+    put("node_modules/direct/package.json", { version: "1.0.0" });
+    const packages = { "node_modules/direct": { version: "1.0.0" } };
+    put("package-lock.json", { packages });
+    put("node_modules/.package-lock.json", { packages });
+    for (const tool of ["oxlint", "tsc", "biome", "pi-roam", "node"])
+      for (const [name, text] of [
+        [tool, "#!/bin/sh\n"],
+        [`${tool}.cmd`, "@exit 0\r\n"],
+      ])
+        writeFileSync(join(bin, name), text, { mode: 0o755 });
+  }
+  const run = (...args) =>
+    spawnSync(process.execPath, [join(root, "scripts/setup-worktree.mjs"), ...args], {
+      encoding: "utf8",
+    });
+  assert.equal(run("--check").status, 0, run("--check").stderr);
+  for (const folder of folders) {
+    const lock = join(root, folder, "package-lock.json");
+    const text = readFileSync(lock);
+    rmSync(lock);
+    const before = toolkitPathHash(root);
+    for (const args of [[], ["--check"], ["--check", "."]]) {
+      const { status, stderr } = run(...args);
+      assert.equal(status, 1, `${folder} ${args}`);
+      assert.ok(stderr.includes(lock), stderr);
+    }
+    assert.equal(toolkitPathHash(root), before);
+    writeFileSync(lock, text);
+  }
 });

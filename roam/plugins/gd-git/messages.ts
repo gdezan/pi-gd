@@ -221,5 +221,6 @@ export const messages = gitPlugin.messages({
 		noText: "The text generator gave no answer. Write the messages yourself, or check its model in Settings.",
 		noRepository: "This session works in no git repository.",
 		failed: (said: string) => `Git failed: ${said}`,
+		setupFailed: (command: string, said: string) => `The worktree's setup (${command}) failed: ${said}`,
 	},
 });

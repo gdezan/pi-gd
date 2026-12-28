@@ -47,6 +47,36 @@ async function script<T>(code: string): Promise<T> {
 	return JSON.parse(text.slice(text.search(/[[{]/))) as T;
 }
 
+it("lets an agent have the project's setup run in a new worktree, and hear why it failed", async () => {
+	const project = await w.project(w.repo);
+	await w.asOwner(async (ctx) => {
+		const pi = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
+		await withTicks(pi, "move")!.moveWorkspace({ workspace: h.workspace, to: project.workspace }, ctx);
+	});
+	const declare = (text: string) => {
+		w.write(join(w.repo, "t3.json"), text);
+		w.git("add", "t3.json");
+		w.git("commit", "--quiet", "-m", "Setup");
+		w.git("push", "--quiet", "origin", "main");
+	};
+	const create = (setUp: boolean) =>
+		script<{ made?: CreatedWorktree; failed?: string }>(`
+			const args = { location: ${JSON.stringify(w.at(w.repo))}, startFromOrigin: false, setUp: ${setUp} };
+			return tools.gdezan.git.worktrees.create(args).then((made) => ({ made }), (error) => ({ failed: String(error) }));
+		`);
+	assert.equal((await create(true)).made!.setup, undefined, "a project without t3.json has none");
+	const command = "echo ready > node_modules.txt";
+	declare(JSON.stringify({ scripts: [{ name: "Setup", command, runOnWorktreeCreate: true }] }));
+	const { made } = await create(true);
+	assert.deepEqual(made!.setup, { command, ran: true });
+	assert.ok(w.exists(join(made!.worktree.path, "node_modules.txt")));
+	const plain = (await create(false)).made!;
+	assert.deepEqual([plain.setup, w.exists(join(plain.worktree.path, "node_modules.txt"))], [undefined, false]);
+	declare("{");
+	assert.match((await create(true)).failed!, /setup \(t3\.json\) failed: .*JSON/);
+	assert.equal(w.git("worktree", "list").split("\n").length, 4);
+});
+
 it("lets an agent make, list, restore, remove and clean up worktrees and change their settings", async () => {
 	const project = await w.project(w.repo);
 	await w.asOwner(async (ctx) => {

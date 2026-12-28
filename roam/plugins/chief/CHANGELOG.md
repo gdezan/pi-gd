@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A ticket's worktree from origin's default branch is set up before its thread starts, where the project's `t3.json` declares a
+  setup: dependencies are there, and a setup that fails is the reason on the failed ticket. Start it again once that is fixed.
 - Pi checks that finished work merges into its base before Chief reviews it. A conflict goes back to the thread first, so no
   review is spent on work that has to change. If the base can't be read, the ticket says so and the review goes on. Work
   that waits for its review is checked again when another ticket merges. The merge itself is still checked when it ships.

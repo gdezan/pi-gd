@@ -20,6 +20,8 @@
   answers a split; the new `split` tool does, with what a pull request says about each commit.
 - Chief can ship a worktree's work: merge it into the base as one commit without touching a checkout, open its pull
   request, or take a merge back.
+- A new worktree can run the project's own setup, the `runOnWorktreeCreate` script of its `t3.json`. It runs
+  only for work from origin's default branch, and before the `.env` files are linked. When it fails, no worktree is left. Agent tool: `setUp` in `create`.
 - Chief can ask whether a worktree's work would merge into its base as it is now. Nothing is committed or pushed.
 
 ## [0.1.0]

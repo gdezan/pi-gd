@@ -105,6 +105,9 @@ function create(here: Here) {
 			"Makes a managed worktree on a new branch, `branch` or one with a temporary name, with the main checkout's " +
 			"ignored .env files linked into it. " +
 			`It starts from \`baseBranch\` (the default branch when left out), freshly fetched unless \`startFromOrigin\` is false. ${PLACE} ` +
+			"`setUp` also runs the project's own setup, the script of its `t3.json` with `runOnWorktreeCreate`, and answers its " +
+			"command as `setup`. It runs only where the worktree starts from a commit of origin's default branch: with `setup.ran` false, " +
+			"read what the command runs there before you run it yourself. When it fails, no worktree is made and the error has its output. " +
 			"Your session keeps working where it is: the worktree's folder is `worktree.path`.",
 		parameters: CreateWorktree,
 		structuredOutputSchema: CreatedWorktree,

@@ -168,6 +168,11 @@ The page tests run only with `PI_ROAM_BROWSER_TESTS=1` and `CHROMIUM_BIN=<chrome
 
 ## Development & tests
 
+`node scripts/setup-worktree.mjs` installs all three lockfiles' dependencies where they don't match,
+and checks that the tools of the `pre-push` hook start. Chief runs it in each ticket's new worktree,
+because `t3.json` names it. The hook runs it with `--check` first, and says what to run when
+something is missing. To install each folder by hand instead:
+
 ```sh
 npm install
 npm ci --prefix extensions/pi-gd-ui   # pi-gd-ui runtime dependencies (Shiki)

@@ -93,6 +93,28 @@ session is working in, one several sessions are attached to (archived ones too) 
 machine that is off. When a session is removed for good, its clean worktree that no other session has goes too, whatever
 the rules. A branch is never deleted.
 
+### A project's own setup
+
+A project can say how a new worktree gets its dependencies, in a checked-in `t3.json` as T3 Code reads it. The first of its
+`scripts` with `runOnWorktreeCreate` is the setup:
+
+```json
+{ "scripts": [{ "name": "Setup", "command": "npm ci", "runOnWorktreeCreate": true, "async": false }] }
+```
+
+- Chief runs it for every ticket's worktree before the ticket's thread starts, and an agent's `create` does with `setUp`.
+- It runs only where the worktree starts from a commit that is on origin's default branch, as `refs/remotes/origin/HEAD`
+  names it. No local branch counts, whatever its name, because a ticket can make one from any work. So a repository without
+  that ref never runs it by itself; `git remote set-head origin --auto` sets the ref where there is a remote. From any other start, the command, its scripts and the packages it installs could be code nobody accepted, also where `t3.json` is
+  the same. Such a worktree is still made, `create` answers `ran: false`, and a ticket's thread is told to look first.
+- It runs before the `.env` files are linked, so that it can't write through a link into the main checkout. An env file it
+  makes itself stays.
+- It runs in the worktree's folder, with `T3CODE_PROJECT_ROOT` (the main checkout) and
+  `T3CODE_WORKTREE_PATH`. It has ten minutes.
+- When it fails, the worktree and its new branch are taken back and its last lines are the error. A next try starts from
+  the newest base.
+- Pi always waits for it, also where `async` is not false: a thread must not start in a half-installed worktree.
+
 A session is attached to the worktree it works in, and moving it elsewhere detaches it. A removed worktree stays listed
 as missing while a session is attached, so that the session's next request makes it again.
 
@@ -158,7 +180,7 @@ In a session's scripts, under `gdezan__git__worktrees__`, for the worktrees of t
 | --- | --- | --- |
 | `list` | Each worktree's branch, base, folder, last use, sessions, changes, pull request, and whether it is missing or couldn't be checked | The sidebar badge, the card, Worktrees…, the existing worktrees in the start menu |
 | `branches` | The repository, its current and default branch, changes, and the branches with how each stands to origin | The start menu's current checkout and the base branch picker |
-| `create` | Makes a worktree; `baseBranch`, `startFromOrigin`, `branch` | New worktree on the start screen and in Worktrees…, the base branch and Start from remote |
+| `create` | Makes a worktree; `baseBranch`, `startFromOrigin`, `branch`, and `setUp` to run the project's setup | New worktree on the start screen and in Worktrees…, the base branch and Start from remote |
 | `restore` | Makes a missing worktree again | Recreate worktree |
 | `remove` | Removes a worktree; `force` with changes or attached sessions. Its branch stays | Remove, Remove worktree, the worktree half of Delete session and worktree… |
 | `cleanup` | Runs the rules now, or previews them with `dryRun`; `worktreeIds` limits cleanup to the listed IDs; `global` for the worktrees of no project | Clean up now, its confirmation and result |
@@ -175,6 +197,7 @@ The rest of what a person does here is Pi Roam's own session tools:
 
 ## Limits
 
+- Worktrees made on the start screen or in Worktrees…, and a missing one that is made again, don't run the project's setup.
 - Pull requests need a GitHub remote, and `gh` signed in on the session's machine.
 - Merging a ticket and taking it back need git 2.40 or newer on the project's machine. A `pre-push` hook runs, in the
   ticket's worktree. The commit isn't signed.

@@ -14,6 +14,7 @@ import type { MachineHost } from "@earendil-works/pi-roam/v1/server/environments
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import { CommandFailed, Machine } from "../git.ts";
 import type { BranchChoice, RepoBranches, WorktreePull } from "./contract.ts";
+import { setUpWorktree } from "./setup.ts";
 
 export type Host = Pick<MachineHost, "env" | "home" | "platform">;
 
@@ -78,10 +79,26 @@ export async function repositoryOf(env: ExecutionEnv, folder: string, context: C
 }
 
 async function defaultBranchOf(at: Machine, current: string, context: Context): Promise<string> {
-	const head = await line(at, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], context);
-	if (head !== undefined) return head.replace("refs/remotes/origin/", "");
+	const onOrigin = await originDefault(at, context);
+	if (onOrigin !== undefined) return onOrigin;
 	for (const name of ["main", "master"]) if (await hasRef(at, `refs/heads/${name}`, context)) return name;
 	return current;
+}
+
+const originDefault = async (at: Machine, context: Context) =>
+	(await line(at, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], context))?.replace(
+		"refs/remotes/origin/",
+		"",
+	);
+
+/**
+ * The newest commit of the work the project accepted, as origin says it. No local branch tells: a ticket can make one of
+ * any name from any work, and the next ticket would take it for the default.
+ */
+async function acceptedTip(at: Machine, context: Context): Promise<string | undefined> {
+	const name = await originDefault(at, context);
+	if (name === undefined) return undefined;
+	return line(at, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}^{commit}`], context);
 }
 
 const NO_REPOSITORY: RepoBranches = {
@@ -251,11 +268,13 @@ export type NewWorktree = {
 	readonly startFromOrigin?: boolean | undefined;
 	/** Left out: a temporary name. */
 	readonly branch?: string | undefined;
+	/** Runs the project's own setup too, where the project accepted the start's commit; a worktree whose setup fails is taken back. */
+	readonly setUp?: boolean | undefined;
 };
 
 export async function createWorktree(
 	host: Host,
-	{ repoPath, baseBranch, startFromOrigin = true, branch: named }: NewWorktree,
+	{ repoPath, baseBranch, startFromOrigin = true, branch: named, setUp = false }: NewWorktree,
 	context: Context,
 ) {
 	const { env } = host;
@@ -297,6 +316,8 @@ export async function createWorktree(
 	if (!made.ok) throw made.error;
 	const branch = named ?? (await freeBranchName(env, repo.root, `pi/${short}`, context));
 	const root = new Machine(env, repo.root);
+	// Before the new branch is there: it may take the default branch's name.
+	const accepted = setUp ? await acceptedTip(root, context) : undefined;
 	let added = false;
 	try {
 		await must(
@@ -308,14 +329,20 @@ export async function createWorktree(
 		added = true;
 		const placed = await env.canonicalPath(path, context);
 		if (!placed.ok) throw placed.error;
-		const shared = await shareEnvFiles(host, repo.root, placed.value, context);
+		const place = { repoRoot: repo.root, path: placed.value as FolderPath };
+		const isAccepted = ["merge-base", "--is-ancestor", "HEAD", accepted ?? ""];
+		const trusted =
+			accepted !== undefined && (await line(new Machine(env, place.path), isAccepted, context)) !== undefined;
+		// Before the env files: a setup that writes one would write through its link into the main checkout.
+		const setup = setUp ? await setUpWorktree(host, { ...place, trusted }, context) : undefined;
+		const shared = await shareEnvFiles(host, repo.root, place.path, context);
 		context.abortSignal?.throwIfAborted();
 		return {
-			repoRoot: repo.root,
-			path: placed.value as FolderPath,
+			...place,
 			branch,
 			baseBranch: base,
 			fetchedRemote: fetched,
+			setup,
 			...shared,
 		};
 	} catch (error) {
