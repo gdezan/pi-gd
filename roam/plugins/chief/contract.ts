@@ -28,7 +28,7 @@ import {
 import { ConversationKey, type InputAuthor, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { WidgetId, WidgetVersion } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ShipHow, ShipRefusal } from "../gd-git/worktrees/contract.ts";
-import { Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
+import { DIRECTIONS, Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
 import {
 	MessageRef,
 	PageMade,
@@ -97,7 +97,7 @@ const REPORT = {
 	question: opt(str()),
 	questionDetail: opt(str()),
 	options: opt(arr(DecisionOption)),
-	/** The `label` of one of `options`; none with a `prototype`, whose choice is the person's. */
+	/** The `label` of one of `options`; none with a `prototype`, whose directions nothing recommends. */
 	recommendedOption: opt(str()),
 	/** Why that option is recommended. */
 	reason: opt(str()),
@@ -188,7 +188,7 @@ export const TicketQuestion = obj({
 	/** Whose answer it waits for. Of a `person`'s no agent gives one. */
 	waitsFor: oneOf("chief", "person"),
 	...QUESTION,
-	/** Where a person tries the `options`, as its report named it. The choice is theirs from the start. */
+	/** Where a person tries the `options`, as its report named it. */
 	prototype: opt(WidgetId),
 	/** The prototype's version they were asked about; left out: from a board that did not keep it. */
 	version: opt(WidgetVersion),
@@ -203,7 +203,7 @@ export const TicketQuestion = obj({
 });
 export type TicketQuestion = Static<typeof TicketQuestion>;
 
-/** The direction of a prototype that a person chose. */
+/** The direction of a prototype that a person chose, or Chief where the design rules leave it to Chief. */
 export const DesignChoice = obj({
 	choice: str(),
 	customText: opt(str()),
@@ -437,8 +437,46 @@ export const TicketDesign = obj({
 	why: str(),
 	/** The person said so, so only their word changes it. */
 	asked: opt(bool()),
+	/** `false`: a small change, for the approver `major`. Left out: it counts as a major one. */
+	major: opt(bool()),
 });
 export type TicketDesign = Static<typeof TicketDesign>;
+
+const DESIGN_RULES = {
+	/**
+	 * When a ticket's design is prototyped before it is built. `auto`: where Chief finds it open. `ui`: for each ticket
+	 * that changes what people see. `asked`: only where the person asked for it.
+	 */
+	when: oneOf("auto", "ui", "asked", "never"),
+	/** How many directions a prototype has. */
+	variants: int(DIRECTIONS),
+	/** Who chooses between them, which is never a yes to ship. `major`: the person, and Chief for small changes. */
+	approver: oneOf("person", "chief", "major"),
+};
+export const DesignRules = obj({
+	...DESIGN_RULES,
+	/** Someone set the number, so a prototype has exactly that many. Left out: fewer will do where one would repeat another. */
+	exact: opt(bool()),
+});
+export type DesignRules = Static<typeof DesignRules>;
+
+const OWN_DESIGN_RULES = {
+	when: opt(DESIGN_RULES.when),
+	variants: opt(DESIGN_RULES.variants),
+	approver: opt(DESIGN_RULES.approver),
+};
+/** Those one place or one ticket has of its own. */
+export const OwnDesignRules = obj(OWN_DESIGN_RULES);
+export type OwnDesignRules = Static<typeof OwnDesignRules>;
+
+const DESIGN_RULES_CHANGE = {
+	when: opt(union([DESIGN_RULES.when, nul()])),
+	variants: opt(union([DESIGN_RULES.variants, nul()])),
+	approver: opt(union([DESIGN_RULES.approver, nul()])),
+};
+
+/** `asked`: the person said so. An agent's change of one ticket's rules is refused without it. */
+const PERSONS_WORD = { asked: opt(bool()) };
 
 /** What happens to finished work once it passed review. `ask`: a person accepts it, and then it merges. */
 export const Ship = oneOf("ask", "pull", "merge");
@@ -455,6 +493,7 @@ const RULES = {
 };
 export const Rules = obj({
 	...RULES,
+	designRules: DesignRules,
 	/** Of tickets, their helpers and Chief's reviewer. */
 	models: SlotModels,
 	/** Of tickets that are `heavy`. */
@@ -473,6 +512,7 @@ export const OwnRules = obj({
 	chiefModel: opt(ModelChoice),
 	models: opt(SlotModelsChange),
 	heavy: opt(ModelChoice),
+	designRules: opt(OwnDesignRules),
 });
 export type OwnRules = Static<typeof OwnRules>;
 
@@ -484,6 +524,7 @@ export const RulesChange = obj({
 	start: opt(union([RULES.start, nul()])),
 	chiefModel: ModelBack,
 	models: opt(obj({ lead: ModelBack, worker: ModelBack, reviewer: ModelBack })),
+	designRules: opt(obj(DESIGN_RULES_CHANGE)),
 });
 export type RulesChange = Static<typeof RulesChange>;
 
@@ -583,6 +624,10 @@ export const Ticket = obj({
 	mode: Mode,
 	/** Left out: nobody judged it, or the work has nothing to see. */
 	design: opt(TicketDesign),
+	/** Its own, over the project's. */
+	designRules: opt(OwnDesignRules),
+	/** All that apply, fixed when its thread started; left out: it did not start, or there were none yet. */
+	designAs: opt(DesignRules),
 	/** Until it starts, the one named for it, and `null` is its slot's; then the one its thread started with. */
 	model: union([ModelChoice, nul()]),
 	/** Queued as heavy work when there were levels: until its slot or model changes, it gets the rules' `heavy` model. */
@@ -730,6 +775,8 @@ export const NewTicket = obj({
 	/** Left out: `solo`. */
 	mode: opt(Mode),
 	design: opt(TicketDesign),
+	/** Left out: the project's. */
+	designRules: opt(obj({ ...OWN_DESIGN_RULES, ...PERSONS_WORD })),
 	/** Left out: the slot's. */
 	model: opt(ModelChoice),
 	/** Left out: the project's rule. */
@@ -748,7 +795,7 @@ export type NewTicket = Static<typeof NewTicket>;
 
 /** `expectedRevision`: the `updatedAt` the caller saw; the call is refused once it differs. Left out: not checked. */
 export const QueuedTicket = { taskId: str(), expectedRevision: opt(EpochMs) };
-/** The fields given change, the others stay. Once a thread has the ticket, only its title, brief and design may change. */
+/** The fields given change, the others stay. Once a thread has the ticket, only its title, brief, design and design rules may change. */
 export const TicketChange = obj({
 	...QueuedTicket,
 	title: opt(str({ min: 1 })),
@@ -759,6 +806,8 @@ export const TicketChange = obj({
 	mode: opt(Mode),
 	/** Refused without `asked` where the person chose it, unless a person changes it. */
 	design: opt(TicketDesign),
+	/** The fields given change, the others stay; `null`: the project's. */
+	designRules: opt(obj({ ...DESIGN_RULES_CHANGE, ...PERSONS_WORD })),
 	/** `null`: the slot's. */
 	model: opt(union([ModelChoice, nul()])),
 	/** `null`: the project's rule. */
@@ -787,7 +836,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 18,
+	version: 19,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {

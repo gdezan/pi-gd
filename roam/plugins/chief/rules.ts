@@ -1,6 +1,7 @@
 // What a project's Chief works by: the project's own rules over those every project shares, over those Pi starts with.
 import type { SlotModels } from "../orchestrate/contract.ts";
 import type { OwnRules, Rules, RulesChange, Ticket } from "./contract.ts";
+import { changeDesignRules, overRules, STARTING_DESIGN_RULES } from "./design-rules.ts";
 
 // Plain ids, checked against the thing's schema where they are stored or answered. A provider's id is this Pi's own: on
 // another Pi, choose the model in the rules.
@@ -11,13 +12,15 @@ export const STARTING_RULES = {
 	start: "self",
 	chiefModel: OPUS,
 	heavy: OPUS,
+	designRules: STARTING_DESIGN_RULES,
 } as Omit<Rules, "models">;
 
 /** All but the models that apply in a project with `own` under Pi's `shared`. */
 export const waysOf = (shared: OwnRules, own: OwnRules = {}): Omit<Rules, "models"> => {
 	const { models: _shared, ...every } = shared;
 	const { models: _own, ...here } = own;
-	return { ...STARTING_RULES, ...every, ...here };
+	const designRules = overRules(overRules(STARTING_DESIGN_RULES, shared.designRules), own.designRules);
+	return { ...STARTING_RULES, ...every, ...here, designRules };
 };
 
 /**
@@ -35,8 +38,13 @@ export const namedModel = ({ model, heavy }: Asks, rules: Rules) => model ?? (he
 export const modelOf = (ticket: Asks, rules: Rules) => namedModel(ticket, rules) ?? rules.models[ticket.slot];
 
 /** `own` after `change`. A group with nothing left in it goes too, so what is there is what the place chose. */
-export function changeRules(own: OwnRules, { models, ...change }: RulesChange): OwnRules {
-	return chosen({ ...own, ...change, models: chosen({ ...own.models, ...models }) }) as OwnRules;
+export function changeRules(own: OwnRules, { models, designRules, ...change }: RulesChange): OwnRules {
+	return chosen({
+		...own,
+		...change,
+		models: chosen({ ...own.models, ...models }),
+		designRules: changeDesignRules(own.designRules, designRules ?? {}) ?? null,
+	}) as OwnRules;
 }
 
 const chosen = (fields: Readonly<Record<string, unknown>>) =>

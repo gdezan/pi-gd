@@ -55,7 +55,7 @@ Solo, nothing but the brief of a prototype. In a team and in a relay:
 
 ## Prototypes
 
-When a layout or an interaction is still open, a designer makes three working directions of it before anything is built. A
+When a layout or an interaction is still open, a designer makes three working directions of it, or as many as its brief asks for (2 to 5), before anything is built. A
 [Chief](../chief/README.md) ticket marked **Design first** starts one by itself, whatever its mode.
 A team and a relay start this one designer also where they would do a single piece themselves. A settled design gets none.
 

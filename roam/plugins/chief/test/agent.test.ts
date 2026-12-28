@@ -20,7 +20,7 @@ import { GH } from "../../gd-git/test/fake-gh.ts";
 import { standInGh } from "../../gd-git/test/world.ts";
 import { type Chosen, OrchestrationKind, SessionOrchestration } from "../../orchestrate/contract.ts";
 import { prototypePage } from "../../orchestrate/prototype-page.ts";
-import type { NewTicket, ProjectDecision, Rules, ThreadSnapshot, Ticket } from "../contract.ts";
+import type { DesignRules, NewTicket, ProjectDecision, Rules, ThreadSnapshot, Ticket } from "../contract.ts";
 import { ChiefCheckpoint, ChiefDigest, ChiefDispatch } from "../entry.ts";
 import { chiefContext } from "../instructions.ts";
 import { agentOf, presenceOf } from "../thread.ts";
@@ -463,7 +463,7 @@ it("queues, changes, orders, deletes and starts tickets, and names what only a h
 	const manual = await w.ticket(one!, ({ workState }) => workState === "working");
 	assert.equal((await orchestrationOf(manual.childSession!))?.mode, "solo", "a manual start honors the edited choice");
 	for (const refusal of [started.twice, started.gone]) assert.match(refusal!, /the ticket is not queued/);
-	assert.match(started.plan!, /only its title, brief and design can change/);
+	assert.match(started.plan!, /only its title, brief, design and design rules can change/);
 });
 
 it("expedites a small ticket to the next free slot, past no hold, dependency, limit or start by hand", async () => {
@@ -567,6 +567,92 @@ it("keeps whether a ticket's design comes first, lets only the person's word cha
 	assert.deepEqual(design, { ...settled, asked: true }, "also once its thread has it");
 });
 
+it("sets when a design is prototyped, how often and by whom chosen, for the project and one ticket, and takes it back", async () => {
+	await w.lead();
+	const RULES = { when: "ui", variants: 4, approver: "chief" };
+	const EXACT = { ...RULES, exact: true };
+	type Design = { first: boolean; rules: DesignRules; byRules: string; chooser: string };
+	const result = await w.script<{
+		starting: DesignRules;
+		here: { rules: Rules; own: Partial<Rules> };
+		unasked: string;
+		many: string;
+		designs: Record<"page" | "none" | "own" | "built" | "small", Design>;
+		reset: Ticket;
+		after: Design;
+		ids: Record<string, string>;
+	}>(`
+		const starting = (await board.rules({})).rules.designRules;
+		await board.rules({ change: { start: "hand" } });
+		await board.rules({ for: "every", change: { designRules: { variants: 5 } } });
+		const here = await board.rules({ change: { designRules: { when: "ui", variants: 4, approver: "chief" } } });
+		const [page, none, own, built, small] = ${adding(
+			{ title: "Build the page", design: { first: false, why: "It is clear" } },
+			{ title: "Update a package" },
+			{ title: "Redesign the map", design: { first: true, why: "Tabs or a drawer" } },
+			{ title: "Rename a button", design: { first: false, why: "Said so", asked: true } },
+			{ title: "Move a button", design: { first: true, why: "Left or right", major: false } },
+		)};
+		const taskId = own.id;
+		const unasked = await failed(board.set_ticket({ taskId, designRules: { variants: 2 } }));
+		const many = await failed(board.set_ticket({ taskId, designRules: { variants: 6, asked: true } }));
+		await board.set_ticket({ taskId, designRules: { variants: 2, asked: true } });
+		await board.set_ticket({ taskId, designRules: { approver: "major", asked: true } });
+		await board.set_ticket({ taskId: small.id, designRules: { approver: "major", asked: true } });
+		const all = (await board.overview({})).designs;
+		const reset = await board.set_ticket({ taskId, designRules: { variants: null, approver: null, asked: true } });
+		return { starting, here, unasked, many, reset, after: (await board.overview({ taskId })).designs[taskId],
+			designs: { page: all[page.id], none: all[none.id], own: all[own.id], built: all[built.id], small: all[small.id] },
+			ids: { page: page.id, none: none.id, own: own.id } };`);
+	assert.deepEqual(result.starting, { when: "auto", variants: 3, approver: "person" });
+	assert.deepEqual([result.here.rules.designRules, result.here.own.designRules], [EXACT, RULES]);
+	assert.match(result.unasked, /only by the person's word/);
+	assert.match(result.many, /5/);
+	assert.deepEqual(result.designs, {
+		page: { first: true, rules: EXACT, byRules: "chief", chooser: "chief" },
+		none: { first: false, rules: EXACT, byRules: "chief", chooser: "chief" },
+		own: {
+			first: true,
+			rules: { when: "ui", variants: 2, approver: "major", exact: true },
+			byRules: "person",
+			chooser: "person",
+		},
+		built: { first: false, rules: EXACT, byRules: "chief", chooser: "chief" },
+		small: { first: true, rules: { ...EXACT, approver: "major" }, byRules: "chief", chooser: "chief" },
+	});
+	assert.equal(result.reset.designRules, undefined);
+	assert.deepEqual(result.after, { first: true, rules: EXACT, byRules: "chief", chooser: "chief" });
+	assert.match(
+		w.h.sections().get("chief-context")!,
+		/Design: `ui`.*exactly 4 directions; approver `chief`, you choose/,
+	);
+
+	const threadOf = async (id: string) => {
+		await w.script(`await board.start_queued({ taskId: ${js(id)} }); return {};`);
+		const { childSession } = await w.ticket(id, ({ workState }) => workState === "working");
+		return (await heardOnce(childSession!, ({ sections }) => sections["chief-thread"] != null)).sections[
+			"chief-thread"
+		]!;
+	};
+	const { page, own } = result.ids;
+	assert.match(
+		await threadOf(page!),
+		/\*\*Design first:\*\*.* Chief chooses, unless your brief[\s\S]*\*\*exactly 4 directions\*\*/,
+	);
+	const back = await w.script<{ rules: Rules; own: Partial<Rules> }>(
+		`return board.rules({ change: { designRules: { when: "never", variants: null, approver: null } } });`,
+	);
+	assert.deepEqual(back.rules.designRules, { when: "never", variants: 5, approver: "person", exact: true });
+	assert.deepEqual(back.own.designRules, { when: "never" });
+	assert.match(await threadOf(own!), /\*\*No prototype:\*\*/);
+	const { designAs } = await w.ticket(page!, () => true);
+	assert.deepEqual(designAs, EXACT, "a thread goes on by the rules it started with");
+	const kept = await w.script<Ticket>(
+		`return board.set_ticket({ taskId: ${js(page!)}, designRules: { approver: "person", asked: true } });`,
+	);
+	assert.deepEqual(kept.designAs, { ...EXACT, approver: "person" });
+});
+
 it("has one designer prototype an open design in every mode, and no thread open a settled one", async () => {
 	await w.lead();
 	const modes = ["solo", "team", "relay"] as const;
@@ -646,7 +732,7 @@ it("gives a design-first thread the answers on its ticket, and forgets one that 
 	assert.doesNotMatch(unrelated, /Which navigation\?/);
 	assert.doesNotMatch(unrelated, /The design is approved/, "another answer chooses no design");
 	const { results } = await heardOnce(session, (heard) => heard.results.length === 2);
-	assert.match(results[1]!, /no person chose this ticket's design yet/);
+	assert.match(results[1]!, /this ticket's design is not chosen yet/);
 
 	const navigation = await at("Which navigation?");
 	const refused = await w.script<{ answer: string; design: string }>(`

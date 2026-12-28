@@ -560,7 +560,10 @@ it("puts directions from outside the project in one widget, and tells a prototyp
 	);
 	assert.deepEqual(told, { prototype: { text: "Made." }, other: { text: "Looked." } });
 	const [prototype, other] = briefs;
-	assert.match(prototype!, /Redesign it\..*three working directions/s);
+	assert.match(
+		prototype!,
+		/Redesign it\..*exactly as many working directions of this one design as your brief asks for/s,
+	);
 	assert.match(prototype!, /in this session's own folder\*\*, `\/tmp\/prototype-[0-9a-f-]{36}\/`/);
 	assert.doesNotMatch(other!, /How to prototype/);
 });

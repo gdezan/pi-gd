@@ -1,4 +1,4 @@
-// What a ticket's thread and its subagents may do while no person chose its design: read, and make prototypes in a
+// What a ticket's thread and its subagents may do while its design is not chosen: read, and make prototypes in a
 // folder of their own. Every other call asks the project's board first, also one from a script, after a restart and
 // after an answer was taken back. It is no sandbox: it refuses the agents' calls, and a shell is one of them.
 import { agentKind, agentTool, type Context, reportError, type SessionId } from "@earendil-works/pi-roam/v1";
@@ -83,7 +83,7 @@ function startsNoBuilder(name: unknown): boolean {
 	return isPrototyper(name) || (role !== undefined && ROLES[role].readOnly);
 }
 
-const WAITS = "No person chose this ticket's design yet, so nothing is built.";
+const WAITS = "This ticket's design is not chosen yet, so nothing is built.";
 const ONLY_READS =
 	"Until then you read (`read`, web search, `gdezan__orchestrate__mode__read_git`), have the design prototyped and report. There is no shell; `gdezan__orchestrate__mode__try_prototype` opens a prototype's page.";
 const ONLY_DESIGNER = `Until then a subagent only prototypes (its name begins with \`${PROTOTYPER}\`) or only reads (researcher, specialist, reviewer).`;

@@ -1,6 +1,7 @@
 // Which tickets wait for the person, and what a project's heading says of its Chief. Pure, for the server and the page.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import type { Board, Lead, Live, Ticket, TicketQuestion } from "./contract.ts";
+import type { Board, DesignRules, Lead, Live, Ticket, TicketQuestion } from "./contract.ts";
+import { chooserOf, comesFirst } from "./design-rules.ts";
 
 /** Names a call of a thread, wherever its question is spoken of. */
 export const callKey = (conversation: string, call: string) => `${conversation}:${call}`;
@@ -32,16 +33,18 @@ export const isStalled = ({ workState, stalledNudges }: Ticket) => workState ===
 export const isShipped = ({ workState, shipped }: Ticket) =>
 	workState === "resolved" && shipped !== undefined && !(shipped.how === "merge" && shipped.takenBack !== undefined);
 
-/** Whether a prototype's directions wait for a person: for their choice, or for the other directions they asked for. */
+/** Whether a prototype's directions wait for a choice, or for the other directions that were asked for in its place. */
 export const isUndecided = ({ prototype, answer }: TicketQuestion) =>
 	prototype !== undefined && (answer === undefined || answer.choice === "");
-/** The thread may not build yet: the design comes first, or a person was shown directions, and they chose none. */
-export const lacksDesign = ({
-	design,
-	designChoice,
-	questions,
-}: Pick<Ticket, "design" | "designChoice" | "questions">) =>
-	questions.some(isUndecided) || (design?.first === true && designChoice === undefined);
+/** Who chooses the design now: whoever the directions that were shown wait for, or else whom the rules name. */
+export function choosesNow(ticket: Ticket, project?: DesignRules): TicketQuestion["waitsFor"] {
+	const shown = ticket.questions.filter(isUndecided);
+	if (shown.length === 0) return chooserOf(ticket, project);
+	return shown.some(({ waitsFor }) => waitsFor === "person") ? "person" : "chief";
+}
+/** The thread may not build yet: the design comes first, or directions were shown and none of them was chosen. */
+export const lacksDesign = (ticket: Ticket) =>
+	ticket.questions.some(isUndecided) || (ticket.designChoice === undefined && comesFirst(ticket));
 
 const AT_WORK: ReadonlySet<Ticket["workState"]> = new Set(["launching", "working", "shipping"]);
 

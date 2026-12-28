@@ -78,7 +78,7 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 13,
+	version: 14,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -86,8 +86,9 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// Until version 7 a ticket had one question, in its report, and until version 8 it did not keep its design's choice.
 	// Version 8 lacks only a ticket's optional `answers`: the ones it has stay among the project's decisions, since
 	// nothing tells which of them were meant to last. Until version 10 a check only passed or failed.
-	// Version 10 lacks only a ticket's optional `designWishes`, version 11 its optional `designRounds`, and version 12 the
-	// optional `revision` of a report and `reportRevision` of its ticket.
+	// Version 10 lacks only a ticket's optional `designWishes`, version 11 its optional `designRounds`, version 12 the
+	// optional `revision` of a report and `reportRevision` of its ticket, and version 13 the optional design rules, of a
+	// place and of a ticket, and a design's optional `major`.
 	migrate: (old, from) =>
 		old === null || from >= 10
 			? (old as Static<typeof ProjectValue>)

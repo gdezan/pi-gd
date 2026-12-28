@@ -47,6 +47,7 @@ import {
 	type TicketState,
 } from "./contract.ts";
 import { pageOf } from "./design-rounds.ts";
+import { changeDesignRules, comesFirst, designRulesOf } from "./design-rules.ts";
 import { PageStore, pageFor, readConversation, searchHistory, servePages, sourcesFor } from "./history.ts";
 import { conversationOf, startFresh } from "./home.ts";
 import { addTicket, branchOf, checkRevision, checkWaitsOn, isNotStarted, take, takeReady } from "./launch.ts";
@@ -80,7 +81,9 @@ import {
 	answer,
 	askInReport,
 	callState,
+	checkDirections,
 	checkRound,
+	guardDesign,
 	inCall,
 	keepAsked,
 	keepRound,
@@ -134,6 +137,13 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		if (caller.kind === "agent" && !isChief())
 			throw forbidden("chief: of the agents, only the project's Chief may do this");
 	};
+	const isPersons = ({ asked }: { readonly asked?: boolean | undefined }) =>
+		caller.kind === "person" || asked === true;
+	const notAsked = () =>
+		refused(
+			"a ticket gets design rules of its own only by the person's word: give `asked: true` with it",
+			"errorDesign",
+		);
 	const checkNotOwn = ({ childSession }: Ticket) => {
 		if (caller.kind === "agent" && caller.session === childSession)
 			throw forbidden("chief: a thread can't direct or review its own ticket");
@@ -270,6 +280,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		add: async ({ tickets }, ctx) => {
 			const own = await boardOf(side, workspace, ctx);
 			if (own !== undefined) return own.add({ tickets }, ctx);
+			if (tickets.some(({ designRules }) => designRules !== undefined && !isPersons(designRules))) throw notAsked();
 			const models = tickets.map(({ model }) => model);
 			const { rules, providers } = await host.root(async (root) => {
 				await projectOf(side, root);
@@ -285,38 +296,83 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			}, ctx);
 		},
 		setTicket: async (
-			{ taskId, expectedRevision, slot, slotWhy, mode, design, model, ship, dependsOn, holdQueue, ...brief },
+			{
+				taskId,
+				expectedRevision,
+				slot,
+				slotWhy,
+				mode,
+				design,
+				designRules,
+				model,
+				ship,
+				dependsOn,
+				holdQueue,
+				...brief
+			},
 			ctx,
 		) => {
-			await host.root((root) => checkOffered(side, [model], root), ctx);
+			if (designRules !== undefined && !isPersons(designRules)) throw notAsked();
+			const project = await host.root(async (root) => {
+				await checkOffered(side, [model], root);
+				return designRules && (await rulesAt(side, root)).designRules;
+			}, ctx);
 			const plan = plain({ slot, slotWhy, mode, model, holdQueue });
 			const changesPlan = Object.keys(plan).length > 0 || ship !== undefined || dependsOn !== undefined;
 			return direct(taskId, ctx, (ticket, draft) => {
 				checkRevision(ticket, expectedRevision);
 				if (changesPlan && !isNotStarted(ticket))
-					throw refused("a thread has the ticket, so only its title, brief and design can change", "errorStarted");
+					throw refused(
+						"a thread has the ticket, so only its title, brief, design and design rules can change",
+						"errorStarted",
+					);
 				Object.assign(ticket, plain(brief), plan);
-				if (design !== undefined) {
-					const asked = caller.kind === "person" || design.asked === true;
-					if (ticket.design?.asked === true && !asked)
-						throw refused(
-							"the person chose this ticket's design step, so only their word changes it",
-							"errorDesign",
-						);
+				if (design !== undefined || designRules !== undefined) {
+					const byPerson = caller.kind === "person";
+					const wasFirst = comesFirst(ticket);
+					const before = designRulesOf(ticket);
+					if (design !== undefined) {
+						const asked = isPersons(design);
+						if (ticket.design?.asked === true && !asked)
+							throw refused(
+								"the person chose this ticket's design step, so only their word changes it",
+								"errorDesign",
+							);
+						const { first, why, major } = design;
+						ticket.design = plain({ first, why, major, ...(asked ? { asked } : {}) });
+					}
+					if (project !== undefined) {
+						setDesignRules(ticket, designRules!);
+						if (ticket.designAs !== undefined || ticket.childSession !== null) {
+							const { when, variants, approver } = designRules!;
+							// Only what was changed: the rest stays as it was when the thread started.
+							const isExact = variants === undefined ? before.exact : variants !== null || project.exact;
+							ticket.designAs = {
+								when: when === undefined ? before.when : (when ?? project.when),
+								variants: variants === undefined ? before.variants : (variants ?? project.variants),
+								approver: approver === undefined ? before.approver : (approver ?? project.approver),
+								...(isExact ? { exact: true } : {}),
+							};
+						}
+					}
+					// The person's newest word on this very ticket counts, over a rule it had of its own.
+					if (ticket.design?.asked === true && design !== undefined && designRules?.when === undefined)
+						if (comesFirst(ticket) !== design.first) setDesignRules(ticket, { when: null });
+					const isFirst = comesFirst(ticket);
+					const decidesStep = design !== undefined || designRules?.when !== undefined;
+					const shown = ticket.questions.filter(isUndecided);
 					// An agent that says they asked for it is no choice of theirs.
-					const wasShown = ticket.questions.some(isUndecided);
-					if (!design.first && wasShown && caller.kind !== "person")
+					if (decidesStep && !isFirst && !byPerson && shown.some(({ waitsFor }) => waitsFor === "person"))
 						throw refused(
 							"the person was shown this design's directions, so only they settle it, on the ticket",
 							"errorDesignChoice",
 						);
-					const opens = design.first && ticket.design?.first !== true;
-					ticket.design = { first: design.first, why: design.why, ...(asked ? { asked } : {}) };
 					if (ticket.childSession !== null && !isClosed(ticket)) {
-						if (opens) {
+						if (isFirst && !wasFirst) {
 							checkOpen(ticket);
 							reopenDesign(ticket);
-						} else if (!design.first && wasShown) settleDesign(ticket);
+						} else if (decidesStep && !isFirst && shown.length > 0) settleDesign(ticket, byPerson);
+						guardDesign(ticket);
 					}
 				}
 				if (slot !== undefined || model !== undefined) delete ticket.heavy;
@@ -371,9 +427,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		},
 
 		startQueued: async ({ taskId, expectedRevision }, ctx) => {
+			const rules = await host.root((root) => rulesAt(side, root), ctx);
 			const ticket = await direct(taskId, ctx, (ticket, draft) => {
 				checkRevision(ticket, expectedRevision);
-				take(draft, ticket);
+				take(draft, ticket, rules);
 			});
 			await reclaim();
 			return ticket;
@@ -485,6 +542,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			if (isObsolete(now)) return now;
 			// An answer names its option by the label alone.
 			const { question = report.outcome, options = [] } = report;
+			const labels = options.map(({ label }) => label);
 			const wrong = refusal({ questions: [{ question, options }] });
 			if (wrong !== undefined) throw invalid("args", wrong);
 			if (asked.length > 0 && caller.kind !== "agent")
@@ -500,7 +558,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			const version = prototype && (await host.root((root) => versionOf(threadOf(now), prototype, root), ctx));
 			if (prototype !== undefined && version === undefined)
 				throw invalid("args", "chief: `prototype` is no widget in the thread's session");
-			if (prototype !== undefined) checkRound(now, prototype, version!);
+			if (prototype !== undefined) {
+				checkRound(now, prototype, version!);
+				checkDirections(now, { prototype, version }, labels);
+			}
 			const [rules, branch] = await Promise.all([
 				host.root((root) => rulesAt(side, root), ctx),
 				host
@@ -525,7 +586,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					const ticket = ticketIn(draft, taskId);
 					if (isObsolete(ticket) || (ticket.latestReport?.revision ?? 0) > revision) return ticket;
 					checkDesign(ticket, report);
-					if (prototype !== undefined) checkRound(ticket, prototype, version!);
+					if (prototype !== undefined) {
+						checkRound(ticket, prototype, version!);
+						checkDirections(ticket, { prototype, version }, labels, page?.directions.length);
+					}
 					const { status } = report;
 					const { attemptId, commit } = report;
 					const earlier = keptChecks(ticket);
@@ -533,9 +597,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					applyChecks(earlier, stillApplies, { attemptId, commit, at });
 					if (earlier.length > 0) ticket.earlierChecks = earlier;
 					ticket.latestReport = plain({ ...report, checks, visuals, revision, at });
-					keepAsked(ticket, prototype && plain({ prototype, version }));
+					const wasPersons = keepAsked(ticket, prototype && plain({ prototype, version }));
 					if (REPORTED[status] === "needs_you") {
-						const question = askInReport(ticket, approval, at, version);
+						const question = askInReport(ticket, { approval, wasPersons }, at, version);
 						keepRound(ticket, question, { page, visuals });
 					}
 					if (prototype !== undefined) holdDesign(ticket, "helpers");
@@ -738,19 +802,32 @@ function checkOpen(ticket: Ticket) {
 	if (ticket.workState === "shipping") throw refused("the ticket is being shipped", "errorShipping");
 }
 
-/** Holds a thread to the design step, whatever it was told: nobody's silence, nor an agent, lets it finish a build. */
+/** Holds a thread to the design step and to its design rules, whatever it was told: nobody's silence lets it finish a build. */
 function checkDesign(
 	ticket: Ticket,
 	{ status, prototype, options = [] }: Pick<ReportTask, "status" | "prototype" | "options">,
 ) {
 	if (prototype !== undefined && (status !== "needs_decision" || options.length === 0))
 		throw invalid("args", "chief: a `prototype` needs `needs_decision` and its directions as `options`");
+	const { when } = designRulesOf(ticket);
+	if (prototype !== undefined && (when === "asked" || when === "never") && !lacksDesign(ticket) && !comesFirst(ticket))
+		throw refused(
+			"this ticket's design rules want no prototype, so choose the design yourself and build it. If the person asked for " +
+				"one, tell Chief so in a report with `blocked`",
+			"errorNoPrototype",
+		);
 	if (status === "done" && lacksDesign(ticket))
 		throw refused(
-			"no person chose this ticket's design yet. Report `needs_decision` with a `prototype` and wait for the choice; " +
+			"this ticket's design is not chosen yet. Report `needs_decision` with a `prototype` and wait for the choice; " +
 				"if a decision in force already settles it, report `blocked` and say which",
 			"errorDesignChoice",
 		);
+}
+
+function setDesignRules(ticket: Ticket, change: Parameters<typeof changeDesignRules>[1]) {
+	const own = changeDesignRules(ticket.designRules, change);
+	if (own === undefined) delete ticket.designRules;
+	else ticket.designRules = own;
 }
 
 /** The ticket waits on its last report again. */

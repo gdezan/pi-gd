@@ -10,15 +10,24 @@ import styles from "./chief.module.css";
 import type { OwnRules, RulesChange } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { type HeldChief, type useModels, useShared } from "./page-state.ts";
-import { Radios, Segments, SHIP_WORDS, useShipChoices } from "./parts.tsx";
+import {
+	APPROVER_WORDS,
+	Radios,
+	Segments,
+	SHIP_WORDS,
+	useDesignChoices,
+	useShipChoices,
+	VARIANTS,
+	WHEN_WORDS,
+} from "./parts.tsx";
 import { rulesOf } from "./rules.ts";
 import type { Setup } from "./ticket.tsx";
 
 const THREADS = ["1", "2", "3", "4", "5", "6"] as const;
 
 /** How many values a project has of its own. */
-export const ownCount = ({ models, heavy: _heavy, ...own }: OwnRules) =>
-	Object.keys(own).length + Object.keys(models ?? {}).length;
+export const ownCount = ({ models, heavy: _heavy, designRules, ...own }: OwnRules) =>
+	Object.keys(own).length + Object.keys(models ?? {}).length + Object.keys(designRules ?? {}).length;
 
 type Scope = "here" | "every";
 type Models = ReturnType<typeof useModels>;
@@ -40,6 +49,7 @@ export function RulesSheet({
 	const defaults = useDefaults();
 	const saving = useAction();
 	const ships = useShipChoices(ways);
+	const { whens, approvers } = useDesignChoices();
 	const [scope, setScope] = useState<Scope>("here");
 	if (shared === undefined || defaults === undefined) return <p className={styles.quiet}>{t("loading")}</p>;
 	// A project without a board is seen through Pi's own, which holds no rules of the project's.
@@ -141,6 +151,46 @@ export function RulesSheet({
 				onChoose={change === undefined ? undefined : (ship) => change({ ship })}
 			/>
 			{standing(ownRules.ship !== undefined, t(SHIP_WORDS[sharedRules.ship][0]), { ship: null })}
+
+			<h3>{t("designWhen")}</h3>
+			<Radios
+				choices={whens}
+				chosen={rules.designRules.when}
+				label={t("designWhen")}
+				name="design-when"
+				onChoose={change === undefined ? undefined : (when) => change({ designRules: { when } })}
+			/>
+			{standing(ownRules.designRules?.when !== undefined, t(WHEN_WORDS[sharedRules.designRules.when][0]), {
+				designRules: { when: null },
+			})}
+
+			<h3>{t("designVariants")}</h3>
+			<Segments
+				choices={VARIANTS.map((id) => ({ id, name: id }))}
+				chosen={String(rules.designRules.variants) as (typeof VARIANTS)[number]}
+				label={t("designVariants")}
+				name="design-variants"
+				onChoose={
+					change === undefined ? undefined : (variants) => change({ designRules: { variants: Number(variants) } })
+				}
+			/>
+			{standing(ownRules.designRules?.variants !== undefined, String(sharedRules.designRules.variants), {
+				designRules: { variants: null },
+			})}
+
+			<h3>{t("designApprover")}</h3>
+			<Radios
+				choices={approvers}
+				chosen={rules.designRules.approver}
+				label={t("designApprover")}
+				name="design-approver"
+				onChoose={change === undefined ? undefined : (approver) => change({ designRules: { approver } })}
+			/>
+			{standing(
+				ownRules.designRules?.approver !== undefined,
+				t(APPROVER_WORDS[sharedRules.designRules.approver][0]),
+				{ designRules: { approver: null } },
+			)}
 
 			<h3>{t("models")}</h3>
 			<Presets models={models.offered} now={rules.models} onChange={changeModels} />

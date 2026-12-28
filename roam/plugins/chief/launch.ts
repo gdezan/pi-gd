@@ -19,6 +19,7 @@ import { type WorktreeRecord, WorktreesKind } from "../gd-git/contract.ts";
 import { SessionOrchestration } from "../orchestrate/contract.ts";
 import { keptChecks } from "./checks.ts";
 import type { Board, NewTicket, Rules, Ticket } from "./contract.ts";
+import { changeDesignRules, designRulesOf } from "./design-rules.ts";
 import { chiefPlugin } from "./plugin.ts";
 import {
 	type BoardSide,
@@ -52,7 +53,7 @@ export const labelled = (fields: readonly (readonly [string, string | undefined]
 
 /** Puts a new ticket behind the queued ones. A request seen before answers its ticket. */
 export function addTicket(board: Board, asked: NewTicket): Ticket {
-	const { requestId, dependsOn, slot = "lead", mode = "solo" } = asked;
+	const { requestId, dependsOn, slot = "lead", mode = "solo", designRules } = asked;
 	const before = Object.values(board.tasks).find(
 		(each) => requestId !== undefined && each.requestId === requestId && each.workState !== "cancelled",
 	);
@@ -63,6 +64,7 @@ export function addTicket(board: Board, asked: NewTicket): Ticket {
 	const queue = queuedIn(board);
 	board.tasks[id] = plain<Ticket>({
 		...asked,
+		designRules: changeDesignRules(undefined, designRules ?? {}),
 		id,
 		slot,
 		mode,
@@ -101,13 +103,17 @@ export const isNotStarted = ({ workState, childSession }: Ticket) =>
 	workState === "queued" || (workState === "failed" && childSession === null);
 
 /** Marks a queued or failed ticket for its start; the reconciler starts it, also after a restart. */
-export function take(board: Board, ticket: Ticket): void {
+export function take(board: Board, ticket: Ticket, { designRules }: Pick<Rules, "designRules">): void {
 	if (ticket.workState !== "queued" && ticket.workState !== "failed")
 		throw refused("the ticket is not queued", "errorNotQueued");
 	if (blockerOf(board, ticket) !== undefined)
 		throw refused("the ticket waits on one that is not resolved", "errorBlocked");
 	const checks = keptChecks(ticket);
 	if (checks.length > 0) ticket.earlierChecks = checks;
+	if (ticket.childSession === null) {
+		delete ticket.designAs;
+		ticket.designAs = plain(designRulesOf(ticket, designRules));
+	}
 	Object.assign(ticket, { workState: "launching", execution: "idle", latestReport: null, stalledNudges: 0 });
 	ticket.attempts.push({
 		id: uuidv7(),
@@ -134,7 +140,7 @@ function readyIn(board: Board, rules: Rules, providers: Cooldowns): Ticket[] {
 }
 
 export function takeReady(board: Board, rules: Rules, providers: Cooldowns): void {
-	for (const ticket of readyIn(board, rules, providers)) take(board, ticket);
+	for (const ticket of readyIn(board, rules, providers)) take(board, ticket, rules);
 }
 
 export async function pullReady(side: BoardSide, root: Call, providers: Cooldowns): Promise<void> {

@@ -130,7 +130,8 @@ say so**. Open it to change it:
 - **Hold** keeps it from starting by itself. **Start now** starts it whatever the rules say, and so does dragging it to
   **At work**.
 
-Once a thread has a ticket, only its title, brief and design step can change. Its model, mode and place in line are settled.
+Once a thread has a ticket, only its title, brief, design step and design rules can change, by asking Chief. Its
+model, mode and place in line are settled.
 
 With Provider usage installed, Chief skips tickets whose provider is at its limit. They keep their place in line.
 Chief checks the model you chose or the one of the ticket's slot, and tries again at reset. **Start now** still works.
@@ -142,13 +143,40 @@ on it. If Chief itself is waiting for a reset, reports stay on the board until i
 Chief judges each ticket that changes what people see or do, apart from its model and mode, and says why:
 
 - **Design first**: the layout or interaction is still open, as in a redesign of the mobile navigation. The list says so,
-  and the open ticket gives the reason. The thread has three working directions made before it changes production code,
-  and asks which one to build. See "Try the directions". Then it stops until you choose. See "While a design waits".
+  and the open ticket gives the reason. The thread has working directions made before it changes production
+  code, three unless the design rules say otherwise, and asks which one to build. See "Try the directions". Then it stops until you choose. See "While a design waits".
 - **Straight to work**: the result is clear, as with a broken button, a label to remove or a mockup you approved.
 
 What you say goes over Chief's view. Tell Chief "just build it" or "show me options first", or choose it on the queued
 ticket. Agents can't change your choice without your word. The choice stays with the ticket, and its thread is told of it
 with every request.
+
+### Design rules
+
+Three rules decide what follows from that view. **Rules** sets them for all projects or for this one, and the sentence under
+a queued ticket's brief sets them for that ticket alone. The sentence shows what applies. **As the project does** drops the
+ticket's own value.
+
+| Rule | Values, the starting one first |
+| --- | --- |
+| **When to prototype** | **Automatic**: where Chief finds the design open. **Every UI change**: each ticket that Chief marks as changing what people see, also a clear one. **On request**: only where you ask for it. **Never** |
+| **Alternatives** | 3, or 2, 4 or 5. A number you set is exact |
+| **Who chooses the design** | **I choose**. **Chief chooses**. **I choose for major changes**: Chief chooses only for a change it marks as small, and one with no mark is yours |
+
+- The nearest word counts: the ticket's own **When to prototype**, then what you said of its design step, then the project's
+  rule. So "show me options first" gets a prototype also under **Never**, and "just build it" none under **Every UI change**.
+- Where Chief chooses, the question goes to it with the pictures, and nothing is built until it chose. You can still choose on
+  the ticket. If you ask for another round, there or through Chief, that round is yours too.
+- A prototype with another number of alternatives than you set is refused, so its thread makes the right number first. Only
+  another round that you ask for can have a different one. While nobody set a number, two do where a third would repeat one.
+  A version that was shown can only be reported again with the same alternatives.
+- A design is yours whatever the rule says when its thread marks it for your approval, and once it waits for you. If
+  you make yourself the one who chooses, a design that waits for Chief comes to you. One that Chief chose before stays
+  chosen: **Undo** or **Design first** opens it again, and then it is
+  yours. The ticket's sentence says when a design is yours although Chief chooses by default.
+- The rules of a ticket are fixed when its thread starts, so a later change of the project's rules doesn't touch it. One from
+  before there were rules goes on with the starting values.
+- They change nothing about the mode, and nothing about shipping: whoever chose the design, **When done** still decides.
 
 ### Try the directions
 
@@ -215,8 +243,8 @@ Later reports, the end of the thread, its widget and its files, and a restart ch
   every link out of it are refused before anything is written.
   Every other tool call is refused, also from a script: a shell, an edit in the project, a new session. So are Gemini's own
   commands, moves, deletions and edits elsewhere, whatever its settings allow. What still ran when you were asked is stopped.
-- Only a person can choose. A finished report without that choice is refused, and once you were asked no agent can mark the
-  design as settled, not even with your word for it: choose on the ticket.
+- Only you can choose, unless the design rules leave it to Chief. A finished report without that choice is refused, and
+  once you were asked no agent can mark the design as settled, not even with your word for it: choose on the ticket.
 - You choose what you saw. A choice is refused where the prototype has a newer version by then, or a newer question took its
   place, also with the same names. The thread then asks again.
 - A question from before Pi kept that version is asked anew, about the version that is there now. An answer to the old
@@ -351,6 +379,7 @@ the project's own value. The shared rules are also in Settings.
 | --- | --- | --- |
 | **Finished work** | **Ask me**, **Open a pull request** or **Merge to main** | Ask me |
 | **Models** | A preset, or a model each for Default, Simple and Reviewer. Chief picks Default or Simple for each ticket | Orchestrate's own setting |
+| **When to prototype**, **Alternatives**, **Who chooses the design** | See "Design rules" | Automatic, 3, I choose |
 | **Threads at once** | 1 to 6 | 3 |
 | **Start tickets** | **By themselves**, or **When I say so** | By themselves |
 | **Chief itself** | Chief's model | Opus |
@@ -446,8 +475,8 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   shown before version 8 is not known, so its question is asked anew. Of an earlier choice only a person's own pick of a
   direction still counts, not the words of a decision nor an answer from before version 7: such a design is asked for again.
   Version 9 added a ticket's own answers, version 10 the result, the purpose and the reruns of checks, version 11 what you
-  asked of its design, version 12 the rounds of a design, and version 13 the number of a report. A report from before
-  version 13 has none until the next one comes. A round from before version 12 is not known. One whose
+  asked of its design, version 12 the rounds of a design, version 13 the number of a report, and version 14 the design rules.
+  A report from before version 13 has none until the next one comes. A round from before version 12 is not known. One whose
   directions were still there then becomes a round once you answer it or ask for another one.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report, and of the pictures and pages of its design rounds.
@@ -511,8 +540,11 @@ that directs its own ticket.
 | **Save as preset**, delete a preset | `gdezan__orchestrate__mode__save_preset`, `remove_preset` | All |
 | The shared models | `rules` with `for: "every"`, or `gdezan__orchestrate__mode__configure` with `for: "default"` | All |
 | The names of the models to choose from | `pi__providers__model_provider__models` | All |
+| **When to prototype**, **Alternatives** and **Who chooses the design**, of the project or shared | `rules`, in `designRules` | All |
+| The same of one ticket, and **As the project does** (`null`) | `set_ticket` or `queue`, in `designRules`, with your word (`asked: true`) | All |
+| Which of them apply to a ticket, whether its design comes first, whom the rules name to choose, and who chooses now | `overview`, in `designs` (`byRules`, `chooser`) | All |
 | A queued ticket's title, brief, slot, model, mode, design step and its reason, **When done**, **Waits on**, **Hold** and **Release** | `set_ticket` | All |
-| The title, brief and design step of a ticket that started | `set_ticket`. The page only shows them | All |
+| The title, brief, design step and design rules of a ticket that started | `set_ticket`. The page only shows them | All |
 | **Move up**, **Move down** and dragging in **Next** | `reorder_queue` | All |
 | **Expedite** | `expedite` | All |
 | **Start now**, **Start again** and dragging to **At work** | `start_queued` | All |
@@ -570,11 +602,15 @@ person's own view, so they have no tool.
 - The server can't check that a person said yes when an agent accepts for them, or that they asked for a start. The
   receipt shows the words the agent gave.
 - The proof and the design rounds of closed tickets stay in Pi's own data, and in its backup.
-- No tool chooses a prototype's direction: that is the person's approval of the design.
+- Chief chooses a prototype's direction with `answer_decision` only where the design rules leave it to Chief. No tool chooses
+  one that is the person's to approve. The server can't check that a person asked for a ticket's own design rules, nor that
+  a change Chief marks as small is small.
 - What holds a thread while its design waits refuses the tool calls of its agents. It is no sandbox: a program that was
   started before and left running outside its call is not stopped.
 - A round from before Pi kept copies has no prototype to open.
 - While the prototype itself has the keyboard, Escape does not close it. Pi Roam's frame keeps its keys from the page.
+- A report that is on its way while a new version of Chief with another board goes in is refused. The board stays as it
+  was, and the thread sends its report again.
 - A thread's checks and pictures are its own claim. Chief's review and **Take it back** make a false one less costly.
 - Two tickets can merge without a conflict and still break each other. The checks don't run again after a merge.
 - After a check-in woke Chief, the next one is Chief's to set. If it sets none, only a thread that rests is still noticed.

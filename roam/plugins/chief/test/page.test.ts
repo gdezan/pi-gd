@@ -586,6 +586,96 @@ it("answers, reviews, edits until a thread starts, and overrides a rule", { skip
 	assertNoErrors();
 });
 
+for (const viewport of [DESKTOP, PHONE]) {
+	const device = viewport === DESKTOP ? "desktop" : "phone";
+	it(
+		`sets the design rules of the project and of one ticket, and takes them back, on ${device}`,
+		{ skip: BROWSER_SKIP },
+		async () => {
+			await openFirst(viewport);
+			const { browser } = shop.page;
+			const touch = viewport === PHONE;
+			await sendFirst();
+			const add = { title: LATER, goal: LATER, design: { first: false, why: "" } };
+			await asOwner((chief, ctx) =>
+				chief.setRules({ start: "hand" }, ctx).then(() => chief.add({ tickets: [add] }, ctx)),
+			);
+			const later = titled(await boardWhen((now) => titled(now, LATER) !== undefined), LATER)!;
+			const press = async (selector: string) => {
+				await middle(selector);
+				await (touch ? tap(browser, selector) : click(selector));
+			};
+			const row = rowOf(later);
+			const said = `${row} [data-chief-design-rules]`;
+			const opens = async () => {
+				if (touch) await turnTickets();
+				await press(`${row} [data-chief-unfold]`);
+				await shows(said);
+			};
+			const reload = () =>
+				browser.evaluate<string>("location.pathname + location.search").then((at) => shop.page.open(at));
+			const picks = async (name: string, choice: string, shotAs?: string) => {
+				await press(`${row} [data-chief-pop="design-${name}"]`);
+				const popup = `[data-chief-popup="design-${name}"]`;
+				await press(`${popup} [data-chief-choice="${choice}"]`);
+				if (shotAs !== undefined) await shot(`${shotAs}-${device}-dark`);
+				await pressEscape();
+				await gone(popup);
+			};
+
+			await opens();
+			await says(said, "Prototyping is automatic with 3 alternatives and you choose.");
+			await picks("when", "ui", "design-rules-when");
+			await says(`${row} [data-chief-setup]`, "It explores the design first");
+			await picks("variants", "4");
+			await picks("approver", "chief", "design-rules-approver");
+			await boardWhen(
+				({ tasks }) => js(tasks[later.id]!.designRules) === js({ when: "ui", variants: 4, approver: "chief" }),
+			);
+			await reload();
+			await opens();
+			await says(said, "Prototyping is for every UI change with 4 alternatives and Chief chooses.");
+			await rests(row);
+			await shot(`design-rules-own-${device}-dark`);
+			for (const name of ["when", "variants", "approver"]) await picks(name, "");
+			await boardWhen(({ tasks }) => tasks[later.id]!.designRules === undefined);
+			await reload();
+			await opens();
+			await says(said, "Prototyping is automatic with 3 alternatives and you choose.");
+
+			await asOwner((chief, ctx) =>
+				chief.setRules({ designRules: { when: "never", variants: 2, approver: "major" } }, ctx),
+			);
+			await says(said, "Prototyping is off with 2 alternatives and you choose, as the change is major.");
+			await asOwner((chief, ctx) =>
+				chief.setRules({ designRules: { when: null, variants: null, approver: null } }, ctx),
+			);
+			if (touch) return assertNoErrors();
+
+			await click("[data-chief-rules-open]");
+			await press('[data-chief-radios="design-when"] [data-chief-choice="asked"]');
+			await press('[data-chief-segments="design-variants"] [data-chief-choice="5"]');
+			await press('[data-chief-radios="design-approver"] [data-chief-choice="major"]');
+			await boardWhen(
+				({ rules: { designRules: now } }) =>
+					now?.when === "asked" && now.variants === 5 && now.approver === "major",
+			);
+			await middle('[data-chief-segments="design-variants"]');
+			await bothThemes("design-rules-project");
+			await reload();
+			if (!(await browser.evaluate<boolean>("document.querySelector('[data-chief-rules]') !== null")))
+				await click("[data-chief-rules-open]");
+			await shows('[data-chief-radios="design-when"] [data-chief-choice="asked"] input:checked');
+			await shows('[data-chief-radios="design-approver"] [data-chief-choice="major"] input:checked');
+			for (const group of ['radios="design-when"', 'segments="design-variants"', 'radios="design-approver"'])
+				await press(`[data-chief-${group}] + [data-chief-only-here] [data-chief-use-shared]`);
+			await boardWhen(({ rules }) => rules.designRules === undefined);
+			await shows('[data-chief-radios="design-when"] [data-chief-choice="auto"] input:checked');
+			assertNoErrors();
+		},
+	);
+}
+
 for (const [name, viewport] of [
 	["desktop", DESKTOP],
 	["phone", PHONE],
@@ -1884,6 +1974,89 @@ for (const viewport of [DESKTOP, PHONE]) {
 		await middle(`${ask} [data-chief-accept]`);
 		await press(`${ask} [data-chief-accept]`);
 		await boardWhen((now) => now.tasks[ticket.id]!.shipped?.how === "merge");
+		assertNoErrors();
+	});
+}
+
+for (const viewport of [DESKTOP, PHONE]) {
+	const device = viewport === DESKTOP ? "desktop" : "phone";
+	it(`shows as many directions as were set, and who chooses now, on ${device}`, { skip: BROWSER_SKIP }, async () => {
+		const title = "Redesign the list of decisions";
+		await openFirst(viewport);
+		const { browser } = shop.page;
+		const names = ["Tabs", "Columns", "Search", "Drawer"];
+		const doer = await modelFor("Doer", [
+			callAnswer("codemode", {
+				code: `
+					const board = tools.gdezan.chief.board;
+					const { ticket: { taskId, attemptId } } = await board.status({});
+					const overview = async () => (await board.overview({ taskId }));
+					const { tickets: [{ childSession }] } = await overview();
+					const directions = [];
+					for (const name of ${js(names)}) {
+						const file = ${js(join(tmpdir(), "prototype-"))} + childSession + "/" + name + ".html";
+						await tools.write({ path: file, content: "<h1>" + name + "</h1>" });
+						directions.push({ name, axis: "Layout", wins: "A quick look", costs: "Some room", file });
+					}
+					const make = (some, more) => tools.gdezan.orchestrate.mode.make_prototype({ title: ${js(title)}, directions: some, ...more });
+					const asks = (some, prototype, more) => board.report({ taskId, attemptId, status: "needs_decision",
+						outcome: "They work.", question: "Which direction should the list take?", options: some.map(({ name }) => ({ label: name })), prototype, ...more });
+					const three = directions.slice(0, 3);
+					const { widget } = await make(three);
+					const refused = await asks(three, widget).then(() => "", String);
+					if (!refused.includes("exactly 4 directions")) throw new Error(refused || "three were taken");
+					await make(directions, { widget });
+					await asks(directions, widget);
+					const first = (await overview()).designs[taskId];
+					await asks(directions, widget, { approval: true });
+					const then = (await overview()).designs[taskId];
+					const chose = [first.byRules, first.chooser, then.byRules, then.chooser].join();
+					if (chose !== "chief,chief,chief,person") throw new Error(chose);`,
+			}),
+			"Asked.",
+			"The next round is being drawn.",
+		]);
+		await sendFirst();
+		const design = { first: true, why: "Tabs or columns." };
+		await asOwner((chief, ctx) =>
+			chief
+				.setRules({ designRules: { variants: 4, approver: "chief" } }, ctx)
+				.then(() => chief.add({ tickets: [{ title, goal: title, design, model: doer }] }, ctx)),
+		);
+		const asked = await boardWhen((now) => titled(now, title)?.questions[0]?.waitsFor === "person");
+		const ticket = titled(asked, title)!;
+		assert.deepEqual(
+			ticket.designRounds!.map(({ page }) => page?.directions),
+			[names],
+		);
+		const touch = viewport === PHONE;
+		const press = touch ? (selector: string) => tap(browser, selector) : click;
+		const ask = `[data-chief-ask="${ticket.id}"]`;
+		await shows(`${ask} [data-chief-option="4"]`);
+		await says(`${ask} [data-chief-design-waits]`, "Nothing is built until you choose.");
+		await middle(`${ask} [data-chief-prototype]`);
+		await press(`${ask} [data-chief-prototype]`);
+		await shows("[data-chief-prototype-viewer] iframe");
+		await still();
+		const frame = await widgetFrame();
+		const items = `document.querySelector("#prototype-chrome").shadowRoot.querySelectorAll(".proto-picker-item")`;
+		await frame.until(`${items}.length === 4`);
+		await frame.press(`${items}[3]`, touch);
+		await frame.until(`document.querySelector("#prototype-root h1, [data-direction] h1")?.textContent === "Drawer"`);
+		await sleep(400, context);
+		await shot(`four-directions-${device}`);
+		await press('[data-chief-prototype-viewer] button[aria-label="Close"]');
+		await gone("[data-chief-prototype-viewer]");
+		const at = { taskId: ticket.id, questionId: ticket.questions[0]!.id };
+		await asOwner((chief, ctx) => chief.answerDecision({ ...at, choice: "", customText: "Calmer" }, ctx));
+		if (touch) await turnTickets();
+		const row = rowOf(ticket);
+		await press(`${row} [data-chief-unfold]`);
+		const said = `${row} [data-chief-design-rules]`;
+		await says(said, "with 4 alternatives and Chief chooses by default, but this design is yours to choose.");
+		await rests(row);
+		await middle(said);
+		await shot(`chooser-now-${device}-dark`);
 		assertNoErrors();
 	});
 }

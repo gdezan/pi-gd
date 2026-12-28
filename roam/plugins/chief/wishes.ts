@@ -1,6 +1,7 @@
 // What the person asked of an open design, round after round. None of it chooses a direction, so none lets a thread
 // build. Pure, for the server and the page.
-import type { DesignWish, Ticket } from "./contract.ts";
+import type { DesignWish, Ticket, TicketQuestion } from "./contract.ts";
+import { designRulesOf } from "./design-rules.ts";
 
 /**
  * Those that hold for the next round and for what is built, the oldest first: a restart sets aside all before it on the
@@ -40,3 +41,13 @@ export const NEXT_ROUND = {
 	restart:
 		"Show new directions that repeat none of the earlier ones. Wishes from before it hold no more; the brief does.",
 } as const satisfies Record<DesignWish["how"], string>;
+
+/** How many directions the next round has. The person may want another number for it, and Chief has the rules' own. */
+export function nextCount(ticket: Ticket, waitsFor: TicketQuestion["waitsFor"]): string {
+	const { variants, exact } = designRulesOf(ticket);
+	const few =
+		exact === true
+			? `exactly ${variants} directions`
+			: `${variants} directions, or fewer where one would only repeat another`;
+	return waitsFor === "person" ? `Make ${few}, unless what was asked calls for another number.` : `Make ${few}.`;
+}

@@ -28,10 +28,12 @@ import type { ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
 import type { Mode } from "../orchestrate/contract.ts";
 import type { PausedSession, UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import styles from "./chief.module.css";
-import type { Ship, Ticket, TicketEvent, TicketSlot } from "./contract.ts";
+import type { DesignRules, Ship, Ticket, TicketEvent, TicketSlot } from "./contract.ts";
+import { chooserOf, designRulesOf } from "./design-rules.ts";
 import { messages } from "./messages.ts";
 import { attemptOf, type Group, openThreadOf, questionOf, type Standing, useSeconds } from "./page-state.ts";
 import { WhileReadable } from "./readable.tsx";
+import { choosesNow } from "./standing.ts";
 
 // Named here, not imported from provider-usage's web code: Chief works with provider-usage uninstalled, and the slot
 // then keeps its empty first value.
@@ -330,6 +332,45 @@ export const DESIGN_WORDS = {
 	first: ["designFirst", "designFirstDoes", "saysDesignFirst"],
 	settled: ["designSettled", "designSettledDoes", "saysDesignSettled"],
 } as const;
+
+/** When a design is prototyped, and who chooses it: the choice's name, what it means, and what the sentence says. */
+export const WHEN_WORDS = {
+	auto: ["designAuto", "designAutoDoes", "saysDesignAuto"],
+	ui: ["designUi", "designUiDoes", "saysDesignUi"],
+	asked: ["designAsked", "designAskedDoes", "saysDesignAsked"],
+	never: ["designNever", "designNeverDoes", "saysDesignNever"],
+} as const satisfies Readonly<Record<DesignRules["when"], readonly [string, string, string]>>;
+export const APPROVER_WORDS = {
+	person: ["approverPerson", "approverPersonDoes", "saysApproverPerson"],
+	chief: ["approverChief", "approverChiefDoes", "saysApproverChief"],
+	major: ["approverMajor", "approverMajorDoes", "saysApproverMajor"],
+} as const satisfies Readonly<Record<DesignRules["approver"], readonly [string, string, string]>>;
+export const VARIANTS = ["2", "3", "4", "5"] as const;
+
+/** Who chooses the design of this very ticket, in the words of its sentence. */
+export const chooserWords = (ticket: Ticket, project?: DesignRules) => {
+	if (chooserOf(ticket, project) === "chief" && choosesNow(ticket, project) === "person") return "saysYoursNow";
+	const { approver } = designRulesOf(ticket, project);
+	if (approver !== "major" || ticket.design === undefined) return APPROVER_WORDS[approver][2];
+	return chooserOf(ticket, project) === "chief" ? "saysMajorChief" : "saysMajorYou";
+};
+
+/** The choices of the design rules, as every place names them. */
+export function useDesignChoices() {
+	const { t } = useMessages(messages);
+	return {
+		whens: (["auto", "ui", "asked", "never"] as const).map((id) => ({
+			id,
+			name: t(WHEN_WORDS[id][0]),
+			does: t(WHEN_WORDS[id][1]),
+		})),
+		approvers: (["person", "chief", "major"] as const).map((id) => ({
+			id,
+			name: t(APPROVER_WORDS[id][0]),
+			does: t(APPROVER_WORDS[id][1]),
+		})),
+	};
+}
 
 /** Each way to ship: its name, what it means, and what a ticket's sentence says of it. */
 export const SHIP_WORDS = {

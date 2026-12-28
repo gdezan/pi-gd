@@ -11,10 +11,12 @@ import {
 	realpathSync,
 	renameSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
@@ -145,8 +147,8 @@ export async function world({ workers = false, from }: { readonly workers?: bool
 	changeCopy(
 		plugins[0]!,
 		"server.ts",
-		"askInReport(ticket, approval, at, version)",
-		`askInReport(ticket, approval, at, ${unsaid})`,
+		"askInReport(ticket, { approval, wasPersons }, at, version)",
+		`askInReport(ticket, { approval, wasPersons }, at, ${unsaid})`,
 	);
 	if (workers) {
 		changeCopy(plugins[0]!, "worker.ts", "import ", 'import { existsSync } from "node:fs";\nimport ');
@@ -155,12 +157,19 @@ export async function world({ workers = false, from }: { readonly workers?: bool
 		changeCopy(plugins[0]!, "worker.ts", ends, `${stops}\n${ends}`);
 	}
 	const next = join(base, "next-chief");
+	/** Chief as the sessions of the version that runs know it: an older one serves no newer contract. */
+	let kind = ChiefKind;
 	if (from !== undefined) {
 		renameSync(plugins[0]!, next);
 		cpSync(from, plugins[0]!, {
 			recursive: true,
 			filter: (path) => basename(path) !== "test" && !LEFT_OUT.chief!.includes(basename(path)),
 		});
+		const modules = join(base, "node_modules");
+		symlinkSync(join(PLUGINS, "..", "node_modules"), modules);
+		const older = pathToFileURL(join(plugins[0]!, "contract.ts")).href;
+		kind = ((await import(older)) as typeof import("../contract.ts")).ChiefKind;
+		rmSync(modules);
 		const copied = "const added = unused;";
 		changeCopy(plugins[0]!, "server.ts", copied, `${copied}\n${pause('"page-" + report.outcome')}`);
 		changeCopy(plugins[0]!, "server.ts", "import ", `${imports}\nimport `);
@@ -197,7 +206,7 @@ export async function world({ workers = false, from }: { readonly workers?: bool
 	const held = async (at: WorkspaceId, ctx: Call) => {
 		const things = await ctx.get(ThingsList, { workspace: at, kind: ChiefKind.name, from: "" });
 		const { rows } = await until(things.list, (now) => now.rows.length > 0, within("a board", ctx));
-		const held = await ctx.get(ChiefKind.contract, { workspace: at, thing: idOf(ChiefKind, rows.at(-1)!)! });
+		const held = await ctx.get(kind.contract, { workspace: at, thing: idOf(ChiefKind, rows.at(-1)!)! });
 		return withTicks(held, "edit")!;
 	};
 	type Held = Awaited<ReturnType<typeof held>>;
@@ -329,6 +338,7 @@ export async function world({ workers = false, from }: { readonly workers?: bool
 			rmSync(plugins[0]!, { recursive: true });
 			cpSync(next, plugins[0]!, { recursive: true });
 			await server.apply(context);
+			kind = ChiefKind;
 		},
 		restart: async () => {
 			rmSync(sent, { force: true });

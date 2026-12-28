@@ -17,6 +17,7 @@ import {
 import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
 import styles from "./chief.module.css";
 import type { Ticket, TicketQuestion } from "./contract.ts";
+import { comesFirst } from "./design-rules.ts";
 import { SearchResults, useSearchQuery } from "./history.tsx";
 import { messages } from "./messages.ts";
 import {
@@ -224,7 +225,7 @@ function useHow({ rules, models }: Setup): (ticket: Ticket, group: Group) => str
 		return [
 			named ? models.nameOf(model) : ticket.slot === "lead" ? "" : t(SLOT_WORDS[ticket.slot][0]),
 			ticket.mode === "solo" ? "" : tOrchestrate(MODE_WORDS[ticket.mode][0]),
-			ticket.design?.first === true ? t("designFirst") : "",
+			comesFirst(ticket, rules?.designRules) ? t("designFirst") : "",
 		]
 			.filter(Boolean)
 			.join(", ");

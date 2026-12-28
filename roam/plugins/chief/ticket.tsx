@@ -30,8 +30,19 @@ import { MODES } from "../orchestrate/contract.ts";
 import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
 import { checksOf, lastApplied } from "./checks.ts";
 import styles from "./chief.module.css";
-import type { DecisionOption, Rules, Ship, Ticket, TicketCheck, TicketQuestion, TicketReport } from "./contract.ts";
+import type {
+	DecisionOption,
+	DesignRules,
+	OwnDesignRules,
+	Rules,
+	Ship,
+	Ticket,
+	TicketCheck,
+	TicketQuestion,
+	TicketReport,
+} from "./contract.ts";
 import { DesignChosen, DesignRounds } from "./design.tsx";
+import { changeDesignRules, comesFirst, designRulesOf } from "./design-rules.ts";
 import { messages } from "./messages.ts";
 import {
 	groupOf,
@@ -49,8 +60,10 @@ import {
 } from "./page-state.ts";
 import {
 	Act,
+	APPROVER_WORDS,
 	BranchChip,
 	Brief,
+	chooserWords,
 	DESIGN_WORDS,
 	EVENT_WORDS,
 	Main,
@@ -66,8 +79,11 @@ import {
 	StateSign,
 	TICKET_SLOTS,
 	TicketTime,
+	useDesignChoices,
 	useShipChoices,
 	useStandingWords,
+	VARIANTS,
+	WHEN_WORDS,
 	Words,
 } from "./parts.tsx";
 import { Prototype } from "./prototype.tsx";
@@ -161,7 +177,7 @@ function Decision({
 	const inWords = options.length === 0 || draft.mode === "answer";
 	const picks = ({ label, recommended }: DecisionOption) =>
 		recommendedOption === undefined ? recommended === true : label === recommendedOption;
-	/** Theirs alone: nothing is built before it. */
+	/** Nothing is built before it. */
 	const design = prototype !== undefined;
 	const text = draft.text.trim();
 	const answer = async (choice: string, customText?: string) => {
@@ -188,7 +204,7 @@ function Decision({
 			)}
 			{design ? (
 				<p className={styles.quiet} data-chief-design-waits="">
-					{t("designWaits")}
+					{t(question.waitsFor === "person" ? "designWaits" : "designWaitsForChief")}
 				</p>
 			) : null}
 			{design ? <DesignWishes prototype={prototype} ticket={ticket} /> : null}
@@ -608,10 +624,16 @@ function Review({ ticket, held }: TicketProps) {
 /** A reason without its full stop, to stand inside a sentence. */
 const unended = (why: string) => why.trim().replace(/\.$/, "");
 
+/** Why its design comes first or doesn't, unless a rule went over that reason. */
+const whyDesigned = ({ design }: Pick<Ticket, "design">, isFirst: boolean) =>
+	design?.first === isFirst ? unended(design.why) : "";
+
 /** How a ticket that has started is done, which is settled now. */
 function Settled({ ticket, setup: { rules, models } }: { readonly ticket: Ticket; readonly setup: Setup }) {
 	const { t } = useMessages(messages);
 	const model = ticket.model ?? (rules && modelOf(ticket, rules));
+	const isFirst = comesFirst(ticket);
+	const { when, variants } = designRulesOf(ticket);
 	return (
 		<p className={styles.fact} data-chief-fixed="">
 			{t(
@@ -620,9 +642,15 @@ function Settled({ ticket, setup: { rules, models } }: { readonly ticket: Ticket
 				model === undefined ? "" : models.nameOf(model),
 				t(MODE_SAYS[ticket.mode]),
 			)}
-			{ticket.design === undefined
-				? null
-				: ` ${t("setupDesign", t(DESIGN_WORDS[ticket.design.first ? "first" : "settled"][2]), unended(ticket.design.why))}`}
+			{ticket.design === undefined && ticket.designRules === undefined ? null : (
+				<>
+					{" "}
+					{t("setupDesign", t(DESIGN_WORDS[isFirst ? "first" : "settled"][2]), whyDesigned(ticket, isFirst))}{" "}
+					<span data-chief-design-rules="">
+						{t("setupPrototypes", t(WHEN_WORDS[when][2]), t("variantCount", variants), t(chooserWords(ticket)))}
+					</span>
+				</>
+			)}
 		</p>
 	);
 }
@@ -1063,6 +1091,8 @@ export function TicketEditor({
 	);
 }
 
+const NO_RULES: OwnDesignRules = {};
+
 function SetupSentence({
 	ticket,
 	fields,
@@ -1085,8 +1115,15 @@ function SetupSentence({
 	const heavy = fields.slot === undefined && ticket.heavy;
 	const named = fields.model === undefined ? (namedModel({ ...ticket, heavy }, rules) ?? null) : fields.model;
 	const mode = fields.mode ?? ticket.mode;
-	const design = fields.design ?? ticket.design;
-	const designed = design?.first === true ? "first" : "settled";
+	const { asked: _asked, ...changed } = fields.designRules ?? {};
+	const own = changeDesignRules(ticket.designRules, changed) ?? NO_RULES;
+	const drawn = { ...ticket, design: fields.design ?? ticket.design, designRules: own };
+	const isFirst = comesFirst(drawn, rules.designRules);
+	const designed = isFirst ? "first" : "settled";
+	const { when, variants } = designRulesOf(drawn, rules.designRules);
+	const { whens, approvers } = useDesignChoices();
+	const changeOwn = (patch: NonNullable<TicketChanges["designRules"]>) =>
+		change({ designRules: { ...fields.designRules, ...patch } });
 	const ship = (fields.ship === undefined ? ticket.ship : fields.ship) ?? undefined;
 	const waitsOn = (fields.dependsOn === undefined ? ticket.dependsOn : fields.dependsOn) ?? undefined;
 	const model = named ?? rules.models[chosen];
@@ -1166,8 +1203,73 @@ function SetupSentence({
 						/>
 					</Pop>,
 				]}
-				text={t("setupDesign", slot(0), unended(design?.why ?? ""))}
+				text={t("setupDesign", slot(0), whyDesigned(drawn, isFirst))}
 			/>{" "}
+			<span data-chief-design-rules="">
+				<Sentence
+					slots={[
+						<Pop
+							key="when"
+							label={t("designWhen")}
+							name="design-when"
+							own={own.when !== undefined}
+							trigger={t(WHEN_WORDS[when][2])}
+						>
+							<Radios<typeof when | "">
+								choices={[
+									{ id: "", name: t("asTheProject"), does: t(WHEN_WORDS[rules.designRules.when][0]) },
+									...whens,
+								]}
+								chosen={own.when ?? ""}
+								label={t("designWhen")}
+								name="design-when"
+								onChoose={(id) => changeOwn({ when: id === "" ? null : id })}
+							/>
+						</Pop>,
+						<Pop
+							key="variants"
+							label={t("designVariants")}
+							name="design-variants"
+							own={own.variants !== undefined}
+							trigger={t("variantCount", variants)}
+						>
+							<Radios<(typeof VARIANTS)[number] | "">
+								choices={[
+									{ id: "", name: t("asTheProject"), does: t("variantCount", rules.designRules.variants) },
+									...VARIANTS.map((id) => ({ id, name: t("variantCount", Number(id)) })),
+								]}
+								chosen={own.variants === undefined ? "" : (String(own.variants) as (typeof VARIANTS)[number])}
+								label={t("designVariants")}
+								name="design-variants"
+								onChoose={(id) => changeOwn({ variants: id === "" ? null : Number(id) })}
+							/>
+						</Pop>,
+						<Pop
+							key="approver"
+							label={t("designApprover")}
+							name="design-approver"
+							own={own.approver !== undefined}
+							trigger={t(chooserWords(drawn, rules.designRules))}
+						>
+							<Radios<DesignRules["approver"] | "">
+								choices={[
+									{
+										id: "",
+										name: t("asTheProject"),
+										does: t(APPROVER_WORDS[rules.designRules.approver][0]),
+									},
+									...approvers,
+								]}
+								chosen={own.approver ?? ""}
+								label={t("designApprover")}
+								name="design-approver"
+								onChoose={(id) => changeOwn({ approver: id === "" ? null : id })}
+							/>
+						</Pop>,
+					]}
+					text={t("setupPrototypes", slot(0), slot(1), slot(2))}
+				/>
+			</span>{" "}
 			<Sentence
 				slots={[
 					<Pop key="ship" label={t("whenDone")} name="ship" own={ship !== undefined} trigger={t(says)}>

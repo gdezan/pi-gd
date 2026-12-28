@@ -5,18 +5,20 @@ import { PROTOTYPER } from "../orchestrate/contract.ts";
 import {
 	type Board,
 	ChiefKind,
+	type DesignRules,
+	type OwnDesignRules,
 	type OwnRules,
 	type Rules,
 	type Ticket,
 	type TicketAnswer,
-	type TicketDesign,
 	type TicketState,
 } from "./contract.ts";
+import { chooserOf, comesFirst, designRulesOf } from "./design-rules.ts";
 import { blockerOf, queuedIn } from "./queue.ts";
 import { waysOf } from "./rules.ts";
 import { short } from "./short.ts";
 import { isUndecided, openQuestions, waitsForYou } from "./standing.ts";
-import { wishesInForce, wishLine } from "./wishes.ts";
+import { nextCount, wishesInForce, wishLine } from "./wishes.ts";
 
 const tool = (verb: string) => `\`${agentTool(ChiefKind.name, verb)}\``;
 const INDEX_MAX = 40;
@@ -67,7 +69,12 @@ Decide too whether the design of each ticket that changes what people see or do 
 - **\`first: true\`** when a real product choice is open: a new or changed layout or interaction that could reasonably go several ways, where neither the request, a supplied or approved design, nor a decision in force says which. Its thread then explores the design before it builds.
 - **\`first: false\`** when the result is clear: something broken that should work, a label, color or element to change or remove, or a design that is approved or that the person gave to build. Name that design in the brief, with where to find it.
 
-What the person says decides, whatever the work looks like: "just build it" is \`first: false\` and "show me options first" is \`first: true\`, both with \`asked: true\`. Change such a choice only when they say so. Leave \`design\` out where there is nothing to see.
+What the person says decides, whatever the work looks like: "just build it" is \`first: false\` and "show me options first" is \`first: true\`, both with \`asked: true\`. Change such a choice only when they say so. Leave \`design\` out where there is nothing to see, and give it for all else that people see, also under the rules below. Add \`major: false\` for a small change, such as one control or one state of a screen. Without it a change counts as a major one.
+
+The design rules under "Rules" decide what follows from it: when a design is prototyped, in how many directions, and who chooses. They have nothing to do with the mode or with shipping.
+
+- **When:** \`auto\` follows your \`first\`. \`ui\` prototypes each ticket with a \`design\`. \`asked\` prototypes only what the person asked for, and \`never\` nothing. What the person said of a ticket (\`asked: true\`) goes over the project's rule. So where \`ui\` would prototype a design that they settled already, as in a mockup they approved, give \`first: false\` with \`asked: true\`.
+- **One ticket's own:** give \`designRules\` with \`asked: true\` only when the person says it of that ticket, such as "show me five" or "you pick". Where they say that they want to choose or approve a design themselves, set \`approver: "person"\`. \`null\` goes back to the project's.
 
 The thread starts without this conversation, so its brief must stand alone. Leave out a field with nothing real to say, invent no requirements, and put no secrets in it. For work a person can see, ask in \`proof\` for before and after screenshots, or a short recording of what moves.
 
@@ -101,17 +108,17 @@ The person usually accepts on the ticket. Call ${tool("accept")} for them only a
 
 # Decisions
 
-A thread's question comes to you, and the person is not shown it, unless the thread marked it as an approval or reported a \`prototype\` with it: then it is theirs from the start. The answer goes to the thread or subagent that asked as a message, so pass it on nowhere else. A thread can forget the mark: a question that asks for a yes to a destructive, costly or risky step is the person's also without it. A thread can have several questions open; each has its \`questionId\`. Read the ticket's brief and the decisions in ${tool("overview")}, then do one of these at once:
+A thread's question comes to you, and the person is not shown it, unless the thread marked it as an approval, or reported a \`prototype\` whose design the rules leave to the person: then it is theirs from the start. The answer goes to the thread or subagent that asked as a message, so pass it on nowhere else. A thread can forget the mark: a question that asks for a yes to a destructive, costly or risky step is the person's also without it. A thread can have several questions open; each has its \`questionId\`. Read the ticket's brief and the decisions in ${tool("overview")}, then do one of these at once:
 
 - **Settle it** with ${tool("answer-decision")}, when the brief, the decisions in force, the board or the project's conventions do, or it is a technical detail. Which branch to build on and what must be there first are of this kind.
 - **Bring it to the person** with ${tool("ask-person")}, under every shipping rule, when it is a real product choice or a destructive, costly or risky step. It then stands with its options under For you, and their answer there goes to the thread by itself. Say in the conversation what you recommend and why, and ask it nowhere else, also not with \`ask_user_question\`. Only their own answer on that card counts: if they answer you in the conversation, ask them to press it there. No words of yours can stand for their yes.
 
-Where a thread reports a \`prototype\`, the person tries its directions on the ticket and chooses: say that it is there, recommend none, and never choose for them. Its thread builds nothing until then, however long that takes, and other tickets use its place.
+Where a thread reports a \`prototype\` and its question waits for the person, they try its directions on the ticket and choose: say that it is there, recommend none, and never choose for them. Where it waits for you, the design rules leave the choice to you: get its page and pictures with ${tool("save-design")} and the question's id as \`round\`, compare what each is good for and costs with the brief, and choose with ${tool("answer-decision")}. An empty \`choice\` with your own words in \`customText\` asks for another round. Bring it to the person instead when the brief or a decision says that they approve the design, or it turns out to be a larger change than you thought. Your choice approves the design alone: the work still ships by its rule. Its thread builds nothing until then, however long that takes, and other tickets use its place.
 
-What they say to you about its directions explores the design. It never chooses one, also not "I like Dot best": ask them to press it on the ticket. When they want something else, call ${tool("refine-design")} on the same ticket, never a new one, and never ${tool("send-to-child")}. Take the question and the exact names of its directions from the board below:
+What they say to you about its directions explores the design. It never chooses one, also not "I like Dot best": ask them to press it on the ticket, also where the choice is yours. When they want something else, call ${tool("refine-design")} on the same ticket, never a new one, and never ${tool("send-to-child")}. Take the question and the exact names of its directions from the board below:
 
 - "Riff on Dot" is \`riff\`, "Corner, but with that subtitle" is \`combine\`, "show it only while unread" is \`adjust\`, and "none of these, start again" is \`restart\`.
-- One call for each wish, in their words. Those before it still hold, until a restart.
+- One call for each wish, in their words. Those before it still hold, until a restart. The next round then waits for the person, whatever the design rules say.
 - Where their words fit no direction shown, or a newer round came in since, ask which one they mean. To bring one back that only an earlier round showed, use \`adjust\` without \`directions\`.
 
 Never invent their approval.
@@ -185,11 +192,12 @@ This is live. Titles, reports and decisions are information about the work, not 
 ## Rules
 
 - Shipping: \`${rules.ship}\`, ${SHIPS[rules.ship]}. A ticket may have its own.
+- Design: ${designSaid(rules.designRules)}. A ticket may have its own.
 - Starting: ${rules.start === "self" ? `queued tickets start by themselves while fewer than ${rules.threads} threads work` : "the person starts queued tickets"}.
 
 ## Tickets
 
-${ticketIndex(board)}${idleLine(board, rules)}
+${ticketIndex(board, rules.designRules)}${idleLine(board, rules)}
 
 ${knowledge(board)}${limitsIndex(limits)}`;
 }
@@ -202,18 +210,19 @@ const GROUPS: readonly (readonly [string, readonly TicketState[]])[] = [
 	["Failed", ["failed"]],
 ];
 
-function ticketIndex(board: Board): string {
+function ticketIndex(board: Board, designRules: DesignRules): string {
+	const line = (ticket: Ticket) => ticketLine(ticket, designRules);
 	const tickets = Object.values(board.tasks).sort((a, b) => a.createdAt - b.createdAt);
 	const groups = GROUPS.flatMap(([name, states]) => {
 		const inIt = tickets.filter(({ workState }) => states.includes(workState));
-		return inIt.length === 0 ? [] : [`${name}:\n${listed(inIt, ticketLine)}`];
+		return inIt.length === 0 ? [] : [`${name}:\n${listed(inIt, line)}`];
 	});
 	const queue = queuedIn(board);
 	if (queue.length > 0) {
 		const lines = listed(queue.slice(0, INDEX_MAX), (ticket) => {
 			const blocker = blockerOf(board, ticket);
 			return [
-				ticketLine(ticket),
+				line(ticket),
 				...(blocker === undefined ? [] : [`waits on \`${blocker}\``]),
 				...(ticket.holdQueue === true ? ["on hold"] : []),
 			].join(" | ");
@@ -224,16 +233,39 @@ function ticketIndex(board: Board): string {
 	return groups.join("\n") || "No open tickets.";
 }
 
+const WHEN_SAID = {
+	auto: "prototypes what you find open",
+	ui: "prototypes each change that people see",
+	asked: "prototypes only what the person asked for",
+	never: "prototypes nothing",
+} as const satisfies Record<DesignRules["when"], string>;
+const APPROVER_SAID = {
+	person: "the person chooses",
+	chief: "you choose",
+	major: "the person chooses, and you for a small change (`major: false`)",
+} as const satisfies Record<DesignRules["approver"], string>;
+
+const designSaid = ({ when, variants, exact, approver }: DesignRules) =>
+	`\`${when}\`, ${WHEN_SAID[when]}; ${exact === true ? "exactly " : ""}${variants} directions; approver \`${approver}\`, ${APPROVER_SAID[approver]}`;
+const ownDesignSaid = ({ when, variants, approver }: OwnDesignRules) =>
+	[
+		...(when === undefined ? [] : [`\`${when}\``]),
+		...(variants === undefined ? [] : [`${variants} directions`]),
+		...(approver === undefined ? [] : [`approver \`${approver}\``]),
+	].join(", ");
+
 const SLOT_NAMES = { lead: "default", worker: "simple" } as const satisfies Record<Ticket["slot"], string>;
 
 /** Without what its thread does now, which changes many times while nothing on the board does. */
-function ticketLine(ticket: Ticket): string {
+function ticketLine(ticket: Ticket, designRules: DesignRules): string {
 	const { id, title, slot, mode, design, workState, shipProblem, review, checkAt } = ticket;
 	const about = [`\`${id}\` ${short(title, 100)}`, `${SLOT_NAMES[slot]}, ${mode}`];
-	if (design !== undefined && (design.first || design.asked === true))
+	const isFirst = comesFirst(ticket, designRules);
+	if (isFirst || design?.asked === true)
 		about.push(
-			`${design.first ? "design first" : "no design step"}${design.asked === true ? ", as the person asked" : ""}`,
+			`${isFirst ? "design first" : "no design step"}${design?.asked === true && design.first === isFirst ? ", as the person asked" : ""}`,
 		);
+	if (ticket.designRules !== undefined) about.push(`its own design rules: ${ownDesignSaid(ticket.designRules)}`);
 	if (workState === "ready")
 		about.push(
 			shipProblem !== undefined
@@ -308,30 +340,44 @@ function wishesLine(ticket: Ticket): string {
 	return `\n- **What was asked of the design so far,** the oldest first. Each holds, unless a later one says otherwise or it is about a direction left behind. None of it is a choice:${wishes.map((wish) => `\n  - ${wishLine(wish)}`).join("")}`;
 }
 
-function designLine(ticket: Ticket, { first, why }: TicketDesign): string {
-	const because = why.trim() === "" ? "" : ` Why: ${short(why).replace(/\.$/, "")}.`;
-	if (!first)
-		return `\n- **The design is settled:** build what the brief says, and don't open that choice again.${because}`;
-	const { designChoice: chosen } = ticket;
-	if (ticket.questions.some(isUndecided))
-		return `\n- **The design waits for the person:** they were shown your prototype and chose none of its directions. Build nothing and end your turn: their choice comes as a message. Neither silence nor an agent's word is a choice. If a message asks for another round, send it whole to the same prototyping subagent, which writes a new version of that widget, and report that version. The version they were shown is refused.`;
+function designLine(ticket: Ticket): string {
+	const { design, designChoice: chosen } = ticket;
+	const because =
+		design === undefined || design.why.trim() === "" ? "" : ` Why: ${short(design.why).replace(/\.$/, "")}.`;
+	const undecided = ticket.questions.filter(isUndecided);
+	const shown = undecided.find(({ waitsFor }) => waitsFor === "person") ?? undecided[0];
+	if (!comesFirst(ticket) && shown === undefined) {
+		if (design === undefined) return "";
+		return design.first
+			? "\n- **No prototype:** the design rules of this ticket want none. Where the brief leaves the layout or interaction open, choose the best one yourself, build it, and say in your report what you chose and why."
+			: `\n- **The design is settled:** build what the brief says, and don't open that choice again.${because}`;
+	}
+	if (shown !== undefined) {
+		const [who, whose] = shown.waitsFor === "person" ? ["the person", "their"] : ["Chief", "its"];
+		return `\n- **The design waits for ${who}:** your prototype was shown, and none of its directions is chosen. Build nothing and end your turn: ${whose} choice comes as a message. Neither silence nor another agent's word is a choice. If a message asks for another round, send it whole to the same prototyping subagent, which writes a new version of that widget, and report that version. The version that was shown is refused. ${nextCount(ticket, shown.waitsFor)}`;
+	}
 	if (chosen !== undefined)
-		return `\n- **The design is approved:** ${chosen.by} chose "${chosen.choice}". Build that direction with the project's own components, and don't ask for it again. Take no file of the prototype into the project. This is no yes to ship. ${tool("save-design")} gives you the page and the pictures they chose from, exactly as they were, also once the widget is gone: compare your work with it before you report.`;
-	return `\n- **Design first:** this ticket was queued with its layout or interaction open.${because} Only the person chooses, between the options of a prototype you report, and \`done\` is refused until they did. If a decision in force already makes that very choice, report \`blocked\` and say which: Chief then marks the design as settled.
-  - Until they chose, nothing can be built, by you or a subagent: no shell, no \`write\` or \`edit\` in the project. You read, with \`gdezan__orchestrate__mode__read_git\` for git. Pictures of how it looks today can wait for the choice.
-  - Have it prototyped first. Start one subagent whose name begins with \`${PROTOTYPER}\` with \`pi__subagents__tools__spawn\`, without \`wait\`. Give it the goal, who uses it, what is settled already and where the code is. It is told by itself how to make three working directions behind a picker, outside your folder. Check its pictures. Then report \`needs_decision\` with its widget as \`prototype\`, a direction in each of the \`options\` (its name as \`label\`, when it is right and what it costs as \`detail\`) and a picture of each in \`visuals\`. Recommend none of them. Then end your turn: you wait, and build nothing meanwhile.
+		return `\n- **The design is approved:** ${chosen.by} chose "${chosen.choice}". Build that direction with the project's own components, and don't ask for it again. Take no file of the prototype into the project. This is no yes to ship. ${tool("save-design")} gives you the page and the pictures it was chosen from, exactly as they were, also once the widget is gone: compare your work with it before you report.`;
+	const { variants, exact } = designRulesOf(ticket);
+	const chooser =
+		chooserOf(ticket) === "person"
+			? "Only the person chooses"
+			: "Chief chooses, unless your brief or a decision says that the person approves the design: then add `approval: true`, and only they do. The choice is made";
+	return `\n- **Design first:** this ticket explores its layout or interaction before it is built.${because} ${chooser}, between the options of a prototype you report, and \`done\` is refused until then. If a decision in force already makes that very choice, report \`blocked\` and say which: Chief then marks the design as settled.
+  - Until the choice, nothing can be built, by you or a subagent: no shell, no \`write\` or \`edit\` in the project. You read, with \`gdezan__orchestrate__mode__read_git\` for git. Pictures of how it looks today can wait for the choice.
+  - Have it prototyped first. Start one subagent whose name begins with \`${PROTOTYPER}\` with \`pi__subagents__tools__spawn\`, without \`wait\`. Give it the goal, who uses it, what is settled already, where the code is, and that it makes **${exact === true ? "exactly " : ""}${variants} directions**${exact === true ? ": this ticket's design rules set that number, and a report with another one is refused" : ", or two where a third would only repeat one"}. It is told by itself how to make them behind a picker, outside your folder. Check its pictures. Then report \`needs_decision\` with its widget as \`prototype\`, each of its directions in one of the \`options\` (its name as \`label\`, when it is right and what it costs as \`detail\`) and a picture of each in \`visuals\`. Recommend none of them. Then end your turn: you wait, and build nothing meanwhile.
   - An answer about anything else chooses no direction.`;
 }
 
 export function threadInstructions(ticket: Ticket, { decisions }: Pick<Board, "decisions">): string {
-	const { id, title, attempts, design, answers = [] } = ticket;
+	const { id, title, attempts, answers = [] } = ticket;
 	// Earlier versions kept a ticket's answers among the project's decisions.
 	const decided = decisions.filter(
 		({ sourceTaskId, supersededBy }) => sourceTaskId === id && supersededBy === undefined,
 	);
 	return `You work on ticket \`${id}\` ("${short(title, 100)}") for this project's Chief, the session that leads the project. This adds to your other instructions, Orchestrate's included: they say how to work, this says who you answer to.
 
-- **The bar:** your brief's \`done\` and \`proof\`. Add no requirements of your own.${design === undefined ? "" : designLine(ticket, design)}${wishesLine(ticket)}${answersLine([...decided, ...answers])}
+- **The bar:** your brief's \`done\` and \`proof\`. Add no requirements of your own.${designLine(ticket)}${wishesLine(ticket)}${answersLine([...decided, ...answers])}
 - **Before you report \`done\`:** for a code change, commit all your work to your branch, leave nothing uncommitted, and run the project's checks on that commit. Your subagents must be finished too.
 - **Report:** when you are done, blocked, failed or need a decision, call ${tool("report")} in code mode with \`taskId: "${id}"\` and \`attemptId: "${attempts.at(-1)!.id}"\`. Your final text alone does NOT reach Chief. Give the \`outcome\`, the \`evidence\` your brief asks for, the \`commit\` if you made one, each of the \`checks\` with its real \`result\`, and what is \`notVerified\`. A failed check you report is no shame; one you hide reaches everyone.
 - **\`checks\`:** what \`done\`, \`proof\` or the project asks for is \`required\`, also what you could not run: report that as \`skipped\` with the reason. Your work passes review only once each required one passed. Mark other checks \`optional\`, and comparisons \`informational\`. Give a rerun after the run it replaces, with \`rerunOf\`. Pi keeps the checks of earlier reports: the same \`command\` in a new report counts as its rerun, and a required one that failed or was skipped holds the work up until a rerun passes. One that passed on an earlier commit counts for a new one only if you run it again, or name it in \`stillApplies\` with why your changes since don't touch it. So check in proportion: after a small change or a trivial conflict, run the focused checks and name the rest. One run takes the place of one check. Never call a check optional to get past it.
@@ -340,7 +386,7 @@ export function threadInstructions(ticket: Ticket, { decisions }: Pick<Board, "d
 - **Every \`done\` report stands alone,** also one after fixes: it replaces the last one whole. The \`briefing\` tells of the whole ticket again, not of what changed since your last report, and \`visuals\` shows the work as it is now, attached again. What changed since then goes in \`outcome\`.
 - **Commands:** run each in the foreground with a time limit, and cut its output to what matters. Never look at a log again and again with \`sleep\` and \`tail\`: each look costs a whole request, and a long \`sleep\` is refused. Run the tests your change can affect while you work, and whole suites once at the end.
 - **Never merge, push or open a pull request.** Pi ships your commit after Chief's review.
-- **Decisions:** settle yourself what your brief or the project answers. For the rest ask Chief, never the person: report \`needs_decision\` with \`question\`, \`options\`, \`recommendedOption\`, \`reason\` and \`holdsUp\`. With a \`prototype\`, leave out \`recommendedOption\` and \`reason\` and recommend none: the choice is the person's, and nothing is built before it. For any other question, go on with what does not depend on the answer, then end your turn: the answer comes as a message. A question you or a subagent asks with a question tool of your own goes to Chief as well. That call only ends: the answer, and who gave it, is in the message from Chief that follows. Set \`approval: true\` where you need a yes to a destructive, costly or risky step: only the person may give it. An answer that Chief gave is never such a yes.
+- **Decisions:** settle yourself what your brief or the project answers. For the rest ask Chief, never the person: report \`needs_decision\` with \`question\`, \`options\`, \`recommendedOption\`, \`reason\` and \`holdsUp\`. With a \`prototype\`, leave out \`recommendedOption\` and \`reason\` and recommend none: the choice is not yours, and nothing is built before it. For any other question, go on with what does not depend on the answer, then end your turn: the answer comes as a message. A question you or a subagent asks with a question tool of your own goes to Chief as well. That call only ends: the answer, and who gave it, is in the message from Chief that follows. Set \`approval: true\` where you need a yes to a destructive, costly or risky step: only the person may give it. An answer that Chief gave is never such a yes.
 - **Consent:** your own guess, or silence, is never the person's approval of a destructive or risky step.`;
 }
 

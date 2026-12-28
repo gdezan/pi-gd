@@ -772,7 +772,11 @@ const askedOf = ({
 					)
 					.join("; "),
 			],
-			["Prototype", prototype && `${prototype}, where the person tries the options on the ticket`],
+			[
+				"Prototype",
+				prototype &&
+					`${prototype}, ${waitsFor === "chief" ? "whose directions are the options, for you to choose from" : "where the person tries the options on the ticket"}`,
+			],
 			["Recommended", asked.recommendedOption],
 			["Reason", asked.reason],
 			["Holds up", asked.holdsUp],

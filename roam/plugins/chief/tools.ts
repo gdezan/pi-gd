@@ -12,6 +12,7 @@ import {
 	idOf,
 	int,
 	invalid,
+	map,
 	nul,
 	num,
 	obj,
@@ -58,10 +59,12 @@ import {
 	ChiefKind,
 	DesignChoice,
 	DesignRound,
+	DesignRules,
 	DesignWish,
 	ExecutionState,
 	Live,
 	NewTicket,
+	OwnDesignRules,
 	OwnRules,
 	ProjectDecision,
 	ProjectDocLink,
@@ -82,11 +85,12 @@ import {
 	VISUALS_MAX,
 } from "./contract.ts";
 import { approvedRounds, filesOf, placeOf } from "./design-rounds.ts";
+import { chooserOf, comesFirst, designRulesOf } from "./design-rules.ts";
 import { MessageRef, PageMade, type PageRead, ReadArgs, SearchArgs, SearchPage } from "./history-contract.ts";
 import { isClosed, type Role, roleOf, ticketOf } from "./instructions.ts";
 import { queuedIn } from "./queue.ts";
-import { rulesOf } from "./rules.ts";
-import { waitsForYou } from "./standing.ts";
+import { rulesOf, waysOf } from "./rules.ts";
+import { choosesNow, waitsForYou } from "./standing.ts";
 
 type Here = SessionObjects["here"];
 type Scope = Ctx<PiRoamPrincipal>;
@@ -107,7 +111,9 @@ const BRIEF =
 	"open, whatever its slot and mode. `first: true`: the brief, a supplied or approved design and the decisions in force " +
 	"leave that choice open, so its thread explores it before it builds. `first: false`: a routine fix, or a design that is " +
 	"settled. `why`: the reason in a few words, never empty. `asked: true` only when the person said which: their word goes " +
-	"over your own view. " +
+	"over your own view. `major: false`: a small change, for the approver `major`; left out, it counts as a major one. " +
+	"`designRules`: `when`, `variants` and `approver` of this ticket alone, over the project's, which `rules` explains. Only when " +
+	"the person said so of this ticket, with `asked: true`. " +
 	`\`model\` (${MODELS}) only when the person names one. \`ship\` only when this ticket differs from the ` +
 	"project's rule. Use a worktree for every code change. Set `useWorktree: false` for read-only work. " +
 	"A `requestId` sent again adds nothing twice.";
@@ -125,7 +131,9 @@ const NOW = {
 	slot: TicketSlot,
 	mode: Mode,
 	design: opt(TicketDesign),
-	designChoice: opt(described(DesignChoice, "The design a person chose. It is no yes to ship")),
+	designRules: opt(described(OwnDesignRules, "Its own, over the project's")),
+	designAs: opt(described(DesignRules, "All that apply, fixed when its thread started")),
+	designChoice: opt(described(DesignChoice, "The direction that was chosen. It is no yes to ship")),
 	designWishes: opt(
 		described(
 			arr(DesignWish),
@@ -171,9 +179,10 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 		ticketTool(here, {
 			name: "set-ticket",
 			description:
-				"Changes a ticket: the fields you give change, the others stay. Once a thread has it, only `title`, the brief " +
-				`and \`design\` can change, and the thread is not told: Chief tells it with ${named("send-to-child")}. null takes away \`model\` ` +
-				"(then its slot's), `ship` (then the project's rule) or `dependsOn`. `holdQueue: true` keeps it from starting by " +
+				"Changes a ticket: the fields you give change, the others stay. Once a thread has it, only `title`, the brief" +
+				`, \`design\` and \`designRules\` can change, and the thread is not told: Chief tells it with ${named("send-to-child")}. null takes away \`model\` ` +
+				"(then its slot's), `ship` or a field of `designRules` (then the project's rule) or `dependsOn`. `designRules` counts for this " +
+				"ticket only: give it when the person said so, with `asked: true`, also to take it away. `holdQueue: true` keeps it from starting by " +
 				`itself. ${TICKET} ${REVISION}`,
 			parameters: TicketChange,
 			act: (board, args, ctx) => {
@@ -268,8 +277,8 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 					description:
 						"Answers a question that waits for you, and its thread goes on. `choice` is the `label` of one of its options, " +
 						"or empty with the whole answer in `customText`. The thread is told that no person gave the answer. It counts on " +
-						`this ticket only: ${named("decisions")} records what is to last for all. Refused ` +
-						`for a question that is the person's: only their own answer on its card counts. ${QUESTION}`,
+						`this ticket only: ${named("decisions")} records what is to last for all. A prototype whose design the rules leave to you is chosen the same way, ` +
+						`which approves no shipping. Refused for a question that is the person's: only their own answer on its card counts. ${QUESTION}`,
 					parameters: obj({ taskId: str(), questionId: str(), choice: str(), customText: opt(str()) }),
 					act: (board, args, ctx) => board.answerDecision(args, ctx),
 				}),
@@ -347,7 +356,7 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 									"`recommendedOption` (an option's `label`), `reason` and `holdsUp`, and `approval: true` where you need a yes to a " +
 									"destructive, costly or risky step, which only the person may give. For a design with a prototype, leave out " +
 									`\`recommendedOption\` and \`reason\`, and give its widget as \`prototype\`, from ${agentTool(OrchestrationKind.name, "make-prototype")}: the person ` +
-									"opens it from the ticket and alone chooses, and each option's `label` is a direction's name. Where the design comes first, `done` is refused until they chose. `blocked` or `failed`: say in " +
+									"opens it from the ticket, or Chief where the design rules say so, and chooses. Each option's `label` is a direction's name. Where the design comes first, `done` is refused until then. `blocked` or `failed`: say in " +
 									`\`outcome\` what you tried and what you need. \`briefing\` is for the person, at most ${BRIEFING_MAX} ` +
 									"characters: what the whole ticket changed for them, in plain words. It stands alone: no commits, " +
 									`files, commands or test counts, and nothing about an earlier report. \`visuals\`, up to ${VISUALS_MAX}: ` +
@@ -446,6 +455,20 @@ const Overview = obj({
 		arr(Ticket),
 		"Those that need someone first, then by last change; the queued ones in the order they start",
 	),
+	designs: described(
+		map(
+			obj({
+				first: described(bool(), "It is prototyped and chosen before it is built"),
+				rules: DesignRules,
+				byRules: described(oneOf("person", "chief"), "Whom these rules name to choose"),
+				chooser: described(
+					oneOf("person", "chief"),
+					"Who chooses now. Directions that wait for the person are theirs alone, whatever the rules say",
+				),
+			}),
+		),
+		"The design rules that apply to each ticket now, by its `id`: its own over the project's",
+	),
 	decisions: described(arr(ProjectDecision), "One with `supersededBy` is no longer in force"),
 	docs: arr(ProjectDocLink),
 });
@@ -454,7 +477,7 @@ function overview(here: Here) {
 	return defineTool({
 		name: "overview",
 		description:
-			"Reads the project's tickets, each with its brief, slot, mode, design, thread, attempts, latest report, questions, `answers`, review, `history` and how it shipped, " +
+			"Reads the project's tickets, each with its brief, slot, mode, design, design rules, thread, attempts, latest report, questions, `answers`, review, `history` and how it shipped, " +
 			"and the project's decisions and linked documents. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
 			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
@@ -469,29 +492,45 @@ function overview(here: Here) {
 		execute: async ({ closed = true, workStates = ORDER, taskId }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
-					const { project, lead } = await opened(here, "read", "any", ctx);
+					const [{ project, lead }, shared] = await Promise.all([
+						opened(here, "read", "any", ctx),
+						opened(here, "read", "shared", ctx),
+					]);
 					const board = project.value;
+					const { designRules } = waysOf(shared.project.value.rules, board.rules);
 					const all = Object.values(board.tasks);
 					const queue = queuedIn(board).map(({ id }) => id);
 					const asks = new Set(lead.value.threads.flatMap(({ taskId, waits }) => (waits ? [taskId] : [])));
+					const tickets = all
+						.filter(
+							(ticket) =>
+								(closed || !isClosed(ticket)) &&
+								workStates.includes(ticket.workState) &&
+								(taskId === undefined || ticket.id === taskId),
+						)
+						.sort(
+							(a, b) =>
+								ORDER.indexOf(a.workState) - ORDER.indexOf(b.workState) ||
+								queue.indexOf(a.id) - queue.indexOf(b.id) ||
+								b.updatedAt - a.updatedAt,
+						);
 					return {
 						forYou: all.filter((ticket) => waitsForYou(ticket) || asks.has(ticket.id)).map(({ id }) => id),
 						counts: Object.fromEntries(
 							ORDER.map((state) => [state, all.filter(({ workState }) => workState === state).length]),
 						) as Record<TicketState, number>,
-						tickets: all
-							.filter(
-								(ticket) =>
-									(closed || !isClosed(ticket)) &&
-									workStates.includes(ticket.workState) &&
-									(taskId === undefined || ticket.id === taskId),
-							)
-							.sort(
-								(a, b) =>
-									ORDER.indexOf(a.workState) - ORDER.indexOf(b.workState) ||
-									queue.indexOf(a.id) - queue.indexOf(b.id) ||
-									b.updatedAt - a.updatedAt,
-							),
+						tickets,
+						designs: Object.fromEntries(
+							tickets.map((ticket) => [
+								ticket.id,
+								{
+									first: comesFirst(ticket, designRules),
+									rules: designRulesOf(ticket, designRules),
+									byRules: chooserOf(ticket, designRules),
+									chooser: choosesNow(ticket, designRules),
+								},
+							]),
+						),
 						decisions: board.decisions,
 						docs: board.docs,
 					};
@@ -607,7 +646,11 @@ const RulesNow = obj({
 			"`pull` opens a pull request, `merge` merges at once. `threads`: how many work at the same time when tickets start " +
 			"by themselves. `start`: `self` starts queued tickets in turn, `hand` waits for the person. `models`: `lead` " +
 			"(Default) does normal tickets, leads, research and design, `worker` (Simple) simple tickets and settled or " +
-			"side-by-side parts, `reviewer` the reviews. `chiefModel`: Chief's own",
+			"side-by-side parts, `reviewer` the reviews. `chiefModel`: Chief's own. " +
+			"`designRules`, apart from how a thread works and how it ships: `when` a design is prototyped before it is built (`auto`: where " +
+			"Chief finds it open, `ui`: for each change that people see, `asked`: only where the person asked for it, `never`), `variants`: how many " +
+			"directions, exactly as many once someone set it (`exact`), and the `approver` who chooses between them: `person`, `chief`, or `major` (the person, and Chief for small changes). " +
+			"The choice never ships the work",
 	),
 	preset: described(union([str(), nul()]), "The preset with exactly these three models"),
 	own: described(OwnRules, "Those chosen in this very place. A project's others follow the shared rules"),

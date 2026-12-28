@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Choose when designs are prototyped (automatic, every UI change, on request, never), how many alternatives there are
+  (2 to 5, exactly as many as you set) and who chooses: you, Chief, or you for major changes only. Set it for the project under **Rules**, or for one
+  ticket in the sentence under its brief, which shows what applies. **As the project does** takes a ticket's own value
+  back. Whoever chooses, the choice ships nothing. Agent tools: `designRules` in `rules`, `queue` and `set_ticket`, and
+  `designs` in `overview`.
+
 - Tell Chief what you think of a prototype's directions, and the same ticket shows another round: riff on one, combine
   some, change anything, or start over. What you asked before still holds until you start over, and the ticket lists it. None
   of it chooses a direction, so nothing is built until you press one. A wish or a choice about directions that a newer round
