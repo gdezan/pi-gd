@@ -221,6 +221,27 @@ function asking({ decisionAnswer, ...kept }: AnsweredTicket, decisions: Board["d
 	return ticket;
 }
 
+/** A board from while a ticket did not keep its design's choice. */
+export const withDesigns = <B extends Pick<Board, "tasks">>({ tasks, ...kept }: B) => ({
+	...kept,
+	tasks: Object.fromEntries(Object.entries(tasks).map(([id, ticket]) => [id, withDesign(ticket)])),
+});
+
+/**
+ * Only a person's own pick of a direction that was asked about lets a thread build. What a decision says in words is
+ * none, nor is an answer from before version 7 (`asking` gives its question the ticket's id): it kept a name, not
+ * whether a person gave it. Such a ticket asks again.
+ */
+function withDesign(ticket: Ticket): Ticket {
+	const asked = ticket.questions.findLast(({ prototype }) => prototype !== undefined);
+	const { id: questionId, prototype, answer, options = [] } = asked ?? {};
+	if (questionId === undefined || prototype === undefined || questionId.startsWith(`${ticket.id}:`)) return ticket;
+	if (answer?.byPerson !== true || !options.some(({ label }) => label === answer.choice)) return ticket;
+	const { choice, customText, by, at } = answer;
+	const words = customText === undefined ? {} : { customText };
+	return { ...ticket, designChoice: { choice, ...words, by, at, questionId, prototype } };
+}
+
 /** The Chief that is on; of several, the one woken last. */
 function newestOn(chiefs: OldBoard["chiefs"]): readonly [SessionId, OldChief] | undefined {
 	const on = Object.entries(chiefs).filter(([, state]) => state.on) as [SessionId, OldChief][];

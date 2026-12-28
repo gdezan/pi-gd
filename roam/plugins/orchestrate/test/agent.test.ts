@@ -530,6 +530,14 @@ it("puts directions from outside the project in one widget, and tells a prototyp
 		const [first, again] = [made.first, made.again] as { widget: string; version: number; path: string }[];
 		assert.deepEqual([first!.version, again!.version, again!.widget], [1, 2, first!.widget]);
 		assert.match(readFileSync(first!.path, "utf8"), /"name":"Drawer"/);
+		const tried = await script(`${MINE}
+			return mine.try_prototype({ path: ${JSON.stringify(first!.path)}, direction: 2, width: 390, height: 844,
+				script: "console.log('</script>'); return [innerWidth, document.querySelector('#prototype-chrome').shadowRoot.querySelector('[aria-current]').textContent, document.querySelector('#prototype-root p').textContent];" });`);
+		if (tried.screenshot === undefined) assert.match(JSON.stringify(tried), /no Chrome or Chromium/);
+		else {
+			assert.deepEqual([tried.answer, tried.console], ['[390,"Drawer","Tabs"]', ["</script>"]]);
+			assert.ok(readFileSync(String(tried.screenshot)).length > 0);
+		}
 		assert.match(String(made.twice), /a name of its own/);
 		assert.match(String(made.loads), /not inline/);
 		for (const refused of [made.project, made.inside]) assert.match(String(refused), /is in the project/);
@@ -553,5 +561,6 @@ it("puts directions from outside the project in one widget, and tells a prototyp
 	assert.deepEqual(told, { prototype: { text: "Made." }, other: { text: "Looked." } });
 	const [prototype, other] = briefs;
 	assert.match(prototype!, /Redesign it\..*three working directions/s);
+	assert.match(prototype!, /in this session's own folder\*\*, `\/tmp\/prototype-[0-9a-f-]{36}\/`/);
 	assert.doesNotMatch(other!, /How to prototype/);
 });

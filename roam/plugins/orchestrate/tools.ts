@@ -42,6 +42,7 @@ import {
 import { BUILT_IN, isNamed, presetOf } from "./presets.ts";
 import { makePrototype } from "./prototype.ts";
 import { readGit } from "./read-git.ts";
+import { tryPrototype } from "./try-prototype.ts";
 
 type Here = SessionObjects["here"];
 type Scope = Ctx<PiRoamPrincipal>;
@@ -67,6 +68,7 @@ export const orchestrationTools: KindToolsDeclaration = {
 		savePreset(here),
 		removePreset(here),
 		makePrototype(here),
+		tryPrototype(),
 		readGit(),
 	],
 };

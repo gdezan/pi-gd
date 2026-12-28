@@ -2,7 +2,7 @@
 // a person decides, and keeps for each conversation which agy session it has and what that session was sent.
 import { mkdir, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
 	BACKGROUND_CONTEXT,
 	bool,
@@ -49,8 +49,8 @@ import {
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
-import { QuestionTakers } from "../questions/contract.worker.ts";
-import { askedOf, recordOf, shortened } from "./activity.ts";
+import { ActionHolds, QuestionTakers } from "../questions/contract.worker.ts";
+import { askedOf, onlyWrites, recordOf, shortened } from "./activity.ts";
 import { Desk } from "./asking.ts";
 import {
 	Action,
@@ -123,6 +123,7 @@ export default defineFacet((host, facet) => {
 		const harness = self.registry(SessionHarness);
 		const things = self.registry(HeldThings);
 		const takers = self.registry(QuestionTakers);
+		const holds = self.registry(ActionHolds);
 		const sessions = self.document(Sessions);
 		const busy = self.writable(0);
 		const desk = new Desk();
@@ -338,6 +339,12 @@ export default defineFacet((host, facet) => {
 							if (approvals !== "edits" || action !== "edit") return approvals === "all" ? "allow" : "ask";
 							const here = await Promise.all(changes.map(({ path }) => inside(cwd, path)));
 							return here.length > 0 && here.every(Boolean) ? "allow" : "ask";
+						},
+						held: async (activity) => {
+							const writes = onlyWrites(activity).map((path) => resolve(cwd, path));
+							const running = await lasting;
+							const all = holds.value.map((holds) => holds({ conversation: key, writes }, running));
+							return (await Promise.all(all)).includes(true);
 						},
 						approve: async (activity) => {
 							const { action, folder = cwd } = activity;

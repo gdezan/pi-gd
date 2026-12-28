@@ -37,7 +37,7 @@ waits for it and never gets anything from it.
 Settings → Antigravity: whether commands and edits ask (Ask me; Allow edits, ask for commands; Allow everything), whether
 Claude models from Antigravity show too, and the models. An edit outside the session's folder, or
 of `.agents`, `.gemini` or `.git`, always asks, unless everything is allowed. A change too large to show whole can only be
-refused.
+refused. Another plugin can refuse an action first (`ActionHolds` of `questions`), as Chief does while a ticket's design waits.
 
 ## Agent tools
 

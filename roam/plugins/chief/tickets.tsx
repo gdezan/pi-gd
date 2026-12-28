@@ -16,7 +16,7 @@ import {
 } from "react";
 import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
 import styles from "./chief.module.css";
-import type { Ticket } from "./contract.ts";
+import type { Ticket, TicketQuestion } from "./contract.ts";
 import { SearchResults, useSearchQuery } from "./history.tsx";
 import { messages } from "./messages.ts";
 import {
@@ -456,11 +456,11 @@ export function UndoBar({ held }: { readonly held: HeldChief }) {
 		const timer = setTimeout(() => setAnswered((now) => (now === answered ? undefined : now)), UNDO_MS);
 		return () => clearTimeout(timer);
 	}, [answered, setAnswered]);
-	const ticket = Object.values(held.data.project.tasks).find(({ questions }) =>
-		questions.some(({ id }) => id === answered),
-	);
-	const answer = ticket?.questions.find(({ id }) => id === answered)?.answer;
-	if (ticket === undefined || answered === undefined || answer === undefined || use === undefined) return null;
+	const isIt = ({ answer }: TicketQuestion) => answer !== undefined && answer.decisionId === answered;
+	const ticket = Object.values(held.data.project.tasks).find(({ questions }) => questions.some(isIt));
+	const question = ticket?.questions.find(isIt);
+	if (ticket === undefined || question?.answer === undefined || use === undefined) return null;
+	const { id: questionId, answer } = question;
 	return (
 		<output className={styles.undo} data-chief-undo-bar="">
 			<span>
@@ -471,7 +471,7 @@ export function UndoBar({ held }: { readonly held: HeldChief }) {
 				disabled={action.pending}
 				onClick={async () => {
 					const result = await action.run((ctx) =>
-						use.undoDecision({ taskId: ticket.id, questionId: answered }, ctx),
+						use.undoDecision({ taskId: ticket.id, questionId, decisionId: answer.decisionId }, ctx),
 					);
 					if (result.kind === "done") setAnswered(undefined);
 				}}

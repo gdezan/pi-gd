@@ -12,7 +12,13 @@ import styles from "./visuals.module.css";
 
 const VIEWER = "prototype";
 
-type Opened = { readonly session: SessionId; readonly widget: WidgetId; readonly title: string };
+type Opened = {
+	readonly session: SessionId;
+	readonly widget: WidgetId;
+	/** The one they are asked about: the widget can have a newer one by now. */
+	readonly version: number | undefined;
+	readonly title: string;
+};
 
 export function Prototype(props: Opened) {
 	const { t } = useMessages(messages);
@@ -36,7 +42,7 @@ export function Prototype(props: Opened) {
 				<Modal.Portal>
 					<Modal.Backdrop className={styles.backdrop} />
 					<Modal.Viewport className={styles.viewport}>
-						<Viewer {...props} opener={opener} />
+						<Viewer {...props} key={`${props.widget}:${props.version}`} opener={opener} />
 					</Modal.Viewport>
 				</Modal.Portal>
 			</Modal.Root>
@@ -44,11 +50,17 @@ export function Prototype(props: Opened) {
 	);
 }
 
-function Viewer({ session, widget, title, opener }: Opened & { readonly opener: RefObject<HTMLElement | null> }) {
+function Viewer({
+	session,
+	widget,
+	version,
+	title,
+	opener,
+}: Opened & { readonly opener: RefObject<HTMLElement | null> }) {
 	const { t } = useMessages(messages);
 	const scope = useOverlayCommandScope();
 	const start = useRef<HTMLElement>(null);
-	const [piece, setPiece] = useState<readonly string[]>([]);
+	const [piece, setPiece] = useState<readonly string[]>(version === undefined ? [] : [String(version)]);
 	/** The keys that switch directions are heard in the widget's frame, so it gets the focus once it is there. */
 	const stage = useCallback((at: HTMLElement | null) => {
 		if (at === null) return undefined;

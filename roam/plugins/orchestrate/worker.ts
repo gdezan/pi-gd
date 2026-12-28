@@ -7,6 +7,7 @@ import {
 	invalid,
 	type PersonId,
 	reportError,
+	type SessionId,
 	until,
 	untilAborted,
 	withTicks,
@@ -29,6 +30,7 @@ import {
 	LiveDoc,
 	type Message,
 	ToolTask,
+	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import {
 	HarnessPlugins,
@@ -54,7 +56,7 @@ import { asHelper, asUpdate, heldToRole, refusePolling, roleOf, SEND, SPAWN, UPD
 import { briefOf, INSTRUCTIONS } from "./instructions.ts";
 import { chosenOf, type OldChosen } from "./migrate.ts";
 import { orchestratePlugin } from "./plugin.ts";
-import { isPrototyper, PROTOTYPING } from "./prototype.ts";
+import { isPrototyper, prototyping } from "./prototype.ts";
 import { orchestrationTools } from "./tools.ts";
 
 const SECTION = "orchestration";
@@ -109,6 +111,7 @@ export default defineFacet((host, facet) => {
 	contribute(host, orchestratePlugin.id("engine"), (self) => {
 		const harness = self.registry(SessionHarness);
 		const settings = self.registry(SessionSettings);
+		const { session } = self.registry(WorkerRuntime).value;
 		const chosen = self.writable<Chosen | null>(null);
 		let defaults = (): SlotModels | undefined => undefined;
 		let takeNext: ((person: PersonId, context: Context) => Promise<NextSession | null>) | undefined;
@@ -239,13 +242,13 @@ export default defineFacet((host, facet) => {
 							// A design ticket is prototyped the same way, however its thread works.
 							if ((chosen.value?.mode ?? "solo") === "solo")
 								return call.name === SPAWN && isPrototyper(call.arguments.name)
-									? briefed(call.arguments as Parameters<typeof asHelper>[0], modelOf)
+									? briefed(call.arguments as Parameters<typeof asHelper>[0], modelOf, session)
 									: undefined;
 							const refused =
 								refusePolling(call) ?? (await heldToRole(call, api, roleOf, { settings, harness }, context));
 							if (refused !== undefined || instructionsIn(api.conversationId) === undefined) return refused;
 							if (call.name === SPAWN) {
-								const made = briefed(call.arguments as Parameters<typeof asHelper>[0], modelOf);
+								const made = briefed(call.arguments as Parameters<typeof asHelper>[0], modelOf, session);
 								if (made.block !== undefined) return made;
 								return (await admit(String(call.arguments.name), api, context)) ? made : { block: FULL };
 							}
@@ -305,13 +308,13 @@ const told = (messages: readonly Message[]): string | undefined =>
 	}, undefined);
 
 /** A spawn with its role's model and tools, whatever the call named, never a fork, and what every brief says. */
-function briefed(args: Parameters<typeof asHelper>[0], modelOf: (slot: Slot) => ModelChoice) {
+function briefed(args: Parameters<typeof asHelper>[0], modelOf: (slot: Slot) => ModelChoice, session: SessionId) {
 	const role = roleOf(args.name);
 	if (role === undefined)
 		return {
 			block: `Orchestration is on: begin the subagent's name with its role (${Object.keys(ROLES).join(", ")}), as in worker-building-csv-export. The role decides its model.`,
 		};
 	const { context: _fresh, ...given } = asHelper(args, role, modelOf);
-	const task = `${args.task ?? ""}${isPrototyper(args.name) ? PROTOTYPING : ""}`;
+	const task = `${args.task ?? ""}${isPrototyper(args.name) ? prototyping(session) : ""}`;
 	return { arguments: { ...given, task: briefOf(role, task) } };
 }

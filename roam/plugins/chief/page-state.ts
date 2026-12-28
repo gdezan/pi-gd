@@ -218,7 +218,7 @@ export function useTicketDraft(ticket: string) {
 	return { draft, setDraft, read };
 }
 
-/** The question last answered on this page, which the page offers to undo. */
+/** The `decisionId` of the answer last given on this page, which the page offers to undo. */
 const LastAnswered = page.pageSlot<string | undefined>("answered", { initial: undefined });
 export const useLastAnswered = () => usePageSlot(LastAnswered);
 

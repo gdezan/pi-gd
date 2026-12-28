@@ -39,6 +39,8 @@ export type TurnPlan = {
 	halted(): string | undefined;
 	/** What the rules say now. */
 	verdict(activity: Activity): Promise<Verdict>;
+	/** Whether another plugin forbids what agy is about to do itself. */
+	held(activity: Activity): Promise<boolean>;
 	/** Asks a person; `false`: not allowed. */
 	approve(activity: Activity): Promise<boolean>;
 	/** Shows a person, or in a ticket's thread its Chief, the form of an `elicitation/create` and gives agy's answer to it. */
@@ -58,6 +60,8 @@ export class Turn {
 	readonly #plan: TurnPlan;
 	readonly #queue: Item[] = [];
 	readonly #activities = new Map<string, Activity>();
+	/** What a call was said to write before it counted as an action of its own. */
+	readonly #early = new Map<string, Activity["writes"]>();
 	/** Actions whose record was closed while they ran. */
 	readonly #behind = new Set<Activity>();
 	/** Actions a person is asked about now. */
@@ -216,6 +220,7 @@ export class Turn {
 		if (last?.kind === "text") last.delta += "\n\n";
 		this.#queue.unshift(...rest);
 		for (const [id, activity] of from.#activities) this.#activities.set(id, activity);
+		for (const [id, writes] of from.#early) this.#early.set(id, writes);
 	}
 
 	/** Writes down what agy said until its next actions or its end. */
@@ -484,7 +489,9 @@ export class Turn {
 		const known = this.#activities.get(id);
 		if (known !== undefined) return known;
 		const activity = startedActivity(id, newCall());
+		if (this.#early.has(id)) activity.writes = this.#early.get(id);
 		readInto(activity, { ...call, status: undefined }, this.#plan.cwd);
+		this.#early.set(id, activity.writes);
 		if (isPiTool(activity.tool) || isChatter(activity)) {
 			this.#quiet.add(id);
 			return undefined;
@@ -527,10 +534,12 @@ export class Turn {
 				this.#approved.add(id);
 				return option("allow_once");
 			}
-			const activity = this.#activity(id, call) ?? this.#noted(id, { ...asked });
+			const activity = this.#activity(id, call) ?? this.#noted(id, { ...asked, writes: undefined });
 			readInto(activity, { ...call, status: undefined }, this.#plan.cwd);
+			const free = isFree(asked) && !activity.acts;
+			activity.byRule = !free && (await this.#plan.held(activity));
 			const allowed =
-				(isFree(asked) && !activity.acts) || (await this.#permitted({ ...asked, call: activity.call }, activity));
+				free || (!activity.byRule && (await this.#permitted({ ...asked, call: activity.call }, activity)));
 			if (this.#ended !== undefined || this.#stopping) return { outcome: { outcome: "cancelled" } };
 			if (allowed) {
 				this.#approved.add(id);

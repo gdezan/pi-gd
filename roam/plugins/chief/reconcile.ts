@@ -44,7 +44,7 @@ import {
 	log,
 	tellOf,
 } from "./project-board.ts";
-import { nextMail, sending, undoId } from "./questions.ts";
+import { nextMail, sending, showAgain, undoId, unversioned } from "./questions.ts";
 import { startableIn } from "./queue.ts";
 import { shipOut } from "./shipping.ts";
 import { isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
@@ -58,11 +58,13 @@ import {
 	isLeftOpen,
 	putAway,
 	questionIn,
+	quiesce,
 	SEND_WITHIN,
 	sendTo,
 	snapshotOf,
 	type Thread,
 	threadOf,
+	versionOf,
 	within,
 } from "./thread.ts";
 
@@ -246,10 +248,16 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			if (next !== undefined) run("start a thread", (root) => start(side, next.id, root), context);
 			for (const task of tasks) {
 				if (task.workState === "shipping") run(`ship ${task.id}`, (root) => shipOut(side, task.id, root), context);
-				if (!isClosed(task) && task.execution !== "archived") {
+				// First, so that a stop never takes a message along.
+				if (!isClosed(task) && task.halt !== undefined)
+					run(`halt ${task.id}`, (root) => quiesce(side, task, root), context);
+				else if (!isClosed(task) && task.execution !== "archived") {
 					for (const { id, conversation } of nextMail(task))
 						run(`tell ${task.id} ${conversation}`, (root) => deliver(side, task, id, root), context);
 				}
+				const old = unversioned(task);
+				if (old !== undefined && !isClosed(task) && task.childSession !== null && task.execution !== "archived")
+					run(`show ${task.id} again`, (root) => askAnew(side, task, old, root), context);
 				if (isLeftOpen(task)) run(`put away ${task.id}`, (root) => putAway(side, task, root), context);
 				if (isLeftBehind(task)) run(`put away ${task.id}`, (root) => dropWorktree(side, task, root), context);
 			}
@@ -312,6 +320,22 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			},
 		};
 	});
+}
+
+/** Asks an old question about a prototype again, about the version that is there now. `false`: it can't be read yet. */
+async function askAnew(
+	{ board }: BoardSide,
+	{ id, childSession }: Ticket,
+	{ id: questionId, prototype }: TicketQuestion,
+	root: Call,
+): Promise<boolean> {
+	const version = await versionOf(childSession!, prototype!, root);
+	if (version === undefined) return false;
+	await board.change(({ tasks }) => {
+		if (tasks[id] !== undefined) showAgain(tasks[id], questionId, version);
+		return null;
+	}, root);
+	return true;
 }
 
 /** Reads a thread for as long as `context` lives, through its archiving and restoring. */

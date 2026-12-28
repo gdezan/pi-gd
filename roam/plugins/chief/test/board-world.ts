@@ -19,7 +19,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
+import { type WidgetId, WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -48,8 +48,11 @@ const LEFT_OUT: Readonly<Record<string, readonly string[]>> = {
 };
 
 type Call = Ctx<PiRoamPrincipal>;
-/** Before a letter is taken up, before it is sent, right after, or once it is there and the call that asked is told so. */
-type Cut = "unsent" | "before" | "after" | "told";
+/**
+ * Before a letter is taken up, before it is sent, right after, or once it is there and the call that asked is told so.
+ * `show`: a prototype is asked about without its version, as before version 8, and not asked about anew.
+ */
+type Cut = "unsent" | "before" | "after" | "told" | "show";
 export type World = Awaited<ReturnType<typeof world>>;
 
 /** `workers`: the sessions run Chief's own worker code too, so their calls ask Chief. */
@@ -97,6 +100,16 @@ export async function world({ workers = false }: { readonly workers?: boolean } 
 	changeCopy(plugins[0]!, "reconcile.ts", takes, `${stopsAt("unsent")}\n${takes}`);
 	const tells = "await sendTo({ host }, childSession!, input as Parameters<typeof sendTo>[2], root);";
 	changeCopy(plugins[0]!, "reconcile.ts", tells, `${stopsAt("before")}\n${tells}\n${stopsAt("after")}`);
+	const anew = "const version = await versionOf(childSession!, prototype!, root);";
+	changeCopy(plugins[0]!, "reconcile.ts", anew, `${stopsAt("show")}\n${anew}`);
+	changeCopy(plugins[0]!, "server.ts", "import ", 'import { existsSync } from "node:fs";\nimport ');
+	const unsaid = `existsSync(${JSON.stringify(cut("show"))}) ? undefined : version`;
+	changeCopy(
+		plugins[0]!,
+		"server.ts",
+		"askInReport(ticket, approval, at, version)",
+		`askInReport(ticket, approval, at, ${unsaid})`,
+	);
 	if (workers) {
 		changeCopy(plugins[0]!, "worker.ts", "import ", 'import { existsSync } from "node:fs";\nimport ');
 		const ends = "return { block: await api.memo<string>(ANSWERED, ANSWER_FOLLOWS, context) };";
@@ -178,6 +191,12 @@ export async function world({ workers = false }: { readonly workers?: boolean } 
 				const args = { workspace: session, name: "Directions", input: { html: "<p>Tabs</p>" }, by };
 				return (await makeThing(await ctx.get(Things, {}), WidgetKind, args, ctx)).thing;
 			}),
+		/** Writes a prototype's next version in place. */
+		rewrite: (session: SessionId, widget: WidgetId) =>
+			asServer(async (ctx) => {
+				const held = await ctx.get(WidgetKind.contract, { workspace: session, thing: widget });
+				return withTicks(held, "write")!.writeVersion({ html: "<p>Tabs, changed</p>" }, ctx);
+			}),
 		isArchived: (session: SessionId) =>
 			asServer(async (ctx) => {
 				const things = await ctx.get(Things, {});
@@ -223,7 +242,7 @@ export async function world({ workers = false }: { readonly workers?: boolean } 
 		goOn: (at: Cut) => rmSync(cut(at)),
 		restart: async () => {
 			rmSync(sent, { force: true });
-			for (const at of ["unsent", "before", "after", "told"] as const) rmSync(cut(at), { force: true });
+			for (const at of ["unsent", "before", "after", "told", "show"] as const) rmSync(cut(at), { force: true });
 			server = await server.restart(context);
 		},
 		/** Gives the project, or Pi itself, a board as several Chiefs left it, and starts the server on it. */

@@ -26,7 +26,17 @@ import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { ids, kindServer } from "@earendil-works/pi-roam/v1/testing";
 import { STARTING_MODELS } from "../../orchestrate/presets.ts";
 import { OldValue, StoredBoard } from "../board-store.ts";
-import { BOARD, ChiefKind, ProjectDecision, Ship, Ticket, type TicketEvent, TicketReport } from "../contract.ts";
+import {
+	BOARD,
+	type Board,
+	ChiefKind,
+	ProjectDecision,
+	Ship,
+	Ticket,
+	type TicketEvent,
+	TicketQuestion,
+	TicketReport,
+} from "../contract.ts";
 import { messages } from "../messages.ts";
 import {
 	Answer,
@@ -227,11 +237,13 @@ const BEFORE_ABOUT = { ...BOARD, decisions: arr(without(ProjectDecision, ["about
 /** Until version 6: a board without its activity. */
 const BEFORE_HISTORY = { ...BEFORE_ABOUT, chief: without(BOARD.chief, ["sending"], {}) } as typeof BEFORE_ABOUT;
 const ACTIVITY = ["history", "untold"] as const;
+/** Until version 8: a ticket without its design's choice, and a question without its prototype's version. */
+const DESIGN_WAIT = ["designChoice", "halt"] as const;
 /** Until version 7: a ticket's one question was its report's. */
 const answered = { decisionAnswer: union([Answer, nul()]) };
 const leveledTicket = without(
 	Ticket,
-	["slot", "slotWhy", "mode", "heavy", "design", "latestReport", "questions", "mail", ...ACTIVITY],
+	["slot", "slotWhy", "mode", "heavy", "design", "latestReport", "questions", "mail", ...ACTIVITY, ...DESIGN_WAIT],
 	{
 		...answered,
 		...unprototyped,
@@ -261,7 +273,7 @@ const leveledWith = (ticket: Schema) =>
 		nul(),
 	]) as unknown as Schema<LeveledBoard | null>;
 /** Chief as it was with `project` stored by version `version`, in `schema`. */
-const chiefOf = <T extends LeveledBoard | AnsweredBoard>(version: number, schema: Schema<T | null>) => {
+const chiefOf = <T extends LeveledBoard | AnsweredBoard | Board>(version: number, schema: Schema<T | null>) => {
 	const kind = chiefPlugin.thing("board", {
 		version: version + 3,
 		state: { project: schema },
@@ -418,7 +430,10 @@ const slottedWith = (gone: readonly string[], report: object) =>
 		obj({
 			...(gone.some((name) => name === "history") ? BEFORE_HISTORY : BEFORE_ABOUT),
 			tasks: map(
-				without(Ticket, [...gone, ...Object.keys(report), "questions", "mail"], { ...answered, ...report }),
+				without(Ticket, [...gone, ...DESIGN_WAIT, ...Object.keys(report), "questions", "mail"], {
+					...answered,
+					...report,
+				}),
 			),
 			before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
 		}),
@@ -474,6 +489,7 @@ for (const [version, gone, less, fingerprint, chosen, tried] of [
 				assert.partialDeepStrictEqual(open, { waitsFor: "person", question: "Which format?", ...tried });
 				assert.partialDeepStrictEqual(now.open!.latestReport, tried);
 				assert.partialDeepStrictEqual(now.answered!.questions, [{ answer: { ...answer, told: true } }]);
+				assert.equal(now.answered!.designChoice, undefined, "a name says not that a person chose");
 				assert.equal((await until(held.lead, () => true, ctx)).waiting, 1);
 				await held.setTicket({ taskId: "t", design }, ctx);
 			});
@@ -486,3 +502,80 @@ for (const [version, gone, less, fingerprint, chosen, tried] of [
 			await k.close();
 		}
 	});
+
+const seventhProject = union([
+	obj({
+		...BOARD,
+		tasks: map(
+			without(Ticket, [...DESIGN_WAIT, "questions"], { questions: arr(without(TicketQuestion, ["version"], {})) }),
+		),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<Board | null>;
+const seventh = chiefOf(7, seventhProject);
+
+it("opens a version 7 board with its questions, letters, activity and news, and keeps only a design that a person picked", async () => {
+	assert.equal(schemaFingerprint(seventhProject, "project"), "e5acdca1a06471ca", "as it shipped");
+	const old = fromOld(board);
+	const kept: Ticket = { ...old.tasks.t!, design, history, untold: { batchId: "news" }, workState: "working" };
+	const asks = { id: "q", waitsFor: "person", question: "Which one?", prototype, at } as const;
+	const options = [{ label: "Tabs", detail: "A quick look" }, { label: "Columns" }];
+	const given = (choice: string, more = {}) => ({ choice, by: "Ann", byPerson: true, at, decisionId: "d1", ...more });
+	const letter = { id: "chief-answer:q:123", text: "Answer: Columns", sending: true };
+	const tasks: Record<string, Ticket> = {
+		open: { ...kept, id: "open", workState: "needs_you", questions: [{ ...asks, options }] },
+		format: { ...kept, id: "format", questions: [{ ...asks, prototype: undefined!, waitsFor: "chief" }] },
+		chosen: { ...kept, id: "chosen", questions: [{ ...asks, options, answer: given("Columns") }], mail: [letter] },
+		words: { ...kept, id: "words", questions: [{ ...asks, answer: given("", { customText: "Wider", told: true }) }] },
+		dropped: { ...kept, id: "dropped" },
+		agents: {
+			...kept,
+			id: "agents",
+			questions: [{ ...asks, options, answer: { ...given("Tabs"), byPerson: false } }],
+		},
+		other: { ...kept, id: "other", questions: [{ ...asks, options, answer: given("Drawer") }] },
+		named: { ...kept, id: "named", questions: [{ ...asks, id: `named:${at}`, options, answer: given("Tabs") }] },
+	};
+	const decision = { by: "Ann", at, sourceTaskId: "dropped", question: "Which one?", choice: "Tabs: Small" };
+	const about = `Prototype: ${prototype}\nWhat "Tabs" said: A quick look`;
+	const decisions = [...old.decisions, { id: "d2", ...decision, about }];
+	const stored = JSON.parse(JSON.stringify({ ...old, chief: { ...old.chief, sending }, tasks, decisions })) as Board;
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: seventh.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const project = await k.workspace(ids.session("project"));
+		const person = await k.person("Ann", project);
+		const thing = await k.thingIn(project);
+		await k.host.root((ctx) => seventh.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		const choice = { by: "Ann", at, prototype };
+		const expected = {
+			...stored.tasks,
+			chosen: { ...stored.tasks.chosen, designChoice: { ...choice, choice: "Columns", questionId: "q" } },
+		};
+		await k.host.root(async (ctx) => {
+			const { project: now } = await ctx.get(Inspection, { thing });
+			assert.deepEqual(now.value, { ...stored, tasks: expected });
+		}, context);
+		await k.holding(person, project, thing, (ref, ctx) =>
+			withTicks(ref, "use")!.attachDoc({ thingId: "next", title: "Next" }, ctx),
+		);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		await k.host.root(async (ctx) => {
+			const { project: now } = await ctx.get(Inspection, { thing });
+			for (const [id, { questions, mail, designChoice, untold, history }] of Object.entries(expected))
+				assert.partialDeepStrictEqual(
+					now.value!.tasks[id],
+					{ questions, mail, ...(designChoice && { designChoice }), untold, history },
+					`the next write keeps ${id}`,
+				);
+			assert.deepEqual(now.value!.chief.sending, sending);
+		}, context);
+	} finally {
+		await k.close();
+	}
+});

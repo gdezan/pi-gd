@@ -7,6 +7,7 @@ import {
 	invalid,
 	reportError,
 	type SessionId,
+	sleep,
 	ThingsList,
 	until,
 	Workspace,
@@ -14,6 +15,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { type ConversationKey, type InputAuthor, inputAuthor, type Location } from "@earendil-works/pi-roam/v1/harness";
+import { type WidgetId, WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	AgentConversation,
@@ -118,6 +120,43 @@ export async function stopSession(session: SessionId, root: Call): Promise<void>
 	for (const { conversation, run } of subagents.rows)
 		if (run.kind === "busy") await control.stop({ conversation }, root);
 	await control.stop({}, root);
+}
+
+/** How long the call that reported a design may take to answer its script. */
+const REPORT_ENDS_MS = 2_000;
+
+/** Stops what began before a ticket's design held it. Later calls are refused, so nothing has to be stopped twice. */
+export async function quiesce(side: BoardSide, { id, childSession, halt }: Ticket, root: Call): Promise<void> {
+	const session = childSession!;
+	if (!(await isArchived(session, root))) {
+		const agent = await agentOf(session, root);
+		const control = await root.get(SessionControl, { session });
+		const subagents = await until(agent.subagents!, () => true, root);
+		for (const { conversation, run } of subagents.rows)
+			if (run.kind === "busy") await control.stop({ conversation }, root);
+		/** The round of calls the main agent is in, if it is in one. */
+		const calling = async () => {
+			const main = await until(agent.main!, () => true, root);
+			const { rows } = await until(agent.conversations!, () => true, root);
+			return callsOf(rows.filter(({ conversation }) => conversation === main));
+		};
+		const before = halt!.who === "all" ? "" : await calling();
+		if (before !== "") await sleep(REPORT_ENDS_MS, root);
+		if (halt!.who === "all" || (before !== "" && (await calling()) === before)) await control.stop({}, root);
+	}
+	await side.board.change(({ tasks }) => {
+		if (tasks[id]?.halt?.id === halt!.id) delete tasks[id].halt;
+		return null;
+	}, root);
+}
+
+/** The newest version of a widget of the thread's own making; `undefined` where it has none such. */
+export async function versionOf(session: SessionId, widget: WidgetId, root: Call): Promise<number | undefined> {
+	const things = await root.get(ThingsList, { workspace: session, kind: WidgetKind.name, from: "" });
+	const { rows } = await until(things.list, () => true, root);
+	if (!rows.some((row) => row.thing === widget)) return undefined;
+	const held = await root.get(WidgetKind.contract, { workspace: session, thing: widget });
+	return (await until(withTicks(held, "read")!.newest, () => true, root)).version;
 }
 
 /** Archives a session of the board's project, which stops its worker, or restores it. A removed one stays gone. */

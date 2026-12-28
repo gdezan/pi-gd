@@ -20,6 +20,7 @@ import {
 	ThingsList,
 	union,
 	until,
+	uuidv7,
 	type Watchable,
 	Workspace,
 	type WorkspaceId,
@@ -52,6 +53,7 @@ import {
 	fromLevels,
 	fromOld,
 	type LeveledBoard,
+	withDesigns,
 	withQuestions,
 } from "./migrate.ts";
 import { chiefPlugin } from "./plugin.ts";
@@ -74,18 +76,20 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 7,
+	version: 8,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
 	// version 4 a report's optional `prototype`, and version 5 a ticket's optional `history` and `untold`, and `sending`.
-	// Until version 7 a ticket had one question, in its report.
+	// Until version 7 a ticket had one question, in its report, and until version 8 it did not keep its design's choice.
 	migrate: (old, from) =>
 		old === null
 			? null
-			: (withQuestions(from >= 3 ? (old as AnsweredBoard) : fromLevels(old as LeveledBoard)) as Static<
-					typeof ProjectValue
-				>),
+			: (withDesigns(
+					from >= 7
+						? (old as Board)
+						: withQuestions(from >= 3 ? (old as AnsweredBoard) : fromLevels(old as LeveledBoard)),
+				) as Static<typeof ProjectValue>),
 });
 
 const { rules: _rules, revision: _revision, ...NOTHING_KEPT } = fromOld(EMPTY_OLD_BOARD);
@@ -172,6 +176,14 @@ export function touch(ticket: Ticket): void {
 export function log(ticket: Ticket, kind: TicketEvent["kind"], said?: string, by?: string): void {
 	const event = plain({ kind, at: epochNow(), by, said: said?.trim() ? short(said, SAID_MAX) : undefined });
 	ticket.history = [...(ticket.history ?? []), event].slice(-HISTORY_MAX);
+}
+
+/** Holds a ticket's thread to the design step: from the commit on it can't build, and what builds already is stopped. */
+export function holdDesign(ticket: Ticket, who: NonNullable<Ticket["halt"]>["who"]): void {
+	delete ticket.designChoice;
+	// They accepted work of a design that is open again.
+	delete ticket.approval;
+	ticket.halt = { id: uuidv7(), who: ticket.halt?.who === "all" ? "all" : who };
 }
 
 /** Has the next conversation told of what the last one leaves: work to review, questions to settle, outcomes to tell. */

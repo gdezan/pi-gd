@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import {
@@ -1568,7 +1569,7 @@ const DIRECTIONS = [
 
 for (const viewport of [DESKTOP, PHONE]) {
 	const device = viewport === DESKTOP ? "desktop" : "phone";
-	it(`prototypes a design ticket, and takes the choice on ${device}`, { skip: BROWSER_SKIP }, async () => {
+	it(`prototypes a design ticket and waits for the choice, on ${device}`, { skip: BROWSER_SKIP }, async () => {
 		const title = "Redesign the list of decisions";
 		await openFirst(viewport);
 		const { browser } = shop.page;
@@ -1576,8 +1577,14 @@ for (const viewport of [DESKTOP, PHONE]) {
 		const designer = await modelFor("Designer", [
 			callAnswer("codemode", {
 				code: `
-					const { output } = await tools.bash({ command: ${js(`d=$(mktemp -d) && cp "${join(MEDIA, "directions")}"/*.html "$d" && echo "$d"`)} });
-					const directions = ${js(makes)}.map((each) => ({ ...each, file: output.trim() + "/" + each.file }));
+					const { ticket: { taskId } } = await tools.gdezan.chief.board.status({});
+					const { tickets: [{ childSession }] } = await tools.gdezan.chief.board.overview({ taskId });
+					const directions = [];
+					for (const each of ${js(makes)}) {
+						const file = ${js(join(tmpdir(), "prototype-"))} + childSession + "/" + each.file;
+						await tools.write({ path: file, content: await tools.read({ path: ${js(join(MEDIA, "directions"))} + "/" + each.file }) });
+						directions.push({ ...each, file });
+					}
 					return tools.gdezan.orchestrate.mode.make_prototype({ title: ${js(title)}, directions });`,
 			}),
 			"Three directions are in the widget.",
@@ -1611,9 +1618,24 @@ for (const viewport of [DESKTOP, PHONE]) {
 		const before = state();
 		const design = { first: true, why: "Tabs, columns or a search." };
 		await asOwner((chief, ctx) =>
-			chief.add({ tickets: [{ title, goal: title, design, model: doer, useWorktree: false }] }, ctx),
+			chief.setRules({ threads: 1 }, ctx).then(() =>
+				chief.add(
+					{
+						tickets: [
+							{ title, goal: title, design, model: doer },
+							{ title: DOES, goal: DOES, useWorktree: false },
+						],
+					},
+					ctx,
+				),
+			),
 		);
-		const ticket = titled(await boardWhen((now) => titled(now, title)?.workState === "needs_you"), title)!;
+		const paused = await boardWhen(
+			(now) => titled(now, title)?.workState === "needs_you" && titled(now, DOES)?.workState === "working",
+		);
+		const ticket = titled(paused, title)!;
+		assert.equal(git(ticket.worktreePath!, "status", "--porcelain"), "");
+		assert.equal(git(ticket.worktreePath!, "rev-parse", "HEAD"), git(shop.folder, "rev-parse", "origin/HEAD"));
 		assert.deepEqual(state(), before, "a prototype leaves the project as it was");
 
 		const ask = `[data-chief-ask="${ticket.id}"]`;
@@ -1684,10 +1706,43 @@ for (const viewport of [DESKTOP, PHONE]) {
 		await press(`${viewer} button[aria-label="Close"]`);
 		await gone(viewer);
 
+		await shop.page.open(await browser.evaluate<string>("location.pathname + location.search"));
+		await says(`${ask} [data-chief-design-waits]`, "Nothing is built until you choose.");
+		await says(`${ask} [data-chief-in-words]`, "Ask for other directions");
+		if (!touch) await says(rowOf(titled(paused, DOES)!), DOES);
+		await rests(ask);
+		await middle(`${ask} [data-chief-option="1"]`);
+		await assertButtonsReached(browser, ask, [
+			"[data-chief-prototype]",
+			"[data-chief-option]",
+			"[data-chief-in-words]",
+		]);
+		await shot(`design-waits-${device}-dark`);
+		await browser.colorScheme("light");
+		await shot(`design-waits-${device}-light`);
+		await browser.colorScheme("dark");
 		await press(`${ask} [data-chief-option="2"]`);
 		const decided = await boardWhen(({ decisions }) => decisions.length > 0);
 		assert.equal(decided.decisions[0]!.choice, "Columns");
 		assert.deepEqual(state(), before);
+
+		await boardWhen(({ tasks }) => tasks[ticket.id]!.execution === "idle");
+		git(git(shop.folder, "remote", "get-url", "origin"), "config", "receive.denyCurrentBranch", "ignore");
+		if (touch) await turnTickets();
+		await finish(ticket, "The list shows its columns side by side.", {
+			briefing: "You see all decisions side by side, in columns.",
+		});
+		const { tasks } = await boardWhen((now) => now.tasks[ticket.id]!.review?.pass === true);
+		const { workState, shipAs, approval, attempts } = tasks[ticket.id]!;
+		assert.deepEqual([workState, shipAs, approval, attempts.length], ["ready", "ask", undefined, 1]);
+		await press(`${rowOf(ticket)} [data-chief-unfold]`);
+		await says(`${ask} [data-chief-design-chosen]`, "Design: Columns, chosen by");
+		await says(`${ask} [data-chief-accept]`, "Accept and merge");
+		await rests(ask);
+		await shot(`design-ready-${device}-dark`);
+		await middle(`${ask} [data-chief-accept]`);
+		await press(`${ask} [data-chief-accept]`);
+		await boardWhen((now) => now.tasks[ticket.id]!.shipped?.how === "merge");
 		assertNoErrors();
 	});
 }

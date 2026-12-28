@@ -142,8 +142,7 @@ Chief judges each ticket that changes what people see or do, apart from its mode
 
 - **Design first**: the layout or interaction is still open, as in a redesign of the mobile navigation. The list says so,
   and the open ticket gives the reason. The thread has three working directions made before it changes production code,
-  and asks which one to build. See "Try the directions". Once that choice is made, it builds it and doesn't ask again. An answer to another question doesn't
-  count as that choice.
+  and asks which one to build. See "Try the directions". Then it stops until you choose. See "While a design waits".
 - **Straight to work**: the result is clear, as with a broken button, a label to remove or a mockup you approved.
 
 What you say goes over Chief's view. Tell Chief "just build it" or "show me options first", or choose it on the queued
@@ -155,10 +154,34 @@ with every request.
 A question about a design has the button **Try the directions**, on a desktop and on a phone. It opens a prototype over the
 whole page: one working direction at a time, with its name, what it is best for and what it costs. Switch with the picker
 at the bottom, or with the keys 1 to 5, Left and Right. The widget remembers the direction you left open. Close it with the
-cross or a phone's Back, then choose a direction in the question, or answer in words to get another round.
+cross or a phone's Back, then choose a direction in the question, or press **Ask for other directions** and say what
+should be different.
 
 A designer subagent of the thread makes the prototype, in a widget of the thread's session. Its files stay in a temporary
 folder, so your project doesn't change until you choose. See [Orchestrate](../orchestrate/README.md), "Prototypes".
+
+### While a design waits
+
+- The ticket stands under **For you** with its directions, for as long as you like. A reload or a restart of Pi changes
+  nothing, and no other report of its thread takes the question away.
+- It takes no place among **Threads at once**, so the next ticket starts.
+- Nothing is built. The thread and its subagents can read, and write a prototype's files in this
+  ticket's own folder, `prototype-<session>` in the machine's temporary folder. Another ticket's folder, a checkout and
+  every link out of it are refused before anything is written.
+  Every other tool call is refused, also from a script: a shell, an edit in the project, a new session. So are Gemini's own
+  commands, moves, deletions and edits elsewhere, whatever its settings allow. What still ran when you were asked is stopped.
+- Only a person can choose. A finished report without that choice is refused, and once you were asked no agent can mark the
+  design as settled, not even with your word for it: choose on the ticket.
+- You choose what you saw. A choice is refused where the prototype has a newer version by then, or a newer question took its
+  place, also with the same names. The thread then asks again.
+- A question from before Pi kept that version is asked anew, about the version that is there now. An answer to the old
+  one is refused.
+- Your choice goes to the same thread once, also when Pi restarts right after it, and it builds that direction. It goes on
+  at once, also when other threads fill all places by then.
+- Words alone choose nothing: they ask for another round. **Undo** takes back the choice you see, never a
+  newer one, and the thread stops again.
+- The choice ships nothing. The finished work names the design you chose, and with **Ask me** it still waits for **Accept**.
+  A design that is opened again also takes back an **Accept** of the earlier work.
 
 ## A ticket, from queue to shipped
 
@@ -330,9 +353,11 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
 - `project`: the board. It has Chief's conversation and the earlier ones, the rules of the project, tickets, decisions
   and documents.
   Version 2 added a report's briefing and proof, version 3 the three models and the modes, version 4 the design step,
-  version 5 a report's prototype, version 6 a ticket's activity and what the person was not told yet, and version 7 a list
-  of questions for each ticket and the messages its thread is still to get. A question that was open before version 7
-  stays yours.
+  version 5 a report's prototype, version 6 a ticket's activity and what the person was not told yet, version 7 a list
+  of questions for each ticket and the messages its thread is still to get, and version 8 the design a person chose, with the
+  version of the prototype they saw. A question that was open before version 7 stays yours. The version of a prototype that was
+  shown before version 8 is not known, so its question is asked anew. Of an earlier choice only a person's own pick of a
+  direction still counts, not the words of a decision nor an answer from before version 7: such a design is asked for again.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report. They go with the
   next report or with the project's Chief.
@@ -356,12 +381,13 @@ again.
   models.
 - **Every other session**: no instructions, only the tools.
 
-Three rules hold whatever the instructions say. Chief's own subagents only read, whatever their name. Neither Chief nor a
+Four rules hold whatever the instructions say. Chief's own subagents only read, whatever their name. Neither Chief nor a
 thread, in any mode, may run a shell command that sleeps 20 seconds or longer to look again. And what a
 ticket's thread or a subagent of it asks with `ask_user_question`, or a Gemini subagent with Antigravity's question tool,
 goes to Chief. The call waits until the answer is there and then only points to it. The answer itself, with who gave it, has one way to
 the thread or subagent that asked: a message from Chief. Its id is stored, so a restart at any point neither loses nor
-repeats it, and an agent's yes never stands where yours would.
+repeats it, and an agent's yes never stands where yours would. Last, while a ticket's design waits, its thread and its
+subagents build nothing (`held-to-design.ts`). Each call asks the board first, and is refused where the board can't be read.
 
 ## Agent tools
 
@@ -396,6 +422,8 @@ that directs its own ticket.
 | **Delete ticket** | `delete_queued` | All |
 | A ticket's questions, their answers and whom each waits for | `overview`, in `questions` | All |
 | A choice, or **Answer in words** | `answer_decision`, for a question that waits for Chief. One that is yours only you answer | Chief |
+| **Ask for other directions** | None: it is an answer to a question that is yours only | |
+| Which direction was chosen, and by whom | `overview`, in `designChoice` | All |
 | **Undo** | `undo_decision`, for an answer that an agent gave | Chief |
 | **Accept**, **Accept and merge** | `accept`, with the person's own words | All |
 | **Return for fixes** | `return_for_fixes` | All |
@@ -444,6 +472,9 @@ person's own view, so they have no tool.
 - The server can't check that a person said yes when an agent accepts for them, or that they asked for a start. The
   receipt shows the words the agent gave.
 - The proof of closed tickets stays in Pi's own data, and in its backup.
+- No tool chooses a prototype's direction: that is the person's approval of the design.
+- What holds a thread while its design waits refuses the tool calls of its agents. It is no sandbox: a program that was
+  started before and left running outside its call is not stopped.
 - A prototype goes with its thread: once the thread is archived, the ticket no longer opens it.
 - While the prototype itself has the keyboard, Escape does not close it. Pi Roam's frame keeps its keys from the page.
 - A thread's checks and pictures are its own claim. Chief's review and **Take it back** make a false one less costly.

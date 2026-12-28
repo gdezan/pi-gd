@@ -158,6 +158,8 @@ function Decision({
 	const inWords = options.length === 0 || draft.mode === "answer";
 	const picks = ({ label, recommended }: DecisionOption) =>
 		recommendedOption === undefined ? recommended === true : label === recommendedOption;
+	/** Theirs alone: nothing is built before it. */
+	const design = prototype !== undefined;
 	const text = draft.text.trim();
 	const answer = async (choice: string, customText?: string) => {
 		const result = await action.run((ctx) =>
@@ -168,7 +170,7 @@ function Decision({
 		);
 		if (result.kind !== "done") return;
 		setDraft({ text: "" });
-		setAnswered(question.id);
+		setAnswered(result.value.questions.find(({ id }) => id === question.id)?.answer?.decisionId);
 	};
 	const submitWords = () => {
 		if (text !== "" && use !== undefined) void answer("", text);
@@ -181,8 +183,13 @@ function Decision({
 					{questionDetail}
 				</p>
 			)}
+			{design ? (
+				<p className={styles.quiet} data-chief-design-waits="">
+					{t("designWaits")}
+				</p>
+			) : null}
 			{prototype === undefined || session === null ? null : (
-				<Prototype session={session} title={ticket.title} widget={prototype} />
+				<Prototype session={session} title={ticket.title} version={question.version} widget={prototype} />
 			)}
 			{question.at === ticket.latestReport?.at ? <Visuals held={held} ticket={ticket} /> : null}
 			{inWords ? null : (
@@ -217,7 +224,7 @@ function Decision({
 							<b>
 								<Sign name="edit" />
 							</b>
-							<span className={styles.quiet}>{t("answerInWords")}</span>
+							<span className={styles.quiet}>{t(design ? "otherDirections" : "answerInWords")}</span>
 						</button>
 					)}
 				</div>
@@ -234,7 +241,7 @@ function Decision({
 			{inWords && use !== undefined ? (
 				<Words
 					focus={draft.mode === "answer" && began.current}
-					hint={t("yourAnswer")}
+					hint={t(design ? "whatElse" : "yourAnswer")}
 					onChange={(next) => setDraft({ ...draft, text: next })}
 					onSubmit={submitWords}
 					value={draft.text}
@@ -272,6 +279,16 @@ function useClamped() {
 	return [clamped, measure] as const;
 }
 
+/** Which direction of its prototype the ticket builds. */
+function DesignChosen({ ticket: { designChoice } }: Pick<TicketProps, "ticket">) {
+	const { t } = useMessages(messages);
+	return designChoice === undefined ? null : (
+		<p className={styles.fact} data-chief-design-chosen="" data-selectable="">
+			{t("designChosen", designChoice.choice, designChoice.by)}
+		</p>
+	);
+}
+
 /** What changed for the person and what shows it, with how that was made and checked folded away. */
 export function Reported({ ticket, held, inPopup }: TicketProps & { readonly inPopup?: boolean }) {
 	const { t } = useMessages(messages);
@@ -292,6 +309,7 @@ export function Reported({ ticket, held, inPopup }: TicketProps & { readonly inP
 					{words}
 				</p>
 			)}
+			<DesignChosen ticket={ticket} />
 			<Visuals held={held} inPopup={inPopup} ticket={ticket} />
 			{report && (
 				<Technical outcome={briefing !== undefined || clamped ? report.outcome : undefined} report={report} />
@@ -564,6 +582,7 @@ export function Work({ ticket, held, setup }: TicketProps & { readonly setup: Se
 				</p>
 			)}
 			<Settled setup={setup} ticket={ticket} />
+			<DesignChosen ticket={ticket} />
 			{ticket.branch === null ? null : <BranchChip branch={ticket.branch} />}
 			<Activity ticket={ticket} />
 			{use === undefined || ticket.childSession === null ? null : (

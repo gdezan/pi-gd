@@ -8,6 +8,12 @@
   their results keep no words of those conversations. **Open thread** shows only while you may read the thread. Agent
   tools: `search`, `read_conversation`, `cite`.
 
+- A **Design first** ticket now waits for you before it builds. It stays under **For you** with its directions, also after a
+  restart, and frees its place for another ticket. Until you choose, its thread and subagents can only read and prototype:
+  shells and edits in the project are refused. Only a person can choose, and only the version they saw. Choosing ships
+  nothing: **Ask me** still asks. **Ask for other directions** gets another round, and **Undo** stops the work again. A
+  question from before this version is asked anew, and an earlier choice counts only where you picked a direction. Agent
+  tools: `overview` has `designChoice`, and `undo_decision` takes the `decisionId` of the answer.
 - Chief is told to keep reviews, returned work, merge conflicts and retries out of the conversation. **Activity** on each
   ticket lists these steps. Chief still asks at once what only you can decide, and says once what came of shipped work, also
   after **Start fresh** or a restart. Agent tools: `all_well` ends any routine turn, and `overview` gives each ticket's

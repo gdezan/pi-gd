@@ -60,7 +60,7 @@ function moved(old: OldBoard): Board {
 it("keeps the exact schemas of both stored boards", () => {
 	// Pi Roam refuses to read a value whose schema has another fingerprint at its version.
 	assert.equal(schemaFingerprint(StoredBoard, "board-data"), "3e2bbd7e64d836cd");
-	assert.equal(schemaFingerprint(ProjectValue, "project"), "e5acdca1a06471ca");
+	assert.equal(schemaFingerprint(ProjectValue, "project"), "8d393a9e975c7b41");
 });
 
 it("reads an empty board as a Chief nobody used, with no rules of its own", () => {

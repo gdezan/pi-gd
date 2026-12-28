@@ -19,7 +19,6 @@ import {
 	type Self,
 	type SessionId,
 	type Source,
-	ThingsList,
 	until,
 	untilAborted,
 	uuidv7,
@@ -27,7 +26,6 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { InputAuthor } from "@earendil-works/pi-roam/v1/harness";
-import { type WidgetId, WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ServerRuntime, serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { refusal } from "../questions/contract.ts";
@@ -39,6 +37,7 @@ import {
 	type Live,
 	ProjectChiefThings,
 	type ProjectDecision,
+	type ReportTask,
 	type Ticket,
 	type TicketEvent,
 	type TicketState,
@@ -55,6 +54,7 @@ import {
 	type Call,
 	type ChiefThingId,
 	checkOffered,
+	holdDesign,
 	infoOf,
 	isClosed,
 	isUnderWay,
@@ -70,12 +70,22 @@ import {
 	touch,
 } from "./project-board.ts";
 import { COPY_WITHIN, fileOf, idsOf, ProofStore, serveProof, urlsOf } from "./proof.ts";
-import { answer, askInReport, callState, inCall, keepAsked, leaveToPerson, takeBackAnswer } from "./questions.ts";
+import {
+	answer,
+	askInReport,
+	callState,
+	inCall,
+	keepAsked,
+	leaveToPerson,
+	reopenDesign,
+	settleDesign,
+	takeBackAnswer,
+} from "./questions.ts";
 import { buildsOnPull, queuedIn, renumber, wouldCycle } from "./queue.ts";
 import { Reconciler, serveReconciler } from "./reconcile.ts";
 import { checkNothingLeft, checkVerdict, inReview, ship, shipIfCleared, takeBack } from "./shipping.ts";
-import { isStalled, leadOf, openQuestions, waitsForYou } from "./standing.ts";
-import { ASIDE_WITHIN, agentOf, isArchived, SEND_WITHIN, sendTo, snapshotOf, within } from "./thread.ts";
+import { isStalled, isUndecided, lacksDesign, leadOf, openQuestions, waitsForYou } from "./standing.ts";
+import { ASIDE_WITHIN, agentOf, isArchived, SEND_WITHIN, sendTo, snapshotOf, versionOf, within } from "./thread.ts";
 
 export default defineFacet((host) => {
 	thingServer(host, ChiefKind, {
@@ -238,7 +248,21 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 							"the person chose this ticket's design step, so only their word changes it",
 							"errorDesign",
 						);
+					// An agent that says they asked for it is no choice of theirs.
+					const wasShown = ticket.questions.some(isUndecided);
+					if (!design.first && wasShown && caller.kind !== "person")
+						throw refused(
+							"the person was shown this design's directions, so only they settle it, on the ticket",
+							"errorDesignChoice",
+						);
+					const opens = design.first && ticket.design?.first !== true;
 					ticket.design = { first: design.first, why: design.why, ...(asked ? { asked } : {}) };
+					if (ticket.childSession !== null && !isClosed(ticket)) {
+						if (opens) {
+							checkOpen(ticket);
+							reopenDesign(ticket);
+						} else if (!design.first && wasShown) settleDesign(ticket);
+					}
 				}
 				if (slot !== undefined || model !== undefined) delete ticket.heavy;
 				if (ship === null) delete ticket.ship;
@@ -411,8 +435,11 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			if (wrong !== undefined) throw invalid("args", wrong);
 			if (asked.length > 0 && caller.kind !== "agent")
 				throw forbidden("chief: only the ticket's thread attaches files of its machine");
-			if (report.prototype !== undefined)
-				await host.root((root) => checkPrototype(threadOf(now), report.prototype!, root), ctx);
+			checkDesign(now, report);
+			const { prototype } = report;
+			const version = prototype && (await host.root((root) => versionOf(threadOf(now), prototype, root), ctx));
+			if (prototype !== undefined && version === undefined)
+				throw invalid("args", "chief: `prototype` is no widget in the thread's session");
 			const [rules, branch] = await Promise.all([
 				host.root((root) => rulesAt(side, root), ctx),
 				host
@@ -435,11 +462,13 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				const { ticket, replaced } = await board.change((draft) => {
 					const ticket = ticketIn(draft, taskId);
 					if (isLate(ticket)) return { ticket, replaced: idsOf(visuals) };
+					checkDesign(ticket, report);
 					const replaced = idsOf(ticket.latestReport?.visuals);
 					const { status } = report;
 					ticket.latestReport = plain({ ...report, visuals, at });
-					keepAsked(ticket);
-					if (REPORTED[status] === "needs_you") askInReport(ticket, approval, at);
+					keepAsked(ticket, prototype && plain({ prototype, version }));
+					if (REPORTED[status] === "needs_you") askInReport(ticket, approval, at, version);
+					if (prototype !== undefined) holdDesign(ticket, "helpers");
 					ticket.workState = openQuestions(ticket).length > 0 ? "needs_you" : REPORTED[status];
 					ticket.stalledNudges = 0;
 					delete ticket.review;
@@ -496,17 +525,26 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			const words = customText?.trim() ? customText : undefined;
 			if (choice === "" && words === undefined) throw refused("the answer is empty", "errorNoAnswer");
 			const by = (await authorOf(ctx)).name;
-			const session = threadOf(ticketIn(board.value.value, taskId));
-			if (await host.root((root) => isArchived(session, root), ctx))
-				throw invalid("args", "chief: the ticket's thread is archived or removed");
+			const asked = ticketIn(board.value.value, taskId);
+			const session = threadOf(asked);
+			const prototype = asked.questions.find(({ id }) => id === questionId)?.prototype;
+			const newest = await host.root(async (root) => {
+				if (await isArchived(session, root))
+					throw invalid("args", "chief: the ticket's thread is archived or removed");
+				return prototype && versionOf(session, prototype, root);
+			}, ctx);
 			const given = { choice, customText: words, by, byPerson: caller.kind === "person" };
-			return direct(taskId, ctx, (ticket, draft) => answer(draft, ticket, questionId, given));
+			return direct(taskId, ctx, (ticket, draft) => answer(draft, ticket, questionId, given, newest));
 		},
-		undoDecision: async ({ taskId, questionId }, ctx) => {
-			checkSteers();
-			return direct(taskId, ctx, (ticket, draft) =>
-				takeBackAnswer(draft, ticket, questionId, caller.kind === "person"),
+		mayBuild: async () => {
+			if (caller.kind !== "agent") throw forbidden("chief: only a session's own agents ask this");
+			return !Object.values(board.value.value.tasks).some(
+				(ticket) => ticket.childSession === caller.session && !isClosed(ticket) && lacksDesign(ticket),
 			);
+		},
+		undoDecision: async ({ taskId, ...undone }, ctx) => {
+			checkSteers();
+			return direct(taskId, ctx, (ticket, draft) => takeBackAnswer(draft, ticket, undone, caller.kind === "person"));
 		},
 		accept: async ({ taskId, words }, ctx) => {
 			if (caller.kind === "agent" && words === undefined)
@@ -620,12 +658,19 @@ function checkOpen(ticket: Ticket) {
 	if (ticket.workState === "shipping") throw refused("the ticket is being shipped", "errorShipping");
 }
 
-/** A person opens it from the ticket, so it is a widget that is there, of the thread's own making. */
-async function checkPrototype(session: SessionId, widget: WidgetId, root: Call): Promise<void> {
-	const things = await root.get(ThingsList, { workspace: session, kind: WidgetKind.name, from: "" });
-	const { rows } = await until(things.list, () => true, root);
-	if (!rows.some((row) => row.thing === widget))
-		throw invalid("args", "chief: `prototype` is no widget in the thread's session");
+/** Holds a thread to the design step, whatever it was told: nobody's silence, nor an agent, lets it finish a build. */
+function checkDesign(
+	ticket: Ticket,
+	{ status, prototype, options = [] }: Pick<ReportTask, "status" | "prototype" | "options">,
+) {
+	if (prototype !== undefined && (status !== "needs_decision" || options.length === 0))
+		throw invalid("args", "chief: a `prototype` needs `needs_decision` and its directions as `options`");
+	if (status === "done" && lacksDesign(ticket))
+		throw refused(
+			"no person chose this ticket's design yet. Report `needs_decision` with a `prototype` and wait for the choice; " +
+				"if a decision in force already settles it, report `blocked` and say which",
+			"errorDesignChoice",
+		);
 }
 
 /** The ticket waits on its last report again. */

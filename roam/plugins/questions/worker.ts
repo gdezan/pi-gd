@@ -28,7 +28,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { textBeside } from "./beside.ts";
 import { Answered, ASK_TOOL, type Asked, CONTEXT_MAX, QuestionRequest, Questions, refusal } from "./contract.ts";
-import { QuestionTakers } from "./contract.worker.ts";
+import { ActionHolds, QuestionTakers } from "./contract.worker.ts";
 import { questionsPlugin } from "./plugin.ts";
 
 const DESCRIPTION =
@@ -48,6 +48,7 @@ const NOTHING_TO_READ =
 
 export default defineFacet((host) => {
 	host.serve(QuestionTakers, { compose: (table) => table.map(({ value }) => value) });
+	host.serve(ActionHolds, { compose: (table) => table.map(({ value }) => value) });
 	contribute(host, questionsPlugin.id("agent"), (self) => {
 		const harness = self.registry(SessionHarness);
 		self.contribute(HarnessPlugins, [

@@ -610,7 +610,12 @@ it("gives a design-first thread the answers on its ticket, and forgets one that 
 	const model = await w.model("Designer", [
 		asks("Which icon set?", "Mosaic", "Material"),
 		"Asked.",
-		asks("Which navigation?", "Tabs", "Drawer"),
+		runs(`const { ticket: { taskId, attemptId } } = await board.status({});
+			const early = await failed(board.report({ taskId, attemptId, ...${js(DONE)} }));
+			const { widget } = await tools.pi__html_widgets__widget__make({ name: "Navigation", html: "<p>Tabs</p>" });
+			await board.report({ taskId, attemptId, status: "needs_decision", outcome: "Asked.", question: "Which navigation?",
+				options: [{ label: "Tabs" }, { label: "Drawer" }], prototype: widget });
+			return early;`),
 		"Asked.",
 		"Building.",
 		"Waiting.",
@@ -636,16 +641,34 @@ it("gives a design-first thread the answers on its ticket, and forgets one that 
 	await asked("Which navigation?");
 	const unrelated = await told(session, (line) => line.includes("Which icon set? → Material"));
 	assert.doesNotMatch(unrelated, /Which navigation\?/);
+	assert.doesNotMatch(unrelated, /The design is approved/, "another answer chooses no design");
+	const { results } = await heardOnce(session, (heard) => heard.results.length === 2);
+	assert.match(results[1]!, /no person chose this ticket's design yet/);
 
 	const navigation = await at("Which navigation?");
+	const refused = await w.script<{ answer: string; design: string }>(`
+		const taskId = ${js(id)};
+		return {
+			answer: await failed(board.answer_decision({ ...${js(navigation)}, choice: "Tabs" })),
+			design: await failed(board.set_ticket({ taskId, design: { first: false, why: "Fine", asked: true } })),
+		};`);
+	assert.match(refused.answer, /only the person answers/);
+	assert.match(refused.design, /only they settle it/);
 	const customText = "With labels,\nand Chief in the middle";
 	await w.person((board, ctx) => board.answerDecision({ ...navigation, choice: "Tabs", customText }, ctx));
 	const chosen = "Which navigation? → Tabs: With labels, and Chief in the middle";
-	assert.match(await told(session, (line) => line.includes(chosen)), /Made: build the chosen direction/);
+	assert.match(
+		await told(session, (line) => line.includes(chosen)),
+		/The design is approved:\*\* .* chose "Tabs"\. .*no yes to ship/,
+	);
 	await heardOnce(session, ({ answers }) => answers.includes("Building."));
 	assert.deepEqual((await w.ticket(id, () => true)).design, design, "it keeps how it was queued");
+	const { tickets } = await w.script<{ tickets: Ticket[] }>(`return board.overview({ taskId: ${js(id)} });`);
+	assert.partialDeepStrictEqual(tickets[0]!.designChoice, { choice: "Tabs", customText });
 
-	await w.person((board, ctx) => board.undoDecision(navigation, ctx));
+	const { decisionId } = (await w.ticket(id, () => true)).questions.find((each) => each.id === navigation.questionId)!
+		.answer!;
+	await w.person((board, ctx) => board.undoDecision({ ...navigation, decisionId }, ctx));
 	await told(session, (line) => line.includes("Material") && !line.includes(chosen));
 });
 
@@ -716,7 +739,10 @@ it("answers a thread and takes the answer back, then opens work without a commit
 	]);
 	const [parquet] = (await w.board()).decisions;
 	await rests("working");
-	assert.equal((await w.script<Ticket>(`return board.undo_decision(${q});`)).workState, "needs_you");
+	assert.equal(
+		(await w.script<Ticket>(`return board.undo_decision({ ...${q}, decisionId: ${js(parquet!.id)} });`)).workState,
+		"needs_you",
+	);
 	assert.deepEqual((await w.board()).decisions, []);
 	await rests("needs_you");
 	await w.script(`return board.answer_decision({ ...${q}, choice: "CSV" });`);

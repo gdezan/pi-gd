@@ -32,6 +32,17 @@ export const isStalled = ({ workState, stalledNudges }: Ticket) => workState ===
 export const isShipped = ({ workState, shipped }: Ticket) =>
 	workState === "resolved" && shipped !== undefined && !(shipped.how === "merge" && shipped.takenBack !== undefined);
 
+/** Whether a prototype's directions wait for a person: for their choice, or for the other directions they asked for. */
+export const isUndecided = ({ prototype, answer }: TicketQuestion) =>
+	prototype !== undefined && (answer === undefined || answer.choice === "");
+/** The thread may not build yet: the design comes first, or a person was shown directions, and they chose none. */
+export const lacksDesign = ({
+	design,
+	designChoice,
+	questions,
+}: Pick<Ticket, "design" | "designChoice" | "questions">) =>
+	questions.some(isUndecided) || (design?.first === true && designChoice === undefined);
+
 const AT_WORK: ReadonlySet<Ticket["workState"]> = new Set(["launching", "working", "shipping"]);
 
 /**

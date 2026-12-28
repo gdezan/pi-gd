@@ -78,7 +78,7 @@ const ASKING = {
 	gdezan__gd_ui__look: "configure snooze wake",
 	gdezan__git__commits: "commit configure draft split",
 	gdezan__git__worktrees: "cleanup configure create remove restore",
-	gdezan__orchestrate__mode: "configure make_prototype read_git remove_preset save_preset",
+	gdezan__orchestrate__mode: "configure make_prototype read_git remove_preset save_preset try_prototype",
 	gdezan__provider_usage__usage:
 		"arm_auto_resume cancel_all_auto_resume cancel_auto_resume refresh resume_all resume_now set_auto_resume_default",
 	gdezan__subagent_threads__lines: "all_well check_in",

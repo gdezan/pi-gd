@@ -1,8 +1,8 @@
 // agy's own question in a helper of a Chief ticket's thread: it goes to Chief, and no person sees a card.
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
@@ -11,6 +11,7 @@ import {
 	ThingsList,
 	until,
 	type WorkspaceId,
+	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import {
@@ -27,7 +28,7 @@ import { answers as agyAnswers, dropAgy, fakeAgy, frames, prompts, script } from
 import { type Board, ChiefKind } from "../../chief/contract.ts";
 import { ANSWER_FOLLOWS } from "../../chief/routed.ts";
 import { changeCopy } from "../../chief/test/copied.ts";
-import { as, beside, gemini, linesOf, newWorld, openRequests, PLUGINS, seen, type World } from "./world.ts";
+import { as, beside, configure, gemini, linesOf, newWorld, openRequests, PLUGINS, seen, type World } from "./world.ts";
 
 const PLUGINS_FOLDER = join(import.meta.dirname, "../..");
 /** Where Pi hangs with an answer: before it is sent, right after, or as agy's form hears that it was. */
@@ -83,8 +84,8 @@ type Held = Awaited<ReturnType<typeof held>>;
 const boardWhen = (test: (board: Board) => boolean) =>
 	withBoard((board, ctx) => until(board.project, test, within("the board", ctx)));
 
-/** A ticket whose thread has a Gemini helper, "pourer". */
-async function pouring(): Promise<string> {
+/** A ticket whose thread has a Gemini helper, "pourer", and does `then` once it is woken again. */
+async function pouring(...then: readonly string[]): Promise<string> {
 	const helper = { name: "pourer", task: "Pour it.", model: gemini(world), wait: true };
 	const scripted = async (name: string, script: readonly string[]) => ({
 		provider: await testModelProvider(server, { workspace: world.pi, by: world.owner, name, script }, context),
@@ -93,7 +94,7 @@ async function pouring(): Promise<string> {
 	});
 	const chiefModel = await scripted("Quiet", ["Fine."]);
 	const code = `return tools.pi__subagents__tools__spawn(${JSON.stringify(helper)});`;
-	const model = await scripted("Waiter", [callAnswer("codemode", { code }), "Poured.", "Late.", "Late."]);
+	const model = await scripted("Waiter", [callAnswer("codemode", { code }), "Poured.", ...then, "Late.", "Late."]);
 	await withBoard((board, ctx) => board.setRules({ chiefModel, models: { lead: model } }, ctx));
 	const [ticket] = await withBoard((board, ctx) =>
 		board.add({ tickets: [{ title: "Pour it", goal: "Pour.", model, useWorktree: false }] }, ctx),
@@ -177,9 +178,80 @@ for (const cut of ["before", "after", "told"] as const)
 		assert.match(told[0]!, /^Message from Pi's "Chief", not from the person:/);
 		assert.match(
 			told[0]!,
-			/May I pour it out\?\nAnswer: Yes\nIts `questionId`: .*\nDecided by Chief, an agent\. No person gave this answer/,
+			/May I pour it out\?\nAnswer: Yes\nIts `questionId`: .*\nThe answer's `decisionId`: .*\nDecided by Chief, an agent\. No person gave this answer/,
 		);
 		const forms = (await frames()).filter(({ dir, frame }) => dir === "in" && frame.result?.action === "accept");
 		assert.deepEqual(forms, [], "its form heard nothing");
 		assert.equal((await boardWhen(() => true)).tasks[id]!.questions.length, 1);
 	});
+
+it("lets Gemini write only this ticket's prototypes while its design waits, also where Settings allow all", async () => {
+	const other = join(tmpdir(), `prototype-${basename(base)}`);
+	mkdirSync(other);
+	let folder = "";
+	try {
+		await configure(world, { approvals: "all" });
+		await script([{ edit: ["before.txt", "", "built"] }, { say: "Built." }]);
+		const code = 'return tools.pi__subagents__tools__send({ to: "pourer", message: "Go on." });';
+		// Each answer of the helper wakes the thread, which sends it on again.
+		const id = await pouring(...Array.from({ length: 16 }, () => [callAnswer("codemode", { code }), "Sent."]).flat());
+		const { tasks } = await boardWhen((now) => now.tasks[id]?.childSession != null);
+		const session = tasks[id]!.childSession!;
+		await seen(world, session, "the helper's report", (view) => linesOf(view.entries).includes("says: Poured."));
+		assert.equal(existsSync(join(world.folder, "before.txt")), true);
+
+		folder = join(tmpdir(), `prototype-${session}`);
+		mkdirSync(join(folder, "checkout", ".git"), { recursive: true });
+		const [page, inProject] = [join(folder, "tabs.html"), join(world.folder, "built.txt")];
+		const edit = { name: "edit_file", kind: "edit" };
+		const write = { name: "write_file", kind: "edit" };
+		const diff = (path: string) => ({ type: "diff", path, oldText: "", newText: "x" });
+		const at = (...paths: string[]) => paths.map((path) => ({ path }));
+		const refused: [what: string, told: object, asked: object][] = [
+			["another ticket's", {}, { ...write, rawInput: { Path: join(other, "a.html"), Content: "x" } }],
+			["a checkout's", {}, { ...write, rawInput: { Path: join(folder, "checkout", "a.html"), Content: "x" } }],
+			["a move out", {}, { name: "move_file", kind: "move", locations: at(page, inProject), content: [diff(page)] }],
+			["a move by an edit", {}, { ...edit, kind: "move", locations: at(page), content: [diff(page)] }],
+			["a deletion", {}, { ...edit, kind: "delete", locations: at(page), rawInput: { Path: page } }],
+			["a second place", {}, { ...edit, locations: at(page, inProject), content: [diff(page)] }],
+			["a place told before", { ...edit, locations: at(inProject) }, { ...edit, content: [diff(page)] }],
+			["a place told before anything else", { locations: at(inProject) }, { ...edit, content: [diff(page)] }],
+			["a call of no name", {}, { kind: "edit", locations: at(page), content: [diff(page)] }],
+			["a path that is none", {}, { ...write, rawInput: { Path: 1, Content: "x" }, locations: at(page) }],
+			["an unknown flag", {}, { ...write, rawInput: { Path: page, Content: "x", Move: true } }],
+			["an unknown argument", {}, { ...write, rawInput: { Path: page, Content: "x", Destination: inProject } }],
+		];
+		await script(
+			[
+				{ edit: [relative(world.folder, page), "", "<p>Tabs</p>"] },
+				{ scraps: ["written", {}, { ...write, rawInput: { Path: page, Content: "x", Overwrite: true } }] },
+				{ scraps: ["told", { title: "Go", locations: at(page) }, { ...edit, content: [diff(page)] }] },
+				{
+					scraps: ["edits", {}, { ...edit, rawInput: { Path: page, Edits: [{ Target: "a", Replacement: "b" }] } }],
+				},
+				{ edit: ["built.txt", "", "built"] },
+			],
+			[{ run: "touch built.txt" }],
+			...refused.map(([, told, asked], place) => [
+				{ scraps: [`refused-${place}`, { title: "Go", ...told }, asked] },
+			]),
+		);
+		const design = { first: true, why: "Tabs or columns" };
+		await withBoard((board, ctx) => board.setTicket({ taskId: id, design }, ctx));
+		const asks = async () =>
+			(await frames()).filter(({ frame }) => frame.method === "session/request_permission").length;
+		const all = 1 + 6 + refused.length;
+		for (const waits = withAbortSignal(AbortSignal.timeout(40_000), context); (await asks()) < all; )
+			await sleep(50, waits);
+		await sleep(500, context);
+		assert.equal(readFileSync(page, "utf8").trim(), "<p>Tabs</p>");
+		for (const written of ["written", "told", "edits"])
+			assert.equal(existsSync(join(world.folder, written)), true, `${written}: a prototype's page may be written`);
+		assert.equal(existsSync(inProject), false);
+		for (const [place, [what]] of refused.entries())
+			assert.equal(existsSync(join(world.folder, `refused-${place}`)), false, what);
+		assert.equal(await openRequests(world), 0, "nobody is asked for what is refused");
+	} finally {
+		for (const each of [other, ...(folder === "" ? [] : [folder])]) rmSync(each, { recursive: true });
+	}
+});

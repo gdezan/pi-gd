@@ -1,9 +1,11 @@
 // Prototypes: working directions of one design in one widget, for a person to flip through and choose from. The designer
 // that makes them is told how, whoever starts it, and its files stay out of the project.
+import { basename, dirname } from "node:path/posix";
 import {
 	agentTool,
 	arr,
 	bool,
+	type Context,
 	described,
 	invalid,
 	obj,
@@ -11,10 +13,11 @@ import {
 	opt,
 	pathBelow,
 	resolvedPath,
+	type SessionId,
 	str,
 } from "@earendil-works/pi-roam/v1";
 import { WIDGET_BYTES_MAX, WidgetId, WidgetKind, WidgetVersion } from "@earendil-works/pi-roam/v1/html-widgets";
-import { chord } from "@earendil-works/pi-roam/v1/worker";
+import { chord, type ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	defineTool,
@@ -44,6 +47,61 @@ const Directions = arr(
 	{ min: 2, max: 5 },
 );
 
+const PREFIX = "prototype-";
+/** The one folder of a session's prototypes, in the machine's temporary folder. */
+const folderName = (session: SessionId) => `${PREFIX}${session}`;
+
+/** The full path of `folderName`, by where the machine's temporary folder really is. It need not be there yet. */
+export async function prototypeFolder(
+	env: ExecutionEnv,
+	session: SessionId,
+	context: Context,
+): Promise<string | undefined> {
+	const made = await env.createTempDir(PREFIX, context);
+	if (!made.ok) return undefined;
+	await env.remove(made.value, { recursive: true }, context);
+	const placed = await env.canonicalPath(dirname(made.value), context);
+	return placed.ok ? `${placed.value}/${folderName(session)}` : undefined;
+}
+
+/**
+ * Whether `path` lies in `folder`, a session's own of `prototypeFolder`, and in no project: the one place to write in
+ * while a design is open. Judged by where it really is, so that no link leads out of it, and before anything is written.
+ */
+export async function inPrototypeFolder(
+	env: ExecutionEnv,
+	folder: string,
+	path: unknown,
+	context: Context,
+): Promise<boolean> {
+	const project = await env.canonicalPath(env.cwd, context);
+	if (!project.ok || pathBelow(project.value, folder) || pathBelow(folder, project.value)) return false;
+	const full = typeof path === "string" ? resolvedPath(env.cwd, path) : undefined;
+	const rest: string[] = [];
+	for (let at = full; at !== undefined && at !== dirname(at); at = dirname(at)) {
+		// What is not there yet lies below the first folder that is. A link to nothing is there.
+		const there = await env.fileInfo(at, context);
+		if (!there.ok) {
+			if (there.error.code !== "not_found") return false;
+			rest.unshift(basename(at));
+			continue;
+		}
+		const found = await env.canonicalPath(at, context);
+		const names = found.ok ? pathBelow(folder, [found.value, ...rest].join("/")) : undefined;
+		return names !== undefined && names.length > 0 && !(await inCheckout(env, folder, names, context));
+	}
+	return false;
+}
+
+/** Whether a repository or a worktree begins at `folder`, or on the way to its file `names`. */
+async function inCheckout(env: ExecutionEnv, folder: string, names: readonly string[], context: Context) {
+	for (let depth = 0; depth < names.length; depth++) {
+		const git = await env.fileInfo([folder, ...names.slice(0, depth), ".git"].join("/"), context);
+		if (git.ok || git.error.code !== "not_found") return true;
+	}
+	return false;
+}
+
 export function makePrototype(here: SessionObjects["here"]) {
 	return defineTool({
 		name: "make-prototype",
@@ -52,7 +110,7 @@ export function makePrototype(here: SessionObjects["here"]) {
 			"its name, strength and cost, and a picker for the pointer, a finger and the keys 1 to 5, Left and Right, and R with `replay`. " +
 			"Give three `directions`; more, up to 5, only when the person asks, and two only where a third would repeat one. " +
 			`\`widget\`, from an earlier answer, gets a new version instead. Answers \`widget\`, \`version\` and \`path\`, ` +
-			"a copy of the page to open in a browser of your own, where `?v=2` opens the second direction.\n" +
+			"a copy of the page to look at with try-prototype.\n" +
 			"Each `file` is a fragment of HTML with its `<style>` and `<script>` inline and nothing loaded from elsewhere " +
 			"but https images and fonts. Its styles may name `:root` and `body`: only one direction is in the page at a " +
 			"time. Its script runs each time the direction is shown, as the body of an async function with `root` (the " +
@@ -106,7 +164,7 @@ export function makePrototype(here: SessionObjects["here"]) {
 					"args",
 					"orchestrate: the directions are larger than 2 MB together; make their images smaller",
 				);
-			const made = await env.createTempFile({ prefix: "prototype-", suffix: ".html" }, context);
+			const made = await env.createTempFile({ prefix: PREFIX, suffix: ".html" }, context);
 			if (!made.ok) throw made.error;
 			const written = await env.writeFile(made.value, html, context);
 			if (!written.ok) throw written.error;
@@ -132,9 +190,10 @@ export function makePrototype(here: SessionObjects["here"]) {
 }
 
 const TOOL = agentTool(OrchestrationKind.name, "make-prototype");
+const TRY = agentTool(OrchestrationKind.name, "try-prototype");
 
 /** What a designer that prototypes is told besides its brief: the `prototype` skill's way of working, with Pi's own picker. */
-export const PROTOTYPING = `
+export const prototyping = (session: SessionId) => `
 
 ---
 # How to prototype
@@ -144,11 +203,11 @@ Make three working directions of this one design, for the person to flip through
 1. **Scope.** One thing: where it lives, who uses it and what it must do. If the brief spans several, take the one that decides the most and name the others in your answer.
 2. **Look first.** Read the project's own components, tokens (colors, type, spacing, corners, easing) and the screen around it, and see it rendered if you can. Each direction must look as if it could ship in this product tomorrow.
 3. **Choose directions.** Before any code, give each a name and an axis: layout, density, interaction or motion. No two share one, and none is a straw man: you could defend shipping each. Colors or words alone make no direction.
-4. **Build in a temporary folder** from \`mktemp -d\`, one HTML file for each. Never write in the project: no file, no route, no dependency, no commit. Copy the values of its tokens in.
+4. **Build in this session's own folder**, \`/tmp/${folderName(session)}/\` (or the same name in your machine's temporary folder, where that is another), one HTML file for each. Write them with \`write\` and \`edit\`: for a Chief ticket that waits for its design, every other place and the shell are refused. Never write in the project: no file, no route, no dependency, no commit. Copy the values of its tokens in.
    - Everything works: each control does what it says, with its empty, busy and failed states where the person meets them. No dead button, no lorem ipsum. Use content as real, as long and as untidy as the product has.
    - Show it at full size with what surrounds it in the product, and make it work at 390 px with a finger (targets of 44 px) as well as on a desktop with a keyboard.
    - Motion answers the person: under 300 ms, easing out, only \`transform\` and \`opacity\`, still where reduced motion is asked for.
 5. **Put them together** with \`${TOOL}\` in code mode. Read it whole first with \`api("${TOOL}")\`. It makes the picker, the names and the trade-offs, so draw none yourself, and leave the keys 1 to 5, Left, Right and R to it, except inside a control that uses them.
-6. **Try them.** Open the \`path\` it answers in a browser, at 1440 and at 390 px. Flip through all by key and by touch, use every control, read the console, look at a screenshot of each at both sizes, and fix what is wrong. A correction is a new version of the same \`widget\`.
+6. **Try them.** Open the \`path\` it answers with \`${TRY}\`, at 1440 and at 390 px. Use every control in its \`script\`, read the console, look at a screenshot of each at both sizes with \`read\`, and fix what is wrong. A correction is a new version of the same \`widget\`.
 
 Answer with the \`widget\`, then for each direction its name, its axis, when it is the right choice and what it costs, and the full paths of its screenshots. Be honest about the costs and recommend none: the choice is the person's. If two turned out alike, leave one out and say so.`;

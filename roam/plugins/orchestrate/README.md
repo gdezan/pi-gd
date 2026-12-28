@@ -62,8 +62,10 @@ A team and a relay start this one designer also where they would do a single pie
 - A subagent whose name begins with `designer-prototyping` gets the instructions of `prototype.ts` with its brief, and the
   Default model. They follow the `prototype` skill: look at the project first, give each direction an axis of its own,
   real content and working controls, and try each one at desktop and phone size.
-- It writes one HTML file for each direction in a temporary folder. `make_prototype` refuses a file inside the project. The
-  server can't stop its shell from writing there, so the thread also checks `git status`.
+- It writes one HTML file for each direction in its session's own folder, `prototype-<session>` in the temporary folder. `make_prototype`
+  refuses a file inside the project. In a Chief ticket whose design waits, it has no shell and can write nowhere else.
+- `try_prototype` opens the page in a browser without a window. It answers a screenshot, the console and what a script found.
+  It needs Chrome or Chromium on the agent's machine.
 - `make_prototype` puts them in one widget (`prototype-page.ts`): one direction over the whole frame, its name, strength and
   cost above it, and the skill's picker. 1 to 5, Left and Right switch, **R** plays an entrance again. Only the direction
   in sight is in the page, so its styles and scripts can't reach another one.
@@ -84,7 +86,7 @@ In a session's scripts, under `gdezan__orchestrate__mode__`:
 | **Save as preset** | `save_preset` |
 | Delete a preset | `remove_preset` |
 
-`make_prototype` has no control: a person asks the agent for a prototype. In the prototype, the picker is each person's own
+`make_prototype` and `try_prototype` have no control: a person asks the agent for a prototype. In the prototype, the picker is each person's own
 view.
 
 `read_git` has no control: it runs git commands that only read, for subagents without a shell.

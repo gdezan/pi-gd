@@ -56,6 +56,7 @@ import {
 	BRIEFING_MAX,
 	CHECK_MAX,
 	ChiefKind,
+	DesignChoice,
 	ExecutionState,
 	Live,
 	NewTicket,
@@ -120,6 +121,7 @@ const NOW = {
 	slot: TicketSlot,
 	mode: Mode,
 	design: opt(TicketDesign),
+	designChoice: opt(described(DesignChoice, "The design a person chose. It is no yes to ship")),
 	updatedAt: EpochMs,
 	childSession: described(union([SessionId, nul()]), "Its thread"),
 	branch: union([str(), nul()]),
@@ -263,8 +265,9 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 					name: "undo-decision",
 					description:
 						"Takes back an answer you gave, while its thread works on it. One that was not sent yet never is; otherwise the " +
-						`thread is told. The question waits for you again. ${QUESTION}`,
-					parameters: QuestionId,
+						`thread is told. The question waits for you again. \`decisionId\` is that of the \`answer\` you take back: one that ` +
+						`a newer answer replaced is refused. ${QUESTION}`,
+					parameters: obj({ taskId: str(), questionId: str(), decisionId: str() }),
 					act: (board, args, ctx) => board.undoDecision(args, ctx),
 				}),
 				ticketTool(here, {
@@ -304,7 +307,7 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 									"`recommendedOption` (an option's `label`), `reason` and `holdsUp`, and `approval: true` where you need a yes to a " +
 									"destructive, costly or risky step, which only the person may give. For a design with a prototype, leave out " +
 									`\`recommendedOption\` and \`reason\`, and give its widget as \`prototype\`, from ${agentTool(OrchestrationKind.name, "make-prototype")}: the person ` +
-									"opens it from the ticket and alone chooses, and each option's `label` is a direction's name. `blocked` or `failed`: say in " +
+									"opens it from the ticket and alone chooses, and each option's `label` is a direction's name. Where the design comes first, `done` is refused until they chose. `blocked` or `failed`: say in " +
 									`\`outcome\` what you tried and what you need. \`briefing\` is for the person, at most ${BRIEFING_MAX} ` +
 									"characters: what the whole ticket changed for them, in plain words. It stands alone: no commits, " +
 									`files, commands or test counts, and nothing about an earlier report. \`visuals\`, up to ${VISUALS_MAX}: ` +
@@ -813,6 +816,10 @@ function allWell() {
 		execute: async () => answered({}),
 	});
 }
+
+/** Whether this session's ticket may be built now, as the server knows it. */
+export const mayBuild = (here: Here, context: Context) =>
+	chord(async (ctx) => (await opened(here, "edit", "project", ctx)).mayBuild({}, ctx), context);
 
 /** The board as `all-well.ts` asks it. The server answers: the worker's own copy may be older than the call before. */
 export const tellingOf = (here: Here): Telling => ({

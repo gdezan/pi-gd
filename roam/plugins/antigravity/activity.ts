@@ -22,6 +22,8 @@ export type Activity = {
 	/** What the tool is given; `undefined` while agy did not say. */
 	args: Json | undefined;
 	changes: readonly Change[];
+	/** Every path it was said to write, as agy gave it; `undefined` once anything made it more than writing files. */
+	writes: readonly string[] | undefined;
 	/** Where a command runs, when agy says so. */
 	folder: string | undefined;
 	state: "running" | "done" | "failed" | "refused";
@@ -62,6 +64,7 @@ export function startedActivity(id: string, call: string): Activity {
 		command: "",
 		args: undefined,
 		changes: [],
+		writes: [],
 		folder: undefined,
 		state: "running",
 		byRule: false,
@@ -82,6 +85,7 @@ export function readInto(activity: Activity, call: Json, cwd: string): void {
 	activity.tool = text(call.name) || activity.tool;
 	activity.kind = text(call.kind) || activity.kind;
 	const { tool: name } = activity;
+	activity.writes = writesOf(activity, call);
 	const action = actionOf(activity.kind, name);
 	activity.action = action;
 	activity.acts ||= (text(call.name) !== "" || text(call.kind) !== "") && !isFree(activity);
@@ -124,6 +128,46 @@ export function readInto(activity: Activity, call: Json, cwd: string): void {
 			activity.state = call.status === "failed" || (activity.exitCode ?? 0) !== 0 ? "failed" : "done";
 	}
 }
+
+/** agy's tools that make or change the text of a file. No other one is known to do only that. */
+const WRITERS: ReadonlySet<string> = new Set(["edit_file", "write_file"]);
+const isText = (value: unknown) => typeof value === "string";
+const isPath = (value: unknown) => isText(value) && value !== "";
+const PATHS: ReadonlySet<string> = new Set(["Path", "AbsolutePath"]);
+const EDIT = { Target: isText, Replacement: isText };
+/** All that these tools are known to be given. */
+const GIVEN: Readonly<Record<string, (value: unknown) => boolean>> = {
+	...{ Path: isPath, AbsolutePath: isPath, Content: isText, ...EDIT },
+	Edits: (value) => Array.isArray(value) && value.every((each) => isGiven(each, EDIT)),
+	Overwrite: (value) => typeof value === "boolean",
+	...{ Description: isText, toolSummary: isText, toolAction: isText },
+};
+const isGiven = (value: unknown, known: typeof GIVEN) =>
+	typeof value === "object" &&
+	value !== null &&
+	!Array.isArray(value) &&
+	Object.entries(value).every(([name, each]) => Object.hasOwn(known, name) && known[name]!(each));
+
+/** `activity.writes` with what `call` adds: a move, a deletion or an argument nobody knows leaves none. */
+function writesOf({ writes, tool, kind }: Activity, call: Json): Activity["writes"] {
+	const { rawInput, args, locations = [], content = [] } = call;
+	if (writes === undefined || !Array.isArray(locations) || !Array.isArray(content)) return undefined;
+	if ((tool !== "" && !WRITERS.has(tool)) || (kind !== "" && kind !== "edit")) return undefined;
+	const given = [rawInput, args].filter((each) => each !== undefined);
+	if (!given.every((each) => isGiven(each, GIVEN))) return undefined;
+	const parts = content.map(record);
+	if (parts.some(({ type, newText }) => type !== "diff" || !isText(newText))) return undefined;
+	const named = [
+		...given.flatMap((each) =>
+			Object.entries(record(each)).flatMap(([name, path]) => (PATHS.has(name) ? [path] : [])),
+		),
+		...[...locations.map(record), ...parts].map(({ path }) => path),
+	];
+	return named.every(isPath) ? [...new Set([...writes, ...(named as string[])])] : undefined;
+}
+
+/** The files it would write and nothing else; empty where agy did not say all of that in a way that is known. */
+export const onlyWrites = ({ tool, writes = [] }: Activity): readonly string[] => (WRITERS.has(tool) ? writes : []);
 
 /** Where the question shows all that it does, by the shapes of a call that are known; `undefined`: it is none of them. */
 function shownIn({ action, command, args, changes }: Activity): "itself" | "args" | undefined {

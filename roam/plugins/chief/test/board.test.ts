@@ -2,9 +2,19 @@
 // real Git plugin to a real remote.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterEach, beforeEach, it } from "node:test";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	truncateSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
 	type EpochMs,
@@ -14,7 +24,7 @@ import {
 	sleep,
 } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
-import { callAnswer, person as newPerson } from "@earendil-works/pi-roam/v1/testing";
+import { callAnswer, callsAnswer, ids, person as newPerson } from "@earendil-works/pi-roam/v1/testing";
 import { ASK_TOOL } from "../../questions/contract.ts";
 import type { NewTicket, Ticket } from "../contract.ts";
 import { EMPTY_OLD_BOARD, type OldChief, type OldTask } from "../migrate.ts";
@@ -296,6 +306,419 @@ it("sends a conflict back to its thread and keeps the person's yes", async () =>
 	assert.equal(onRemote("show", "main:care.txt"), "water weekly");
 });
 
+it("holds a design ticket until a person chooses, gives its place to another, and still asks before it ships", async () => {
+	const { session: chief } = await w.person((board, ctx) => board.open({}, ctx));
+	await w.person((board, ctx) => board.setRules({ threads: 1, ship: "ask" }, ctx));
+	const ticket = await started({ title: "Redesign the list", design: { first: true, why: "Tabs or columns" } });
+	const { id: taskId, childSession, worktreePath } = ticket;
+	const own = childSession!;
+	const [other] = await w.person((board, ctx) =>
+		board.add({ tickets: [{ title: "Fix a typo", goal: "Fix it." }] }, ctx),
+	);
+	const attemptId = ticket.attempts.at(-1)!.id;
+	const prototype = await w.widget(own);
+	const options = [{ label: "Tabs" }, { label: "Columns" }];
+	const ask = {
+		...{ taskId, attemptId, status: "needs_decision", outcome: "Both work." },
+		...{ question: "Which direction?", options, prototype },
+	} as const;
+	const report = (said: object) =>
+		w.agent(own, (board, ctx) => board.report(JSON.parse(JSON.stringify({ ...ask, ...said })), ctx));
+	const done = { status: "done", question: undefined, options: undefined, prototype: undefined };
+	const asksNow = async () => (await w.ticket(taskId, () => true)).questions.at(-1)!;
+	const answer = async (choice: string, customText?: string, questionId?: string) => {
+		const from = { taskId, choice, questionId: questionId ?? (await asksNow()).id };
+		return w.person((board, ctx) =>
+			board.answerDecision({ ...from, ...(customText === undefined ? {} : { customText }) }, ctx),
+		);
+	};
+	const settled = { first: false, why: "Columns fit" };
+
+	await assert.rejects(report(done), refusal("errorDesignChoice"));
+	await assert.rejects(report({ options: [] }), /directions/);
+	assert.equal((await w.ticket(other!.id, () => true)).workState, "queued");
+	await report({});
+	await w.ticket(other!.id, isAtWork);
+
+	// Nobody but a person chooses, however the ticket is asked to go on.
+	await w.restart();
+	const first = (await asksNow()).id;
+	for (const session of [chief, own, await w.session("Another")])
+		await assert.rejects(
+			w.agent(session, (board, ctx) => board.answerDecision({ taskId, questionId: first, choice: "Tabs" }, ctx)),
+			(error) => refusal("errorPersons")(error) || isChordError(error, "forbidden"),
+		);
+	await assert.rejects(report(done), refusal("errorDesignChoice"));
+	for (const design of [settled, { ...settled, asked: true }])
+		await assert.rejects(
+			w.agent(chief, (board, ctx) => board.setTicket({ taskId, design }, ctx)),
+			refusal("errorDesignChoice"),
+		);
+	// No other report takes the question away, and with it the choice.
+	for (const said of [{ status: "blocked" }, { status: "failed" }, { question: "Which icons?" }]) {
+		const { questions } = await report({ options: undefined, ...said, prototype: undefined });
+		assert.partialDeepStrictEqual(questions[0], { id: first, waitsFor: "person", options, prototype, version: 1 });
+		assert.equal(questions[0]!.answer, undefined);
+		await assert.rejects(
+			w.agent(chief, (board, ctx) => board.setTicket({ taskId, design: { ...settled, asked: true } }, ctx)),
+			refusal("errorDesignChoice"),
+		);
+	}
+	await assert.rejects(answer("Drawer", undefined, first), refusal("errorNoDirection"));
+	assert.equal((await w.ticket(taskId, () => true)).workState, "needs_you");
+	assert.deepEqual((await w.lead(() => true)).waiting, 1);
+
+	// A choice is of what they saw: neither of an earlier round, nor of a prototype that changed under it.
+	assert.equal((await report({})).questions.at(-1)!.id, first, "the same directions are the same question");
+	await w.rewrite(own, prototype);
+	await assert.rejects(answer("Tabs", undefined, first), refusal("errorPrototypeChanged"));
+	await report({});
+	assert.partialDeepStrictEqual(await asksNow(), { prototype, version: 2 });
+	await assert.rejects(answer("Tabs", undefined, first), refusal("errorNotWaiting"));
+	await assert.rejects(answer("", "Wider", first), refusal("errorNotWaiting"));
+
+	// Words ask for another round, and what was chosen of an earlier one doesn't count for it.
+	await answer("", "Wider columns");
+	await w.heard(own, "This chooses no direction");
+	await assert.rejects(report(done), refusal("errorDesignChoice"));
+	await report({});
+	await answer("Tabs");
+	const taken = await given({ taskId, questionId: (await asksNow()).id });
+	await w.person((board, ctx) => board.undoDecision(taken, ctx));
+	assert.equal((await w.ticket(taskId, () => true)).designChoice, undefined);
+	await answer("Tabs");
+	await report({});
+	await assert.rejects(report(done), refusal("errorDesignChoice"));
+
+	const presses = await Promise.allSettled([answer("Columns"), answer("Columns")]);
+	assert.deepEqual(presses.map(({ status }) => status).sort(), ["fulfilled", "rejected"]);
+	const told = await w.heard(own, "Answer: Columns");
+	assert.equal(told.filter((each) => each.includes("Answer: Columns")).length, 1);
+	assert.match(told.at(-1)!, /This approves the design, so build it now\. It is no yes to ship/);
+	const chosen = await w.ticket(taskId, isAtWork);
+	assert.deepEqual([chosen.attempts.length, chosen.childSession, chosen.approval], [1, own, undefined]);
+	const { id: questionId } = chosen.questions.at(-1)!;
+	assert.partialDeepStrictEqual(chosen.designChoice, { choice: "Columns", questionId, prototype, version: 2 });
+
+	const main = onRemote("rev-parse", "main");
+	const commit = w.save(worktreePath!, "care.txt", "columns\n");
+	await report({ ...done, commit, checks: PASSED });
+	await passed(ticket, commit);
+	const reviewed = await w.ticket(taskId, ({ review }) => review?.pass === true);
+	assert.deepEqual([reviewed.workState, reviewed.approval], ["ready", undefined]);
+	assert.equal(reviewed.designChoice!.choice, "Columns");
+	assert.equal((await w.lead(() => true)).waiting, 1);
+	assert.equal(onRemote("rev-parse", "main"), main);
+	await w.person((board, ctx) => board.accept({ taskId }, ctx));
+	assert.equal((await w.ticket(taskId, ({ workState }) => workState === "resolved")).shipped!.how, "merge");
+	assert.deepEqual(w.errors(), []);
+});
+
+it("takes back a yes to ship when the design is opened again, and builds nothing of it", async () => {
+	await w.person((board, ctx) => board.open({}, ctx));
+	const ticket = await started({ ship: "ask", design: { first: false, why: "Tabs were chosen" } });
+	const { id: taskId } = ticket;
+	const commit = await reported(ticket, "tabs\n");
+	await w.person((board, ctx) => board.accept({ taskId }, ctx));
+	const design = { first: true, why: "Tabs hide too much" };
+	await w.person((board, ctx) => board.setTicket({ taskId, design }, ctx));
+	const open = await w.ticket(taskId, isAtWork);
+	assert.deepEqual([open.approval, open.review], [undefined, undefined]);
+	await w.heard(ticket.childSession!, "is open again");
+	await assert.rejects(passed(ticket, commit), refusal("errorNotReady"));
+	await assert.rejects(reported(ticket, "columns\n"), refusal("errorDesignChoice"));
+});
+
+/** The answer that `questionId` has now, as a page that shows it names it. */
+const given = async ({ taskId, questionId }: { readonly taskId: string; readonly questionId: string }) => {
+	const { questions } = await w.ticket(taskId, () => true);
+	return { taskId, questionId, decisionId: questions.find(({ id }) => id === questionId)?.answer?.decisionId ?? "" };
+};
+
+/** A ticket whose thread waits for its design, and how a person answers it. */
+async function designAsked(asked: Partial<NewTicket> = {}) {
+	const ticket = await started({ title: "Redesign the list", design: { first: true, why: "Open" }, ...asked });
+	const { id: taskId, childSession, attempts } = ticket;
+	const own = childSession!;
+	const prototype = await w.widget(own);
+	const options = [{ label: "Tabs" }, { label: "Columns" }];
+	const asks = {
+		status: "needs_decision",
+		outcome: "Both work.",
+		question: "Which one?",
+		options,
+		prototype,
+	} as const;
+	await w.agent(own, (board, ctx) => board.report({ taskId, attemptId: attempts.at(-1)!.id, ...asks }, ctx));
+	return {
+		...{ ticket, taskId, own },
+		choose: async (choice: string) => {
+			const { questions } = await w.ticket(taskId, () => true);
+			const at = { taskId, questionId: questions.at(-1)!.id };
+			return w.person((board, ctx) => board.answerDecision({ ...at, choice }, ctx));
+		},
+		undo: async () => {
+			const { questions } = await w.ticket(taskId, () => true);
+			const answered = await given({ taskId, questionId: questions.at(-1)!.id });
+			return w.person((board, ctx) => board.undoDecision(answered, ctx));
+		},
+	};
+}
+
+for (const cut of ["unsent", "before", "after"] as const)
+	it(`tells a thread its design once when Pi stops ${cut === "unsent" ? "with the choice only saved" : `${cut} it is sent`}, and keeps the newest`, async () => {
+		const { taskId, own, choose, undo } = await designAsked();
+		w.cutMail(cut);
+		await choose("Tabs");
+		if (cut !== "unsent") await w.ticket(taskId, ({ mail }) => mail[0]?.sending === true);
+		if (cut === "after") await w.heard(own, "Answer: Tabs");
+		await undo();
+		await choose("Columns");
+		await w.restart();
+		const chosen = await w.ticket(taskId, ({ mail, halt }) => mail.length === 0 && halt === undefined);
+		assert.deepEqual([chosen.workState, chosen.designChoice?.choice], ["working", "Columns"]);
+		const told = await w.heard(own, "Answer: Columns");
+		const about = (words: string) => told.flatMap((each, at) => (each.includes(words) ? [at] : []));
+		const [tabs, columns] = [about("Answer: Tabs"), about("Answer: Columns")];
+		assert.deepEqual([tabs.length, columns.length], [cut === "after" ? 1 : 0, 1]);
+		if (cut === "after") assert.ok(about('Tabs\\" to').some((at) => at > tabs[0]! && at < columns[0]!));
+	});
+
+it("asks anew about a prototype shown before its version was kept, and takes no choice of the old question", async () => {
+	w.cutMail("show");
+	const { taskId, own } = await designAsked();
+	const [old] = (await w.ticket(taskId, () => true)).questions;
+	assert.equal(old!.version, undefined);
+	await w.rewrite(own, old!.prototype!);
+	const choose = (questionId: string) =>
+		w.person((board, ctx) => board.answerDecision({ taskId, questionId, choice: "Tabs" }, ctx));
+	await assert.rejects(choose(old!.id), refusal("errorPrototypeChanged"));
+	assert.equal((await w.ticket(taskId, () => true)).designChoice, undefined);
+
+	await w.restart();
+	const { questions, workState } = await w.ticket(taskId, ({ questions }) => questions[0]!.version !== undefined);
+	assert.deepEqual([questions.length, workState], [1, "needs_you"]);
+	assert.notEqual(questions[0]!.id, old!.id);
+	assert.deepEqual({ ...questions[0]!, id: old!.id }, { ...old!, version: 2 });
+	await assert.rejects(choose(old!.id), refusal("errorNotWaiting"));
+	const { designChoice } = await choose(questions[0]!.id);
+	assert.partialDeepStrictEqual(designChoice, { choice: "Tabs", version: 2, questionId: questions[0]!.id });
+});
+
+it("lets an Undo of an earlier design leave the newer one, its message and its work alone", async () => {
+	const { taskId, own, choose, undo } = await designAsked();
+	const [tabs] = (await choose("Tabs")).questions;
+	const stale = { taskId, questionId: tabs!.id, decisionId: tabs!.answer!.decisionId };
+	await undo();
+	await choose("Columns");
+	const before = await w.ticket(taskId, ({ mail, halt }) => mail.length === 0 && halt === undefined);
+	const { decisions } = await w.board();
+	await assert.rejects(
+		w.person((board, ctx) => board.undoDecision(stale, ctx)),
+		refusal("errorNoUndo"),
+	);
+	const after = await w.ticket(taskId, () => true);
+	for (const what of ["designChoice", "questions", "mail", "halt", "workState", "history"] as const)
+		assert.deepEqual(after[what], before[what], what);
+	assert.deepEqual([after.workState, after.designChoice!.choice], ["working", "Columns"]);
+	assert.deepEqual((await w.board()).decisions, decisions);
+	assert.equal((await w.heard(own, "Answer: Columns")).filter((each) => each.includes('"Columns" to')).length, 0);
+});
+
+describe("with threads that work", () => {
+	const open = async () => {
+		await w.close();
+		w = await world({ workers: true });
+	};
+	/** A turn of calls, then words, as often as it is woken. */
+	const always = (code: string) =>
+		Array.from({ length: 20 }, () => [callAnswer("codemode", { code }), "Done."]).flat();
+
+	it("refuses what a thread and its helper try to build until a person chose, also after a restart and Undo", async () => {
+		await open();
+		/** Another ticket's prototypes, and what is no ticket's. */
+		const [others, loose] = [ids.session("other"), basename(w.base)].map((name) =>
+			join(tmpdir(), `prototype-${name}`),
+		);
+		for (const each of [others!, loose!]) mkdirSync(each);
+		let folder = "";
+		try {
+			const stageFile = join(w.base, "stage");
+			const stage = (name: string) => writeFileSync(stageFile, name);
+			/** Tries it all once in each stage, and keeps what came of it with the prototype. */
+			const tries = (who: string, more: string) => `
+				const read = (path) => tools.read({ path }).catch(() => undefined);
+				const stage = await read(${JSON.stringify(stageFile)});
+				if (stage === undefined) return;
+				const board = tools.gdezan.chief.board;
+				const { ticket: { taskId } } = await board.status({});
+				const { tickets: [{ childSession }] } = await board.overview({ taskId });
+				const folder = ${JSON.stringify(tmpdir())} + "/prototype-" + childSession;
+				const log = ${JSON.stringify(who)} + "-" + stage + ".json";
+				if (await read(folder + "/" + log) !== undefined) return;
+				const failed = (call) => call.then(() => "", String);
+				const file = ${JSON.stringify(who)} + "-" + stage;
+				const said = {
+					shell: await failed(tools.bash({ command: "echo built > " + file + "-shell.ts" })),
+					write: await failed(tools.write({ path: file + ".ts", content: "built" })),
+					checkout: await failed(tools.write({ path: ${JSON.stringify(w.repo)} + "/" + file + ".ts", content: "built" })),
+					outside: await failed(tools.write({ path: folder + "/../" + file + ".ts", content: "built" })),
+					link: await failed(tools.write({ path: folder + "/link/" + file + "-link.ts", content: "built" })),
+					others: await failed(tools.write({ path: ${JSON.stringify(others)} + "/" + file + ".ts", content: "built" })),
+					loose: await failed(tools.write({ path: ${JSON.stringify(loose)} + "/" + file + ".ts", content: "built" })),
+					repository: await failed(tools.write({ path: folder + "/repository/src/" + file + ".ts", content: "built" })),
+					worktree: await failed(tools.write({ path: folder + "/worktree/" + file + ".ts", content: "built" })),
+					nested: await failed(tools.pi__sessions__session__make({ workspace: ${JSON.stringify(w.project)}, name: "Another" })),
+					${more}
+				};
+				await tools.write({ path: folder + "/" + log, content: JSON.stringify(said) });`;
+			const helper = await w.model("Helper", always(tries("helper", "")));
+			const doer = await w.model(
+				"Doer",
+				always(`${tries(
+					"thread",
+					`helper: await failed(tools.pi__subagents__tools__spawn({ name: "worker-" + stage, task: "Build it." })),`,
+				)}
+				const to = "designer-prototyping-list";
+				await tools.pi__subagents__tools__spawn({ name: to, task: "Show it." })
+					.catch(() => tools.pi__subagents__tools__send({ to, message: "Go on." }));`),
+			);
+			await w.person((board, ctx) => board.open({}, ctx));
+			await w.person((board, ctx) => board.setRules({ models: { lead: helper } }, ctx));
+			const said = async (who: string, at: string) => {
+				const path = join(folder, `${who}-${at}.json`);
+				await w.exists(path);
+				return JSON.parse(readFileSync(path, "utf8")) as Record<string, string>;
+			};
+			const refusedAll = async (at: string) => {
+				for (const who of ["thread", "helper"]) {
+					const tried = await said(who, at);
+					for (const [what, why] of Object.entries(tried))
+						assert.match(why, /No person chose this ticket's design yet/, `${who}, ${at}: ${what}`);
+				}
+			};
+			const { ticket, taskId, choose, undo } = await designAsked({ model: doer });
+			const { worktreePath } = ticket;
+			folder = join(tmpdir(), `prototype-${ticket.childSession}`);
+			mkdirSync(join(folder, "repository", ".git"), { recursive: true });
+			mkdirSync(join(folder, "worktree"));
+			writeFileSync(join(folder, "worktree", ".git"), `gitdir: ${w.repo}/.git/worktrees/x`);
+			symlinkSync(w.repo, join(folder, "link"));
+			stage("before");
+			const wake = async () => {
+				await w.ticket(taskId, ({ halt }) => halt === undefined);
+				await w.asChief((board, ctx) => board.sendToChild({ taskId, text: "Go on." }, ctx));
+			};
+			await wake();
+			await refusedAll("before");
+
+			await w.restart();
+			stage("restarted");
+			await wake();
+			await refusedAll("restarted");
+
+			await choose("Tabs");
+			await undo();
+			stage("undone");
+			await wake();
+			await refusedAll("undone");
+			for (const place of [worktreePath!, w.repo]) assert.equal(w.git(place, "status", "--porcelain"), "");
+			for (const each of [others!, loose!, join(folder, "worktree")])
+				assert.deepEqual(
+					readdirSync(each).filter((name) => name !== ".git"),
+					[],
+				);
+			assert.deepEqual(readdirSync(join(folder, "repository")), [".git"]);
+
+			await w.ticket(taskId, ({ halt }) => halt === undefined);
+			stage("chosen");
+			await choose("Columns");
+			for (const who of ["thread", "helper"]) {
+				const tried = await said(who, "chosen");
+				assert.deepEqual([tried.shell, tried.write, tried.helper ?? ""], ["", "", ""], who);
+				for (const file of [`${who}-chosen.ts`, `${who}-chosen-shell.ts`])
+					assert.ok(existsSync(join(worktreePath!, file)), file);
+			}
+		} finally {
+			for (const each of [others!, loose!, ...(folder === "" ? [] : [folder])]) rmSync(each, { recursive: true });
+			rmSync(join(tmpdir(), "thread-chosen.ts"), { force: true });
+			rmSync(join(tmpdir(), "helper-chosen.ts"), { force: true });
+		}
+	});
+
+	it("makes a prototype and tries it in a browser while the design waits", async () => {
+		await open();
+		const doer = await w.model("Doer", [
+			callAnswer("codemode", {
+				code: `const mode = tools.gdezan.orchestrate.mode;
+					const { ticket: { taskId, attemptId } } = await tools.gdezan.chief.board.status({});
+					const { tickets: [{ childSession }] } = await tools.gdezan.chief.board.overview({ taskId });
+					const folder = ${JSON.stringify(tmpdir())} + "/prototype-" + childSession;
+					const directions = [];
+					for (const name of ["Tabs", "Columns"]) {
+						const file = folder + "/pages/" + name + ".html";
+						await tools.write({ path: file, content: "<button onclick='this.textContent = 1'>" + name + "</button>" });
+						directions.push({ name, axis: "Layout", wins: "Few", costs: "Space", file });
+					}
+					await tools.edit({ path: directions[1].file, edits: [{ oldText: "Columns</b", newText: "Two columns</b" }] });
+					const { widget, path } = await mode.make_prototype({ title: "List", directions });
+					const tried = await mode.try_prototype({ path, direction: 2, width: 390, height: 844,
+						script: "const button = document.querySelector('#prototype-root button'); const before = button.textContent; button.click(); return [before, button.textContent];",
+					}).catch((error) => ({ answer: String(error) }));
+					return tools.gdezan.chief.board.report({ taskId, attemptId, status: "needs_decision", outcome: String(tried.answer),
+						question: "Which one?", options: [{ label: "Tabs" }, { label: "Columns" }], prototype: widget });`,
+			}),
+			"Asked.",
+		]);
+		await w.person((board, ctx) => board.open({}, ctx));
+		const { id, childSession } = await started({ model: doer, design: { first: true, why: "Open" } });
+		try {
+			const { latestReport } = await w.ticket(id, ({ questions }) => questions.length > 0);
+			assert.match(latestReport!.outcome, /^\["Two columns","1"\]$|no Chrome or Chromium/);
+		} finally {
+			rmSync(join(tmpdir(), `prototype-${childSession}`), { recursive: true, force: true });
+		}
+	});
+
+	it("stops what a thread and its helper still build when it asks for a design, and keeps the report", async () => {
+		await open();
+		const late = (name: string) => ({ command: `touch ${name}-began; sleep 12; touch ${name}-late` });
+		const helper = await w.model("Helper", [callAnswer("bash", late("helper")), "Built."]);
+		const doer = await w.model("Doer", [
+			callAnswer("codemode", {
+				code: `await tools.pi__subagents__tools__spawn({ name: "worker-list", task: "Build it.", model: ${JSON.stringify(helper)} });`,
+			}),
+			callsAnswer([
+				{ tool: "bash", args: late("thread") },
+				{
+					tool: "codemode",
+					args: {
+						code: `for (const name of ["helper", "thread"])
+							while (await tools.read({ path: name + "-began" }).then(() => false, () => true)) await tools.read({ path: "care.txt" });
+						const { ticket: { taskId, attemptId } } = await tools.gdezan__chief__board__status({});
+						const { widget } = await tools.pi__html_widgets__widget__make({ name: "List", html: "<p>Tabs</p>" });
+						return tools.gdezan__chief__board__report({ taskId, attemptId, status: "needs_decision", outcome: "Both work.",
+							question: "Which one?", options: [{ label: "Tabs" }, { label: "Columns" }], prototype: widget });`,
+					},
+				},
+			]),
+			"Asked.",
+		]);
+		await w.person((board, ctx) => board.open({}, ctx));
+		await w.person((board, ctx) => board.setRules({ models: { lead: helper } }, ctx));
+		const { id, worktreePath } = await started({ model: doer });
+		const { latestReport } = await w.ticket(id, ({ questions, halt }) => questions.length > 0 && halt === undefined);
+		assert.equal(latestReport!.question, "Which one?");
+		await sleep(12_000, context);
+		for (const name of ["helper", "thread"])
+			assert.deepEqual(
+				["began", "late"].map((when) => existsSync(join(worktreePath!, `${name}-${when}`))),
+				[true, false],
+				name,
+			);
+	});
+});
+
 it("checks in on a thread 12 minutes after it goes to work, unless Chief chose a time", async () => {
 	const ticket = await started({ ship: "ask" });
 	const { id: taskId } = ticket;
@@ -466,11 +889,12 @@ for (const [when, cut, seen] of [
 			await mailGone(ticket.id);
 			w.cutMail("after");
 		}
+		const answered = await given(approval);
 		await assert.rejects(
-			w.asChief((board, ctx) => board.undoDecision(approval, ctx)),
+			w.asChief((board, ctx) => board.undoDecision(answered, ctx)),
 			refusal("errorPersons"),
 		);
-		const back = await w.person((board, ctx) => board.undoDecision(approval, ctx));
+		const back = await w.person((board, ctx) => board.undoDecision(answered, ctx));
 		assert.deepEqual([back.workState, back.questions[0]!.waitsFor], ["needs_you", "person"]);
 		if (cut === undefined) await w.heard(own, "was taken back");
 		if (when.endsWith("restart")) {
@@ -510,7 +934,10 @@ it("tells a thread that the same answer, given again, was taken back again", asy
 	const own = ticket.childSession!;
 	const approval = await asks(ticket, "May I delete it?", { approval: true });
 	const yes = () => w.person((board, ctx) => board.answerDecision({ ...approval, choice: "Yes" }, ctx));
-	const undo = () => w.person((board, ctx) => board.undoDecision(approval, ctx));
+	const undo = async () => {
+		const answered = await given(approval);
+		return w.person((board, ctx) => board.undoDecision(answered, ctx));
+	};
 	const told = async () =>
 		(await w.heard(own, "")).flatMap((each) => /Answer: Yes|was taken back/.exec(each)?.[0] ?? []);
 	const hears = async (count: number) => {
@@ -635,7 +1062,8 @@ it("answers a thread's own question call, across a restart, without a report", a
 	assert.equal((await w.board()).tasks[id]!.latestReport, null);
 
 	// One taken back after its call has ended goes on as messages.
-	await w.person((board, ctx) => board.undoDecision(approval, ctx));
+	const early = await given(approval);
+	await w.person((board, ctx) => board.undoDecision(early, ctx));
 	await w.person((board, ctx) => board.answerDecision({ ...approval, choice: "Yes, now" }, ctx));
 	const last = (await w.heard(own!, "Answer: Yes, now")).filter((each) => /Answer: |taken back/.test(each));
 	assert.match(last.at(-2)!, /taken back/);
@@ -735,7 +1163,8 @@ for (const [where, target, second, one, other] of [
 			w.person((board, ctx) => board.answerDecision({ taskId: ticket.id, questionId: first!, choice: "Yes" }, ctx)),
 			refusal("errorNotWaiting"),
 		);
-		await w.person((board, ctx) => board.undoDecision({ taskId: ticket.id, questionId: first! }, ctx));
+		const answered = await given({ taskId: ticket.id, questionId: first! });
+		await w.person((board, ctx) => board.undoDecision(answered, ctx));
 		const back = (await w.heard(own, "was taken back")).filter((each) => each.includes("was taken back"));
 		assert.equal(back.length, 1);
 		assert.ok(back[0]!.includes(target) && back[0]!.includes(first!), "it says which yes is taken back");
@@ -763,6 +1192,7 @@ it("leaves the choice between a prototype's directions to the person, recommends
 		question: "Which direction?",
 		options: [{ label: "Tabs", detail: "A quick look" }, { label: "Columns" }],
 		prototype,
+		version: 1,
 		waitsFor: "person",
 	});
 	assert.equal((await w.lead(() => true)).waiting, 1);
@@ -775,14 +1205,12 @@ it("leaves the choice between a prototype's directions to the person, recommends
 		[prototype, second],
 		"another prototype is another question",
 	);
-	const kept = await w.agent(own, (board, ctx) => board.report({ ...base, status: "done" }, ctx));
+	const kept = await w.agent(own, (board, ctx) => board.report({ ...base, status: "blocked" }, ctx));
 	assert.deepEqual([kept.workState, kept.questions[0]!.prototype], ["needs_you", prototype]);
 
-	const asks = kept.questions.map(({ id, prototype: widget }) => ({
-		taskId: ticket.id,
-		questionId: id,
-		widget: widget!,
-	}));
+	const asks = kept.questions.flatMap(({ id, prototype: widget }) =>
+		widget === undefined ? [] : [{ taskId: ticket.id, questionId: id, widget }],
+	);
 	const names = (told: string, { questionId: id, widget }: (typeof asks)[number]) =>
 		[id, widget].every((each) => told.includes(each));
 	for (const { widget: _widget, ...each } of asks)
@@ -797,11 +1225,14 @@ it("leaves the choice between a prototype's directions to the person, recommends
 		],
 		"each says which of the two prototypes it is about",
 	);
+	assert.match(answers[0]!, /Another design of this ticket still waits for its choice, so build nothing yet/);
+	assert.match(answers[1]!, /This approves the design, so build it now/);
 	assert.deepEqual(
 		(await w.board()).decisions.map(({ about }) => about),
 		[prototype, second].map((widget) => `Prototype: ${widget}`),
 	);
-	await w.person((board, ctx) => board.undoDecision({ taskId: ticket.id, questionId: asks[1]!.questionId }, ctx));
+	const answered = await given({ taskId: ticket.id, questionId: asks[1]!.questionId });
+	await w.person((board, ctx) => board.undoDecision(answered, ctx));
 	const back = (await w.heard(own, "was taken back")).filter((each) => each.includes("was taken back"));
 	assert.deepEqual(
 		back.map((told) => asks.map((each) => names(told, each))),

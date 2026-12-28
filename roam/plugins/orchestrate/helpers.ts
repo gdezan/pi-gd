@@ -23,7 +23,7 @@ export const UPDATE = agentTool(SubagentToolsKind.name, "update");
 /** No shell, no `write` and no `edit`: git comes from this plugin's `read_git`. Those a Pi doesn't have are left out. */
 const READ_ONLY_TOOLS = ["read", "web_search", "web_fetch", agentKind(OrchestrationKind.name)];
 /** All that one may call. A namespace is given whole, and a subagent from before the mode came on may have any tool. */
-const READS: ReadonlySet<string> = new Set([
+export const READS: ReadonlySet<string> = new Set([
 	...["read", "web_search", "web_fetch", "codemode", "reply"],
 	...["status", "read-git"].map((name) => agentTool(OrchestrationKind.name, name)),
 	...["send", "answer", "list"].map((name) => agentTool(SubagentToolsKind.name, name)),

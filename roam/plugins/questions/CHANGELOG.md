@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Another plugin can take the questions of an agent's own question tool in place of the person (`contract.worker.ts`).
+- Another plugin can hold what an agent of another program is about to do by itself, before anyone is asked.
 - `ask_user_question` takes `approval`, for a yes that only the person may give.
 - Other plugins' requests can stand above the message box too (`contract.web.ts`).
 - The card uses gd-ui's shared colors, and its main button is neutral.

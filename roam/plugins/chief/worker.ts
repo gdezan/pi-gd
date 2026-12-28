@@ -41,10 +41,11 @@ import {
 } from "../orchestrate/contract.worker.ts";
 import { textBeside } from "../questions/beside.ts";
 import { ASK_TOOL, type Asked, refusal } from "../questions/contract.ts";
-import { QuestionTakers } from "../questions/contract.worker.ts";
+import { ActionHolds, QuestionTakers } from "../questions/contract.worker.ts";
 import { allWellHooks, EndQuietly } from "./all-well.ts";
 import { type Board, CHIEF, ChiefKind } from "./contract.ts";
 import { ChiefDigest, ChiefDispatch } from "./entry.ts";
+import { heldToDesign, holdsOwnAction } from "./held-to-design.ts";
 import {
 	CHIEF_INSTRUCTIONS,
 	chiefContext,
@@ -59,7 +60,7 @@ import { pageHook } from "./pages.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { ANSWER_FOLLOWS, askedInCall, askInCall, type HeldBoard } from "./routed.ts";
 import { rulesOf } from "./rules.ts";
-import { pageReader, roleTools, SHARED_TOOLS, tellingOf } from "./tools.ts";
+import { mayBuild, pageReader, roleTools, SHARED_TOOLS, tellingOf } from "./tools.ts";
 import { type ArmedResume, type ProviderCooldown, ProviderUsageKind } from "./usage-contract.ts";
 
 type ProviderLimitState = {
@@ -121,11 +122,26 @@ export default defineFacet((host, facet) => {
 			const row = now?.known === true ? now.conversations.get(conversation) : undefined;
 			return row?.name == null || (now?.known === true && conversation === now.main) ? {} : { from: row.name };
 		};
+		const envOf = async (conversation: ConversationKey, context: Context) => {
+			const open = harness.value!;
+			const at = await open.location(conversation, context);
+			return at && open.env(at, context);
+		};
 		let ownBoard: HeldBoard | undefined;
 		self.contribute(QuestionTakers, (asked, asker, context) => {
 			const board = ownBoard && withTicks(ownBoard, "read")?.project.value;
 			const ticket = board && ticketOf(board, session);
 			return ticket && askedInCall(ownBoard!, ticket, asked, { ...asker, ...nameOf(asker.conversation) }, context);
+		});
+
+		self.contribute(ActionHolds, async ({ conversation, writes }, context) => {
+			if (role.value !== "thread") return false;
+			const sources = {
+				session,
+				mayBuild: () => chord((ctx) => withTicks(ownBoard!, "edit")!.mayBuild({}, ctx), context),
+				env: () => envOf(conversation, context),
+			};
+			return holdsOwnAction(writes, sources, context);
 		});
 
 		let usage: Reference<typeof ProviderUsageKind.contract> | undefined;
@@ -214,7 +230,15 @@ export default defineFacet((host, facet) => {
 								refusePolling(call) ??
 								(own === "chief"
 									? await heldToRole(call, api, readerRole, { settings, harness }, context)
-									: undefined);
+									: await heldToDesign(
+											call,
+											{
+												session,
+												mayBuild: () => mayBuild(here, context),
+												env: () => envOf(conversationKey(api.conversationId), context),
+											},
+											context,
+										));
 							if (refused !== undefined || own !== "chief" || !isMain(api.conversationId)) return refused;
 							const args = call.arguments as Arguments;
 							if (call.name === UPDATE) return { arguments: asUpdate(args, readerRole(args.name)) };

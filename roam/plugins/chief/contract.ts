@@ -26,7 +26,7 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { ConversationKey, type InputAuthor, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
+import { WidgetId, WidgetVersion } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ShipHow, ShipRefusal } from "../gd-git/worktrees/contract.ts";
 import { Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
 import {
@@ -152,6 +152,8 @@ export const TicketQuestion = obj({
 	...QUESTION,
 	/** Where a person tries the `options`, as its report named it. The choice is theirs from the start. */
 	prototype: opt(WidgetId),
+	/** The prototype's version they were asked about; left out: from a board that did not keep it. */
+	version: opt(WidgetVersion),
 	/** The call that asked, with its conversation; left out: a report asked. */
 	call: opt(str()),
 	/** The conversation that asked; left out: the main one. */
@@ -162,6 +164,19 @@ export const TicketQuestion = obj({
 	answer: opt(DecisionAnswer),
 });
 export type TicketQuestion = Static<typeof TicketQuestion>;
+
+/** The direction of a prototype that a person chose. */
+export const DesignChoice = obj({
+	choice: str(),
+	customText: opt(str()),
+	by: str(),
+	at: EpochMs,
+	/** The question it answered. */
+	questionId: str(),
+	prototype: WidgetId,
+	version: opt(WidgetVersion),
+});
+export type DesignChoice = Static<typeof DesignChoice>;
 
 /** What a call of a thread asks: its questions are answered together. */
 const ASKED = {
@@ -476,6 +491,10 @@ export const Ticket = obj({
 	questions: arr(TicketQuestion),
 	/** What the thread is still to be told, in order. */
 	mail: arr(Letter),
+	/** It lets the thread build that direction, and is no `approval` to ship. A newer prototype drops it. */
+	designChoice: opt(DesignChoice),
+	/** Work that is still to be stopped because the design waits. `helpers`: also a call of the main agent that hangs. */
+	halt: opt(obj({ id: str(), who: oneOf("helpers", "all") })),
 	review: opt(TicketReview),
 	approval: opt(Approval),
 	/** Why shipping stopped, with what git or GitHub said. */
@@ -636,7 +655,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 12,
+	version: 13,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -732,9 +751,15 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		 * answers once they are there.
 		 */
 		askInCall: method(obj({ taskId: str(), ...ASKED }), CallState),
-		/** Of the agents only Chief may, and only a question that waits for it. */
+		/** Whether the calling session's ticket may be built now, for its worker to ask before each call that could. */
+		mayBuild: method(obj({}), bool()),
+		/**
+		 * Of the agents only Chief may, and only a question that waits for it. Of a `prototype` an option is the person's
+		 * `designChoice`, and words alone ask for another round. Refused where the prototype has a newer version by now.
+		 */
 		answerDecision: method(obj({ taskId: str(), questionId: str(), choice: str(), customText: opt(str()) }), Ticket),
-		undoDecision: method(Question, Ticket),
+		/** Takes back the answer `decisionId`, which the caller saw. Refused where the question has a newer one by then. */
+		undoDecision: method(obj({ taskId: str(), questionId: str(), decisionId: str() }), Ticket),
 		/** Lets a reported ticket ship, now or as soon as it passes review. An agent gives the person's `words`. */
 		accept: method(obj({ taskId: str(), words: opt(str({ min: 1 })) }), Ticket),
 		returnForFixes: method(obj({ taskId: str(), note: str({ min: 1 }) }), Ticket),
@@ -803,6 +828,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 				"sendToChild",
 				"checkIn",
 				"inspectThread",
+				"mayBuild",
 				"owed",
 				"outcomesTold",
 				"report",

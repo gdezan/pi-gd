@@ -17,3 +17,17 @@ export type TakeQuestions = (asked: Asked, asker: Asker, context: Context) => Pr
 export const QuestionTakers = questionsPlugin.registry<TakeQuestions, readonly TakeQuestions[]>("takers", {
 	version: 1,
 });
+
+/** Something an agent of another program is about to do by itself, with no tool of Pi's. */
+export type OwnAction = {
+	readonly conversation: ConversationKey;
+	/** The files it writes, as full paths; none: it does something else, such as a command. */
+	readonly writes: readonly string[];
+};
+/** Whether it may not happen now, so that nobody is asked for it either. Pi's own tools have the `beforeTool` hook. */
+export type HoldsAction = (action: OwnAction, context: Context) => Promise<boolean>;
+
+/** Read by a plugin that runs such a program, before each of its actions. */
+export const ActionHolds = questionsPlugin.registry<HoldsAction, readonly HoldsAction[]>("action-holds", {
+	version: 1,
+});
