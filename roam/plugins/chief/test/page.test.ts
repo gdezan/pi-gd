@@ -547,6 +547,50 @@ it("answers, reviews, edits until a thread starts, and overrides a rule", { skip
 	assertNoErrors();
 });
 
+for (const [name, viewport] of [
+	["desktop", DESKTOP],
+	["phone", PHONE],
+] as const)
+	it(`expedites a queued ticket on a ${name}`, { skip: BROWSER_SKIP }, async () => {
+		await withTickets(viewport);
+		const { browser } = shop.page;
+		const press = name === "phone" ? (selector: string) => tap(browser, selector) : click;
+		if (name === "phone") await turnTickets();
+		const LABEL = "Remove the sidebar label";
+		await asOwner((chief, ctx) =>
+			chief.add({ tickets: [{ title: LABEL, goal: "The sidebar no longer says Beta." }] }, ctx),
+		);
+		const label = titled(await boardWhen((now) => titled(now, LABEL) !== undefined), LABEL)!;
+		const row = rowOf(label);
+		await shows(row);
+		await press(`${row} [data-chief-unfold]`);
+		await shows(`${row}[data-open]`);
+		await still();
+		await browser.evaluate(`document.querySelector(${js(row)}).scrollIntoView({ block: "end" })`);
+		await shot(`21-expedite-${name}-before`);
+		await assertButtonsReached(browser, row, [
+			"[data-chief-start]",
+			"[data-chief-hold]",
+			"[data-chief-expedite]",
+			"[data-chief-write]",
+			"[data-chief-up]",
+			"[data-chief-delete-ticket]",
+		]);
+		await press(`${row} [data-chief-expedite]`);
+		await waits(
+			`document.querySelector(${js(`${SIDE} [data-chief-section="queued"] [data-chief-ticket]`)}).dataset.chiefTicket === ${js(label.id)}`,
+		);
+		await gone(`${row} [data-chief-expedite]`);
+		await waits(`document.activeElement.matches(${js(`${row} [data-chief-unfold]`)})`);
+		assert.equal(
+			(await boardWhen(() => true)).tasks[label.id]!.workState,
+			"queued",
+			"the person starts tickets here",
+		);
+		await shot(`21-expedite-${name}-after`);
+		assertNoErrors();
+	});
+
 it("shows Chief only at the project heading alongside project documents", { skip: BROWSER_SKIP }, async () => {
 	await openFirst(PHONE);
 	await sendFirst();

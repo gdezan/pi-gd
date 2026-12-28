@@ -157,6 +157,7 @@ export const messages = chiefPlugin.messages({
 		startNow: "Start now",
 		hold: "Hold",
 		release: "Release",
+		expedite: "Expedite",
 		moveUp: "Move up",
 		moveDown: "Move down",
 		editTicket: "Edit title and brief",

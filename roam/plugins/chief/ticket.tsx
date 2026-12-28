@@ -725,6 +725,7 @@ export function TicketEditor({
 	const { draft, setDraft, read } = useTicketDraft(ticket.id);
 	const [edits, setEdits] = useState(false);
 	const queued = useRef<TicketChanges>(undefined);
+	const acts = useRef<HTMLDivElement>(null);
 	const saving = useRef<ReturnType<SaveTicket>>(undefined);
 	const fields = draft?.changes ?? {};
 	const failed = draft?.failed;
@@ -781,7 +782,17 @@ export function TicketEditor({
 		edit(patch);
 		void save();
 	};
+	/** The button goes once the ticket is first, so its row takes the focus. */
+	const expedite = async () => {
+		const row = acts.current?.closest("[data-chief-ticket]");
+		const result = await action.run((ctx) => use.expedite({ taskId: ticket.id }, ctx));
+		if (result.kind !== "done") return;
+		requestAnimationFrame(() =>
+			row?.querySelector<HTMLElement>("[data-chief-unfold]")?.focus({ preventScroll: true }),
+		);
+	};
 	const writing = edits || fields.title !== undefined || fields.goal !== undefined;
+	const waitsBehind = queuedIn(board)[0]?.id !== ticket.id;
 	const holds = fields.holdQueue ?? ticket.holdQueue === true;
 	const standing = standingOf(board, ticket, setup.rules?.start ?? "self");
 	return (
@@ -839,7 +850,7 @@ export function TicketEditor({
 					</div>
 				</>
 			)}
-			<div className={styles.acts}>
+			<div className={styles.acts} ref={acts}>
 				{standing.kind === "blocked" ? (
 					<span className={styles.fact}>{standingWords(standing)}</span>
 				) : (
@@ -861,6 +872,11 @@ export function TicketEditor({
 				<Act data-chief-hold={holds ? "on" : "off"} onClick={() => change({ holdQueue: !holds })}>
 					{t(holds ? "release" : "hold")}
 				</Act>
+				{waitsBehind ? (
+					<Act data-chief-expedite="" disabled={action.pending} onClick={() => void expedite()}>
+						{t("expedite")}
+					</Act>
+				) : null}
 				<span className={styles.edits}>
 					<button
 						aria-label={t("editTicket")}

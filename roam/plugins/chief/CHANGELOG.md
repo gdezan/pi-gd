@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **Expedite** puts a queued ticket first, so that a small request doesn't wait behind larger work. It starts at the next
+  free slot, interrupts nothing, and still keeps to holds, dependencies and your start rule. Chief gives an independent
+  request its own ticket, also in a file that another ticket changes, and sends a correction to the ticket that has the
+  work. Agent tool: `expedite`.
+
 - Chief marks a ticket **Design first** when its layout or interaction is still open, and says why. Routine fixes and
   approved designs go straight to work. Your own word decides, in the conversation or on the queued ticket. Agent tools:
   `queue` and `set_ticket` take `design`.

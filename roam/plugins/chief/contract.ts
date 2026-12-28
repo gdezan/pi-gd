@@ -507,7 +507,7 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 7,
+	version: 8,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -559,6 +559,8 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		startQueued: method(obj(QueuedTicket), Ticket),
 		/** Those left out come after, in the order they had. */
 		reorderQueue: method(obj({ taskIds: arr(str()) })),
+		/** Puts a queued one first. It still waits for room, its hold, its dependency and a start by hand, as before. */
+		expedite: method(Task, Ticket),
 		/** What waited on it waits no more. */
 		deleteQueued: method(Task),
 		/** `steer`: reaches a thread at work at its next step, not after its turn. */
@@ -631,6 +633,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 				"hold",
 				"startQueued",
 				"reorderQueue",
+				"expedite",
 				"deleteQueued",
 				"sendToChild",
 				"checkIn",

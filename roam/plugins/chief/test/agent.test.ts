@@ -453,6 +453,68 @@ it("queues, changes, orders, deletes and starts tickets, and names what only a h
 	assert.match(started.plan!, /only its title, brief and design can change/);
 });
 
+it("expedites a small ticket to the next free slot, past no hold, dependency, limit or start by hand", async () => {
+	await w.lead();
+	const isAtWork = ({ workState }: Ticket) => workState === "working";
+	const statesOf = async () =>
+		Object.fromEntries(Object.values((await w.board()).tasks).map(({ title, workState }) => [title, workState]));
+	const expedite = (id: string) => w.script<Ticket>(`return board.expedite({ taskId: ${js(id)} });`);
+	const close = (id: string) => w.script(`return board.resolve({ taskId: ${js(id)}, reason: "Enough." });`);
+	await w.script("return board.rules({ change: { threads: 1 } });");
+	const added = await w.script<Ticket[]>(
+		`return ${adding({ title: "Cleanup" }, { title: "More cleanup" }, { title: "Last cleanup" }, { title: "Label" })};`,
+	);
+	const [cleanup, more, last, label] = added.map(({ id }) => id) as [string, string, string, string];
+	const before = await w.ticket(cleanup, isAtWork);
+
+	assert.equal((await expedite(label)).workState, "queued", "a full board starts nothing");
+	const { childSession, attempts } = await w.ticket(cleanup, isAtWork);
+	assert.deepEqual([childSession, attempts], [before.childSession, before.attempts], "the thread at work goes on");
+	await w.script(`return board.send_to_child({ taskId: ${js(cleanup)}, text: "Keep the old names." });`);
+	await heardOnce(childSession!, ({ inputs }) => inputs.some((text) => text.includes("Keep the old names.")));
+	assert.deepEqual(
+		await statesOf(),
+		{ Cleanup: "working", "More cleanup": "queued", "Last cleanup": "queued", Label: "queued" },
+		"a correction makes no ticket",
+	);
+	await close(cleanup);
+	await w.ticket(label, isAtWork);
+	assert.equal((await statesOf())["More cleanup"], "queued");
+	const { twice } = await w.script<{ twice: string }>(
+		`return { twice: await failed(board.expedite({ taskId: ${js(label)} })) };`,
+	);
+	assert.match(twice, /the ticket is not queued/);
+
+	const [held, waiting] = await w.script<[Ticket, Ticket]>(
+		`return ${adding({ title: "Held", holdQueue: true }, { title: "Waiting", dependsOn: last })};`,
+	);
+	await expedite(waiting.id);
+	assert.equal((await expedite(held.id)).holdQueue, true);
+	await close(label);
+	await w.ticket(more, isAtWork);
+	assert.partialDeepStrictEqual(await statesOf(), { Held: "queued", Waiting: "queued", "Last cleanup": "queued" });
+	await w.script(`return board.set_ticket({ taskId: ${js(held.id)}, holdQueue: false });`);
+	await close(more);
+	await w.ticket(held.id, isAtWork);
+	await close(held.id);
+	await w.ticket(last, isAtWork);
+	assert.equal((await statesOf()).Waiting, "queued");
+	const [behind] = await w.script<[Ticket]>(`return ${adding({ title: "Behind" })};`);
+	await close(last);
+	await w.ticket(waiting.id, isAtWork);
+	assert.equal((await statesOf()).Behind, "queued");
+
+	await w.script('return board.rules({ change: { start: "hand" } });');
+	const [byHand] = await w.script<[Ticket]>(`return ${adding({ title: "By hand" })};`);
+	await expedite(byHand.id);
+	await close(waiting.id);
+	await w.ticket(waiting.id, ({ execution }) => execution === "archived");
+	assert.partialDeepStrictEqual(await statesOf(), { "By hand": "queued", Behind: "queued" });
+	await w.script("return board.rules({ change: { start: null } });");
+	await w.ticket(byHand.id, isAtWork);
+	assert.equal((await w.ticket(behind.id, () => true)).workState, "queued");
+});
+
 it("keeps whether a ticket's design comes first, lets only the person's word change their choice, and tells its thread", async () => {
 	await w.lead();
 	const open = { first: true, why: "Tabs or a drawer" };

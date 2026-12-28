@@ -157,6 +157,15 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 			},
 		}),
 		reorderQueue(here),
+		ticketTool(here, {
+			name: "expedite",
+			description:
+				"Puts a queued ticket first, so that it starts at the next free slot: for a small independent request that would " +
+				"wait behind larger work or cleanup. It interrupts no thread, and still waits for its hold, its dependency, room, " +
+				`and the person where they start tickets. ${TICKET}`,
+			parameters: TaskId,
+			act: (board, args, ctx) => board.expedite(args, ctx),
+		}),
 		deleteQueued(here),
 		ticketTool(here, {
 			name: "start-queued",
@@ -550,7 +559,8 @@ function queue(here: Here) {
 			"Adds `tickets` behind the queued ones, and starts Chief's board where the project has none. Each starts in turn, " +
 			"at once while fewer threads work than the rules allow: its `workState` is then `launching`. Where the rules leave " +
 			"starting to the person, tell them that the tickets wait for them. One that can't start comes back to Chief as " +
-			`failed. Check ${named("overview")} first: a follow-up goes to the thread that has the work. ${BRIEF} ` +
+			`failed. Check ${named("overview")} first: a correction of what a ticket delivers goes to that ticket, and an ` +
+			`independent request gets its own, also where both touch the same file. ${BRIEF} ` +
 			"`dependsOn`: the `id` of a ticket that must be resolved first, so add that one before it. `holdQueue`, only when " +
 			"the person asks for it: it does not start by itself.",
 		parameters: Tickets,

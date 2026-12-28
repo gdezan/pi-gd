@@ -297,6 +297,14 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				renumber([...first, ...queue.filter(({ id }) => !taskIds.includes(id))]);
 				return null;
 			}, ctx),
+		// Not a change of the ticket itself: its `updatedAt` stays, so words being written on it can still be saved.
+		expedite: ({ taskId }, ctx) =>
+			board.change((draft) => {
+				const ticket = ticketIn(draft, taskId);
+				if (ticket.workState !== "queued") throw refused("the ticket is not queued", "errorNotQueued");
+				renumber([ticket, ...queuedIn(draft).filter(({ id }) => id !== taskId)]);
+				return ticket;
+			}, ctx),
 		deleteQueued: ({ taskId }, ctx) =>
 			board.change((draft) => {
 				if (ticketIn(draft, taskId).workState !== "queued")

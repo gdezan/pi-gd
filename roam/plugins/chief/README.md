@@ -77,6 +77,8 @@ say so**. Open it to change it:
   with a team or in relay, whether it starts with the design, what happens when it is done, and which ticket it waits on.
 - Leaving a field saves it. If a save fails, your words stay until you **Save** them again or **Discard changes**.
 - Move it with its arrows, with Alt and an arrow key, or by dragging it.
+- **Expedite** puts it first, so that it starts at the next free slot. It interrupts no thread. A ticket on hold, one that
+  waits on another, and one that you start by hand still wait. Of two expedited tickets, the last one goes first.
 - **Hold** keeps it from starting by itself. **Start now** starts it whatever the rules say, and so does dragging it to
   **At work**.
 
@@ -105,7 +107,7 @@ with every request.
 
 | It is | When | What you can do |
 | --- | --- | --- |
-| Queued | Chief, you or another session added it | Change, move, hold, start or delete it |
+| Queued | Chief, you or another session added it | Change, move, expedite, hold, start or delete it |
 | Starting | Its worktree and session are being made | Stop it |
 | Working | Its thread has the brief | Write to the thread, or stop it |
 | Needs you | Its thread asks for a decision, or is blocked | Answer. **Undo** stands there for eight seconds |
@@ -115,7 +117,9 @@ with every request.
 | Resolved | It shipped, or it was closed with a reason | Take it back, if it shipped or closed without a commit |
 | Cancelled | Someone stopped it | |
 
-1. **Queue.** A ticket goes to the end of the queue, whoever adds it. It starts at once if there is room. Otherwise it
+1. **Queue.** A correction goes to the ticket that has the work. An independent request gets a ticket of its own, also when
+   it touches the same file, and Chief expedites a small one that would wait behind larger work or cleanup.
+   A ticket goes to the end of the queue, whoever adds it. It starts at once if there is room. Otherwise it
    starts when a thread reports or its ticket closes. A ticket on hold, or one that waits on an open ticket, is passed over.
 2. **Start.** Chief follows your choices. Otherwise, it uses a separate worktree for code changes in a git repository
    and the project folder for read-only work. A ticket starts solo, even with a worktree. Chief chooses a team only for two
@@ -305,6 +309,7 @@ that directs its own ticket.
 | A queued ticket's title, brief, slot, model, mode, design step and its reason, **When done**, **Waits on**, **Hold** and **Release** | `set_ticket` | All |
 | The title, brief and design step of a ticket that started | `set_ticket`. The page only shows them | All |
 | **Move up**, **Move down** and dragging in **Next** | `reorder_queue` | All |
+| **Expedite** | `expedite` | All |
 | **Start now**, **Start again** and dragging to **At work** | `start_queued` | All |
 | **Delete ticket** | `delete_queued` | All |
 | A choice, or **Answer in words** | `answer_decision` | All |
