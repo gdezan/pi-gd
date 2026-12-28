@@ -38,14 +38,18 @@ import {
 	BOARD,
 	type Board,
 	ChiefKind,
+	HISTORY_MAX,
 	type Rules,
 	type RulesChange,
+	SAID_MAX,
 	type Ticket,
+	type TicketEvent,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { EMPTY_OLD_BOARD, fromLevels, fromOld, type LeveledBoard } from "./migrate.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { changeRules, rulesOf } from "./rules.ts";
+import { short } from "./short.ts";
 
 export type Call = Ctx<PiRoamPrincipal>;
 export type ChiefThingId = IdOf<typeof ChiefKind>;
@@ -62,11 +66,11 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 5,
+	version: 6,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
-	// version 4 a report's optional `prototype`.
+	// version 4 a report's optional `prototype`, and version 5 a ticket's optional `history` and `untold`, and `sending`.
 	migrate: (old, from) =>
 		old === null || from >= 3
 			? (old as Static<typeof ProjectValue>)
@@ -151,6 +155,20 @@ export function ticketIn(board: Pick<Board, "tasks">, id: string): Ticket {
 /** A ticket's `updatedAt` doubles as its revision, even for two changes in the same millisecond. */
 export function touch(ticket: Ticket): void {
 	ticket.updatedAt = Math.max(epochNow(), ticket.updatedAt + 1) as EpochMs;
+}
+
+/** Keeps a step of a ticket's work on the ticket. */
+export function log(ticket: Ticket, kind: TicketEvent["kind"], said?: string, by?: string): void {
+	const event = plain({ kind, at: epochNow(), by, said: said?.trim() ? short(said, SAID_MAX) : undefined });
+	ticket.history = [...(ticket.history ?? []), event].slice(-HISTORY_MAX);
+}
+
+/** Has the next conversation told of what the last one leaves: work without a review, and outcomes no answer gave. */
+export function handOver(board: Board): void {
+	delete board.chief.sending;
+	for (const ticket of Object.values(board.tasks))
+		if (ticket.untold !== undefined || (ticket.workState === "ready" && ticket.review === undefined))
+			tellOf(board, ticket);
 }
 
 /** Puts a ticket among those Chief is to be told of; the reconciler does so as soon as no hold is in the way. */

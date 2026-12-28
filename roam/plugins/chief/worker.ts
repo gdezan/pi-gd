@@ -31,8 +31,8 @@ import {
 	UPDATE,
 } from "../orchestrate/contract.worker.ts";
 import { allWellHooks, EndQuietly } from "./all-well.ts";
-import { type Board, ChiefKind } from "./contract.ts";
-import { ChiefDispatch } from "./entry.ts";
+import { type Board, CHIEF, ChiefKind } from "./contract.ts";
+import { ChiefDigest, ChiefDispatch } from "./entry.ts";
 import {
 	CHIEF_INSTRUCTIONS,
 	chiefContext,
@@ -45,7 +45,7 @@ import {
 } from "./instructions.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { rulesOf } from "./rules.ts";
-import { roleTools, SHARED_TOOLS } from "./tools.ts";
+import { roleTools, SHARED_TOOLS, tellingOf } from "./tools.ts";
 import { type ArmedResume, type ProviderCooldown, ProviderUsageKind } from "./usage-contract.ts";
 
 type ProviderLimitState = {
@@ -140,7 +140,21 @@ export default defineFacet((host, facet) => {
 					),
 				],
 				hooks: [
-					...allWellHooks,
+					...allWellHooks({
+						isThread: (id) => Object.values(nearest.value.tasks).some(({ childSession }) => childSession === id),
+						speaks: (conversation) =>
+							isMain(conversation) &&
+							(own === "chief" || nearest.value.chief.past.some((each) => each.session === session)),
+						...tellingOf(here),
+						remind: async (conversation, text, requestId, context) => {
+							const data = { batchId: requestId, taskIds: [], outcomes: [] };
+							await harness.value?.submit(
+								conversationKey(conversation),
+								{ text, requestId, author: CHIEF, whenBusy: "steer", entry: { kind: ChiefDigest.kind, data } },
+								context,
+							);
+						},
+					}),
 					hook(ToolTask, {
 						beforeTool: async (call, api, context) => {
 							if (own === "session") return undefined;

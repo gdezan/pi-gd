@@ -33,7 +33,7 @@ import {
 import type { Message } from "@earendil-works/pi-roam/v1/worker";
 import { type Board, ChiefKind, type Lead, type Ticket } from "../contract.ts";
 import type { OldBoard } from "../migrate.ts";
-import { addOldBoards } from "./copied.ts";
+import { addOldBoards, changeCopy } from "./copied.ts";
 import { OldBoardStore } from "./old-board.ts";
 
 const PLUGINS = join(import.meta.dirname, "..", "..");
@@ -81,6 +81,11 @@ export async function world() {
 		return copy;
 	});
 	addOldBoards(plugins[0]!);
+	const sent = join(base, "stop-once-sent");
+	const settles = "await board.change(({ chief, tasks }) => {\n\t\t// Started fresh meanwhile";
+	const stops = `while (existsSync(${JSON.stringify(sent)})) await sleep(50, root);`;
+	changeCopy(plugins[0]!, "reconcile.ts", "import {", 'import { existsSync } from "node:fs";\nimport {');
+	changeCopy(plugins[0]!, "reconcile.ts", settles, `${stops}\n\t${settles}`);
 	const options = { plugins: [...plugins, TEST_MODEL_PROVIDER] };
 	let server: TestServer = await testServer(options, context);
 	const owner = await theOwner(server, context);
@@ -179,7 +184,10 @@ export async function world() {
 		exists: async (path: string) => {
 			for (const waits = within(path, context); !existsSync(path); ) await sleep(50, waits);
 		},
+		/** Has the board stop between sending Chief its news and noting that, until the next `restart`. */
+		stopOnceSent: () => writeFileSync(sent, ""),
 		restart: async () => {
+			rmSync(sent, { force: true });
 			server = await server.restart(context);
 		},
 		/** Gives the project, or Pi itself, a board as several Chiefs left it, and starts the server on it. */

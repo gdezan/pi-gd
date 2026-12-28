@@ -33,11 +33,13 @@ import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { OldValue } from "./board-store.ts";
 import {
 	type Board,
+	CHIEF,
 	ChiefKind,
 	type Live,
 	ProjectChiefThings,
 	type ProjectDecision,
 	type Ticket,
+	type TicketEvent,
 	type TicketState,
 } from "./contract.ts";
 import { conversationOf, startFresh } from "./home.ts";
@@ -55,6 +57,7 @@ import {
 	isClosed,
 	isUnderWay,
 	latestAttempt,
+	log,
 	plain,
 	projectOf,
 	putToWork,
@@ -68,8 +71,8 @@ import { COPY_WITHIN, fileOf, idsOf, ProofStore, serveProof, urlsOf } from "./pr
 import { buildsOnPull, queuedIn, renumber, wouldCycle } from "./queue.ts";
 import { Reconciler, serveReconciler } from "./reconcile.ts";
 import { checkNothingLeft, checkVerdict, inReview, ship, shipIfCleared, takeBack } from "./shipping.ts";
-import { leadOf } from "./standing.ts";
-import { ASIDE_WITHIN, agentOf, CHIEF, isArchived, SEND_WITHIN, sendTo, snapshotOf, within } from "./thread.ts";
+import { isStalled, leadOf, waitsForYou } from "./standing.ts";
+import { ASIDE_WITHIN, agentOf, isArchived, SEND_WITHIN, sendTo, snapshotOf, within } from "./thread.ts";
 
 export default defineFacet((host) => {
 	thingServer(host, ChiefKind, {
@@ -146,6 +149,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			checkOpen(ticket);
 			ticket.workState = workState;
 			if (reason !== undefined) ticket.resolvedReason = reason;
+			log(ticket, "closed", reason);
 			delete ticket.shipProblem;
 			const attempt = ticket.attempts.at(-1);
 			if (attempt?.endedAt === null)
@@ -252,6 +256,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			return direct(taskId, ctx, (ticket) => {
 				checkVerdict(ticket, commit, pass);
 				ticket.review = plain({ commit, pass, note, at: epochNow() });
+				log(ticket, pass ? "passed" : "notPassed", note);
 				delete ticket.shipProblem;
 				shipIfCleared(ticket);
 			});
@@ -323,11 +328,13 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			checkSteers();
 			const ticket = ticketIn(board.value.value, taskId);
 			checkOpen(ticket);
-			const input = { text, author: await authorOf(ctx), requestId: uuidv7() };
+			const author = await authorOf(ctx);
+			const input = { text, author, requestId: uuidv7() };
 			await sendTo(side, threadOf(ticket), { ...input, whenBusy: steer ? "steer" : "followUp" }, ctx);
 			return direct(taskId, ctx, (now) => {
 				if (now.workState === "failed") putToWork(now);
 				Object.assign(now, { execution: "busy", stalledNudges: 0 });
+				log(now, "told", text, author.name);
 			});
 		},
 		// Not a change of the ticket itself: its `updatedAt` stays, by which a thread that stopped is found.
@@ -346,6 +353,30 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			checkSteers();
 			const ticket = ticketIn(board.value.value, taskId);
 			return host.root((root) => snapshotOf(side, ticket, root), within(ASIDE_WITHIN, ctx));
+		},
+		owed: async ({ taskIds, since }) => {
+			const tickets = Object.values(board.value.value.tasks);
+			return {
+				waits: tickets
+					.filter((ticket) => taskIds.includes(ticket.id) || (ticket.review?.at ?? 0) >= since)
+					.filter((ticket) => waitsForYou(ticket) || isStalled(ticket))
+					.map(({ title }) => title),
+				untold: tickets.flatMap(({ title, untold }) =>
+					untold?.batchId === undefined ? [] : [{ batchId: untold.batchId, title }],
+				),
+			};
+		},
+		outcomesTold: async ({ batchIds }, ctx) => {
+			// Its answer can come in just as the person starts fresh.
+			const { session, past } = board.value.value.chief;
+			if (caller.kind !== "agent" || ![session, ...past.map((each) => each.session)].includes(caller.session))
+				throw forbidden("chief: only the project's Chief tells the person of its outcomes");
+			return board.change(({ tasks }) => {
+				for (const ticket of Object.values(tasks))
+					if (ticket.untold?.batchId !== undefined && batchIds.includes(ticket.untold.batchId))
+						delete ticket.untold;
+				return null;
+			}, ctx);
 		},
 		report: async ({ taskId, visuals: asked = [], ...report }, ctx) => {
 			// Before the copy: of two reports at once, the one sent last stays, however long its files take.
@@ -400,6 +431,12 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					if (status === "done")
 						ticket.shipAs = buildsOnPull(draft, ticket) ? "pull" : (ticket.ship ?? rules.ship);
 					if (branch) ticket.branch = branch;
+					const { outcome, briefing = outcome, question = outcome } = report;
+					log(
+						ticket,
+						REPORTED_AS[status],
+						status === "done" ? briefing : status === "needs_decision" ? question : outcome,
+					);
 					Object.assign(latestAttempt(ticket), {
 						status: status === "failed" ? "failed" : "reported",
 						endedAt: at,
@@ -426,6 +463,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				threadOf(ticket);
 				putToWork(ticket);
 				ticket.decisionAnswer = plain({ choice, customText: words, by, at });
+				log(ticket, "answered", [choice, words].filter(Boolean).join(": "), by);
 				draft.decisions.push({
 					id: uuidv7(),
 					question: questionOf(ticket),
@@ -469,6 +507,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			return direct(taskId, ctx, (ticket) => {
 				inReview(ticket);
 				ticket.approval = plain({ by, words, at: epochNow() });
+				log(ticket, "accepted", words, by);
 				shipIfCleared(ticket);
 			});
 		},
@@ -478,10 +517,11 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			const returned = await direct(taskId, ctx, (ticket) => {
 				inReview(ticket);
 				threadOf(ticket);
-				const { reviewNote, review, approval, shipProblem } = ticket;
-				before = plain({ reviewNote, review, approval, shipProblem });
+				const { reviewNote, review, approval, shipProblem, history } = ticket;
+				before = plain({ reviewNote, review, approval, shipProblem, history: history ?? [] });
 				putToWork(ticket);
 				ticket.reviewNote = note;
+				log(ticket, "returned", note, author.name);
 				// They looked again and want something else.
 				if (caller.kind === "person") delete ticket.approval;
 			});
@@ -555,6 +595,13 @@ const REPORTED = {
 	failed: "failed",
 } as const satisfies Record<string, TicketState>;
 
+const REPORTED_AS = {
+	done: "reported",
+	needs_decision: "asked",
+	blocked: "blocked",
+	failed: "failed",
+} as const satisfies Record<string, TicketEvent["kind"]>;
+
 function threadOf({ childSession }: Ticket): SessionId {
 	if (childSession === null) throw invalid("args", "chief: the ticket has no thread");
 	return childSession;
@@ -586,6 +633,7 @@ function takeBackAnswer(ticket: Ticket, board: Board) {
 	const at = ticket.decisionAnswer?.at;
 	board.decisions = board.decisions.filter((each) => each.sourceTaskId !== ticket.id || each.at !== at);
 	ticket.decisionAnswer = null;
+	log(ticket, "answerTakenBack");
 	waitAgain(ticket, "needs_you");
 }
 

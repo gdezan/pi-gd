@@ -850,7 +850,7 @@ it("wakes Chief at a check-in with what the thread does, and ends the turn silen
 		["", "It is at work.", "", "The import hangs."],
 		"the quiet turn ends with its script, and the next check-in starts one of its own",
 	);
-	assert.match(heard.results[0]!, /more in it than a checkpoint/, "a person's turn is owed an answer");
+	assert.match(heard.results[0]!, /more in it than routine news/, "a person's turn is owed an answer");
 	assert.equal(countOf(heard.kinds, ChiefCheckpoint.kind), 2);
 	const [ticket] = Object.values((await w.board()).tasks);
 	assert.equal(ticket!.checkAt, null, "a check-in comes once");
@@ -868,7 +868,7 @@ it("lets a report take the check-in's place", async () => {
 			return board.check_in({ taskId: id, minutes: 0.1 });`),
 		"Started.",
 		runs(`const { tickets: [{ id }] } = await board.overview({});
-			return [await failed(board.all_well({})), await failed(board.check_in({ taskId: id, minutes: 1 }))];`),
+			return failed(board.check_in({ taskId: id, minutes: 1 }));`),
 		"It is ready.",
 	);
 	await heardOnce(session, ({ answers }) => answers.includes("It is ready."));
@@ -877,7 +877,7 @@ it("lets a report take the check-in's place", async () => {
 	await sleep(Math.max(0, ticket!.checkSetAt! + 8_000 - Date.now()), context);
 	const { kinds, results } = await w.heard(session);
 	assert.equal(countOf(kinds, ChiefCheckpoint.kind), 0);
-	assert.match(results.at(-1)!, /more in it than a checkpoint.*not at work/s);
+	assert.match(results.at(-1)!, /not at work/);
 });
 
 it("steers a thread inside its turn, or tells it after", async () => {
@@ -963,4 +963,197 @@ it("keeps the pictures a thread shows its work with, and gives any session a cop
 	for (const { path } of saved) rmSync(path);
 	assert.match(wrong, /there is no such proof/);
 	assert.match((await told(1)).join("\n"), /Visual proof: The export button \(picture, with before\)/);
+});
+
+it("keeps a review, a conflict and its retry on the ticket, and tells the person once what came of it", async () => {
+	const other = join(w.base, "other");
+	const doer = await w.model("Doer", [
+		runs(`const { ticket } = await board.status({});
+			await tools.bash({ command: ${js(`git clone -q ${w.remote} ${other} && cd ${other} && echo theirs > notes.ts && git commit -qam Theirs && git push -q origin main`)} });
+			const { output } = await tools.bash({ command: "echo ours > notes.ts && git commit -qam Ours && git rev-parse HEAD" });
+			return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, ...${js(DONE)},
+				commit: output.trim(), checks: [{ command: "npm test", passed: true }] });`),
+		"Reported.",
+		runs(`const { ticket } = await board.status({});
+			const { output } = await tools.bash({ command: "git fetch -q && git merge -q -X ours origin/main > /dev/null && git rev-parse HEAD" });
+			return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, ...${js(DONE)},
+				commit: output.trim(), checks: [{ command: "npm test", passed: true }] });`),
+		"Reported.",
+	]);
+	const passes = runs(`const { tickets: [{ id, latestReport: { commit } }] } = await board.overview({});
+		await board.review({ taskId: id, commit, pass: true });
+		await board.all_well({});`);
+	const outcome = "You can save your notes as a spreadsheet. It is not tried on Windows.";
+	const session = await chiefOf(
+		runs(`${adding({ title: "Export notes", useWorktree: true, ship: "merge", model: doer })};`),
+		"It started.",
+		runs(`await tools.pi__subagents__tools__spawn({ name: "reviewer-export", task: "Review it." });
+			await board.all_well({});`),
+		passes,
+		passes,
+		runs("return failed(board.all_well({}));"),
+		outcome,
+	);
+	const heard = await heardOnce(session, ({ answers }) => answers.includes(outcome));
+	assert.deepEqual(heard.answers.filter(Boolean), ["It started.", outcome], "nothing between is an answer");
+	assert.match(heard.results.at(-1)!, /was not told yet what came of this shipped work.*Export notes/s);
+	const news = heard.inputs.filter((text) => text.includes('"Export notes"'));
+	assert.deepEqual(
+		news.map((text) => text.match(/(Ready for review|Shipped): /)?.[1]),
+		["Ready for review", "Ready for review", "Shipped"],
+	);
+	assert.match(news[2]!, /merged into main.*Not verified: Not on Windows\./s);
+	const { tickets } = await w.script<{ tickets: Ticket[] }>("return board.overview({});");
+	assert.deepEqual(
+		tickets[0]!.history!.map(({ kind }) => kind),
+		["started", "reported", "passed", "conflict", "reported", "passed", "shipped"],
+		"the ticket keeps each step",
+	);
+	assert.equal(tickets[0]!.history![3]!.said, "notes.ts");
+});
+
+it("settles a thread's routine question in silence, and brings the person a real blocker at once", async () => {
+	const blocked = { status: "blocked", outcome: "Two stations in the archive have the number 12." };
+	const asker = await w.model("Asker", [reports(ASKS), "Asked.", reports(blocked), "Blocked."]);
+	const done = await w.model("Doer", [
+		runs(`const { ticket } = await board.status({});
+			const { output } = await tools.bash({ command: "echo ours > notes.ts && git commit -qam Ours && git rev-parse HEAD" });
+			return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, ...${js(DONE)},
+				commit: output.trim(), checks: [{ command: "npm test", passed: true }] });`),
+		"Reported.",
+	]);
+	const question = "Two stations have the number 12. Which one keeps it?";
+	const approval = "The export is ready. Should it go out?";
+	const session = await chiefOf(
+		runs(`return (${adding({ title: "Open the archive", model: asker })}).length;`),
+		"It started.",
+		runs(`const { tickets: [{ id }] } = await board.overview({ workStates: ["needs_you"] });
+			const early = await failed(board.all_well({}));
+			await board.answer_decision({ taskId: id, choice: "CSV" });
+			await board.all_well({});
+			return early;`),
+		runs("return failed(board.all_well({}));"),
+		question,
+		runs(`return (${adding({ title: "Export notes", useWorktree: true, ship: "ask", model: done })}).length;`),
+		"That started too.",
+		runs(`const { tickets: [{ id, latestReport: { commit } }] } = await board.overview({ workStates: ["ready"] });
+			await board.review({ taskId: id, commit, pass: true });
+			return failed(board.all_well({}));`),
+		approval,
+	);
+	const heard = await heardOnce(session, ({ answers }) => answers.includes(question));
+	assert.deepEqual(heard.answers.filter(Boolean), ["It started.", question]);
+	assert.match(heard.results[1]!, /still wait for the person or stopped.*Open the archive/s);
+	assert.match(heard.results[2]!, /still wait for the person or stopped.*Open the archive/s);
+	const [ticket] = Object.values((await w.board()).tasks);
+	assert.deepEqual(
+		ticket!.history!.map(({ kind, by }) => [kind, by]),
+		[
+			["started", undefined],
+			["asked", undefined],
+			["answered", "Chief"],
+			["blocked", undefined],
+		],
+	);
+
+	await w.person((board, ctx) => board.tell({ text: "Export the notes too." }, ctx));
+	const { results } = await heardOnce(session, ({ answers }) => answers.includes(approval));
+	assert.match(results.at(-1)!, /still wait for the person or stopped.*: Export notes/s, "a yes is theirs to give");
+});
+
+/** Commits the thread's work and reports it, with what is not verified. */
+const exports = (name: string) =>
+	runs(`const { ticket } = await board.status({});
+		const { output } = await tools.bash({ command: "echo ${name} > ${name}.ts && git add . && git commit -qm Work && git rev-parse HEAD" });
+		return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, ...${js(DONE)},
+			commit: output.trim(), checks: [{ command: "npm test", passed: true }] });`);
+const READY = `const { tickets: [{ id, latestReport: { commit } }] } = await board.overview({ workStates: ["ready"] });
+	const review = () => board.review({ taskId: id, commit, pass: true });`;
+
+it("ends no turn in silence where a call after all_well, or beside it, leaves work for the person", async () => {
+	const [one, two] = [await w.model("One", [exports("one"), "Ok."]), await w.model("Two", [exports("two"), "Ok."])];
+	const asks = { useWorktree: true, ship: "ask" } as const;
+	const session = await chiefOf(
+		runs(`${adding({ title: "Export notes", model: one, ...asks })};`),
+		"It started.",
+		runs(`${READY} await board.all_well({}); await review();`),
+		"The export waits for your yes.",
+		runs(`${adding({ title: "Import notes", model: two, ...asks })};`),
+		"That started too.",
+		runs(`const { tickets } = await board.overview({ workStates: ["ready"] });
+			const { id, latestReport: { commit } } = tickets.find(({ title }) => title === "Import notes");
+			await Promise.all([board.review({ taskId: id, commit, pass: true }), board.all_well({})]);`),
+		"The import waits for your yes.",
+	);
+	const after = await heardOnce(session, ({ answers }) => answers.includes("The export waits for your yes."));
+	assert.match(after.inputs.at(-1)!, /The turn goes on\. all_well has to be the last call/);
+	await w.person((board, ctx) => board.tell({ text: "Import them too." }, ctx));
+	const { inputs, results } = await heardOnce(session, ({ answers }) =>
+		answers.includes("The import waits for your yes."),
+	);
+	assert.match(`${inputs.at(-1)}${results.at(-1)}`, /still wait for the person or stopped.*: .*Import notes/s);
+});
+
+it("hands an outcome that no answer gave to the conversation started fresh, and one that was told to none", async () => {
+	const outcome = "You can save your notes as a spreadsheet. It is not tried on Windows.";
+	const doer = await w.model("Doer", [exports("one"), "Reported."]);
+	const first = await chiefOf(
+		runs(`${adding({ title: "Export notes", useWorktree: true, ship: "merge", model: doer })};`),
+		"It started.",
+		runs(`${READY} await review(); await board.all_well({});`),
+		runs("await new Promise(() => {});"),
+	);
+	const startFresh = async (...script: readonly string[]) => {
+		const chiefModel = await w.model("Next", script);
+		await w.person(async (board, ctx) => {
+			await board.setRules({ chiefModel }, ctx);
+			await board.startFresh({}, ctx);
+		});
+	};
+	const shipped = (inputs: readonly string[]) => inputs.filter((text) => text.includes('Shipped: "Export notes"'));
+	await heardOnce(first, ({ inputs }) => shipped(inputs).length > 0);
+	await startFresh(outcome);
+	const { chief } = await w.board((now) => now.chief.session !== null && now.chief.session !== first);
+	const second = await heardOnce(chief.session!, ({ answers }) => answers.length > 0);
+	assert.deepEqual(second.answers, [outcome]);
+	assert.match(shipped(second.inputs)[0]!, /Not verified: Not on Windows\./);
+	await w.board(({ tasks }) => Object.values(tasks).every(({ untold }) => untold === undefined));
+
+	await startFresh("Hello again.");
+	const { session } = await w.person((board, ctx) => board.tell({ text: "Hello" }, ctx));
+	const third = await heardOnce(session, ({ answers }) => answers.length > 0);
+	assert.deepEqual(third.answers, ["Hello again."]);
+	assert.deepEqual(shipped(third.inputs), [], "told once");
+});
+
+it("asks for one answer where an outcome comes with routine work", async () => {
+	const [one, two] = [await w.model("One", [exports("one"), "Ok."]), await w.model("Two", [exports("two"), "Ok."])];
+	const outcome = "You can save your notes as a spreadsheet. It is not tried on Windows.";
+	const session = await chiefOf(
+		runs(`${adding({ title: "Export notes", useWorktree: true, ship: "merge", model: one })};`),
+		"It started.",
+		runs(`${READY} await board.hold_updates({ minutes: 60 }); await review();
+			${adding({ title: "Import notes", useWorktree: true, ship: "ask", model: two })};
+			await board.all_well({});`),
+		runs("return failed(board.all_well({}));"),
+		outcome,
+	);
+	await w.board(({ tasks }) => {
+		const all = Object.values(tasks);
+		return (
+			all.length === 2 &&
+			all[0]!.workState !== all[1]!.workState &&
+			all.every((t) => /ready|resolved/.test(t.workState))
+		);
+	});
+	await w.person((board, ctx) => board.hold({ until: null }, ctx));
+	const heard = await heardOnce(session, ({ answers }) => answers.includes(outcome));
+	const both = heard.inputs.find((text) => text.includes("Shipped: "))!;
+	assert.match(both, /Ready for review: "Import notes"/);
+	assert.match(
+		both,
+		/1\. Start the review .*leave it out of the answer\.\n2\. End the turn with one answer that says/s,
+	);
+	assert.doesNotMatch(both, /all_well/);
+	assert.deepEqual(heard.answers.filter(Boolean), ["It started.", outcome]);
 });

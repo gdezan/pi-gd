@@ -1,6 +1,8 @@
 // A project's Chief outside its page, on a real server: its state at the project's name, the way to its page, and the
 // quick note.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import {
@@ -76,6 +78,12 @@ async function shots(name: string): Promise<void> {
 		);
 		await browser.screenshot(join(SHOTS, `chief-note-${name}-${value}.png`));
 	}
+}
+async function snapAt(name: string): Promise<void> {
+	await waits(
+		"document.getAnimations().every((each) => each.playState !== 'running' || each.effect.getTiming().iterations === Infinity)",
+	);
+	await shop.page.browser.screenshot(join(SHOTS, `chief-${name}.png`));
 }
 /**
  * The desk has no page facet, which Pi Roam says in the console. It also warns of what gd-ui reads of the project's
@@ -371,10 +379,7 @@ it("marks a finished ticket unread until Chief's answer is visible", { skip: BRO
 		code: `const board = tools.gdezan.chief.board;
 			const { tickets: [{ id }] } = await board.overview({});
 			await board.review({ taskId: id, commit: null, pass: true });
-			for (let i = 0; i < 20; i++) {
-				const { tickets: [ticket] } = await board.overview({ taskId: id });
-				if (ticket.workState === "resolved") return ticket;
-			}`,
+			await board.all_well({});`,
 	});
 	const table = "| Time | Zone |\n|---|---|\n| 09:00 | UTC |";
 	await opened(DESKTOP, [first, review, `${update}\n\nThe times are in UTC.`, next, table]);
@@ -535,3 +540,144 @@ it("marks a finished ticket unread until Chief's answer is visible", { skip: BRO
 	assert.equal(await browser.evaluate(`document.querySelectorAll(${js(`${shortcut}, ${preview}`)}).length`), 0);
 	assertNoErrors();
 });
+
+it(
+	"keeps a review, a conflict and a retry out of the chat, and shows the outcome and a blocker at once",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		const works = "Keep readings while offline";
+		const asks = "Import the old archive";
+		const outcome = "Readings now stay available offline for seven days. A slow connection is not tried yet.";
+		const question = "Two stations in the old archive have the number 12. Which one should keep it?";
+		const code = (script: string) =>
+			callAnswer("codemode", { code: `const board = tools.gdezan.chief.board; ${script}` });
+		const adds = (title: string, useWorktree: boolean) =>
+			code(`await board.queue({ tickets: [${js({ title, goal: `${title}, for every station.`, useWorktree })}] });`);
+		const passes =
+			code(`const { tickets: [{ id, latestReport: { commit } }] } = await board.overview({ workStates: ["ready"] });
+			await board.review({ taskId: id, commit, pass: true });
+			await board.all_well({});`);
+		await opened(DESKTOP, [
+			adds(works, true),
+			"I started on it.",
+			passes,
+			passes,
+			outcome,
+			adds(asks, false),
+			"That started too.",
+			question,
+		]);
+		const { browser } = shop.page;
+		const git = (cwd: string, ...args: readonly string[]) =>
+			execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
+		const origin = git(shop.folder, "remote", "get-url", "origin");
+		git(origin, "config", "receive.denyCurrentBranch", "ignore");
+		await asOwner((chief, ctx) => chief.setRules({ ship: "merge" }, ctx));
+		const unread = `${heading()}[data-gd-lead-unread]`;
+		const preview = `${heading()} [data-gd-lead-preview]`;
+		const readsChief = async (words: string) => {
+			await browser.click(`${heading()} a[data-coding-row]`);
+			await says(`${PAGE} main`, words);
+			await gone(unread);
+		};
+		const leaves = async () => {
+			await open(shop.sessions[GAPS]!);
+			await shows("[data-coding-session] [role=textbox]");
+		};
+		const working = async (title: string) =>
+			Object.values(
+				(
+					await boardWhen(({ tasks }) =>
+						Object.values(tasks).some((each) => each.title === title && each.workState === "working"),
+					)
+				).tasks,
+			).find((each) => each.title === title)!;
+		const reports = ({ id: taskId, attempts, childSession }: Ticket, said: object) =>
+			shop.page.server.host.root(
+				async (ctx) =>
+					(await nearest(childSession!, ctx)).report(
+						{ taskId, attemptId: attempts.at(-1)!.id, status: "done", outcome: "Done.", ...said },
+						ctx,
+					),
+				context,
+				{ principal: { kind: "worker", session: childSession! } },
+			);
+		const finishes = (ticket: Ticket) =>
+			reports(ticket, {
+				briefing: "Readings stay available offline for seven days.",
+				notVerified: "Not tried on a slow connection.",
+				commit: git(ticket.worktreePath!, "rev-parse", "HEAD"),
+				checks: [{ command: "npm test", passed: true }],
+			});
+
+		await asOwner((chief, ctx) => chief.tell({ text: "Keep the readings while offline." }, ctx));
+		await says(preview, "I started on it.");
+		await readsChief("I started on it.");
+		await leaves();
+		await browser.evaluate(`void (window.marks = 0, new MutationObserver(() => {
+			if (document.querySelector(${js(unread)})) window.marks++;
+		}).observe(document.body, { subtree: true, childList: true, attributes: true }))`);
+
+		// The base gets the same file while the thread works, so the reviewed work can't merge.
+		const ticket = await working(works);
+		writeFileSync(join(origin, "offline.ts"), "theirs\n");
+		git(origin, "add", ".");
+		git(origin, "commit", "-qm", "Theirs");
+		writeFileSync(join(ticket.worktreePath!, "offline.ts"), "ours\n");
+		git(ticket.worktreePath!, "add", ".");
+		git(ticket.worktreePath!, "commit", "-qm", "Ours");
+		await finishes(ticket);
+		await boardWhen(({ tasks }) => tasks[ticket.id]!.history!.at(-1)!.kind === "conflict");
+		await new Promise((done) => setTimeout(done, 1_000));
+		await snapAt("quiet-retry");
+		assert.equal(await browser.evaluate("window.marks"), 0, "a review and a conflict mark nothing unread");
+
+		git(ticket.worktreePath!, "fetch", "-q");
+		git(ticket.worktreePath!, "merge", "-q", "-X", "ours", "origin/main");
+		await finishes(await working(works));
+		await says(preview, outcome);
+		await snapAt("quiet-outcome");
+		await readsChief(outcome);
+		const transcript = () => browser.evaluate<string>(`document.querySelector(${js(`${PAGE} main`)}).innerText`);
+		assert.equal((await transcript()).split("While you were away").length, 2, "one card, of what shipped");
+		assert.ok(!(await transcript()).includes("Ready for review"));
+		await snapAt("quiet-chat");
+		const receipt = `[data-chief-shipped="${ticket.id}"]`;
+		await browser.click(`${receipt} button`);
+		const activity = '[data-chief-popup="receipt"] [data-chief-activity]';
+		await browser.settled('[data-chief-popup="receipt"]');
+		await browser.click(`${activity} > summary`);
+		await says(activity, "Sent back to resolve a merge conflict");
+		assert.deepEqual(
+			await browser.evaluate(
+				`[...document.querySelectorAll(${js(`${activity} [data-chief-event]`)})].map((each) => each.dataset.chiefEvent)`,
+			),
+			["shipped", "passed", "reported", "conflict", "passed", "reported", "started"],
+		);
+		await snapAt("quiet-activity");
+		await browser.colorScheme("light");
+		await snapAt("quiet-activity-light");
+		await browser.colorScheme("dark");
+
+		await leaves();
+		await asOwner((chief, ctx) => chief.tell({ text: "Import the archive too." }, ctx));
+		await says(preview, "That started too.");
+		await readsChief("That started too.");
+		await leaves();
+		const blocked = await working(asks);
+		const began = Date.now();
+		await reports(blocked, { status: "blocked", outcome: "Two stations have the number 12." });
+		await says(preview, question);
+		assert.ok(Date.now() - began < 10_000, "a blocker comes at once");
+		await stands("1 for you");
+		await snapAt("blocker-unread");
+		await readsChief(question);
+		await shows(`${PAGE} main [data-chief-ask="${blocked.id}"]`);
+		await gone(`${PAGE} main [data-chief-digest=live] [data-chief-go="${ticket.id}"]`);
+		await snapAt("blocker-chat");
+		await browser.size(PHONE);
+		await browser.settled(`${PAGE} main`);
+		await snapAt("blocker-phone");
+		assertNoErrors();
+	},
+);

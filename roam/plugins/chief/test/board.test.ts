@@ -434,3 +434,73 @@ it("copies only real pictures and videos of the thread, and serves them to those
 	assert.equal((await get(old)).status, 404, "trying again takes the failed report's files away");
 	assert.deepEqual(w.errors(), []);
 });
+
+it("sends an outcome once where Pi stops before it noted that, also with newer news", async () => {
+	const [plants, trees] = [await started({ ship: "merge" }), await started({ title: "Plant trees", ship: "merge" })];
+	const ship = async (ticket: Ticket, text: string) => {
+		await passed(ticket, await reported(ticket, text));
+		return w.ticket(ticket.id, ({ workState }) => workState === "resolved");
+	};
+	const { session } = await w.person((board, ctx) => board.open({}, ctx));
+	const commit = await reported(plants, "water daily\nsun\nsoil\n");
+	await w.heard(session, 'Ready for review: \\"Water the plants');
+	await w.board(({ chief }) => chief.sending === undefined);
+	w.stopOnceSent();
+	await passed(plants, commit);
+	await w.heard(session, 'Shipped: \\"Water the plants');
+	const batch = (await w.board()).chief.sending!.batchId;
+	w.git(trees.worktreePath!, "pull", "--quiet", "origin", "main");
+	const [made] = await w.person((board, ctx) =>
+		board.add({ tickets: [{ title: "Sow seeds", goal: "Now.", useWorktree: false }] }, ctx),
+	);
+	const seeds = await w.ticket(made!.id, isAtWork);
+	const report = { taskId: seeds.id, attemptId: seeds.attempts.at(-1)!.id, status: "done", outcome: "Sown." } as const;
+	await w.agent(seeds.childSession!, (board, ctx) => board.report(report, ctx));
+	await ship(trees, "water daily\nsun\ntrees\n");
+	assert.equal((await w.board()).chief.heldTaskIds.length, 3);
+
+	await w.restart();
+	const told = await w.heard(session, 'Shipped: \\"Plant trees');
+	assert.equal(told.filter((text) => text.includes('Shipped: \\"Water the plants')).length, 1);
+	const { tasks } = await w.board(({ chief }) => chief.sending === undefined && chief.heldTaskIds.length === 0);
+	assert.equal(tasks[plants.id]!.untold!.batchId, batch, "Chief gave no answer, so it is still owed");
+
+	await w.person((board, ctx) => board.startFresh({}, ctx));
+	const fresh = await w.heard(await w.chief(), 'Shipped: \\"Water the plants');
+	assert.equal(fresh.length, 1, "one message with all that is owed");
+	assert.match(fresh[0]!, /Shipped: .*Plant trees/s);
+});
+
+it("tells of a blocker and routine work in one message, the blocker first", async () => {
+	const [chief, thread, other] = [await w.session("Lead"), await w.session("Plants"), await w.session("Trees")];
+	const attempts = [{ id: "a", session: thread, startedAt: epochNow(), endedAt: null, status: "reported" } as const];
+	const report = { attemptId: "a", outcome: "Two beds have the number 12.", at: epochNow() };
+	await w.oldBoard({
+		...EMPTY_OLD_BOARD,
+		chiefs: { [chief]: { ...oldChief(1), heldTaskIds: ["ready", "stuck"] } },
+		tasks: {
+			ready: oldTask("ready", {
+				ownerChief: chief,
+				childSession: thread,
+				attempts,
+				workState: "ready",
+				execution: "idle",
+				latestReport: { ...report, status: "done", outcome: "Watered." },
+			}),
+			stuck: oldTask("stuck", {
+				ownerChief: chief,
+				childSession: other,
+				attempts: [{ ...attempts[0]!, session: other }],
+				workState: "needs_you",
+				execution: "idle",
+				latestReport: { ...report, status: "blocked" },
+			}),
+		},
+	});
+	const [told] = await w.heard(chief, "Two beds have the number 12.");
+	assert.match(told!, /Ready for review: /);
+	assert.match(
+		told!,
+		/1\. See to what stopped\..*2\. Start the review .*3\. If the person has to decide .*all_well last/s,
+	);
+});

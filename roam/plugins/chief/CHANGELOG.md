@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Chief is told to keep reviews, returned work, merge conflicts and retries out of the conversation. **Activity** on each
+  ticket lists these steps. Chief still asks at once what only you can decide, and says once what came of shipped work, also
+  after **Start fresh** or a restart. Agent tools: `all_well` ends any routine turn, and `overview` gives each ticket's
+  `history`.
+
 - **Expedite** puts a queued ticket first, so that a small request doesn't wait behind larger work. It starts at the next
   free slot, interrupts nothing, and still keeps to holds, dependencies and your start rule. Chief gives an independent
   request its own ticket, also in a file that another ticket changes, and sends a correction to the ticket that has the

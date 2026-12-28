@@ -11,7 +11,7 @@ import {
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { chiefPlugin } from "./plugin.ts";
-import { type BoardSide, type Call, type ChiefThingId, projectOf, rulesAt, tellOf } from "./project-board.ts";
+import { type BoardSide, type Call, type ChiefThingId, handOver, projectOf, rulesAt } from "./project-board.ts";
 import { ASIDE_WITHIN, archiveSession, presenceOf, SEND_WITHIN, sendTo, stopSession, within } from "./thread.ts";
 
 /** By board, so that calls side by side make one conversation. */
@@ -36,8 +36,9 @@ export function conversationOf(side: BoardSide, by: Source): Promise<SessionId> 
 					]);
 					const args = { workspace, name: "Chief", input: { shared: true, model }, by };
 					const { workspace: own } = await makeWorkspace(await root.get(Things, {}), SessionWorkspace, args, root);
-					await board.change(({ chief }) => {
-						chief.session = sessionOf(own);
+					await board.change((draft) => {
+						if (session !== null) handOver(draft);
+						draft.chief.session = sessionOf(own);
 						return null;
 					}, root);
 					return sessionOf(own);
@@ -49,24 +50,21 @@ export function conversationOf(side: BoardSide, by: Source): Promise<SessionId> 
 	return made;
 }
 
-/** Tells Chief something of the board. Answers the conversation that was told. */
-export async function tellChief(side: BoardSide, input: Parameters<typeof sendTo>[2], root: Call): Promise<SessionId> {
+/** Tells Chief something of the board. */
+export async function tellChief(side: BoardSide, input: Parameters<typeof sendTo>[2], root: Call): Promise<void> {
 	const session = await conversationOf(side, { kind: "plugin", plugin: chiefPlugin.name });
 	await sendTo(side, session, input, root);
-	return session;
 }
 
 export async function startFresh({ board, host }: BoardSide, ctx: Call): Promise<null> {
 	const ended = await board.change((draft) => {
-		const { chief, tasks } = draft;
+		const { chief } = draft;
 		const { session } = chief;
 		if (session === null) return null;
 		chief.past.push({ session, endedAt: epochNow() });
 		Object.assign(chief, { session: null, holdUntil: null });
 		delete chief.holdReason;
-		// The next one was never told of the work the last one left without a review.
-		for (const ticket of Object.values(tasks))
-			if (ticket.workState === "ready" && ticket.review === undefined) tellOf(draft, ticket);
+		handOver(draft);
 		return session;
 	}, ctx);
 	if (ended !== null)

@@ -1,6 +1,6 @@
-// The work of a turn that checkpoints began, hidden while the turn goes on and for good once `all_well` ended it. Pi Roam
-// draws the rows and keeps them its own: this only marks them.
-// Chief's own copy of what `gdezan.subagent-threads` has, so that Chief works without that plugin.
+// The work of a turn that routine news began, hidden while the turn goes on and for good once `all_well` ended it. A turn
+// that a subagent's or a thread's words began shows until then: they can also be about what a person asked. Pi Roam draws
+// the rows and keeps them its own: this only marks them. It began as a copy of `gdezan.subagent-threads`' file of this name.
 import { ALL_WELL } from "./contract.ts";
 
 /** A run's line, an answer, a thought and a call, by Pi Roam's keys for them. */
@@ -39,7 +39,9 @@ export function quietTurns(mark: HTMLElement | null): void {
 /** `still`: the list has not changed for a while, so a run that does not go on is over. */
 function markTurns(list: Element, still: boolean): void {
 	let work: HTMLElement[] = [];
-	let checkpoint = false;
+	/** The messages of agents in the turn. */
+	let heard: HTMLElement[] = [];
+	let begun: "news" | "agent" | "other" = "other";
 	/** The newest row that says whether the turn is over. */
 	let last: "input" | "work" | "over" | "well" = "over";
 	const settle = () => {
@@ -49,29 +51,34 @@ function markTurns(list: Element, still: boolean): void {
 			(still || newest?.dataset.chiefQuiet === "false") &&
 			!keyOf(newest).startsWith("a:") &&
 			newest?.querySelector("[data-transcript-activity][data-active]") == null;
-		const quiet = last === "well" || (checkpoint && last === "work" && !stopped);
-		for (const row of work) row.dataset.chiefQuiet = String(quiet);
+		const quiet = last === "well" || (begun === "news" && last === "work" && !stopped);
+		for (const row of [...work, ...heard]) row.dataset.chiefQuiet = String(quiet);
 		work = [];
+		heard = [];
 	};
 	for (const row of list.children) {
 		const holds = (selector: string) => row.querySelector(selector) !== null;
 		if (holds("[data-transcript-user]")) {
-			const check = holds('[data-chief-hidden="check"]');
+			const by = holds("[data-chief-routine]")
+				? "news"
+				: holds('[data-transcript-user="subagent"], [data-transcript-user="agent"]')
+					? "agent"
+					: "other";
+			const goesOn = by !== "other" && (last === "input" || last === "work");
 			// One that comes into a run at work is a part of it. A person's work before it stays shown, whatever follows.
-			if (check && (last === "input" || last === "work")) {
-				if (!checkpoint) settle();
-				continue;
+			if (!goesOn || begun === "other") settle();
+			if (!goesOn) {
+				begun = by;
+				last = "input";
 			}
-			settle();
-			checkpoint = check;
-			last = "input";
+			if (by === "agent" && begun !== "other") heard.push(row as HTMLElement);
 		} else if (WORK.test(keyOf(row))) {
 			work.push(row as HTMLElement);
 			last = holds(FINAL) ? "over" : "work";
 		} else if (keyOf(row).startsWith("gap:")) {
 			// The rows between are not loaded, so what follows may be of another turn.
 			settle();
-			checkpoint = false;
+			begun = "other";
 			last = "over";
 		} else if (END.test(keyOf(row))) last = "over";
 		else if (holds(WELL)) last = "well";

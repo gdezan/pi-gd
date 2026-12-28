@@ -25,8 +25,7 @@ import {
 	type SubagentRow,
 } from "@earendil-works/pi-roam/v1/sessions";
 import type { ConversationView, LiveState } from "@earendil-works/pi-roam/v1/worker";
-import type { ExecutionState, ThreadSnapshot, Ticket } from "./contract.ts";
-import { chiefPlugin } from "./plugin.ts";
+import { CHIEF, type ExecutionState, type ThreadSnapshot, type Ticket } from "./contract.ts";
 import { type BoardSide, type Call, isAtWork, isClosed, plain, projectOf, ticketIn } from "./project-board.ts";
 import { short } from "./short.ts";
 
@@ -35,8 +34,6 @@ export const SEND_WITHIN = 60_000;
 /** How long another session's worker, or another plugin, may take over something this one can do without. */
 export const ASIDE_WITHIN = 15_000;
 export const within = (ms: number, context: Context) => withAbortSignal(AbortSignal.timeout(ms), context);
-
-export const CHIEF: InputAuthor = { kind: "plugin", plugin: chiefPlugin.name, name: "Chief" };
 
 export async function presenceOf(session: SessionId, root: Call): Promise<"here" | "archived" | "removed"> {
 	const things = await root.get(Things, {});

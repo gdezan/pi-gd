@@ -21,6 +21,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { ids, kindServer } from "@earendil-works/pi-roam/v1/testing";
 import { STARTING_MODELS } from "../../orchestrate/presets.ts";
@@ -210,8 +211,10 @@ const without = (
 		],
 	} as unknown as Schema;
 };
+const fifthBoard = { ...BOARD, chief: without(BOARD.chief, ["sending"], {}) } as typeof BOARD;
+const fifthTicket = without(Ticket, ["history", "untold"], {});
 // Versions before 5: a report without its `prototype`.
-const fourthTicket = without(Ticket, ["latestReport"], {
+const fourthTicket = without(fifthTicket, ["latestReport"], {
 	latestReport: union([without(TicketReport, ["prototype"], {}), nul()]),
 });
 const leveledTicket = without(fourthTicket, ["slot", "slotWhy", "mode", "heavy", "design"], {
@@ -235,7 +238,10 @@ const leveledRules = obj({
 	),
 });
 const leveledWith = (ticket: Schema) =>
-	union([obj({ ...BOARD, rules: leveledRules, tasks: map(ticket) }), nul()]) as unknown as Schema<LeveledBoard | null>;
+	union([
+		obj({ ...fifthBoard, rules: leveledRules, tasks: map(ticket) }),
+		nul(),
+	]) as unknown as Schema<LeveledBoard | null>;
 /** Chief as it was with `project` stored by version `version`, in `schema`. */
 const chiefOf = <T extends LeveledBoard | Board>(version: number, schema: Schema<T | null>) => {
 	const kind = chiefPlugin.thing("board", {
@@ -391,7 +397,7 @@ it("moves levels and helper roles to the three models, and keeps what two of the
 const modesWith = (ticket: Schema) =>
 	union([
 		obj({
-			...BOARD,
+			...fifthBoard,
 			tasks: map(ticket),
 			before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
 		}),
@@ -452,6 +458,54 @@ it("opens a board from before the design step as it was, and keeps a ticket's de
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			const { t } = (await until(withTicks(ref, "read")!.project, () => true, ctx)).tasks;
 			assert.deepEqual(t, { ...kept, design, updatedAt: t!.updatedAt });
+		});
+	} finally {
+		await k.close();
+	}
+});
+
+const fifthProject = union([
+	obj({
+		...fifthBoard,
+		tasks: map(fifthTicket),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<Board | null>;
+const fifth = chiefOf(5, fifthProject);
+
+it("opens a board from before the activity as it was, and keeps each step from then on", async () => {
+	assert.equal(schemaFingerprint(fifthProject, "project"), "13714e56b4676f1f");
+	const old = fromOld(board);
+	const { t: first, ...others } = old.tasks;
+	const asked = {
+		...first!.latestReport!,
+		status: "needs_decision" as const,
+		question: "Tabs or a drawer?",
+		options: [{ label: "Tabs" }, { label: "Drawer", detail: "Leaves more room" }],
+		prototype: ids.thing("directions", WidgetKind),
+	} satisfies Ticket["latestReport"];
+	const design = { first: true, why: "Tabs or a drawer" };
+	const kept = { ...first!, workState: "needs_you", design, latestReport: asked } as const;
+	const stored: Board = { ...old, tasks: { ...others, t: kept } };
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: fifth.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const project = await k.workspace(ids.session("project"));
+		const person = await k.person("Ann", project);
+		const thing = await k.thingIn(project);
+		await k.host.root((ctx) => fifth.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, server);
+		await k.holding(person, project, thing, async (ref, ctx) => {
+			const held = withTicks(ref, "use")!;
+			assert.deepEqual(await until(held.project, () => true, ctx), stored);
+			await held.cancel({ taskId: "t", reason: "Not needed." }, ctx);
+			const { t } = (await until(withTicks(ref, "read")!.project, () => true, ctx)).tasks;
+			assert.deepEqual(t!.latestReport, asked, "the next write keeps it too");
+			assert.partialDeepStrictEqual(t!.history, [{ kind: "closed", said: "Not needed." }]);
 		});
 	} finally {
 		await k.close();

@@ -10,10 +10,30 @@ can't decide itself.
 - Chief plans, answers threads and reviews. It never codes, merges or pushes.
 
 With [gd-ui](../gd-ui/README.md), a green dot on the project icon and the first line of Chief's message below the
-project name mean you have an unread answer. This includes news of a finished ticket that needs no approval. In a
+project name mean you have an unread answer. This includes the outcome of a ticket that shipped by itself. In a
 phone chat, press the preview to open Chief. The dot and preview go away when you see the answer in the conversation.
 Reading it does not answer any questions or accept work. A later tool step does not replace the preview. If the
 answer has no line to show, only the dot appears.
+
+## What Chief tells you
+
+Each answer of Chief marks the project unread, so its instructions tell it to answer only when you gain something from it.
+That is a rule for a model, not a guarantee: Chief can still answer when it should not.
+
+- **At once:** a question only you can answer, work that waits for your approval, and a failure Chief can't solve.
+- **Once:** a material delay. And, when the work shipped, its outcome with what is not verified or still open.
+- **On the ticket only:** reviews, returned work, merge conflicts, retries, answers to threads and check-ins. Chief ends
+  such a turn with `all_well`. The conversation shows nothing of it, and the session gets no unread mark.
+
+**Activity** on a ticket lists these steps, the newest first. It keeps the last 60, each with up to 300 characters.
+
+Pi itself checks the other side: Chief can't end a turn in silence when you wrote in it, when you were not told yet of
+shipped work, or while a ticket of that turn waits for you or its thread stopped. `all_well` has to be the last call, and
+Pi checks again as the turn ends.
+
+An outcome stays with its ticket until Chief gave an answer after it heard of it. If you press **Start fresh** before that,
+the new conversation gets it. If Pi restarts, Chief hears it once. Pi doesn't check the words of the answer. What is a
+material delay is Chief's own judgment too.
 
 ## The page
 
@@ -175,11 +195,10 @@ the thread goes to work, also when it goes on after an answer or a return. Chief
 still at work then, a message wakes Chief with what the thread and its subagents do. If the thread reported first, no
 message comes. The time stands on hover over the ticket's own time, as **Checks at**.
 
-- All is well: Chief sets the next time and ends its turn with `all_well`. The transcript shows nothing of that turn, and
-  the session gets no unread mark.
+- All is well: Chief sets the next time and ends its turn with `all_well`. See "What Chief tells you".
 - Something is wrong: Chief steers the thread, or adds the work to the queue again and stops the ticket. Its answer then
   shows. A steer waits for the end of the command that runs, so a hung command takes a stop.
-- A check-in waits for the end of a turn that Chief is in. `all_well` is refused in a turn that anything else began.
+- A check-in waits for the end of a turn that Chief is in.
 - The times are kept with the board, so a restart forgets none.
 
 ## Rules
@@ -234,8 +253,8 @@ Chief was a mode of a session, so a project could have several. Its board become
 - Old marks and cards in transcripts still show.
 
 To go back, use the previous Chief with `board-data` version 4. It finds its board as it was when you moved over.
-It does not see later changes. Threads that started since go on as ordinary sessions. Versions 1 to 3 upgrade to 4
-when Pi reads them. A plugin that only knows version 3 cannot read the upgraded data.
+It does not see later changes. Threads that started since go on as ordinary sessions. Versions 1 to 5 upgrade to 6
+when Pi reads them. A plugin that only knows version 5 cannot read the upgraded data.
 
 ### From levels to three models
 
@@ -268,7 +287,7 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
 - `project`: the board. It has Chief's conversation and the earlier ones, the rules of the project, tickets, decisions
   and documents.
   Version 2 added a report's briefing and proof, version 3 the three models and the modes, version 4 the design step,
-  and version 5 a report's prototype.
+  version 5 a report's prototype, and version 6 a ticket's activity and what the person was not told yet.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report. They go with the
   next report or with the project's Chief.

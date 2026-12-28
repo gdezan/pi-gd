@@ -14,13 +14,16 @@ import { Rift } from "./page.tsx";
 import { groupOf, groupsOf, type HeldChief, openThreadOf, useChief } from "./page-state.ts";
 import { Act, Sign, StateSign, useOpenThread } from "./parts.tsx";
 import { quietTurns } from "./quiet.ts";
+import { waitsForYou } from "./standing.ts";
 import { Ask } from "./ticket.tsx";
 import { FEW, MoreButton, ReceiptPop } from "./tickets.tsx";
 
 const DAY_MS = 86_400_000;
 
 /** A checkpoint's news is for the agent: its row is hidden, and its turn while nothing is wrong. */
-export const ChiefCheckpointRenderer = () => <span data-chief-hidden="check" hidden ref={quietTurns} />;
+export const ChiefCheckpointRenderer = () => (
+	<span data-chief-hidden="check" data-chief-routine="" hidden ref={quietTurns} />
+);
 
 /** `all_well`'s row: the turn it ended is found by it where the checkpoint's own row is not drawn. */
 export const Well = () => <span hidden ref={quietTurns} />;
@@ -93,18 +96,27 @@ export function ChiefDispatchRenderer({
 export function ChiefDigestRenderer({
 	entry,
 	session,
-}: EntryRendererProps<{ readonly batchId: string; readonly summary?: string }>) {
+}: EntryRendererProps<{ readonly batchId: string; readonly summary?: string; readonly outcomes?: string[] }>) {
 	const { t } = useMessages(messages);
-	const { batchId, summary } = entry.data;
+	const { batchId, summary, outcomes } = entry.data;
 	const held = useChief(session);
 	const chief = held?.data.project.chief;
 	const live = chief?.session === session && chief.lastDigestBatchId === batchId;
+	const routine = outcomes?.length === 0;
+	const mark = routine ? <span data-chief-routine="" hidden ref={quietTurns} /> : null;
+	if (routine && !(live && held !== undefined && Object.values(held.data.project.tasks).some(waitsForYou)))
+		return <span data-chief-hidden="news">{mark}</span>;
 	return (
 		<section className={styles.news} data-chief-digest={live ? "live" : "past"}>
+			{mark}
 			<Rift words={t("whileYouWereAway")}>
 				{live && chief.lastWakeAt !== null ? <TimeAgo at={chief.lastWakeAt} className={styles.time} /> : null}
 			</Rift>
-			{held === undefined ? null : live ? <Now held={held} summary={summary} /> : <Told words={summary} />}
+			{held === undefined ? null : live ? (
+				<Now held={held} outcomes={outcomes} summary={summary} />
+			) : (
+				<Told words={summary} />
+			)}
 		</section>
 	);
 }
@@ -112,13 +124,24 @@ export function ChiefDigestRenderer({
 const Told = ({ words }: { readonly words: string | undefined }) =>
 	words ? <p className={styles.quiet}>{words}</p> : null;
 
-/** What was finished since the day before, and each thing that waits for the person; what was told, where neither is. */
-function Now({ held, summary }: { readonly held: HeldChief; readonly summary: string | undefined }) {
+/**
+ * What came out of this news, and each thing that waits for the person; what was told, where neither is. An entry from
+ * before kept no outcomes, and shows what was finished since the day before.
+ */
+function Now({
+	held,
+	outcomes,
+	summary,
+}: {
+	readonly held: HeldChief;
+	readonly outcomes: readonly string[] | undefined;
+	readonly summary: string | undefined;
+}) {
 	const [all, setAll] = useState(false);
 	const { project, lead } = held.data;
 	const { needs, ready, closed } = groupsOf(project, lead);
 	const since = (project.chief.lastWakeAt ?? Date.now()) - DAY_MS;
-	const shipped = closed.filter(({ updatedAt }) => updatedAt > since);
+	const shipped = closed.filter(({ id, updatedAt }) => outcomes?.includes(id) ?? updatedAt > since);
 	const asks = [...needs.filter(({ workState }) => workState === "needs_you"), ...ready];
 	return (
 		<>

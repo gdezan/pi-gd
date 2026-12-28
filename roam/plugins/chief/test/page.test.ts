@@ -834,6 +834,7 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 
 	// An answer can be taken back, and the question is then still open.
 	await touch(`${outlined(asks)} [data-chief-unfold]`);
+	await still();
 	await touch(`${outlined(asks)} [data-chief-option="1"]`);
 	await boardWhen(({ tasks }) => tasks[asks.id]!.decisionAnswer?.choice === "CSV");
 	await shows(`${OUTLINE} [data-chief-undo]`);
@@ -847,6 +848,7 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 	await shows(branch);
 
 	await touch(`${outlined(does)} [data-chief-unfold]`);
+	await still();
 	await touch(`${outlined(does)} [data-chief-accept]`);
 	await boardWhen(({ tasks }) => tasks[does.id]!.workState === "resolved");
 	await gone(outlined(does));

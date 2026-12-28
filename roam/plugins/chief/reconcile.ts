@@ -18,13 +18,14 @@ import {
 	str,
 	ThingPlace,
 	until,
+	uuidv7,
 	Workspace,
 	withCancel,
 } from "@earendil-works/pi-roam/v1";
 import { effectsOpen } from "@earendil-works/pi-roam/v1/server";
 import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
 import type { ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
-import { type Board, CHECK_NAME, ChiefKind, Live, type Ticket } from "./contract.ts";
+import { type Board, CHECK_NAME, ChiefKind, Live, type Shipped, type Ticket } from "./contract.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
 import { tellChief } from "./home.ts";
 import { dropWorktree, isLeftBehind, labelled, pullReady, start } from "./launch.ts";
@@ -35,14 +36,17 @@ import {
 	boardSide,
 	type Call,
 	type ChiefThingId,
+	handOver,
 	isAtWork,
 	isClosed,
 	isUnderWay,
 	latestAttempt,
+	log,
 	tellOf,
 } from "./project-board.ts";
 import { startableIn } from "./queue.ts";
 import { shipOut } from "./shipping.ts";
+import { isShipped, isStalled, TOLD } from "./standing.ts";
 import {
 	ARCHIVED,
 	agentOf,
@@ -68,9 +72,6 @@ const STALL_MS = 2 * MINUTE;
 const LINES_MS = 5_000;
 /** How long a call runs before its conversation is read for a question, and how often again: each time is a whole read. */
 const ASKS_MS = 10_000;
-/** `stalledNudges` once Chief knows: one reminder went to the thread before, where one could help. */
-const TOLD = 2;
-
 const NUDGE =
 	"Chief: you stopped without a report on this task. If work is left, go on with it. Otherwise report it to Chief now, as done, blocked, needs_decision or failed.";
 
@@ -215,6 +216,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 							}
 							task.updatedAt = now;
 							task.stalledNudges = step.kind === "nudge" ? 1 : TOLD;
+							log(task, step.kind === "nudge" ? "reminded" : "stalled");
 							if (step.kind === "tell") tellOf(draft, task);
 							return step.kind === "nudge";
 						});
@@ -259,7 +261,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			}
 			const now = board.value.value;
 			if (now.chief.holdUntil !== null) dueBy(now.chief.holdUntil);
-			if (toTell(now).length > 0) {
+			if (now.chief.sending !== undefined || toTell(now).length > 0) {
 				const reset = paused(now.chief.session);
 				if (reset === undefined) run("wake Chief", (root) => wake(side, root), context);
 				else dueBy(Math.max(reset, Date.now()) + DEFER_MS);
@@ -291,7 +293,10 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 					Object.values(tasks).some((task) => task.childSession === session);
 				if (!isKnown) return null;
 				return board.change((draft) => {
-					if (draft.chief.session === session) draft.chief.session = null;
+					if (draft.chief.session === session) {
+						draft.chief.session = null;
+						handOver(draft);
+					}
 					draft.chief.past = draft.chief.past.filter((each) => each.session !== session);
 					for (const task of Object.values(draft.tasks))
 						if (task.childSession === session) Object.assign(task, { execution: "archived", subagentCount: 0 });
@@ -381,13 +386,44 @@ export function nextStep(task: Ticket, thread: Thread, now: EpochMs, waiting: bo
 	return { kind: thread.execution === "idle" && task.stalledNudges === 0 ? "nudge" : "tell" };
 }
 
-const stalled = ({ workState, stalledNudges }: Ticket) => workState === "working" && stalledNudges >= TOLD;
 const isUrgent = (task: Ticket) =>
-	task.workState === "needs_you" || task.workState === "failed" || task.shipProblem !== undefined || stalled(task);
-const isNews = (task: Ticket) => isUrgent(task) || (task.workState === "ready" && task.review === undefined);
+	task.workState === "needs_you" || task.workState === "failed" || task.shipProblem !== undefined || isStalled(task);
+const isNews = (task: Ticket) =>
+	isUrgent(task) ||
+	(isShipped(task) && task.untold !== undefined) ||
+	(task.workState === "ready" && task.review === undefined);
 /** When what Chief is told of happened. */
 const newsAt = (task: Ticket) =>
-	stalled(task) || task.shipProblem !== undefined ? task.updatedAt : (task.latestReport?.at ?? task.updatedAt);
+	isShipped(task)
+		? task.shipped!.at
+		: isStalled(task) || task.shipProblem !== undefined
+			? task.updatedAt
+			: (task.latestReport?.at ?? task.updatedAt);
+
+/** One instruction for all of a message's news: what to do, in order, and how the turn ends. */
+function whatToDo(news: readonly Ticket[]): string {
+	const urgent = news.some(isUrgent);
+	const outcomes = news.some(isShipped);
+	const routine = news.some((task) => !isUrgent(task) && !isShipped(task));
+	const steps = [
+		...(urgent
+			? [
+					"See to what stopped. Settle yourself what the brief, a decision in force or a retry settles. What only the person can settle goes into this turn's answer.",
+				]
+			: []),
+		...(routine
+			? [
+					urgent || outcomes
+						? "Start the review of what is ready with a reviewer, whose report wakes you again, so that the answer does not wait for it. The review is routine: leave it out of the answer."
+						: "Review what is ready. That is routine: the person hears the outcome once it shipped.",
+				]
+			: []),
+		outcomes
+			? `End the turn with one answer${urgent ? ": first what you need from the person, if anything, then" : " that says"} what came of the shipped work, with what is different for them and what is not verified or still open. If this turn stops before that, say it in your next answer.`
+			: `If the person has to decide or know something${routine ? ", such as a yes to work that waits for it" : ""}, end the turn with one answer that says so. If nothing is left to say, call all_well last and write no text.`,
+	];
+	return ["What to do now:", ...steps.map((step, at) => `${at + 1}. ${step}`)].join("\n");
+}
 
 /** The held tickets Chief is told of now: what is urgent never waits for the end of a hold. */
 function toTell({ chief: { holdUntil, heldTaskIds }, tasks }: Board): string[] {
@@ -395,42 +431,59 @@ function toTell({ chief: { holdUntil, heldTaskIds }, tasks }: Board): string[] {
 	return heldTaskIds.filter((id) => !onHold || tasks[id] === undefined || isUrgent(tasks[id]));
 }
 
+/** Puts what Chief is to be told now into one message, and keeps that until it was sent. */
+function gather(draft: Board): Board["chief"]["sending"] {
+	const { chief, tasks } = draft;
+	if (chief.sending !== undefined) return chief.sending;
+	const told = toTell(draft);
+	const news = told.flatMap((id) => (tasks[id] !== undefined && isNews(tasks[id]) ? [tasks[id]] : []));
+	const passed = told.filter((id) => !news.some((task) => task.id === id));
+	chief.heldTaskIds = chief.heldTaskIds.filter((id) => !passed.includes(id));
+	if (news.length === 0) return undefined;
+	const batchId = `chief-wake:${uuidv7()}`;
+	chief.sending = {
+		batchId,
+		text: [...news.map(newsOf), whatToDo(news)].join("\n\n"),
+		urgent: news.some(isUrgent),
+		news: news.map((task) => ({ id: task.id, title: task.title, at: newsAt(task), shipped: isShipped(task) })),
+	};
+	for (const task of news) if (isShipped(task)) task.untold = { batchId };
+	return chief.sending;
+}
+
 /** Tells Chief what happened, in one message. */
 async function wake(side: BoardSide, root: Call): Promise<void> {
 	const { board } = side;
-	const now = board.value.value;
-	const told = new Set(toTell(now));
-	const news = [...told].flatMap((id) => {
-		const task = now.tasks[id];
-		return task !== undefined && isNews(task) ? [task] : [];
-	});
-	let batchId: string | undefined;
-	let heard: SessionId | undefined;
-	if (news.length > 0) {
-		const newest = news.reduce((a, b) => (newsAt(b) > newsAt(a) ? b : a));
-		// The same news has the same id, so one sent just before a restart is not placed again.
-		batchId = `chief-wake:${newest.id}:${newsAt(newest)}${news.length === 1 ? "" : `:${news.length}`}`;
-		heard = await tellChief(
-			side,
-			{
-				text: news.map(newsOf).join("\n\n"),
-				entry: { kind: ChiefDigest.kind, data: { batchId, summary: news.map(({ title }) => title).join(", ") } },
-				requestId: batchId,
-				whenBusy: news.some(isUrgent) ? "steer" : "followUp",
-			},
-			root,
-		);
-	}
-	const at = new Map(news.map((task) => [task.id, newsAt(task)]));
+	const sending = await board.change((draft) => gather(draft) ?? null, root);
+	if (sending === null) return;
+	const { batchId, text, urgent, news } = sending;
+	const data = {
+		batchId,
+		summary: news.map(({ title }) => title).join(", "),
+		taskIds: news.map(({ id }) => id),
+		outcomes: news.filter(({ shipped }) => shipped).map(({ id }) => id),
+	};
+	await tellChief(
+		side,
+		{
+			text,
+			entry: { kind: ChiefDigest.kind, data },
+			// The same news has the same id, so one sent just before a restart is not placed again.
+			requestId: batchId,
+			whenBusy: urgent ? "steer" : "followUp",
+		},
+		root,
+	);
 	await board.change(({ chief, tasks }) => {
 		// Started fresh meanwhile: the next conversation is told.
-		if (heard !== undefined && chief.session !== heard) return null;
-		// A ticket that reported again while this was sent stays.
+		if (chief.sending?.batchId !== batchId) return null;
+		delete chief.sending;
+		// A ticket that has other news since stays.
 		chief.heldTaskIds = chief.heldTaskIds.filter((id) => {
-			const task = tasks[id];
-			return !told.has(id) || (task !== undefined && at.has(id) && newsAt(task) !== at.get(id));
+			const sent = news.find((each) => each.id === id);
+			return sent === undefined || (tasks[id] !== undefined && newsAt(tasks[id]) !== sent.at);
 		});
-		if (batchId !== undefined) Object.assign(chief, { lastWakeAt: epochNow(), lastDigestBatchId: batchId });
+		Object.assign(chief, { lastWakeAt: epochNow(), lastDigestBatchId: batchId });
 		return null;
 	}, root);
 }
@@ -504,6 +557,13 @@ function minutesOf(ms: number): string {
 	return minutes < 1 ? "less than a minute" : minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
 
+function shippedAs(shipped: Shipped): string {
+	if (shipped.how === "merge") return `merged into ${shipped.base}`;
+	if (shipped.how === "pull")
+		return `pull request #${shipped.number}, which a person still has to merge: ${shipped.url}`;
+	return "closed, with nothing to merge";
+}
+
 function newsOf(task: Ticket): string {
 	const { id, title, latestReport: report, execution, activityLine, shipProblem } = task;
 	const named = `"${title}" (ticket ${id})`;
@@ -516,7 +576,20 @@ function newsOf(task: Ticket): string {
 			],
 			"\n",
 		);
-	if (stalled(task))
+	if (isShipped(task))
+		return labelled(
+			[
+				["Shipped", named],
+				["How", shippedAs(task.shipped!)],
+				["Briefing for the person", report?.briefing],
+				["Outcome", report?.outcome],
+				["Evidence", report?.evidence],
+				["Not verified", report?.notVerified],
+				["Follow-ups", report?.followUps?.join("; ")],
+			],
+			"\n",
+		);
+	if (isStalled(task))
 		return labelled(
 			[
 				["Stopped without a report", named],

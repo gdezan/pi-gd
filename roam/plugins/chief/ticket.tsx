@@ -15,6 +15,7 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
+import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
 	type KeyboardEvent,
 	type MouseEvent,
@@ -49,6 +50,7 @@ import {
 	BranchChip,
 	Brief,
 	DESIGN_WORDS,
+	EVENT_WORDS,
 	Main,
 	MODE_SAYS,
 	OpenThread,
@@ -213,6 +215,9 @@ function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean
 					{t("holdsUp", report.holdsUp)}
 				</span>
 			)}
+			<div className={styles.report}>
+				<Activity ticket={ticket} />
+			</div>
 			{inWords && use !== undefined ? (
 				<Words
 					focus={draft.mode === "answer" && began.current}
@@ -283,6 +288,7 @@ export function Reported({ ticket, held, inPopup }: TicketProps & { readonly inP
 					{t(REFUSAL_WORDS[shipProblem.reason])} <span className={styles.fact}>{shipProblem.said}</span>
 				</p>
 			)}
+			<Activity ticket={ticket} />
 		</div>
 	);
 }
@@ -381,6 +387,31 @@ function Technical({
 					{lines}
 				</p>
 			) : null}
+		</details>
+	);
+}
+
+/** What happened to a ticket, the newest first: what the conversation leaves out stands here. */
+function Activity({ ticket: { history = [] } }: { readonly ticket: Ticket }) {
+	const { t } = useMessages(messages);
+	const newest = history.at(-1);
+	if (newest === undefined) return null;
+	return (
+		<details className={styles.details} data-chief-activity="">
+			<summary>
+				<ChevronRightIcon />
+				<span className={styles.strong}>{t("activity")}</span>
+				<span>{t(EVENT_WORDS[newest.kind])}</span>
+			</summary>
+			<ul className={styles.events} data-selectable="">
+				{history.toReversed().map(({ kind, at, by, said }) => (
+					<li data-chief-event={kind} key={`${at} ${kind}`}>
+						<span>{by === undefined ? t(EVENT_WORDS[kind]) : t("eventBy", t(EVENT_WORDS[kind]), by)}</span>
+						<TimeAgo at={at} className={styles.time} />
+						{said === undefined ? null : <p>{said}</p>}
+					</li>
+				))}
+			</ul>
 		</details>
 	);
 }
@@ -521,6 +552,7 @@ export function Work({ ticket, held, setup }: TicketProps & { readonly setup: Se
 			)}
 			<Settled setup={setup} ticket={ticket} />
 			{ticket.branch === null ? null : <BranchChip branch={ticket.branch} />}
+			<Activity ticket={ticket} />
 			{use === undefined || ticket.childSession === null ? null : (
 				<form
 					className={styles.message}

@@ -9,6 +9,15 @@ export function waitsForYou({ workState, shipAs, review, approval, shipProblem }
 	return shipProblem !== undefined || (shipAs === "ask" && review?.pass === true && approval === undefined);
 }
 
+/** `stalledNudges` once Chief is to know: one reminder went to the thread before, where one could help. */
+export const TOLD = 2;
+/** Whether a ticket's thread stopped without a report, and nobody has done anything about it since. */
+export const isStalled = ({ workState, stalledNudges }: Ticket) => workState === "working" && stalledNudges >= TOLD;
+
+/** Whether a ticket's work left the project's hands and stays there. */
+export const isShipped = ({ workState, shipped }: Ticket) =>
+	workState === "resolved" && shipped !== undefined && !(shipped.how === "merge" && shipped.takenBack !== undefined);
+
 const AT_WORK: ReadonlySet<Ticket["workState"]> = new Set(["launching", "working", "shipping"]);
 
 /**

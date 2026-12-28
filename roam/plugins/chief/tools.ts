@@ -50,6 +50,7 @@ import {
 	presetsOf,
 	setDefaults,
 } from "../orchestrate/contract.worker.ts";
+import type { Telling } from "./all-well.ts";
 import {
 	BRIEFING_MAX,
 	CHECK_MAX,
@@ -341,7 +342,7 @@ function status(here: Here) {
 					const { project, lead } = await opened(here, "read", "any", ctx);
 					const own = sessionOf(here.info.value.workspace);
 					const ticket = ticketOf(project.value, own);
-					const { session, past, lastDigestBatchId: _id, ...told } = project.value.chief;
+					const { session, past, lastDigestBatchId: _id, sending: _sending, ...told } = project.value.chief;
 					const { live, used, waiting, working } = lead.value;
 					return {
 						...{ you: roleOf(project.value, own), used, session, live, waiting, working, ...told },
@@ -387,7 +388,7 @@ function overview(here: Here) {
 	return defineTool({
 		name: "overview",
 		description:
-			"Reads the project's tickets, each with its brief, slot, mode, design, thread, attempts, latest report, review and how it shipped, " +
+			"Reads the project's tickets, each with its brief, slot, mode, design, thread, attempts, latest report, review, `history` and how it shipped, " +
 			"and the project's decisions and linked documents. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
 			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
@@ -709,15 +710,24 @@ function allWell() {
 		name: "all-well",
 		scope: "main",
 		description:
-			"Ends a turn that a checkpoint woke you for when all is well and the person needs to know nothing. The turn ends " +
-			"after the script, with no answer, and the transcript shows nothing of it. Call it last, and write no text. If " +
-			"something is wrong or you changed something, end the turn with an answer instead.",
+			"Ends a turn that only routine work woke you for: a checkpoint, a ticket's report, a word from its thread, or your " +
+			"reviewer's report. The turn ends after the script, with no answer and no unread mark; the ticket's `history` keeps " +
+			"what you did. Call it last, and write no text. Refused where a person wrote, where the outcome of shipped work " +
+			"came in, and while a ticket of this turn waits for the person: end those with an answer.",
 		parameters: obj({}),
 		structuredOutputSchema: obj({}),
 		replay: "safe",
 		execute: async () => answered({}),
 	});
 }
+
+/** The board as `all-well.ts` asks it. The server answers: the worker's own copy may be older than the call before. */
+export const tellingOf = (here: Here): Telling => ({
+	owed: (run, context) => chord(async (ctx) => (await opened(here, "edit", "project", ctx)).owed(run, ctx), context),
+	told: async (batchIds, context) => {
+		await chord(async (ctx) => (await opened(here, "edit", "project", ctx)).outcomesTold({ batchIds }, ctx), context);
+	},
+});
 
 function holdUpdates(here: Here) {
 	return defineTool({

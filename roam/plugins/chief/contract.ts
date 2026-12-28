@@ -25,7 +25,7 @@ import {
 	union,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
-import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { type InputAuthor, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ShipHow, ShipRefusal } from "../gd-git/worktrees/contract.ts";
 import { Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
@@ -326,6 +326,39 @@ export const Shipped = union([
 ]);
 export type Shipped = Static<typeof Shipped>;
 
+/** How much of an event's words a ticket keeps, and how many events: the whole board goes to each of its readers. */
+export const SAID_MAX = 300;
+export const HISTORY_MAX = 60;
+
+/** One step of a ticket's work, kept because reports and reviews replace each other. */
+export const TicketEvent = obj({
+	kind: oneOf(
+		"started",
+		"reminded",
+		"stalled",
+		"told",
+		"asked",
+		"blocked",
+		"answered",
+		"answerTakenBack",
+		"reported",
+		"failed",
+		"returned",
+		"notPassed",
+		"passed",
+		"accepted",
+		"conflict",
+		"refused",
+		"shipped",
+		"takenBack",
+		"closed",
+	),
+	at: EpochMs,
+	by: opt(str()),
+	said: opt(str()),
+});
+export type TicketEvent = Static<typeof TicketEvent>;
+
 export const Ticket = obj({
 	id: str(),
 	title: str(),
@@ -375,6 +408,10 @@ export const Ticket = obj({
 	reviewNote: opt(str()),
 	/** Why it was closed without shipping. */
 	resolvedReason: opt(str()),
+	/** Its work shipped, and no answer of Chief's told the person yet. `batchId`: the news Chief heard it with. */
+	untold: opt(obj({ batchId: opt(str()) })),
+	/** What happened to it, the oldest first. Left out: nothing since the board keeps this. */
+	history: opt(arr(TicketEvent)),
 	/** How often its thread was reminded since it stopped without a report. */
 	stalledNudges: int(),
 	/** The request it came from, so one sent twice makes one ticket. */
@@ -403,6 +440,15 @@ export const BOARD = {
 		holdReason: opt(str()),
 		/** Tickets with news it was not told yet. */
 		heldTaskIds: arr(str()),
+		/** The news on its way to it, kept word for word: a restart before `heldTaskIds` lost it sends the same once more. */
+		sending: opt(
+			obj({
+				batchId: str(),
+				text: str(),
+				urgent: bool(),
+				news: arr(obj({ id: str(), title: str(), at: EpochMs, shipped: bool() })),
+			}),
+		),
 		lastWakeAt: union([EpochMs, nul()]),
 		lastDigestBatchId: union([str(), nul()]),
 	}),
@@ -510,7 +556,7 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 9,
+	version: 10,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -574,6 +620,17 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		 */
 		checkIn: method(obj({ taskId: str(), minutes: num({ min: 0, max: CHECK_MAX }) }), obj({ at: EpochMs })),
 		inspectThread: method(Task, ThreadSnapshot),
+		/**
+		 * What the person has to hear before Chief ends a turn in silence. `waits`: the titles of those of `taskIds`, and of
+		 * those reviewed `since` then, that wait for the person or whose thread stopped. `untold`: the news with outcomes no
+		 * answer gave yet.
+		 */
+		owed: method(
+			obj({ taskIds: arr(str()), since: EpochMs }),
+			obj({ waits: arr(str()), untold: arr(obj({ batchId: str(), title: str() })) }),
+		),
+		/** Chief gave the person an answer with this news before it, so its outcomes are told. */
+		outcomesTold: method(obj({ batchIds: arr(str()) })),
 		/** Copies the files of `visuals` from the thread's machine first; refused whole if one can't be kept. */
 		report: method(ReportTask, Ticket),
 		/** Where the browser of the person who asks loads each file of a ticket's report for a day, by the file's id. */
@@ -641,6 +698,8 @@ export const ChiefKind = chiefPlugin.thing("board", {
 				"sendToChild",
 				"checkIn",
 				"inspectThread",
+				"owed",
+				"outcomesTold",
 				"report",
 				"answerDecision",
 				"undoDecision",
@@ -663,10 +722,17 @@ export const ChiefKind = chiefPlugin.thing("board", {
 	seed: { name: "Chief", input: {} },
 });
 
+/** Who the board's own messages are from, to Chief and to the threads. */
+export const BOARD_NAME = "Chief";
+export const CHIEF: InputAuthor = { kind: "plugin", plugin: chiefPlugin.name, name: BOARD_NAME };
+
 /** Who a checkpoint's message is from: the agent alone reads it, so the transcript leaves it out. */
 export const CHECK_NAME = "Chief checkpoint";
 
-/** The tool that ends a checkpoint's turn with nothing to show, by the name agents call it. */
+/** How the name of a subagent that reviews a ticket's work begins. */
+export const REVIEWER = "reviewer-";
+
+/** The tool that ends a routine turn with nothing to show, by the name agents call it. */
 export const ALL_WELL = agentTool(ChiefKind.name, "all-well");
 
 /** Every board, which the server follows to reconcile it. */

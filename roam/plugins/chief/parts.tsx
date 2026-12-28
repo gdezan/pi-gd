@@ -28,7 +28,7 @@ import type { ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
 import type { Mode } from "../orchestrate/contract.ts";
 import type { PausedSession, UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import styles from "./chief.module.css";
-import type { Ship, Ticket, TicketSlot } from "./contract.ts";
+import type { Ship, Ticket, TicketEvent, TicketSlot } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { attemptOf, type Group, openThreadOf, questionOf, type Standing, useSeconds } from "./page-state.ts";
 
@@ -346,6 +346,28 @@ export const REFUSAL_WORDS = {
 	"base-in-use": "refusalBaseInUse",
 	failed: "refusalFailed",
 } as const satisfies Readonly<Record<ShipRefusal, string>>;
+
+export const EVENT_WORDS = {
+	started: "eventStarted",
+	reminded: "eventReminded",
+	stalled: "eventStalled",
+	told: "eventTold",
+	asked: "eventAsked",
+	blocked: "eventBlocked",
+	answered: "eventAnswered",
+	answerTakenBack: "eventAnswerTakenBack",
+	reported: "eventReported",
+	failed: "eventFailed",
+	returned: "eventReturned",
+	notPassed: "eventNotPassed",
+	passed: "eventPassed",
+	accepted: "eventAccepted",
+	conflict: "eventConflict",
+	refused: "eventRefused",
+	shipped: "shipped",
+	takenBack: "takenBack",
+	closed: "closed",
+} as const satisfies Readonly<Record<TicketEvent["kind"], string>>;
 
 /** The ways to ship, with why one can't work here. */
 export function useShipChoices(ways: ShipWays | undefined): readonly Choice<Ship>[] {

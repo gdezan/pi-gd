@@ -1162,7 +1162,27 @@
 	color: var(--semantic-color-text-negative);
 }
 
-.report ul {
+.details > .events {
+	display: grid;
+	gap: var(--gd-gap-group, var(--semantic-dimension-space-padding-large));
+	padding-block: var(--gd-gap-group, var(--semantic-dimension-space-padding-large));
+}
+
+.events > li {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 0 var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	overflow-wrap: anywhere;
+}
+
+.events > li > p {
+	grid-column: 1 / -1;
+	color: var(--quiet);
+	font-size: calc(12 * var(--u));
+	line-height: calc(18 * var(--u));
+}
+
+.report ul:not(.events) {
 	padding-inline-start: var(--gd-space-4, var(--semantic-dimension-space-padding-x-large));
 	list-style: disc;
 }
@@ -1242,7 +1262,7 @@
 	min-inline-size: 0;
 }
 
-/* A quiet checkpoint: its message, its work as `quiet.ts` marks it, and the sign of its end. */
+/* A quiet turn: the news that began it, its work as `quiet.ts` marks it, and the sign of its end. */
 [data-row-key]:has([data-chief-hidden]),
 [data-chief-quiet="true"],
 [data-row-key]:has([data-transcript-shown="gdezan__chief__board__all_well"]) {

@@ -9,6 +9,7 @@ import {
 	type BoardSide,
 	type Call,
 	isClosed,
+	log,
 	projectOf,
 	putToWork,
 	refused,
@@ -75,12 +76,15 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 			const now = ticketIn(board, id);
 			if (now.workState !== "shipping") return null;
 			edit(now);
-			if (now.shipProblem !== undefined) tellOf(board, now);
+			if (now.shipProblem !== undefined || now.shipped !== undefined) tellOf(board, now);
 			touch(now);
 			return null;
 		}, root);
 	const shipped = (how: NonNullable<Ticket["shipped"]>) =>
-		settle((now) => Object.assign(now, { workState: "resolved", shipped: how }));
+		settle((now) => {
+			Object.assign(now, { workState: "resolved", shipped: how, untold: {} });
+			log(now, "shipped");
+		});
 	// Work done in the project's own folder is there already.
 	if (commit === undefined || worktreeId === null) return void (await shipped({ how: "none", at: epochNow() }));
 
@@ -109,12 +113,20 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 			await shipped({ how: "pull", number: result.number, url: result.url, at });
 			break;
 		// The approval stays, so the person is not asked twice.
-		case "conflict":
-			await settle(putToWork);
+		case "conflict": {
+			const files = result.files.join(", ");
+			await settle((now) => {
+				putToWork(now);
+				log(now, "conflict", files);
+			});
 			break;
+		}
 		case "refused": {
 			const { reason, said } = result;
-			await settle((now) => Object.assign(now, { workState: "ready", shipProblem: { reason, said } }));
+			await settle((now) => {
+				Object.assign(now, { workState: "ready", shipProblem: { reason, said } });
+				log(now, "refused", said);
+			});
 		}
 	}
 }
@@ -134,7 +146,9 @@ export async function takeBack(side: BoardSide, id: string, root: Call): Promise
 			// Whatever its rule was, a person looks at it now.
 			Object.assign(ticket, { workState: "ready", execution: "idle", shipAs: "ask" });
 			delete ticket.shipped;
+			delete ticket.untold;
 			delete ticket.approval;
+			log(ticket, "takenBack");
 			if (ticket.review === undefined) tellOf(draft, ticket);
 			touch(ticket);
 			return ticket;
@@ -158,6 +172,8 @@ export async function takeBack(side: BoardSide, id: string, root: Call): Promise
 	return board.change((draft) => {
 		const ticket = ticketIn(draft, id);
 		ticket.shipped = { ...shipped, takenBack: { commit: result.commit, at: epochNow() } };
+		delete ticket.untold;
+		log(ticket, "takenBack");
 		touch(ticket);
 		return ticket;
 	}, root);
