@@ -112,6 +112,8 @@ import {
 export default defineFacet((host) => {
 	thingServer(host, ChiefKind, {
 		values: [OldValue, BoardValue],
+		// A verdict that names no report is none on a counted one.
+		accepts: { 19: { methods: { review: { args: (old) => ({ ...old, revision: null }) } } } },
 		implement: ({ thing, workspace, caller, self }) => boardMembers(self, thing, workspace, caller),
 		deleted: async (thing, ctx) => {
 			await (await ctx.get(ProofStore, {})).clear({ thing }, ctx);
@@ -387,14 +389,15 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				}
 			});
 		},
-		review: async ({ taskId, commit, pass, note }, ctx) => {
+		review: async ({ taskId, note, ...verdict }, ctx) => {
 			if (!isChief()) throw forbidden("chief: only the project's Chief reviews");
 			const reported = ticketIn(board.value.value, taskId);
-			checkVerdict(reported, commit, pass);
+			const { commit, pass } = verdict;
+			checkVerdict(reported, verdict);
 			if (pass && commit === null)
 				await host.root((root) => checkNothingLeft(side, reported, root), within(SEND_WITHIN, ctx));
 			return direct(taskId, ctx, (ticket) => {
-				checkVerdict(ticket, commit, pass);
+				checkVerdict(ticket, verdict);
 				ticket.review = plain({ commit, pass, note, at: epochNow() });
 				log(ticket, pass ? "passed" : "notPassed", note);
 				delete ticket.shipProblem;

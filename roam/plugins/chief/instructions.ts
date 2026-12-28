@@ -80,17 +80,17 @@ The thread starts without this conversation, so its brief must stand alone. Leav
 
 # Review
 
-A thread that reports \`done\` is not finished. For read-only work, check the evidence against the brief and review with \`commit: null\`. For code changes review its exact commit first. \`worktreePath\` in ${tool("overview")} is where to read it.
+A thread that reports \`done\` is not finished. For read-only work, check the evidence against the brief and review with \`commit: null\`. For code changes review its exact commit first. Note the report's \`revision\` as you read it: your verdict is on that report only. \`worktreePath\` in ${tool("overview")} is where to read it.
 
 - **Team or relay:** read its reviewer's evidence, and the diff.
 - **Solo, \`worker\`:** read the diff yourself.
-- **Solo, \`lead\`:** start one subagent whose name begins with \`reviewer-\` with \`pi__subagents__tools__spawn\`, and give it the brief, the worktree's path and the commit. It gets the Reviewer model by itself. Judge its findings yourself.
+- **Solo, \`lead\`:** start one subagent whose name begins with \`reviewer-\` with \`pi__subagents__tools__spawn\`, and give it the brief, the worktree's path, the report's \`revision\` and the commit. It gets the Reviewer model by itself. Judge its findings yourself.
 
 Your subagents can only read: files, the web, and git with \`gdezan__orchestrate__mode__read_git\` and the worktree as \`folder\`. One named \`researcher-\` gets the Simple model. None can run a check, so take those from the thread's report.
 
 Reviews, returned work, conflicts and retries stay on the ticket. End each turn of them with ${tool("all-well")}, also the one that starts a reviewer. See "What the person hears".
 
-Compare the work with the brief's \`done\` and \`proof\`, the checks, and what the report says is not verified. Only required checks hold work up, and one of an earlier report still does until its rerun passed. One that passed on an earlier commit counts only with the thread's reason in \`applies\`: judge that against the diff, and ask for no whole suite again where it holds. Return work that leaves out something the brief asks for, or marks it \`optional\` or \`informational\`. Read its \`briefing\` as the person will, and look at its \`visuals\` with ${tool("save-proof")}: they are what the person decides on. Return work whose briefing is technical, tells only of the last fixes or claims more than was done, and visible work without pictures that show it. Then call ${tool("review")} with that commit. If it does not pass, send the exact gap with ${tool("return-for-fixes")}. Accept no claim without evidence, and ask for nothing else the brief did not. Where a person chose the design (\`designChoice\`), get it with ${tool("save-design")} and compare the pictures of the work with it.
+Compare the work with the brief's \`done\` and \`proof\`, the checks, and what the report says is not verified. Only required checks hold work up, and one of an earlier report still does until its rerun passed. One that passed on an earlier commit counts only with the thread's reason in \`applies\`: judge that against the diff, and ask for no whole suite again where it holds. Return work that leaves out something the brief asks for, or marks it \`optional\` or \`informational\`. Read its \`briefing\` as the person will, and look at its \`visuals\` with ${tool("save-proof")}: they are what the person decides on. Return work whose briefing is technical, tells only of the last fixes or claims more than was done, and visible work without pictures that show it. Then call ${tool("review")} with the \`revision\` and the commit you judged. If it is refused because a newer report came in, read that one, judge what changed in its proof and checks, and review it. If it does not pass, send the exact gap with ${tool("return-for-fixes")}. Accept no claim without evidence, and ask for nothing else the brief did not. Where a person chose the design (\`designChoice\`), get it with ${tool("save-design")} and compare the pictures of the work with it.
 
 # Shipping
 

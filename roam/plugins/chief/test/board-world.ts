@@ -138,6 +138,8 @@ export async function world({ workers = false, from }: { readonly workers?: bool
 	const more = imports.replace("existsSync, ", "");
 	changeCopy(plugins[0]!, "server.ts", "import ", `${more}\nimport `);
 	changeCopy(plugins[0]!, "server.ts", paged, `${paged}\n${pause('"page-" + report.outcome')}`);
+	const verdict = "return direct(taskId, ctx, (ticket) => {\n\t\t\t\tcheckVerdict(";
+	changeCopy(plugins[0]!, "server.ts", verdict, `${pause('"review"')}\n${verdict}`);
 	const nextPiece = "const bytes = await read(";
 	changeCopy(plugins[0]!, "proof.ts", nextPiece, `if (piece === 1) {\n${pause('"second-piece"')}\n}\n${nextPiece}`);
 	const swept = `!existsSync(${JSON.stringify(upload("sweep", "held"))})`;
@@ -309,7 +311,7 @@ export async function world({ workers = false, from }: { readonly workers?: bool
 		goOn: (at: Cut) => rmSync(cut(at)),
 		/** Has every report from now on come in at the same millisecond. */
 		stopReportClock: () => writeFileSync(clock, `${Date.now()}`),
-		/** Has the upload of `path`, named from the thread's folder, wait; `page-` and a report's outcome: that report, once its files are copied; `second-piece`: before that of any file; `drop`: what an older Chief removes of a report that failed; `sweep`: what the board reclaims as it starts. `begun`: once it does. */
+		/** Has the upload of `path`, named from the thread's folder, wait; `page-` and a report's outcome: that report, once its files are copied; `review`: a verdict before it is written; `second-piece`: before that of any file; `drop`: what an older Chief removes of a report that failed; `sweep`: what the board reclaims as it starts. `begun`: once it does. */
 		holdUpload: (path: string) => {
 			rmSync(upload(path, "begun"), { force: true });
 			writeFileSync(upload(path, "held"), "");

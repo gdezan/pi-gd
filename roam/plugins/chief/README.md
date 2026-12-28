@@ -301,8 +301,10 @@ Later reports, the end of the thread, its widget and its files, and a restart ch
    An answer counts on its ticket only. See "Answers and decisions".
 4. **Report.** For a code change the thread commits, runs the checks on that commit and reports both. It also writes a
    briefing for you and attaches pictures of the work. See "A report". Its own "done" ships nothing.
-5. **Review.** Chief reviews the exact commit that was reported. The server refuses a pass on another commit, or while a
-   required check failed, was skipped or is missing. See "Checks".
+5. **Review.** Chief reviews one exact report and its commit. The server refuses a verdict once the thread sent a newer
+   report, also one of the same commit or without a commit, so changed pictures or checks never pass unread. Chief then
+   reads the new one and reviews that. The server also refuses a pass on another commit, or while a required check
+   failed, was skipped or is missing. See "Checks".
 6. **Ship.** See "Shipping". Then the thread is archived, which also happens when a ticket is closed or stopped.
 
 ### A report
@@ -578,7 +580,7 @@ These have no control on the page:
 | `cite` | Shows the person messages as **Sources**, each a link to the original | All, with access to that session |
 | `queue` | Adds tickets. A person asks Chief for them | All |
 | `resolve` | Closes a ticket that needs no more work, with a reason | All |
-| `review` | Chief's verdict on a commit | Chief |
+| `review` with `revision` and `commit` | Chief's verdict on the report with that revision | Chief |
 | `check_in`, `all_well` | See "Check-ins" | Chief |
 | `inspect_thread` | What a thread and its subagents do now. A person opens the thread | Chief |
 | `hold_updates` with `minutes` | Collects finished tickets into one message. A question or a failure still comes at once | Chief |

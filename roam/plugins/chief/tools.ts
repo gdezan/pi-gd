@@ -71,6 +71,7 @@ import {
 	QueuedTicket,
 	Refining,
 	ReportTask,
+	ReviewTask,
 	Rules,
 	RulesChange,
 	Ship,
@@ -266,10 +267,12 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 				ticketTool(here, {
 					name: "review",
 					description:
-						"Records your verdict on a `ready` ticket. `commit` is the exact commit of its `latestReport` that you or your " +
-						"reviewer read; null when it reported none. `pass: true` ships it by the project's rule, or shows it to the " +
+						"Records your verdict on a `ready` ticket. `revision` and `commit` are those of the `latestReport` that you or your " +
+						"reviewer read, each null when it has none. Take them from that reading, never from a new one just for this call: " +
+						"it is refused once a newer report took its place, also for the same commit. Then read the new one, judge it, and " +
+						"call again with its `revision`. `pass: true` ships it by the project's rule, or shows it to the " +
 						`person first where the rule is \`ask\`. It is refused while a required check has not passed. After \`pass: false\`, call ${named("return-for-fixes")}. ${TICKET}`,
-					parameters: obj({ taskId: str(), commit: union([str(), nul()]), pass: bool(), note: opt(str()) }),
+					parameters: ReviewTask,
 					act: (board, args, ctx) => board.review(args, ctx),
 				}),
 				ticketTool(here, {
@@ -481,7 +484,7 @@ function overview(here: Here) {
 			"and the project's decisions and linked documents. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
 			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
-			"`latestReport.revision` is that report's number on the ticket: a higher one was sent later, so read it again before you judge what you read of an earlier one. " +
+			"`latestReport.revision` is that report's number on the ticket: a higher one was sent later, and a review names the one it judged. " +
 			"A check with `supersededBy` was replaced by that later run, and `earlierChecks` has those of earlier reports. `applies` says for which later commits an earlier pass still counts, and why. " +
 			`\`designRounds\` keeps what the person was shown of a design each time and what they said, which ${named("save-design")} gets. ` +
 			"`closed: false` leaves out resolved and cancelled " +

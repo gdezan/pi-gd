@@ -380,8 +380,8 @@ it("marks a finished ticket unread until Chief's answer is visible", { skip: BRO
 	const next = "I checked the timestamps too.";
 	const review = callAnswer("codemode", {
 		code: `const board = tools.gdezan.chief.board;
-			const { tickets: [{ id }] } = await board.overview({});
-			await board.review({ taskId: id, commit: null, pass: true });
+			const { tickets: [{ id, latestReport: { revision } }] } = await board.overview({});
+			await board.review({ taskId: id, revision, commit: null, pass: true });
 			await board.all_well({});`,
 	});
 	const table = "| Time | Zone |\n|---|---|\n| 09:00 | UTC |";
@@ -557,8 +557,8 @@ it(
 		const adds = (title: string, useWorktree: boolean) =>
 			code(`await board.queue({ tickets: [${js({ title, goal: `${title}, for every station.`, useWorktree })}] });`);
 		const passes =
-			code(`const { tickets: [{ id, latestReport: { commit } }] } = await board.overview({ workStates: ["ready"] });
-			await board.review({ taskId: id, commit, pass: true });
+			code(`const { tickets: [{ id, latestReport: { revision, commit } }] } = await board.overview({ workStates: ["ready"] });
+			await board.review({ taskId: id, revision, commit, pass: true });
 			await board.all_well({});`);
 		await opened(DESKTOP, [
 			adds(works, true),

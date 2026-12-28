@@ -415,6 +415,7 @@ export const messages = chiefPlugin.messages({
 		errorShipping: "This ticket is being shipped now.",
 		errorOnPull: "This ticket builds on a pull request, so it goes out as a pull request too.",
 		errorNoWords: "Give the words with which the person accepted it.",
+		errorOtherReport: "The thread sent another report. Read it again, then review that one.",
 		errorOtherCommit: "The thread reported another commit.",
 		errorChecks:
 			"Work passes review once each required check passed, or still applies, also those of earlier reports.",

@@ -552,6 +552,17 @@ export const TicketReview = obj({
 });
 export type TicketReview = Static<typeof TicketReview>;
 
+/** A verdict on the report that was read. Refused once a newer one took its place, also one of the same commit or of none. */
+export const ReviewTask = obj({
+	taskId: str(),
+	/** Of the report it judges; `null` for one from before they were counted. */
+	revision: union([int(), nul()]),
+	commit: union([str(), nul()]),
+	pass: bool(),
+	note: opt(str()),
+});
+export type ReviewTask = Static<typeof ReviewTask>;
+
 /** A yes to ship. It outlives a conflict, so the person is not asked twice. */
 export const Approval = obj({
 	by: str(),
@@ -834,8 +845,11 @@ export type ReportTask = Static<typeof ReportTask>;
 const Task = obj({ taskId: str() });
 const Question = obj({ taskId: str(), questionId: str() });
 
-/** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
-export const ChiefKind = chiefPlugin.thing("board", {
+/**
+ * Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them.
+ * In this version `review` did not say which report it judged.
+ */
+export const ChiefKindV19 = chiefPlugin.thing("board", {
 	version: 19,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
@@ -1061,6 +1075,8 @@ export const ChiefKind = chiefPlugin.thing("board", {
 	},
 	seed: { name: "Chief", input: {} },
 });
+/** An edit of this, unlike a new `version`, keeps the calls under way when Pi loads a new Chief: see `accepts`. */
+export const ChiefKind = ChiefKindV19.evolve((e) => e.args("review", ReviewTask));
 
 /** Who the board's own messages are from, to Chief and to the threads. */
 export const BOARD_NAME = "Chief";

@@ -232,7 +232,9 @@ async function finish({ id }: Ticket, outcome: string, said: Said = {}): Promise
 		...said,
 	});
 	await says(rowOf(tasks[id]!), "Chief reviews it");
-	await asAgent(chief.session!, (held, ctx) => held.review({ taskId: id, commit, pass: true }, ctx));
+	const { revision = null } = (await boardWhen((now) => now.tasks[id]!.workState === "ready")).tasks[id]!
+		.latestReport!;
+	await asAgent(chief.session!, (held, ctx) => held.review({ taskId: id, revision, commit, pass: true }, ctx));
 }
 
 /** A Chief with a ticket that asks, one ready for review and two in the queue. */

@@ -3,7 +3,7 @@
 import { epochNow, invalid, until } from "@earendil-works/pi-roam/v1";
 import type { ShipResult } from "../gd-git/contract.ts";
 import { heldUpBy } from "./checks.ts";
-import type { Ticket } from "./contract.ts";
+import type { ReviewTask, Ticket } from "./contract.ts";
 import { locationIn, worktreesAt } from "./launch.ts";
 import { messages } from "./messages.ts";
 import {
@@ -26,10 +26,18 @@ export function inReview({ workState }: Ticket): void {
 	if (workState !== "ready") throw refused("the ticket has nothing to review", "errorNotReady");
 }
 
-/** Refuses a verdict on anything but the reported commit, and a pass that a required check doesn't support. */
-export function checkVerdict(ticket: Ticket, commit: string | null, pass: boolean): void {
+/** Refuses a verdict on anything but the latest report and its commit, and a pass that a required check doesn't support. */
+export function checkVerdict(
+	ticket: Ticket,
+	{ revision, commit, pass }: Pick<ReviewTask, "revision" | "commit" | "pass">,
+): void {
 	inReview(ticket);
-	const { commit: reported = null } = ticket.latestReport!;
+	const { revision: latest = null, commit: reported = null } = ticket.latestReport!;
+	if (revision !== latest)
+		throw refused(
+			`the ticket's latest report is revision ${latest}, not ${revision}; read that one, its proof and its checks too, and review it`,
+			"errorOtherReport",
+		);
 	if (commit !== reported)
 		throw refused(`the thread reported ${reported ?? "no commit"}, so review that`, "errorOtherCommit");
 	if (!pass) return;

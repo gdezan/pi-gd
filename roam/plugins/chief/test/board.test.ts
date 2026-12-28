@@ -26,13 +26,22 @@ import {
 	type Reference,
 	type SessionId,
 	sleep,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { callAnswer, callsAnswer, ids, person as newPerson } from "@earendil-works/pi-roam/v1/testing";
 import { directionsIn, prototypePage } from "../../orchestrate/prototype-page.ts";
 import { ASK_TOOL } from "../../questions/contract.ts";
 import { linkChecks } from "../checks.ts";
-import type { DesignWish, NewTicket, ReportedCheck, ReportTask, StillApplies, Ticket } from "../contract.ts";
+import {
+	ChiefKindV19,
+	type DesignWish,
+	type NewTicket,
+	type ReportedCheck,
+	type ReportTask,
+	type StillApplies,
+	type Ticket,
+} from "../contract.ts";
 import { PAGE_FRAME } from "../design-page.ts";
 import { answerOf, approvedRounds, placeOf } from "../design-rounds.ts";
 import { threadContext, threadInstructions } from "../instructions.ts";
@@ -82,8 +91,13 @@ async function reported(
 	await w.agent(childSession!, (board, ctx) => board.report(report, ctx));
 	return commit;
 }
-const passed = ({ id }: Ticket, commit: string | null) =>
-	w.asChief((board, ctx) => board.review({ taskId: id, commit, pass: true }, ctx));
+const revisionNow = async (id: string) => (await w.ticket(id, () => true)).latestReport?.revision ?? null;
+/** Chief's verdict on the latest report. */
+const judged = async (taskId: string, commit: string | null, pass = true) => {
+	const verdict = { taskId, revision: await revisionNow(taskId), commit, pass };
+	return w.asChief((board, ctx) => board.review(verdict, ctx));
+};
+const passed = ({ id }: Ticket, commit: string | null) => judged(id, commit);
 const onRemote = (...args: string[]) => w.git(w.remote, ...args);
 
 /** What the plugin before one Chief per project stored. */
@@ -246,15 +260,14 @@ it("ships only what Chief reviewed, and takes it back from the remote", async ()
 	const { id: taskId } = ticket;
 	const own = ticket.childSession!;
 	const from = onRemote("rev-parse", "main");
-	const review = (commit: string | null, pass = true) =>
-		w.asChief((board, ctx) => board.review({ taskId, commit, pass }, ctx));
+	const review = (commit: string | null) => judged(taskId, commit);
 	await w.person((board, ctx) => board.open({}, ctx));
 
 	const unchecked = await reported(ticket, "water\nsun daily\nsoil\n", [{ command: "npm test", result: "failed" }]);
 	await assert.rejects(review(from), refusal("errorOtherCommit"));
 	await assert.rejects(review(unchecked), refusal("errorChecks"));
 	await assert.rejects(
-		w.agent(own, (board, ctx) => board.review({ taskId, commit: unchecked, pass: true }, ctx)),
+		w.agent(own, (board, ctx) => board.review({ taskId, revision: 1, commit: unchecked, pass: true }, ctx)),
 		(error) => isChordError(error, "forbidden"),
 	);
 	await assert.rejects(
@@ -288,6 +301,69 @@ it("ships only what Chief reviewed, and takes it back from the remote", async ()
 	assert.equal(onRemote("rev-parse", "main"), back.shipped.takenBack.commit);
 	assert.equal(onRemote("show", "main:care.txt"), "water\nsun\nsoil");
 });
+
+for (const withCommit of [true, false])
+	it(`counts a verdict for the report it read alone, ${withCommit ? "also where a newer one has the same commit" : "also for work without a commit"}`, async () => {
+		const { id: taskId, childSession, worktreePath, attempts } = await started({ ship: "merge" });
+		await w.person((board, ctx) => board.open({}, ctx));
+		const main = onRemote("rev-parse", "main");
+		const commit = withCommit ? w.save(worktreePath!, "care.txt", "water daily\n") : null;
+		const send = (outcome: string, command: string) => {
+			const report = {
+				taskId,
+				attemptId: attempts.at(-1)!.id,
+				status: "done",
+				outcome,
+				...(commit === null ? {} : { commit }),
+				checks: [{ command, result: "passed" }],
+			} satisfies ReportTask;
+			return w.agent(childSession!, (board, ctx) => board.report(report, ctx));
+		};
+		const read = async () => {
+			const { latestReport } = await w.ticket(taskId, () => true);
+			return { revision: latestReport!.revision!, commit: latestReport!.commit ?? null };
+		};
+		const review = (seen: Awaited<ReturnType<typeof read>>, pass = true) =>
+			w.asChief((board, ctx) => board.review({ taskId, ...seen, pass }, ctx));
+		const isUntouched = async (outcome: string) => {
+			const { workState, review, shipped, latestReport, history } = await w.ticket(taskId, () => true);
+			assert.deepEqual(
+				[workState, review, shipped, latestReport?.outcome],
+				["ready", undefined, undefined, outcome],
+			);
+			assert.equal(history!.at(-1)!.kind, "reported");
+			assert.equal(onRemote("rev-parse", "main"), main);
+		};
+
+		await send("A", "npm test");
+		const a = await read();
+		await send("B", "npm run check");
+		const b = await read();
+		assert.deepEqual([a.commit, b.commit], [commit, commit]);
+		for (const pass of [true, false]) await assert.rejects(review(a, pass), refusal("errorOtherReport"));
+		const [session, thing] = [await w.chief(), await w.boardThing()];
+		const older = w.as({ kind: "worker", session }, async (ctx) => {
+			const board = withTicks(await ctx.get(ChiefKindV19.contract, { workspace: session, thing }), "edit")!;
+			return board.review({ taskId, commit, pass: true }, ctx);
+		});
+		await assert.rejects(older, refusal("errorOtherReport"), "a caller from before a verdict named its report");
+		await isUntouched("B");
+
+		// The next report comes in while the verdict on B is under way.
+		const upload = w.holdUpload("review");
+		const late = assert.rejects(review(b), refusal("errorOtherReport"));
+		await upload.begun();
+		await send("C", "npm run lint");
+		upload.goOn();
+		await late;
+		await isUntouched("C");
+
+		await review(await read());
+		const { shipped, review: verdict } = await w.ticket(taskId, ({ workState }) => workState === "resolved");
+		assert.partialDeepStrictEqual(verdict, { pass: true, commit });
+		assert.equal(shipped!.how, commit === null ? "none" : "merge");
+		assert.equal(onRemote("rev-parse", "main") === main, commit === null);
+	});
 
 it("holds work up on required checks alone, also of an earlier report, and links each rerun to what it replaced", async () => {
 	const ticket = await started({ ship: "ask" });

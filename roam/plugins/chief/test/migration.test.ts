@@ -814,9 +814,10 @@ it("opens a version 9 board with each check as a required one, and leaves its an
 			];
 			assert.deepEqual(failed, { ...stored.tasks.failing, latestReport: { ...said, checks } });
 			assert.deepEqual(open, stored.tasks.open);
-			assert.throws(() => checkVerdict(failed!, "87d29b9", true), /live check failed/);
-			assert.throws(() => checkVerdict(open!, "87d29b9", true), /no required check/);
-			checkVerdict(passing!, "87d29b9", true);
+			const verdict = { revision: null, commit: "87d29b9", pass: true };
+			assert.throws(() => checkVerdict(failed!, verdict), /live check failed/);
+			assert.throws(() => checkVerdict(open!, verdict), /no required check/);
+			checkVerdict(passing!, verdict);
 		}, context);
 	} finally {
 		await k.close();

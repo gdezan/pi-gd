@@ -252,18 +252,21 @@ it("ships by each rule what Chief reviewed, for the person only with their words
 	// It reads the exact commit where the board says, as its instructions tell it to.
 	const REVIEW = `
 		const pass = async (id) => {
-			const { tickets: [{ worktreePath, latestReport: { commit } }] } = await board.overview({ taskId: id });
+			const { tickets: [{ worktreePath, latestReport: { revision, commit } }] } = await board.overview({ taskId: id });
 			const { output } = await tools.bash({ command: "git -C " + worktreePath + " show --stat --format= " + commit });
-			return { output, commit, ticket: await board.review({ taskId: id, commit, pass: true }) };
+			return { output, commit, ticket: await board.review({ taskId: id, revision, commit, pass: true }) };
 		};`;
 	const reviewed = await w.script<
 		Record<string, { output: string; commit: string; ticket: Ticket } & string>
 	>(`${REVIEW}
-		const other = await failed(board.review({ taskId: ${js(merge!.id)}, commit: "0".repeat(40), pass: true }));
+		const other = await failed(board.review({ taskId: ${js(merge!.id)}, revision: 1, commit: "0".repeat(40), pass: true }));
+		const { latestReport } = (await board.overview({ taskId: ${js(merge!.id)} })).tickets[0];
+		const stale = await failed(board.review({ taskId: ${js(merge!.id)}, revision: latestReport.revision - 1, commit: latestReport.commit, pass: true }));
 		const failing = await failed(pass(${js(pull!.id)}));
 		await board.return_for_fixes({ taskId: ${js(pull!.id)}, note: "The tests fail." });
-		return { other, failing, merge: await pass(${js(merge!.id)}), ask: await pass(${js(ask!.id)}) };`);
+		return { other, stale, failing, merge: await pass(${js(merge!.id)}), ask: await pass(${js(ask!.id)}) };`);
 	assert.match(reviewed.other!, /so review that/);
+	assert.match(reviewed.stale!, /latest report is revision 1, not 0; read that one/);
 	assert.match(reviewed.failing!, /npm test failed/);
 	assert.match(reviewed.merge!.output, /merge\.txt/);
 	assert.equal(reviewed.merge!.ticket.workState, "shipping");
@@ -324,7 +327,7 @@ it("ships the other way where the first is refused", async () => {
 		`return ${adding({ title: "Export notes", useWorktree: true, branch: "export-notes", ship: "pull", model })};`,
 	);
 	const { latestReport } = await w.ticket(id, ({ workState }) => workState === "ready");
-	const review = { taskId: id, commit: latestReport!.commit, pass: true };
+	const review = { taskId: id, revision: latestReport!.revision, commit: latestReport!.commit, pass: true };
 	const [early] = await w.script<string[]>(`
 		const early = await failed(board.ship_as({ taskId: ${js(id)}, how: "merge" }));
 		await board.review(${js(review)});
@@ -939,10 +942,10 @@ it("answers a thread and takes the answer back, then opens work without a commit
 	const [csv] = (await answers())!;
 	assert.deepEqual((await w.board()).decisions, []);
 	assert.notEqual(csv!.id, parquet!.id);
-	const { childSession } = await rests("ready");
+	const { childSession, latestReport } = await rests("ready");
 
 	// Work without a commit closes on Chief's review, whatever the rule.
-	await w.script(`return board.review({ ...${at}, commit: null, pass: true });`);
+	await w.script(`return board.review({ ...${at}, revision: ${latestReport!.revision}, commit: null, pass: true });`);
 	await w.ticket(id, ({ execution }) => execution === "archived");
 	assert.equal((await w.board()).tasks[id]!.shipped!.how, "none");
 	assert.equal(await presence(childSession), "archived");
@@ -1429,8 +1432,8 @@ it("keeps a review, a conflict and its retry on the ticket, and tells the person
 				commit: output.trim(), checks: [{ command: "npm test", result: "passed" }] });`),
 		"Reported.",
 	]);
-	const passes = runs(`const { tickets: [{ id, latestReport: { commit } }] } = await board.overview({});
-		await board.review({ taskId: id, commit, pass: true });
+	const passes = runs(`const { tickets: [{ id, latestReport: { revision, commit } }] } = await board.overview({});
+		await board.review({ taskId: id, revision, commit, pass: true });
 		await board.all_well({});`);
 	const outcome = "You can save your notes as a spreadsheet. It is not tried on Windows.";
 	const session = await chiefOf(
@@ -1485,8 +1488,8 @@ it("settles a thread's routine question in silence, and brings the person a real
 		question,
 		runs(`return (${adding({ title: "Export notes", useWorktree: true, ship: "ask", model: done })}).length;`),
 		"That started too.",
-		runs(`const { tickets: [{ id, latestReport: { commit } }] } = await board.overview({ workStates: ["ready"] });
-			await board.review({ taskId: id, commit, pass: true });
+		runs(`const { tickets: [{ id, latestReport: { revision, commit } }] } = await board.overview({ workStates: ["ready"] });
+			await board.review({ taskId: id, revision, commit, pass: true });
 			return failed(board.all_well({}));`),
 		approval,
 	);
@@ -1520,8 +1523,8 @@ const exports = (name: string) =>
 		const { output } = await tools.bash({ command: "echo ${name} > ${name}.ts && git add . && git commit -qm Work && git rev-parse HEAD" });
 		return board.report({ taskId: ticket.taskId, attemptId: ticket.attemptId, ...${js(DONE)},
 			commit: output.trim(), checks: [{ command: "npm test", result: "passed" }] });`);
-const READY = `const { tickets: [{ id, latestReport: { commit } }] } = await board.overview({ workStates: ["ready"] });
-	const review = () => board.review({ taskId: id, commit, pass: true });`;
+const READY = `const { tickets: [{ id, latestReport: { revision, commit } }] } = await board.overview({ workStates: ["ready"] });
+	const review = () => board.review({ taskId: id, revision, commit, pass: true });`;
 
 it("ends no turn in silence where a call after all_well, or beside it, leaves work for the person", async () => {
 	const [one, two] = [await w.model("One", [exports("one"), "Ok."]), await w.model("Two", [exports("two"), "Ok."])];
@@ -1534,8 +1537,8 @@ it("ends no turn in silence where a call after all_well, or beside it, leaves wo
 		runs(`${adding({ title: "Import notes", model: two, ...asks })};`),
 		"That started too.",
 		runs(`const { tickets } = await board.overview({ workStates: ["ready"] });
-			const { id, latestReport: { commit } } = tickets.find(({ title }) => title === "Import notes");
-			await Promise.all([board.review({ taskId: id, commit, pass: true }), board.all_well({})]);`),
+			const { id, latestReport: { revision, commit } } = tickets.find(({ title }) => title === "Import notes");
+			await Promise.all([board.review({ taskId: id, revision, commit, pass: true }), board.all_well({})]);`),
 		"The import waits for your yes.",
 	);
 	const after = await heardOnce(session, ({ answers }) => answers.includes("The export waits for your yes."));

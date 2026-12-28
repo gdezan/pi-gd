@@ -20,6 +20,9 @@
 - When a thread sends two reports at once, the one sent last always stays, with its pictures, also when the first one's
   files take longer to copy or both come in the same millisecond. A report whose files can't be kept leaves the last one
   as it was. Agent tools: `overview` gives each report's number as `latestReport.revision`.
+- Chief's review counts only for the exact report it read. When the thread sends another one meanwhile, also for the same
+  commit or without one, the verdict is refused and nothing ships; Chief reads the new report and reviews that. Agent
+  tools: `review` takes the report's `revision`.
 - Pictures, videos and prototype pages of a report that was cut off, by a restart for example, no longer stay in Pi's data. Those
   that a ticket shows, and those of a report still coming in, stay.
 
