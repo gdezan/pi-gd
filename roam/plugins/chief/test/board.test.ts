@@ -5,8 +5,10 @@ import { execFileSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
+	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	truncateSync,
@@ -16,10 +18,12 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
+	type Ctx,
 	BACKGROUND_CONTEXT as context,
 	type EpochMs,
 	epochNow,
 	isChordError,
+	type Reference,
 	type SessionId,
 	sleep,
 } from "@earendil-works/pi-roam/v1";
@@ -28,11 +32,13 @@ import { callAnswer, callsAnswer, ids, person as newPerson } from "@earendil-wor
 import { directionsIn, prototypePage } from "../../orchestrate/prototype-page.ts";
 import { ASK_TOOL } from "../../questions/contract.ts";
 import { linkChecks } from "../checks.ts";
-import type { DesignWish, NewTicket, ReportedCheck, StillApplies, Ticket } from "../contract.ts";
+import type { DesignWish, NewTicket, ReportedCheck, ReportTask, StillApplies, Ticket } from "../contract.ts";
 import { PAGE_FRAME } from "../design-page.ts";
 import { answerOf, approvedRounds, placeOf } from "../design-rounds.ts";
 import { threadContext, threadInstructions } from "../instructions.ts";
 import { EMPTY_OLD_BOARD, type OldChief, type OldTask } from "../migrate.ts";
+import { ProofStore } from "../proof.ts";
+import { Reconciler } from "../reconcile.ts";
 import { within } from "../thread.ts";
 import { type World, world } from "./board-world.ts";
 
@@ -2407,6 +2413,236 @@ it("keeps the page and pictures of every design round while reports race and rep
 	await send("last", {});
 	await shows("last", ...three);
 	assert.deepEqual(w.errors(), []);
+});
+
+it("reclaims the uploads that a restart or a new version cut off, whole or not, and no proof that is named or still on its way", async () => {
+	const PNG = Buffer.from("89504e470d0a1a0a", "hex");
+	const draw = (folder: string, name: string, size = 0) => {
+		const bytes = Buffer.concat([PNG, Buffer.from(name), Buffer.alloc(size, name)]);
+		writeFileSync(join(folder, name), bytes);
+		return bytes;
+	};
+	const send = ({ id, childSession, attempts }: Ticket, name: string, more: Partial<ReportTask> = {}) => {
+		const visuals = [{ caption: name, path: name }];
+		const said = { status: "done", outcome: name, visuals, ...more } as const;
+		const report = { taskId: id, attemptId: attempts.at(-1)!.id, ...said };
+		return w.agent(childSession!, (board, ctx) => board.report(report, ctx));
+	};
+	const opened = async (taskId: string, file: string) =>
+		Buffer.from((await w.person((board, ctx) => board.proofFile({ taskId, file }, ctx))).data);
+
+	const design = await started({ ship: "ask", design: { first: true, why: "Open" } });
+	const prototype = await w.widget(design.childSession!, "<p>Tabs</p>");
+	const pictures = ["one.png", "two.png"].map((name) => draw(design.worktreePath!, name));
+	const options = [{ label: "Tabs" }];
+	const asks = { status: "needs_decision", question: "Which one?", options, prototype } as const;
+	const first = await send(design, "one.png", asks);
+	const wish = { taskId: design.id, questionId: first.questions.at(-1)!.id, choice: "", customText: "Calmer" };
+	await w.person((board, ctx) => board.answerDecision(wish, ctx));
+	await w.ticket(design.id, ({ mail, halt }) => mail.length === 0 && halt === undefined);
+	await w.rewrite(design.childSession!, prototype, "<p>Tabs, calmer</p>");
+	const { designRounds, latestReport } = await send(design, "two.png", asks);
+	const kept = [
+		...designRounds!.map(({ visuals }, at) => [visuals![0]!.file.id, pictures[at]!] as const),
+		...designRounds!.map(
+			({ page }, at) => [page!.id, Buffer.from(["<p>Tabs</p>", "<p>Tabs, calmer</p>"][at]!)] as const,
+		),
+	];
+	assert.equal(new Set(kept.map(([id]) => id)).size, 4);
+	assert.equal(latestReport!.visuals![0]!.file.id, kept[1]![0], "only its round names the first picture");
+
+	const thing = await w.boardThing();
+	const stored = <T>(
+		run: (store: Awaited<ReturnType<typeof storeOf>>, ctx: Parameters<typeof storeOf>[0]) => Promise<T>,
+	) => w.asServer(async (ctx) => run(await storeOf(ctx), ctx));
+	const storeOf = (ctx: Parameters<Parameters<typeof w.asServer>[0]>[0]) => ctx.get(ProofStore, {});
+	const idle = () => stored((store, ctx) => store.idle({ thing }, ctx));
+	const piece = (file: string, at: number) =>
+		Promise.allSettled([stored((store, ctx) => store.piece({ thing, file, piece: at }, ctx))]).then(
+			([{ status }]) => status === "fulfilled",
+		);
+	const reclaim = () => w.asServer(async (ctx) => (await ctx.get(Reconciler, { thing })).reclaim({}, ctx));
+	const keptOpens = async () => {
+		for (const [id, bytes] of kept) assert.deepEqual(await opened(design.id, id), bytes);
+	};
+	const named = kept.map(([id]) => id);
+	assert.deepEqual((await idle()).sort(), [...named].sort());
+
+	const [partly, whole] = [await started({ useWorktree: false }), await started({ useWorktree: false })];
+	const long = draw(w.repo, "long.png", 500_000);
+	const small = draw(w.repo, "small.png");
+	const [atPiece, atAttach, sweep] = [
+		w.holdUpload("second-piece"),
+		w.holdUpload("page-small.png"),
+		w.holdUpload("sweep"),
+	];
+	const cutOff = Promise.allSettled([send(partly, "long.png"), send(whole, "small.png")]);
+	await Promise.all([atPiece.begun(), atAttach.begun()]);
+	assert.deepEqual((await idle()).sort(), [...named].sort(), "what is on its way is not idle");
+	await w.restart();
+	assert.deepEqual(
+		(await cutOff).map(({ status }) => status),
+		["rejected", "rejected"],
+	);
+	const abandoned = (await idle()).filter((id) => !named.includes(id));
+	assert.equal(abandoned.length, 2);
+	assert.deepEqual(await Promise.all(abandoned.map((id) => piece(id, 0))), [true, true], "their pieces are left");
+
+	const [pieceAgain, attachAgain] = [w.holdUpload("second-piece"), w.holdUpload("page-small.png")];
+	const underWay = [send(partly, "long.png"), send(whole, "small.png")] as const;
+	await Promise.all([pieceAgain.begun(), attachAgain.begun()]);
+	for (const round of ["first", "second"]) {
+		await reclaim();
+		assert.deepEqual((await idle()).sort(), [...named].sort(), `${round} time`);
+		assert.deepEqual(await Promise.all(abandoned.map((id) => piece(id, 0))), [false, false]);
+		await keptOpens();
+	}
+	pieceAgain.goOn();
+	attachAgain.goOn();
+	for (const [at, bytes] of [long, small].entries()) {
+		const { id, latestReport } = await underWay[at]!;
+		const file = latestReport!.visuals![0]!.file.id;
+		named.push(file);
+		assert.deepEqual(await opened(id, file), bytes, "an upload that was on its way comes through whole");
+	}
+
+	const cutAt = async (stop: () => Promise<void>) => {
+		const held = w.holdUpload("second-piece");
+		const sent = Promise.allSettled([send(partly, "long.png")]);
+		await held.begun();
+		await stop();
+		assert.equal((await sent)[0]!.status, "rejected");
+		held.goOn();
+	};
+	const settled = async (why: string) => {
+		for (const waits = within(20_000, context); (await idle()).length !== named.length; ) await sleep(50, waits);
+		assert.deepEqual((await idle()).sort(), [...named].sort(), why);
+	};
+	await cutAt(w.restart);
+	assert.equal((await idle()).length, named.length + 1);
+	sweep.goOn();
+	await w.reload();
+	await settled("the board reclaims by itself as it starts");
+	await cutAt(w.reload);
+	await settled("a new version ends an upload of the old one, and leaves nothing of it");
+	await keptOpens();
+	// Pi says that the upload held up its reload.
+	const said = w.errors().filter((error) => !(error.kind === "host" && error.error.kind === "drain_timeout"));
+	assert.deepEqual(said, []);
+});
+
+it("keeps the files of a report that goes on past a new version of Chief", async () => {
+	const { id: taskId, childSession, attempts } = await started({ useWorktree: false });
+	const picture = Buffer.from("89504e470d0a1a0a", "hex");
+	writeFileSync(join(w.repo, "small.png"), picture);
+	const visuals = [{ caption: "Small", path: "small.png" }];
+	const report = { taskId, attemptId: attempts.at(-1)!.id, status: "done", outcome: "small", visuals } as const;
+	const held = w.holdUpload("page-small");
+	const sent = Promise.allSettled([w.agent(childSession!, (board, ctx) => board.report(report, ctx))]);
+	await held.begun();
+	await w.reload();
+	const thing = await w.boardThing();
+	await w.asServer(async (ctx) => (await ctx.get(Reconciler, { thing })).reclaim({}, ctx));
+	held.goOn();
+	assert.equal((await sent)[0]!.status, "fulfilled");
+	const { latestReport } = await w.ticket(taskId, isReady);
+	const { id: file } = latestReport!.visuals![0]!.file;
+	const { data } = await w.person((board, ctx) => board.proofFile({ taskId, file }, ctx));
+	assert.deepEqual(Buffer.from(data), picture);
+	assert.deepEqual(w.errors(), []);
+});
+
+describe("a server that runs the last Chief which held no uploads", () => {
+	const LAST = "6a5afc89654cef9a1a93a17353c417eacf3bd466";
+	const git = (...args: string[]) =>
+		execFileSync("git", args, {
+			cwd: join(import.meta.dirname, ".."),
+			maxBuffer: 2 ** 28,
+			stdio: ["ignore", "pipe", "ignore"],
+		});
+	const isHere = () => {
+		try {
+			git("cat-file", "-e", LAST);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+
+	it("loses no report of it to a new version, and reclaims what it left", { skip: !isHere() }, async () => {
+		await w.close();
+		const folder = realpathSync(mkdtempSync(join(tmpdir(), "last-chief-")));
+		try {
+			const packed = git("archive", LAST);
+			execFileSync("tar", ["-x", "-C", folder], { input: packed });
+			assert.doesNotMatch(readFileSync(join(folder, "proof.ts"), "utf8"), /openUpload/);
+			w = await world({ from: folder });
+		} finally {
+			rmSync(folder, { recursive: true });
+		}
+		const picture = (name: string) => Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from(name)]);
+		const send = ({ id, childSession, attempts }: Ticket, name: string, more: Partial<ReportTask> = {}) => {
+			const visuals = [{ caption: name, path: `${name}.png` }];
+			const said = { status: "done", outcome: name, visuals, ...more } as const;
+			const report = { taskId: id, attemptId: attempts.at(-1)!.id, ...said };
+			return Promise.allSettled([w.agent(childSession!, (board, ctx) => board.report(report, ctx))]);
+		};
+
+		const cut = await started({ useWorktree: false });
+		writeFileSync(join(w.repo, "cut.png"), picture("cut"));
+		const [atCut, dies] = [w.holdUpload("page-cut"), w.holdUpload("drop")];
+		const never = send(cut, "cut");
+		await atCut.begun();
+		await w.restart();
+		assert.equal((await never)[0]!.status, "rejected");
+		dies.goOn();
+
+		const design = await started({ ship: "ask", design: { first: true, why: "Open" } });
+		writeFileSync(join(design.worktreePath!, "going.png"), picture("going"));
+		const prototype = await w.widget(design.childSession!, "<p>Tabs</p>");
+		const going = w.holdUpload("page-going");
+		const options = [{ label: "Tabs" }];
+		const sent = send(design, "going", { status: "needs_decision", question: "Which one?", options, prototype });
+		await going.begun();
+		await w.upgrade();
+		const thing = await w.boardThing();
+		const inStore = <T>(run: (store: Reference<typeof ProofStore>, ctx: Ctx) => Promise<T>) =>
+			w.asServer(async (ctx) => run(await ctx.get(ProofStore, {}), ctx));
+		const reclaim = () => w.asServer(async (ctx) => (await ctx.get(Reconciler, { thing })).reclaim({}, ctx));
+		const idle = () => inStore((store, ctx) => store.idle({ thing }, ctx));
+		await reclaim();
+		await reclaim();
+		going.goOn();
+		assert.equal((await sent)[0]!.status, "fulfilled");
+		await reclaim();
+
+		const { latestReport, designRounds } = await w.ticket(design.id, ({ workState }) => workState === "needs_you");
+		const kept = [
+			[latestReport!.visuals![0]!.file.id, picture("going")],
+			[designRounds![0]!.page!.id, Buffer.from("<p>Tabs</p>")],
+		] as const;
+		const keptOpens = async () => {
+			for (const [file, bytes] of kept) {
+				const { data } = await w.person((board, ctx) => board.proofFile({ taskId: design.id, file }, ctx));
+				assert.deepEqual(Buffer.from(data), bytes);
+			}
+		};
+		await keptOpens();
+		assert.deepEqual(await idle(), [], "nothing says yet that a writer of the older Chief is done");
+
+		const sweep = w.holdUpload("sweep");
+		await w.restart();
+		const left = (await idle()).filter((file) => !kept.some(([id]) => id === file));
+		assert.equal(left.length, 1, "what the older Chief left is found once its server is gone");
+		assert.equal((await inStore((store, ctx) => store.info({ thing, file: left[0]! }, ctx)))?.size, 11);
+		sweep.goOn();
+		await w.restart();
+		for (const waits = within(20_000, context); (await idle()).length !== kept.length; ) await sleep(50, waits);
+		await reclaim();
+		assert.equal(await inStore((store, ctx) => store.info({ thing, file: left[0]! }, ctx)), null);
+		await keptOpens();
+		assert.deepEqual(w.errors(), []);
+	});
 });
 
 it("sends an outcome once where Pi stops before it noted that, also with newer news", async () => {

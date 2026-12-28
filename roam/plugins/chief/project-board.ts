@@ -46,6 +46,7 @@ import {
 	type Ticket,
 	type TicketEvent,
 } from "./contract.ts";
+import { keptFiles } from "./design-rounds.ts";
 import { messages } from "./messages.ts";
 import {
 	type AnsweredBoard,
@@ -111,6 +112,8 @@ export type BoardSide = {
 		setRules(change: RulesChange, ctx: Call): Promise<null>;
 		/** Edits the board in one transaction. Answers a copy of what `edit` returns, as it is after the edit. */
 		change<T>(edit: (board: Board) => T, ctx: Call): Promise<T>;
+		/** Each file its tickets name, once every change asked for before is through, also one whose caller went away. */
+		files(ctx: Call): Promise<ReadonlySet<string>>;
 	};
 	readonly host: Pick<Host<PiRoamPrincipal>, "root">;
 	/** It is the one seeded in Pi, which holds only rules. */
@@ -159,6 +162,15 @@ export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPi
 					answer = plain(edited);
 				}, ctx);
 				return answer!;
+			},
+			// The stored value, not `value`: that one hides what Pi's own board still holds.
+			files: async (ctx) => {
+				let named: readonly string[] = [];
+				await stored.update((now) => {
+					named = Object.values(now?.tasks ?? {}).flatMap(keptFiles);
+					return now;
+				}, ctx);
+				return new Set(named);
 			},
 		},
 		host: { root: (run, context) => runtime.value.host.root(run, context) },

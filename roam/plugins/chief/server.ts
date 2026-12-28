@@ -46,7 +46,7 @@ import {
 	type TicketEvent,
 	type TicketState,
 } from "./contract.ts";
-import { keptFiles, pageOf } from "./design-rounds.ts";
+import { pageOf } from "./design-rounds.ts";
 import { PageStore, pageFor, readConversation, searchHistory, servePages, sourcesFor } from "./history.ts";
 import { conversationOf, startFresh } from "./home.ts";
 import { addTicket, branchOf, checkRevision, checkWaitsOn, isNotStarted, take, takeReady } from "./launch.ts";
@@ -75,7 +75,7 @@ import {
 	ticketIn,
 	touch,
 } from "./project-board.ts";
-import { COPY_WITHIN, fileOf, idsOf, ProofStore, serveProof, urlsOf } from "./proof.ts";
+import { COPY_WITHIN, closeUpload, fileOf, openUpload, ProofStore, serveProof, urlsOf } from "./proof.ts";
 import {
 	answer,
 	askInReport,
@@ -123,7 +123,8 @@ export default defineFacet((host) => {
 });
 
 function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspace: WorkspaceId, caller: Caller) {
-	const { isPis, live } = self.get(Reconciler, { thing });
+	const reconciler = self.get(Reconciler, { thing });
+	const { isPis, live } = reconciler;
 	const side = boardSide(self, thing, isPis);
 	const { board, host } = side;
 
@@ -179,30 +180,21 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			throw error;
 		}
 	};
-	/** Also after a caller that went away: nothing names these files any more. */
-	const dropProof = async (files: string[]) => {
-		if (files.length > 0)
-			await host.root(
-				async (root) => (await root.get(ProofStore, {})).remove({ thing, files }, root),
-				BACKGROUND_CONTEXT,
-			);
-	};
-	/** The server's copy of a prototype's version, and whether it was made for this call. */
-	const keepPage = async (ticket: Ticket, asked: { prototype: WidgetId; version: number }, ctx: Call) => {
-		const known = pageOf(ticket, asked);
-		if (known !== undefined) return { page: known, made: [] };
-		const page = await host.root(async (root) => {
+	/** Also after a caller that went away. Where a reload cuts it off, the next reconciler does it as it starts. */
+	const reclaim = () => host.root((root) => reconciler.reclaim({}, root), BACKGROUND_CONTEXT).catch(() => undefined);
+	/** The server's copy of a prototype's version, made for `upload` where the ticket has none. */
+	const keepPage = async (
+		ticket: Ticket,
+		asked: { prototype: WidgetId; version: number },
+		upload: string,
+		ctx: Call,
+	): Promise<DesignRound["page"]> =>
+		pageOf(ticket, asked) ??
+		(await host.root(async (root) => {
 			const html = await pageHtml(threadOf(ticket), asked.prototype, asked.version, root);
-			const kept = await (await root.get(ProofStore, {})).keepPage({ thing, html }, root);
+			const kept = await (await root.get(ProofStore, {})).keepPage({ thing, upload, html }, root);
 			return { ...kept, directions: directionsIn(html) };
-		}, ctx);
-		return { page, made: [page.id] };
-	};
-	/** Those of `files` that `ticket` no longer names. */
-	const unnamed = (files: readonly string[], ticket: Ticket) => {
-		const kept = new Set(keptFiles(ticket));
-		return files.filter((id) => !kept.has(id));
-	};
+		}, ctx));
 	/** Runs `edit` with the page of what a question showed, for a round that has no copy of it yet. */
 	const withPage = async (
 		ticket: Ticket,
@@ -212,17 +204,13 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		edit: (page: DesignRound["page"]) => Promise<Ticket>,
 	): Promise<Ticket> => {
 		const { prototype, version } = ticket.questions.find(({ id }) => id === questionId) ?? {};
-		const shown =
-			prototype !== undefined && version !== undefined && newest !== undefined
-				? await keepPage(ticket, { prototype, version }, ctx)
-				: undefined;
-		let unused = shown?.made ?? [];
+		if (prototype === undefined || version === undefined || newest === undefined) return edit(undefined);
+		const upload = openUpload();
 		try {
-			const edited = await edit(shown?.page);
-			unused = unnamed(unused, edited);
-			return edited;
+			return await edit(await keepPage(ticket, { prototype, version }, upload, ctx));
 		} finally {
-			await dropProof(unused);
+			closeUpload(upload);
+			await reclaim();
 		}
 	};
 	/** The reconciler stops and archives the thread. */
@@ -383,14 +371,11 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		},
 
 		startQueued: async ({ taskId, expectedRevision }, ctx) => {
-			let replaced: string[] = [];
 			const ticket = await direct(taskId, ctx, (ticket, draft) => {
 				checkRevision(ticket, expectedRevision);
-				const before = keptFiles(ticket);
 				take(draft, ticket);
-				replaced = unnamed(before, ticket);
 			});
-			await dropProof(replaced);
+			await reclaim();
 			return ticket;
 		},
 		reorderQueue: ({ taskIds }, ctx) =>
@@ -522,29 +507,25 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					.root((root) => branchOf(side, now, root), within(ASIDE_WITHIN, ctx))
 					.catch((error: unknown) => reportError("chief: reading a thread's branch", error, ctx)),
 			]);
-			const visuals =
-				asked.length === 0
-					? undefined
-					: await host.root(
-							async (root) =>
-								(await root.get(ProofStore, {})).keep(
-									{ thing, session: threadOf(now), caller, visuals: asked },
-									root,
-								),
-							within(COPY_WITHIN, ctx),
-						);
-			let unused = idsOf(visuals);
+			const upload = openUpload();
 			try {
-				const shown = prototype && version ? await keepPage(now, { prototype, version }, ctx) : undefined;
-				unused = [...unused, ...(shown?.made ?? [])];
-				const added = unused;
-				const { ticket, replaced } = await board.change((draft) => {
+				const visuals =
+					asked.length === 0
+						? undefined
+						: await host.root(
+								async (root) =>
+									(await root.get(ProofStore, {})).keep(
+										{ thing, upload, session: threadOf(now), caller, visuals: asked },
+										root,
+									),
+								within(COPY_WITHIN, ctx),
+							);
+				const page = prototype && version ? await keepPage(now, { prototype, version }, upload, ctx) : undefined;
+				return await board.change((draft) => {
 					const ticket = ticketIn(draft, taskId);
-					if (isObsolete(ticket) || (ticket.latestReport?.revision ?? 0) > revision)
-						return { ticket, replaced: added };
+					if (isObsolete(ticket) || (ticket.latestReport?.revision ?? 0) > revision) return ticket;
 					checkDesign(ticket, report);
 					if (prototype !== undefined) checkRound(ticket, prototype, version!);
-					const before = keptFiles(ticket);
 					const { status } = report;
 					const { attemptId, commit } = report;
 					const earlier = keptChecks(ticket);
@@ -555,7 +536,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					keepAsked(ticket, prototype && plain({ prototype, version }));
 					if (REPORTED[status] === "needs_you") {
 						const question = askInReport(ticket, approval, at, version);
-						keepRound(ticket, question, { page: shown?.page, visuals });
+						keepRound(ticket, question, { page, visuals });
 					}
 					if (prototype !== undefined) holdDesign(ticket, "helpers");
 					ticket.workState = openQuestions(ticket).length > 0 ? "needs_you" : REPORTED[status];
@@ -578,12 +559,11 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					});
 					tellOf(draft, ticket);
 					touch(ticket);
-					return { ticket, replaced: unnamed([...before, ...added], ticket) };
+					return ticket;
 				}, ctx);
-				unused = replaced;
-				return ticket;
 			} finally {
-				await dropProof(unused);
+				closeUpload(upload);
+				await reclaim();
 			}
 		},
 		proofUrls: ({ taskId }, ctx) => urlsOf(ticketIn(board.value.value, taskId), workspace, thing, ctx),

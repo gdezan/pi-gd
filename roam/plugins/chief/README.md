@@ -452,6 +452,11 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report, and of the pictures and pages of its design rounds.
   Those of a report go with the next one, unless a round has them too, and those of a round with the project's Chief.
+  Copies that no ticket names, such as those of a report that a restart cut off, go when the project's Chief starts and
+  after each report. Those of a report that is still coming in stay.
+- `proof-origins`: how Chief knows that the report a copy was made for is over. Chief before this table did not say so, and a
+  report it was taking can go on past an update. So a copy of its that no ticket names stays until Pi itself has started
+  again after Chief first saw it.
 - `conversation-pages`: which messages an agent read, by session and number and never their words, with the `query` it
   looked for. They go with the project's Chief.
 - `board-data`: the board of the old Chief. It keeps old notes and proposals private, even on an otherwise

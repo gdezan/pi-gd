@@ -18,6 +18,7 @@ import {
 	nul,
 	obj,
 	type PiRoamPrincipal,
+	query,
 	type Reference,
 	resolvedPath,
 	SessionId,
@@ -28,7 +29,7 @@ import {
 	WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { Http, type HttpRequest, type HttpResponse, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { Http, type HttpRequest, type HttpResponse, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	checkMachine,
 	MachineConnections,
@@ -39,7 +40,7 @@ import {
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { ChiefKind, type ProofFile, ReportVisual, type Ticket, VisualAsked } from "./contract.ts";
 import { PAGE_FRAME, PAGE_READY } from "./design-page.ts";
-import { filesOf, mediaOf } from "./design-rounds.ts";
+import { mediaOf } from "./design-rounds.ts";
 import { messages } from "./messages.ts";
 import { chiefPlugin } from "./plugin.ts";
 import type { Call, ChiefThingId } from "./project-board.ts";
@@ -73,8 +74,6 @@ export function typeOf(head: Uint8Array): Pick<ProofFile, "kind" | "mime"> | und
 	return undefined;
 }
 
-export const idsOf = (visuals?: readonly ReportVisual[]): string[] => filesOf(visuals).map(({ id }) => id);
-
 const Files = chiefPlugin.table("proof-files", {
 	version: 1,
 	columns: { thing: str<ThingId>(), file: str(), mime: str(), size: int() },
@@ -87,6 +86,44 @@ const Pieces = chiefPlugin.table("proof-pieces", {
 	key: ["thing", "file", "piece"],
 });
 
+/**
+ * Whose word it is that a file's upload ended. `HELD`: its upload was among `held().uploads` until then. Otherwise a
+ * version of Chief wrote it that held none, and it is the server run that first found the file: such a writer can go on
+ * past a new version, but not past its server. A file without a row was not looked at yet.
+ */
+const Origins = chiefPlugin.table("proof-origins", {
+	version: 1,
+	columns: { thing: str<ThingId>(), file: str(), run: str() },
+	key: ["thing", "file"],
+});
+const HELD = "held";
+
+const PROCESS = Symbol.for(chiefPlugin.id("proof-uploads"));
+type Held = {
+	/** This run of the server. */
+	readonly run: string;
+	/** The files of each upload that is open: its copies are under way, or the board does not name them yet. */
+	readonly uploads: Map<string, Set<string>>;
+};
+/**
+ * In memory, since no upload outlives the server. But one does outlive this module: a report that was under way when a
+ * new version of Chief came can still reach the board, so every version in the process shares this.
+ */
+function held(): Held {
+	const shared = globalThis as { [PROCESS]?: Held };
+	shared[PROCESS] ??= { run: uuidv7(), uploads: new Map() };
+	return shared[PROCESS];
+}
+
+/** Keeps what is copied for the upload from being reclaimed until `closeUpload`. */
+export function openUpload(): string {
+	const upload = uuidv7();
+	held().uploads.set(upload, new Set());
+	return upload;
+}
+/** Nothing more is copied for it. What the board does not name by now is `idle`. */
+export const closeUpload = (upload: string): void => void held().uploads.delete(upload);
+
 const OneFile = obj({ thing: ThingId, file: str() });
 
 /** Server code of this plugin only: it checks no caller. */
@@ -94,15 +131,20 @@ export const ProofStore = chiefPlugin.local("proof-store", {
 	version: 1,
 	params: {},
 	members: {
-		/** Copies what the thread `caller` shows from the machine it works on: all of it or nothing. */
+		/** Copies what the thread `caller` shows from the machine it works on. What it made before it failed is left `idle`. */
 		keep: method(
-			obj({ thing: ThingId, session: SessionId, caller: Caller, visuals: arr(VisualAsked) }),
+			obj({ thing: ThingId, upload: str(), session: SessionId, caller: Caller, visuals: arr(VisualAsked) }),
 			arr(ReportVisual),
 		),
 		/** A copy of a prototype's page. */
-		keepPage: method(obj({ thing: ThingId, html: str() }), obj({ id: str(), size: int() })),
+		keepPage: method(obj({ thing: ThingId, upload: str(), html: str() }), obj({ id: str(), size: int() })),
 		info: method(OneFile, union([obj({ mime: str(), size: int() }), nul()])),
 		piece: method(obj({ thing: ThingId, file: str(), piece: int() }), str()),
+		/**
+		 * The files whose upload ended, whole or not. Those that the board, read after this, does not name are abandoned.
+		 * One that a version of Chief without open uploads wrote is among them from the server's next run on.
+		 */
+		idle: method(obj({ thing: ThingId }), arr(str())),
 		remove: method(obj({ thing: ThingId, files: arr(str()) })),
 		clear: method(obj({ thing: ThingId })),
 	},
@@ -202,26 +244,44 @@ export function serveProof(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(ProofStore, (_params, self) => {
 		const files = self.table(Files);
 		const pieces = self.table(Pieces);
+		const origins = self.table(Origins);
 		const things = self.get(Things, {});
 		const machines = self.registry(MachineConnections);
-		const runtime = self.registry(ServerRuntime);
 
-		const remove = (thing: ThingId, ids: readonly string[], ctx: Ctx) =>
-			self.tx(async (tx) => {
-				for (const file of ids) {
-					tx.delete(files, { thing, file });
-					tx.deleteWhere(pieces, (row) => and(eq(row.thing, thing), eq(row.file, file)));
-				}
-				return null;
+		/** Stores a file for `upload` piece by piece. No piece is ever without its file's row, by which `idle` finds it. */
+		const store = async (
+			thing: ThingId,
+			upload: string,
+			{ mime, size }: Pick<ProofFile, "size"> & { readonly mime: string },
+			read: (offset: number, length: number) => Promise<Uint8Array>,
+			ctx: Ctx,
+		): Promise<string> => {
+			const file = uuidv7();
+			await self.tx(async (tx) => {
+				const kept = held().uploads.get(upload);
+				if (kept === undefined) throw gone();
+				kept.add(file);
+				tx.put(files, { thing, file, mime, size });
+				tx.put(origins, { thing, file, run: HELD });
 			}, ctx);
+			for (let piece = 0; piece * PIECE < size; piece++) {
+				const bytes = await read(piece * PIECE, Math.min(PIECE, size - piece * PIECE));
+				const data = Buffer.from(bytes).toString("base64");
+				await self.tx(async (tx) => {
+					if ((await tx.get(files, { thing, file })) === undefined) throw gone();
+					tx.put(pieces, { thing, file, piece, data });
+				}, ctx);
+			}
+			return file;
+		};
 
 		/** One file of `at`, copied. The bytes come from the file that was opened and checked, whatever its path names later. */
 		const copy = async (
 			thing: ThingId,
+			upload: string,
 			at: MachineHost,
 			folder: string,
 			path: string,
-			id: string,
 			left: number,
 			ctx: Ctx,
 		): Promise<ProofFile> => {
@@ -249,17 +309,12 @@ export function serveProof(host: FacetHost<PiRoamPrincipal>): void {
 				if (size > max) throw cannotKeep(`${path} is larger than ${max / MIB} MB, the most for a ${type.kind}`);
 				if (size > left)
 					throw cannotKeep(`the files of one report are larger than ${REPORT_MAX / MIB} MB together`);
-				await self.tx(async (tx) => {
-					tx.put(files, { thing, file: id, mime: type.mime, size });
-				}, ctx);
-				for (let piece = 0; piece * PIECE < size; piece++) {
-					const length = Math.min(PIECE, size - piece * PIECE);
-					const data = piece === 0 ? head : await read(piece * PIECE, length);
+				const copied = async (offset: number, length: number) => {
+					const data = offset === 0 ? head : await read(offset, length);
 					if (data.length !== length) throw cannotKeep(`${path} changed while it was copied`);
-					await self.tx(async (tx) => {
-						tx.put(pieces, { thing, file: id, piece, data: Buffer.from(data).toString("base64") });
-					}, ctx);
-				}
+					return data;
+				};
+				const id = await store(thing, upload, { mime: type.mime, size }, copied, ctx);
 				return { id, ...type, size };
 			} finally {
 				await reader.close(BACKGROUND_CONTEXT);
@@ -267,7 +322,7 @@ export function serveProof(host: FacetHost<PiRoamPrincipal>): void {
 		};
 
 		return {
-			keep: async ({ thing, session, caller, visuals: asked }, ctx) => {
+			keep: async ({ thing, upload, session, caller, visuals: asked }, ctx) => {
 				const location = await locationOf(session, ctx);
 				if (location === undefined) throw cannotKeep("the thread works on no machine");
 				const { machine, folder } = location;
@@ -275,49 +330,26 @@ export function serveProof(host: FacetHost<PiRoamPrincipal>): void {
 				checkMachine(machine, caller, await machineAnswer(things, session, machine, caller, ctx));
 				const at = await reachMachine(things, machines.value, session, machine, ctx);
 				if (at === undefined) throw cannotKeep("the thread's machine can't be reached");
-				const ids: string[] = [];
 				let left = REPORT_MAX;
 				const next = async (path: string) => {
-					const id = uuidv7();
-					ids.push(id);
-					const file = await copy(thing, at, folder, path, id, left, ctx);
+					const file = await copy(thing, upload, at, folder, path, left, ctx);
 					left -= file.size;
 					return file;
 				};
-				try {
-					const visuals: ReportVisual[] = [];
-					for (const { caption, path, before } of asked)
-						visuals.push({
-							caption,
-							file: await next(path),
-							...(before === undefined ? {} : { before: await next(before) }),
-						});
-					return visuals;
-				} catch (error) {
-					// Also after a time limit, which ended `ctx`.
-					await runtime.value.host.root((root) => remove(thing, ids, root), BACKGROUND_CONTEXT);
-					throw error;
-				}
+				const visuals: ReportVisual[] = [];
+				for (const { caption, path, before } of asked)
+					visuals.push({
+						caption,
+						file: await next(path),
+						...(before === undefined ? {} : { before: await next(before) }),
+					});
+				return visuals;
 			},
-			keepPage: async ({ thing, html }, ctx) => {
-				const id = uuidv7();
+			keepPage: async ({ thing, upload, html }, ctx) => {
 				const bytes = Buffer.from(html);
 				const size = bytes.length;
-				try {
-					await self.tx(async (tx) => {
-						tx.put(files, { thing, file: id, mime: PAGE, size });
-					}, ctx);
-					for (let piece = 0; piece * PIECE < size; piece++) {
-						const data = bytes.subarray(piece * PIECE, (piece + 1) * PIECE).toString("base64");
-						await self.tx(async (tx) => {
-							tx.put(pieces, { thing, file: id, piece, data });
-						}, ctx);
-					}
-					return { id, size };
-				} catch (error) {
-					await runtime.value.host.root((root) => remove(thing, [id], root), BACKGROUND_CONTEXT);
-					throw error;
-				}
+				const read = async (offset: number, length: number) => bytes.subarray(offset, offset + length);
+				return { id: await store(thing, upload, { mime: PAGE, size }, read, ctx), size };
 			},
 			info: (key, ctx) =>
 				self.tx(async (tx) => {
@@ -330,10 +362,39 @@ export function serveProof(host: FacetHost<PiRoamPrincipal>): void {
 					if (row === undefined) throw gone();
 					return row.data;
 				}, ctx),
-			remove: ({ thing, files: ids }, ctx) => remove(thing, ids, ctx),
+			idle: ({ thing }, ctx) =>
+				self.tx(async (tx) => {
+					const found = new Map<string, string>();
+					for await (const { file, run } of tx.rows(
+						origins,
+						query(Origins).where((row) => eq(row.thing, thing)),
+					))
+						found.set(file, run);
+					const stored: string[] = [];
+					for await (const { file } of tx.rows(
+						files,
+						query(Files).where((row) => eq(row.thing, thing)),
+					))
+						stored.push(file);
+					// After the rows, so that none of an upload that began meanwhile is among them.
+					const { run, uploads } = held();
+					const open = new Set([...uploads.values()].flatMap((kept) => [...kept]));
+					for (const file of stored) if (!found.has(file)) tx.put(origins, { thing, file, run });
+					return stored.filter((file) => !open.has(file) && (found.get(file) ?? run) !== run);
+				}, ctx),
+			remove: ({ thing, files: ids }, ctx) =>
+				self.tx(async (tx) => {
+					for (const file of ids) {
+						tx.delete(files, { thing, file });
+						tx.delete(origins, { thing, file });
+						tx.deleteWhere(pieces, (row) => and(eq(row.thing, thing), eq(row.file, file)));
+					}
+					return null;
+				}, ctx),
 			clear: ({ thing }, ctx) =>
 				self.tx(async (tx) => {
 					tx.deleteWhere(files, (row) => eq(row.thing, thing));
+					tx.deleteWhere(origins, (row) => eq(row.thing, thing));
 					tx.deleteWhere(pieces, (row) => eq(row.thing, thing));
 					return null;
 				}, ctx),

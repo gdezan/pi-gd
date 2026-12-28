@@ -46,6 +46,7 @@ import {
 	log,
 	tellOf,
 } from "./project-board.ts";
+import { ProofStore } from "./proof.ts";
 import { nextMail, sending, showAgain, undoId, unversioned } from "./questions.ts";
 import { startableIn } from "./queue.ts";
 import { shipOut } from "./shipping.ts";
@@ -93,6 +94,8 @@ export const Reconciler = chiefPlugin.local("reconciler", {
 		live: map(Live),
 		/** A session was removed for good. */
 		forget: method(obj({ session: SessionId })),
+		/** Removes the proof no ticket names and no open upload holds. One that fails is reported and tried again. */
+		reclaim: method(obj({})),
 	},
 });
 
@@ -179,6 +182,24 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				});
 		};
 
+		/** Also at the start: an upload that ended with the last server left its files. */
+		let unclaimed = true;
+		const reclaim = async (root: Call) => {
+			unclaimed = false;
+			try {
+				const store = await root.get(ProofStore, {});
+				// In this order: an upload that closes after `idle` keeps its files, and one that closed before is on the board.
+				const idle = await store.idle({ thing }, root);
+				if (idle.length === 0) return;
+				const named = await board.files(root);
+				const files = idle.filter((file) => !named.has(file));
+				if (files.length > 0) await store.remove({ thing, files }, root);
+			} catch (error) {
+				unclaimed = true;
+				throw error;
+			}
+		};
+
 		let linesAt = 0;
 		/** Writes what the threads do now, and answers the threads to remind. */
 		const settle = async (context: Context): Promise<Ticket[]> => {
@@ -237,6 +258,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			dueBy(Date.now() + MINUTE);
 			const usage = limits.value;
 			if (!open.value || usage === null) return;
+			if (unclaimed) run("reclaim proof", reclaim, context);
 			if (startableIn(board.value.value).length > 0) {
 				for (const reset of Object.values(usage.providers)) if (reset > Date.now()) dueBy(reset);
 				await side.host.root((root) => pullReady(side, root, usage.providers), context);
@@ -302,6 +324,15 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		return {
 			isPis,
 			live: self.derive([live], ([now]) => now),
+			reclaim: async (_args, ctx) => {
+				try {
+					await reclaim(ctx);
+				} catch (error) {
+					reportError("chief: reclaim proof", error, ctx);
+					dueBy(0);
+				}
+				return null;
+			},
 			forget: async ({ session }, ctx) => {
 				const { chief, tasks } = board.value.value;
 				const isKnown =

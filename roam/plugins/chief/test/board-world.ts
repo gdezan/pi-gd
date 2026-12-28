@@ -1,7 +1,18 @@
 // A project's board on a real server, with a real repository and a remote others push to. Chief's own worker and page
 // are left out: the test speaks for Chief and for the threads, as their sessions, and does their work in git.
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	chmodSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -56,8 +67,11 @@ type Call = Ctx<PiRoamPrincipal>;
 type Cut = "unsent" | "before" | "after" | "told" | "show";
 export type World = Awaited<ReturnType<typeof world>>;
 
-/** `workers`: the sessions run Chief's own worker code too, so their calls ask Chief. */
-export async function world({ workers = false }: { readonly workers?: boolean } = {}) {
+/**
+ * `workers`: the sessions run Chief's own worker code too, so their calls ask Chief. `from`: the folder of an older
+ * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`.
+ */
+export async function world({ workers = false, from }: { readonly workers?: boolean; readonly from?: string } = {}) {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "chief-board-")));
 	const repo = join(base, "plants");
 	const remote = join(base, "remote.git");
@@ -117,10 +131,15 @@ export async function world({ workers = false }: { readonly workers?: boolean } 
 	const imports =
 		'import { existsSync, writeFileSync } from "node:fs";\nimport { sleep as pauseFor } from "@earendil-works/pi-roam/v1";';
 	changeCopy(plugins[0]!, "proof.ts", "import ", `${imports}\nimport `);
-	const paged = "const added = unused;";
+	const paged =
+		"const page = prototype && version ? await keepPage(now, { prototype, version }, upload, ctx) : undefined;";
 	const more = imports.replace("existsSync, ", "");
 	changeCopy(plugins[0]!, "server.ts", "import ", `${more}\nimport `);
 	changeCopy(plugins[0]!, "server.ts", paged, `${paged}\n${pause('"page-" + report.outcome')}`);
+	const nextPiece = "const bytes = await read(";
+	changeCopy(plugins[0]!, "proof.ts", nextPiece, `if (piece === 1) {\n${pause('"second-piece"')}\n}\n${nextPiece}`);
+	const swept = `!existsSync(${JSON.stringify(upload("sweep", "held"))})`;
+	changeCopy(plugins[0]!, "reconcile.ts", "if (unclaimed)", `if (unclaimed && ${swept})`);
 	changeCopy(plugins[0]!, "proof.ts", copies, `${pause("path")}\n${copies}`);
 	const unsaid = `existsSync(${JSON.stringify(cut("show"))}) ? undefined : version`;
 	changeCopy(
@@ -134,6 +153,20 @@ export async function world({ workers = false }: { readonly workers?: boolean } 
 		const ends = "return { block: await api.memo<string>(ANSWERED, ANSWER_FOLLOWS, context) };";
 		const stops = `if (existsSync(${JSON.stringify(cut("told"))})) await new Promise(() => {});`;
 		changeCopy(plugins[0]!, "worker.ts", ends, `${stops}\n${ends}`);
+	}
+	const next = join(base, "next-chief");
+	if (from !== undefined) {
+		renameSync(plugins[0]!, next);
+		cpSync(from, plugins[0]!, {
+			recursive: true,
+			filter: (path) => basename(path) !== "test" && !LEFT_OUT.chief!.includes(basename(path)),
+		});
+		const copied = "const added = unused;";
+		changeCopy(plugins[0]!, "server.ts", copied, `${copied}\n${pause('"page-" + report.outcome')}`);
+		changeCopy(plugins[0]!, "server.ts", "import ", `${imports}\nimport `);
+		const drops = "const dropProof = async (files: string[]) => {";
+		const dies = `if (existsSync(${JSON.stringify(upload("drop", "held"))})) return;`;
+		changeCopy(plugins[0]!, "server.ts", drops, `${drops}\n${dies}`);
 	}
 	const options = { plugins: [...plugins, TEST_MODEL_PROVIDER] };
 	let server: TestServer = await testServer(options, context);
@@ -267,8 +300,9 @@ export async function world({ workers = false }: { readonly workers?: boolean } 
 		goOn: (at: Cut) => rmSync(cut(at)),
 		/** Has every report from now on come in at the same millisecond. */
 		stopReportClock: () => writeFileSync(clock, `${Date.now()}`),
-		/** Has the upload of `path`, named from the thread's folder, wait; `page-` and a report's outcome: that report, once its files are copied. `begun`: once it does. */
+		/** Has the upload of `path`, named from the thread's folder, wait; `page-` and a report's outcome: that report, once its files are copied; `second-piece`: before that of any file; `drop`: what an older Chief removes of a report that failed; `sweep`: what the board reclaims as it starts. `begun`: once it does. */
 		holdUpload: (path: string) => {
+			rmSync(upload(path, "begun"), { force: true });
 			writeFileSync(upload(path, "held"), "");
 			return {
 				begun: async () => {
@@ -277,9 +311,30 @@ export async function world({ workers = false }: { readonly workers?: boolean } 
 				goOn: () => rmSync(upload(path, "held")),
 			};
 		},
+		/** The project's board as the server's own code names it. */
+		boardThing: () =>
+			asServer(async (ctx) => {
+				const things = await ctx.get(ThingsList, { workspace: project, kind: ChiefKind.name, from: "here" });
+				const { rows } = await until(things.list, (now) => now.rows.length > 0, within("a board", ctx));
+				return idOf(ChiefKind, rows[0]!)!;
+			}),
+		/** Puts a new version of Chief in place while the server runs, as a deploy does. */
+		reload: async () => {
+			// Not a comment: a build leaves those out, and an equal one is not put in place.
+			appendFileSync(join(plugins[0]!, "server.ts"), "\nconsole.debug();\n");
+			await server.apply(context);
+		},
+		/** Puts this checkout's Chief in place of the older one while the server runs. */
+		upgrade: async () => {
+			rmSync(plugins[0]!, { recursive: true });
+			cpSync(next, plugins[0]!, { recursive: true });
+			await server.apply(context);
+		},
 		restart: async () => {
 			rmSync(sent, { force: true });
 			for (const at of ["unsent", "before", "after", "told", "show"] as const) rmSync(cut(at), { force: true });
+			// The next server of a real Pi is another process, which has none of this one's memory.
+			Reflect.deleteProperty(globalThis, Symbol.for("gdezan.chief.proof-uploads"));
 			server = await server.restart(context);
 		},
 		/** Gives the project, or Pi itself, a board as several Chiefs left it, and starts the server on it. */
