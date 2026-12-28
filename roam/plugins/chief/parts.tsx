@@ -578,6 +578,7 @@ export function Brief({ ticket, goal = true }: { readonly ticket: Ticket; readon
 		["goal", goal ? ticket.goal : undefined],
 		["context", ticket.context],
 		["constraints", ticket.constraints],
+		["claims", ticket.claims?.join(", ")],
 		["doneWhen", ticket.done],
 		["proof", ticket.proof],
 	] as const;

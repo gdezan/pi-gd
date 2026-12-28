@@ -27,6 +27,7 @@ import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
 import type { ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
 import { baseKey, hearsOfBase, tellOfBase } from "./base-news.ts";
 import { checksOf, heldUpBy, saidOf } from "./checks.ts";
+import { holdersOf, isParked, mailToSend, resumingIn } from "./claims.ts";
 import { type Board, CHECK_NAME, ChiefKind, Live, type Shipped, type Ticket, type TicketQuestion } from "./contract.ts";
 import { answerOf, approvedRounds } from "./design-rounds.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
@@ -41,9 +42,9 @@ import {
 	type BoardSide,
 	boardSide,
 	type Call,
+	CHECK_MS,
 	type ChiefThingId,
 	handOver,
-	isAtWork,
 	isClosed,
 	isUnderWay,
 	latestAttempt,
@@ -52,7 +53,7 @@ import {
 } from "./project-board.ts";
 import { ProofStore } from "./proof.ts";
 import { nextMail, sending, showAgain, undoId, unversioned } from "./questions.ts";
-import { outageOf, startableIn } from "./queue.ts";
+import { isAtWork, outageOf, startableIn } from "./queue.ts";
 import { checkMerge, shipOut } from "./shipping.ts";
 import { awaitsMergeCheck, isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
 import {
@@ -259,8 +260,8 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		let lookedFor = "";
 		/** One that fails waits for the next time, so that a remote out of reach is not asked again and again. */
 		const lookAtBase = (tasks: readonly Ticket[], context: Context) => {
-			if (!tasks.some(hearsOfBase)) return;
-			const key = baseKey(tasks);
+			if (!tasks.some((ticket) => hearsOfBase(board.value.value, ticket))) return;
+			const key = baseKey(board.value.value);
 			if (key !== lookedFor || baseAt <= Date.now())
 				run(
 					"look at the base",
@@ -280,23 +281,28 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		const settle = async (context: Context): Promise<Ticket[]> => {
 			const now = epochNow();
 			const lines = now - linesAt >= LINES_MS;
-			const stepOf = (task: Ticket) => {
+			const stepOf = (task: Ticket, board: Board) => {
 				const thread = task.childSession === null ? undefined : threads.get(task.childSession);
-				return thread === undefined
-					? undefined
-					: nextStep(
-							task,
-							thread,
-							now,
-							paused(task.childSession) !== undefined,
-							outageOf(board.value.value, task.id) !== undefined,
-						);
+				if (thread === undefined) return undefined;
+				const waits = paused(task.childSession) !== undefined;
+				const isOut = outageOf(board, task.id) !== undefined;
+				const [holder] = thread.execution === "idle" ? holdersOf(board, task) : [];
+				const line =
+					holder !== undefined
+						? `Waits for: ${holder.title}`
+						: task.resumes !== undefined && !isAtWork(thread)
+							? "Goes on once fewer threads work"
+							: undefined;
+				if (line === undefined) return nextStep(task, thread, now, waits, isOut);
+				// It rests because it has to, so nobody reminds it.
+				const step = nextStep(task, { ...thread, line }, now, waits, isOut);
+				return step?.kind === "moved" || step?.kind === "line" ? step : undefined;
 			};
 			const { tasks, chief } = board.value.value;
 			const holdEnds = chief.holdUntil !== null && chief.holdUntil <= now;
 			let changes = holdEnds;
 			for (const task of Object.values(tasks)) {
-				const step = stepOf(task);
+				const step = stepOf(task, board.value.value);
 				if (step?.kind === "wait") dueBy(step.until);
 				else if (step?.kind === "line" && !lines) dueBy(linesAt + LINES_MS);
 				else if (step !== undefined) changes = true;
@@ -311,7 +317,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 							delete draft.chief.holdReason;
 						}
 						return Object.values(draft.tasks).filter((task) => {
-							const step = stepOf(task);
+							const step = stepOf(task, draft);
 							if (step === undefined || step.kind === "wait") return false;
 							if (step.kind === "moved" || step.kind === "line") {
 								const { execution, subagentCount, line } = step.thread;
@@ -340,7 +346,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			const usage = limits.value;
 			if (!open.value || usage === null) return;
 			if (unclaimed) run("reclaim proof", reclaim, context);
-			if (startableIn(board.value.value).length > 0) {
+			if (startableIn(board.value.value).length + resumingIn(board.value.value).length > 0) {
 				for (const reset of Object.values(usage.providers)) if (reset > Date.now()) dueBy(reset);
 				if (await side.host.root((root) => hasReady(side, root, usage.providers), context))
 					runThere(START_QUEUED, (root) => pullReady(side, root, usage.providers), context);
@@ -363,7 +369,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				if (!isClosed(task) && task.halt !== undefined)
 					run(`halt ${task.id}`, (root) => quiesce(side, task, root), context);
 				else if (!isClosed(task) && task.execution !== "archived") {
-					for (const { id, conversation } of nextMail(task))
+					for (const { id, conversation } of nextMail(mailToSend(board.value.value, task)))
 						run(`tell ${task.id} ${conversation}`, (root) => deliver(side, task, id, root), context);
 				}
 				const old = unversioned(task);
@@ -721,7 +727,7 @@ async function deliver(
 	mail: string,
 	root: Call,
 ): Promise<void> {
-	const letter = await board.change(({ tasks }) => sending(tasks[id]!, mail) ?? null, root);
+	const letter = await board.change((draft) => sending(draft, draft.tasks[id]!, mail) ?? null, root);
 	if (letter === null) return;
 	const { conversation, text, insteadOf } = letter;
 	// Steering keeps their order: a follow-up would come after what takes it back.
@@ -760,11 +766,15 @@ async function checkpoint(
 		isUnderWay(asked) && !resetOf(asked)
 			? await side.host.root((own) => snapshotOf(side, asked, own), within(SEND_WITHIN, root))
 			: undefined;
-	const task = await board.change(({ tasks }) => {
-		const due = tasks[id];
+	const task = await board.change((draft) => {
+		const due = draft.tasks[id];
 		if (due?.checkAt !== dueAt) return null;
 		if (!isUnderWay(due)) {
 			due.checkAt = null;
+			return null;
+		}
+		if (isParked(draft, due)) {
+			due.checkAt = (Date.now() + CHECK_MS) as EpochMs;
 			return null;
 		}
 		const reset = resetOf(due);

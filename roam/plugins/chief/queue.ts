@@ -11,6 +11,10 @@ const inOrder = (a: Queueing, b: Queueing) =>
 export const isNotStarted = ({ workState, childSession }: Pick<Ticket, "workState" | "childSession">) =>
 	workState === "queued" || (workState === "failed" && childSession === null);
 
+/** Its thread or a subagent of it runs now. */
+export const isAtWork = ({ execution }: Pick<Ticket, "execution">) =>
+	execution === "busy" || execution === "subagents_working";
+
 /** The queued tickets, the first to start first. */
 export const queuedIn = <T extends Queueing>({ tasks }: Tasks<T>): T[] =>
 	Object.values(tasks)

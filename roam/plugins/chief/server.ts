@@ -33,6 +33,7 @@ import { directionsIn } from "../orchestrate/prototype-page.ts";
 import { refusal } from "../questions/contract.ts";
 import { OldValue } from "./board-store.ts";
 import { applyChecks, keptChecks, linkChecks } from "./checks.ts";
+import { applyAnswer, checkClaims, claimAgain, claimState, freeClaims, gaveUp, setClaims } from "./claim-order.ts";
 import {
 	type Board,
 	CHIEF,
@@ -77,6 +78,7 @@ import {
 	putToWork,
 	refused,
 	rulesAt,
+	type StoredBoard,
 	tellOf,
 	ticketIn,
 	touch,
@@ -183,7 +185,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		}, ctx);
 	};
 	/** Changes a ticket for whoever directs it, which its own thread never does. */
-	const direct = (taskId: string, ctx: Call, edit: (ticket: Ticket, board: Board) => void) =>
+	const direct = (taskId: string, ctx: Call, edit: (ticket: Ticket, board: StoredBoard) => void) =>
 		board.change((draft) => {
 			const ticket = ticketIn(draft, taskId);
 			checkNotOwn(ticket);
@@ -241,9 +243,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 	};
 	/** The reconciler stops and archives the thread. */
 	const close = (taskId: string, workState: "resolved" | "cancelled", reason: string | undefined, ctx: Call) =>
-		direct(taskId, ctx, (ticket) => {
+		direct(taskId, ctx, (ticket, draft) => {
 			checkOpen(ticket);
 			closeAs(ticket, workState, reason);
+			freeClaims(draft, ticket);
 		});
 
 	return {
@@ -319,6 +322,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				model,
 				ship,
 				dependsOn,
+				claims,
 				holdQueue,
 				...brief
 			},
@@ -335,7 +339,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				checkRevision(ticket, expectedRevision);
 				if (changesPlan && !isNotStarted(ticket))
 					throw refused(
-						"a thread has the ticket, so only its title, brief, design and design rules can change",
+						"a thread has the ticket, so only its title, brief, design, design rules and claims can change",
 						"errorStarted",
 					);
 				Object.assign(ticket, plain(brief), plan);
@@ -390,10 +394,18 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				if (slot !== undefined || model !== undefined) delete ticket.heavy;
 				if (ship === null) delete ticket.ship;
 				else if (ship !== undefined) ticket.ship = ship;
+				const waitedOn = ticket.dependsOn;
 				if (dependsOn !== undefined) {
 					const waitsOn = checkedWaits(draft, ticket, dependsOn ?? []);
 					if (waitsOn === undefined) delete ticket.dependsOn;
 					else ticket.dependsOn = waitsOn;
+				}
+				if (claims !== undefined || dependsOn !== undefined) {
+					if (claims !== undefined) checkOpen(ticket);
+					setClaims(draft, ticket, claims === undefined ? ticket.claims : (claims ?? []), {
+						tells: true,
+						...(dependsOn === undefined ? {} : { waitedOn: waitedOn ?? [] }),
+					});
 				}
 			});
 		},
@@ -565,6 +577,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				throw forbidden("chief: only the ticket's thread attaches files of its machine");
 			const views = asked.map((visual) => besideDesign(now, visual));
 			checkDesign(now, report);
+			checkClaims(board.value.value, now, report.status);
 			const change = changeIn(now, report, designChange);
 			// Before anything is waited for: of two reports at once, the one sent last stays, however long its files take.
 			// Not a change of the ticket itself, so its `updatedAt` stays.
@@ -604,6 +617,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					const ticket = ticketIn(draft, taskId);
 					if (isObsolete(ticket) || (ticket.latestReport?.revision ?? 0) > revision) return ticket;
 					checkDesign(ticket, report);
+					checkClaims(draft, ticket, report.status);
 					// Its thread proposed it for the choice that counted then, also where the same round has another one now.
 					if (change !== undefined && !isCurrent(ticket, change))
 						throw refused(
@@ -632,6 +646,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					}
 					ticket.workState = openQuestions(ticket).length > 0 ? "needs_you" : REPORTED[status];
 					ticket.stalledNudges = 0;
+					delete ticket.resumes;
 					delete ticket.review;
 					delete ticket.mergeCheck;
 					delete ticket.shipProblem;
@@ -658,6 +673,16 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				await reclaim();
 			}
 		},
+		claim: async ({ taskId, claims }, ctx) =>
+			board.change((draft) => {
+				const ticket = ticketIn(draft, taskId);
+				if (caller.kind !== "agent" || caller.session !== ticket.childSession)
+					throw forbidden("chief: a thread claims for its own ticket only");
+				checkOpen(ticket);
+				setClaims(draft, ticket, claims);
+				touch(ticket);
+				return claimState(draft, ticket);
+			}, ctx),
 		proofUrls: ({ taskId }, ctx) => urlsOf(ticketIn(board.value.value, taskId), workspace, thing, ctx),
 		proofFile: ({ taskId, file }, ctx) => fileOf(ticketIn(board.value.value, taskId), thing, file, ctx),
 		askPerson: async ({ taskId, questionId }, ctx) => {
@@ -690,7 +715,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			const newest = await newestOf(asked, questionId, ctx);
 			const given = { choice, customText: words, by, byPerson: caller.kind === "person" };
 			return withPage(asked, questionId, newest, ctx, (page) =>
-				direct(taskId, ctx, (ticket) => answer(ticket, questionId, given, newest, page)),
+				direct(taskId, ctx, (ticket, draft) => {
+					answer(ticket, questionId, given, newest, page);
+					applyAnswer(draft, ticket, questionId);
+				}),
 			);
 		},
 		refineDesign: async ({ taskId, questionId, words, ...wished }, ctx) => {
@@ -716,7 +744,11 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		},
 		undoDecision: async ({ taskId, ...undone }, ctx) => {
 			checkSteers();
-			return direct(taskId, ctx, (ticket, draft) => takeBackAnswer(draft, ticket, undone, caller.kind === "person"));
+			return direct(taskId, ctx, (ticket, draft) => {
+				const hadGivenUp = gaveUp(ticket.questions.find(({ id }) => id === undone.questionId));
+				takeBackAnswer(draft, ticket, undone, caller.kind === "person");
+				if (hadGivenUp) claimAgain(draft, ticket, undone.questionId);
+			});
 		},
 		accept: async ({ taskId, words }, ctx) => {
 			if (caller.kind === "agent" && words === undefined)

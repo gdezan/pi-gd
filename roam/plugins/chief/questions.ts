@@ -3,6 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { type EpochMs, epochNow, uuidv7 } from "@earendil-works/pi-roam/v1";
 import type { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
+import { ANSWER_MAIL, CLAIM_MAIL, claimText, isOfClaim, mailToSend } from "./claims.ts";
 import type {
 	AskedInCall,
 	Board,
@@ -18,11 +19,11 @@ import type {
 import { answerOf, isCurrent } from "./design-rounds.ts";
 import { chooserOf, designRulesOf } from "./design-rules.ts";
 import { CHANGE_OPTIONS } from "./fidelity.ts";
-import { holdDesign, latestAttempt, log, plain, putToWork, refused, tellOf } from "./project-board.ts";
+import { holdDesign, latestAttempt, log, plain, putToWork, refused, resume, tellOf } from "./project-board.ts";
 import { isOpen, isUndecided, openQuestions } from "./standing.ts";
 import { NEXT_ROUND, nextCount, wishesInForce, wishLine } from "./wishes.ts";
 
-const answerMail = ({ id }: TicketQuestion, { at }: DecisionAnswer) => `chief-answer:${id}:${at}`;
+const answerMail = ({ id }: TicketQuestion, { at }: DecisionAnswer) => `${ANSWER_MAIL}${id}:${at}`;
 
 /** The letter that takes back the answer of letter `id`. */
 export const undoId = (id: string) => `${id}:undo`;
@@ -385,7 +386,8 @@ export function answer(
 		plain({ id: answerMail(asked, asked.answer), conversation: asked.conversation, text: answerText(ticket, asked) }),
 	);
 	log(ticket, "answered", wordsOf(asked.answer), given.by);
-	goOn(ticket);
+	if (isOfClaim(asked)) resume(ticket);
+	else goOn(ticket);
 	const about = aboutOf(asked);
 	ticket.answers ??= [];
 	const { change } = asked;
@@ -650,10 +652,18 @@ export function takeBackAnswer(
 	if (asked.call === undefined) Object.assign(latestAttempt(ticket), { status: "reported", endedAt: epochNow() });
 }
 
-/** Marks a letter as on its way: from then on an answer can only be followed by a word that takes it back. */
-export function sending(ticket: Ticket, id: string): Ticket["mail"][number] | undefined {
-	const mail = ticket.mail.find((each) => each.id === id);
+/**
+ * Marks a letter as on its way: from then on an answer can only be followed by a word that takes it back. `undefined`
+ * where it is gone, or is to wait since its thread came to rest.
+ */
+export function sending(board: Board, ticket: Ticket, id: string): Ticket["mail"][number] | undefined {
+	const mail = mailToSend(board, ticket).find((each) => each.id === id);
 	if (mail === undefined) return undefined;
+	// What it says of the claims can have changed while it was held.
+	if (id.startsWith(CLAIM_MAIL) && mail.sending !== true) {
+		const text = claimText(board, ticket);
+		if (!mail.text.endsWith(text)) mail.text = text;
+	}
 	mail.sending = true;
 	const asked = ticket.questions.find((each) => each.answer !== undefined && answerMail(each, each.answer) === id);
 	if (asked !== undefined) asked.answer!.told = true;
@@ -661,7 +671,7 @@ export function sending(ticket: Ticket, id: string): Ticket["mail"][number] | un
 }
 
 /** The next letter of each conversation, which hears them in order. */
-export const nextMail = ({ mail }: Ticket) =>
+export const nextMail = (mail: Ticket["mail"]) =>
 	mail.filter((each, at) => mail.findIndex(({ conversation }) => conversation === each.conversation) === at);
 
 const DESIGN_OPEN =
@@ -670,7 +680,16 @@ const designSettled = (who: string) =>
 	`${who} settled the design of this ticket without a choice between directions, so build what the brief says. It is no yes to ship.`;
 
 /** Puts a letter to the main conversation of the thread in the mail. */
-export const tell = (ticket: Ticket, text: string) => void ticket.mail.push({ id: `chief-letter:${uuidv7()}`, text });
+export const tell = (ticket: Ticket, text: string, kind = "chief-letter:") =>
+	void ticket.mail.push({ id: `${kind}${uuidv7()}`, text });
+
+/** Takes the letters of one kind that were not sent yet out of the mail. Whether there were any. */
+export function dropUnsent(ticket: Ticket, kind: string): boolean {
+	const left = ticket.mail.filter((each) => each.sending === true || !each.id.startsWith(kind));
+	const hadAny = left.length < ticket.mail.length;
+	if (hadAny) ticket.mail = left;
+	return hadAny;
+}
 
 /** What was chosen, built or accepted of the design before counts no more, and the thread goes back to its directions. */
 export function reopenDesign(ticket: Ticket): void {

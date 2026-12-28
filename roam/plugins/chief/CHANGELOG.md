@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Tickets that would change the same thing, such as the board's stored format, now do so one after the other. Chief names
+  it in the brief, or a thread claims it once it turns up, and Pi has the later ticket wait for the earlier. A thread that has to wait does
+  the rest of its ticket, rests without reminders and is told when it is its turn, with what landed. If the ticket before is
+  cancelled, Chief is asked for each claim who makes the change. No more threads go on at once than the rules allow, and a thread that claims
+  late hears what landed since it started. Other work in the same files goes on as before. The brief shows it as **Changes alone**. Agent
+  tools: `claim` for a thread, and `claims` in `queue`, `set_ticket` and `overview`.
 - When a machine can't be reached, its tickets wait and say so, and tickets on other machines go on. Chief asks for the
   machine at most once every 30 seconds for all of them, also through a restart, and tells each thread at work there, and
   itself, once. When it is back,

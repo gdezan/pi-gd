@@ -62,6 +62,7 @@ import {
 	withSeveralWaits,
 } from "./migrate.ts";
 import { chiefPlugin } from "./plugin.ts";
+import { isAtWork } from "./queue.ts";
 import { changeRules, rulesOf } from "./rules.ts";
 import { short } from "./short.ts";
 import { openQuestions } from "./standing.ts";
@@ -83,7 +84,7 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 19,
+	version: 20,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -97,9 +98,10 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// `designs` of a review, `change` of a question, and `agreed`, `change` and `withdrawn` of an answer. Until version 15 work passed review without
 	// a word on its design. Version 15 lacks only the optional `baseTold`, and
 	// version 16 a ticket's optional `mergeCheck`. Until version 18 a ticket waited on one other at most. Version 18 lacks
-	// only the optional `outages`, and a ticket's optional `making`.
+	// only the optional `outages`, and a ticket's optional `making`, and version 19 a ticket's optional `claims` and `resumes`.
 	migrate: (old, from) => {
 		if (old === null) return null;
+		if (from >= 18) return old as Static<typeof ProjectValue>;
 		const now =
 			from >= 10
 				? (old as Board)
@@ -254,11 +256,9 @@ export const latestAttempt = ({ attempts }: Ticket): AttemptRecord => attempts[a
 export const isClosed = ({ workState }: Ticket) => workState === "resolved" || workState === "cancelled";
 /** Started and not reported yet, whatever its thread does. */
 export const isUnderWay = ({ workState }: Ticket) => workState === "working" || workState === "launching";
-export const isAtWork = ({ execution }: Pick<Ticket, "execution">) =>
-	execution === "busy" || execution === "subagents_working";
 
 /** When Chief looks at a thread that has not reported, unless it chose another time. */
-const CHECK_MS = 12 * 60_000;
+export const CHECK_MS = 12 * 60_000;
 
 /** The thread goes on with its latest attempt. */
 export function putToWork(ticket: Ticket): void {
@@ -268,9 +268,25 @@ export function putToWork(ticket: Ticket): void {
 	}
 	Object.assign(ticket, { workState: "working", execution: "busy", stalledNudges: 0 });
 	Object.assign(latestAttempt(ticket), { status: "running", endedAt: null });
+	delete ticket.resumes;
 	delete ticket.review;
 	delete ticket.mergeCheck;
 	delete ticket.shipProblem;
+}
+
+/**
+ * Has a thread that rested for a claim go on once there is room for it: until then it gets no message, so nothing wakes
+ * it. One that works already has its place.
+ */
+export function resume(ticket: Ticket): void {
+	if (ticket.workState !== "working" && ticket.workState !== "needs_you") return;
+	const isAsked = openQuestions(ticket).length > 0;
+	if (isAtWork(ticket)) {
+		if (!isAsked) putToWork(ticket);
+		return;
+	}
+	ticket.resumes ??= epochNow();
+	if (!isAsked) Object.assign(ticket, { workState: "working", stalledNudges: 0 });
 }
 
 export async function infoOf(workspace: WorkspaceId, root: Call) {

@@ -804,6 +804,15 @@ for (const [name, viewport] of [
 		await boardWhen(({ tasks }) => tasks[site.id]!.dependsOn === undefined);
 		await says(`${row} [data-chief-setup]`, "It waits on no other ticket.");
 		await shows(`${row} [data-chief-start]`);
+
+		await shot(`22-waits-${name}-no-claims`);
+		await asOwner(async (chief, ctx) => {
+			await chief.setTicket({ taskId: archive, claims: ["Archive: stored format"] }, ctx);
+			await chief.setTicket({ taskId: site.id, claims: ["archive stored format"] }, ctx);
+		});
+		await says(`${row} [data-chief-setup]`, `It waits on ${LAST}.`);
+		await says(`${row} [data-chief-brief]`, "Changes alone");
+		await shot(`22-waits-${name}-claims`);
 		assertNoErrors();
 	});
 

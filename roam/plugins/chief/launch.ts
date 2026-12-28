@@ -15,6 +15,8 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { WorktreeRecord } from "../gd-git/contract.ts";
 import { SessionOrchestration } from "../orchestrate/contract.ts";
 import { keptChecks } from "./checks.ts";
+import { namesOf, orderClaims } from "./claim-order.ts";
+import { resumingIn, takesPlace } from "./claims.ts";
 import type { Board, NewTicket, Rules, Ticket } from "./contract.ts";
 import { changeDesignRules, designRulesOf } from "./design-rules.ts";
 import { isReached } from "./machines.ts";
@@ -25,7 +27,6 @@ import {
 	type Call,
 	checkOffered,
 	isClosed,
-	isUnderWay,
 	latestAttempt,
 	log,
 	nextRevision,
@@ -38,8 +39,18 @@ import {
 	ticketIn,
 	touch,
 } from "./project-board.ts";
-import { blockersOf, isNotStarted, pullsBefore, queuedIn, renumber, startableIn, wouldCycle } from "./queue.ts";
+import {
+	blockersOf,
+	isAtWork,
+	isNotStarted,
+	pullsBefore,
+	queuedIn,
+	renumber,
+	startableIn,
+	wouldCycle,
+} from "./queue.ts";
 import { modelOf } from "./rules.ts";
+import { openQuestions } from "./standing.ts";
 import { presenceOf, sendTo, within } from "./thread.ts";
 
 /** A new worktree fetches its base and runs the project's setup, and a new session starts a worker. */
@@ -52,7 +63,7 @@ export const labelled = (fields: readonly (readonly [string, string | undefined]
 
 /** Puts a new ticket behind the queued ones. A request seen before answers its ticket. */
 export function addTicket(board: Board, asked: NewTicket): Ticket {
-	const { requestId, dependsOn, slot = "lead", mode = "solo", designRules } = asked;
+	const { requestId, dependsOn, claims, slot = "lead", mode = "solo", designRules } = asked;
 	const before = Object.values(board.tasks).find(
 		(each) => requestId !== undefined && each.requestId === requestId && each.workState !== "cancelled",
 	);
@@ -64,6 +75,7 @@ export function addTicket(board: Board, asked: NewTicket): Ticket {
 	board.tasks[id] = plain<Ticket>({
 		...asked,
 		dependsOn: waitsOn,
+		claims: namesOf(claims),
 		designRules: changeDesignRules(undefined, designRules ?? {}),
 		id,
 		slot,
@@ -85,6 +97,7 @@ export function addTicket(board: Board, asked: NewTicket): Ticket {
 		stalledNudges: 0,
 	});
 	renumber([...queue, board.tasks[id]!]);
+	orderClaims(board, board.tasks[id]!);
 	return board.tasks[id]!;
 }
 
@@ -138,22 +151,33 @@ export function take(board: Board, ticket: Ticket, { designRules }: Pick<Rules, 
 
 type Cooldowns = Readonly<Record<string, EpochMs>>;
 
-/** Queue order among tickets that can run now. A cooling provider does not hold up the others. */
+/**
+ * What can run now: first the threads that rested for a claim, then the queue in its order. A cooling provider does not
+ * hold up the others.
+ */
 function readyIn(board: Board, rules: Rules, providers: Cooldowns): Ticket[] {
-	if (rules.start !== "self") return [];
-	const room = rules.threads - Object.values(board.tasks).filter(isUnderWay).length;
-	if (room <= 0) return [];
+	const resuming = resumingIn(board);
+	// Where a person starts tickets, nothing limits the threads.
+	if (rules.start !== "self") return resuming;
+	const taken = Object.values(board.tasks).filter((ticket) => takesPlace(board, ticket)).length;
 	const now = Date.now();
-	return startableIn(board)
+	const inPlace = resuming.filter(isAtWork);
+	const waiting = [...resuming.filter((ticket) => !isAtWork(ticket)), ...startableIn(board)]
 		.filter((ticket) => (providers[modelOf(ticket, rules).provider] ?? 0) <= now)
-		.slice(0, room);
+		.slice(0, Math.max(0, rules.threads - taken));
+	return [...inPlace, ...waiting];
 }
 
 export function takeReady(board: Board, rules: Rules, providers: Cooldowns): void {
-	for (const ticket of readyIn(board, rules, providers)) take(board, ticket, rules);
+	for (const ticket of readyIn(board, rules, providers))
+		if (ticket.resumes === undefined) take(board, ticket, rules);
+		else {
+			putToWork(ticket);
+			touch(ticket);
+		}
 }
 
-/** Whether a queued ticket could start now. */
+/** Whether a ticket could start or go on now. */
 export const hasReady = async (side: BoardSide, root: Call, providers: Cooldowns): Promise<boolean> =>
 	readyIn(side.board.value.value, await rulesAt(side, root), providers).length > 0;
 
@@ -329,6 +353,10 @@ async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 		// Its first report may already be here.
 		if (started.workState === "launching") {
 			putToWork(started);
+			if (openQuestions(started).length > 0) {
+				started.workState = "needs_you";
+				tellOf(board, started);
+			}
 			touch(started);
 		}
 		return null;

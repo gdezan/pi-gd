@@ -499,6 +499,36 @@ commit on the base, and no checkout is touched.
   it go before. One whose other ticket was deleted before the update waits on nothing, since that ticket is gone.
 - Tickets can't wait on each other in a circle. Such a change is refused.
 
+### When tickets change the same thing
+
+Two tickets can work in one file side by side. Some things only one ticket should change at a time, such as a stored data
+format with its migrations, or a function that both would rewrite. A ticket **claims** such a thing by name.
+
+- **Chief claims** it when it queues a ticket and the brief already shows it. **A thread claims** it with `claim` when it turns up in
+  its work. Names count as the same whatever their capitals and punctuation, and each thread sees what the others claim.
+- **Order:** of two open tickets with one claim, the later waits for the earlier, as under **Waits on**. One that has a thread goes
+  before one that has not. A queued ticket does not start until then.
+- **A thread that has to wait** does the rest of its ticket and then rests. It gets no reminders and no check-ins, takes no
+  place among the threads, and shows **Waits for** with the other ticket. `done` is refused until it is its turn.
+- **Its turn** comes once the other ticket is resolved. A message names the commit to build on, so a second migration
+  comes after the first. Where as many threads work as the rules allow, the message waits until there is room. Such a thread goes
+  on before a queued ticket starts, and tickets that can use a free place meanwhile do.
+- **A late claim** learns at once what landed since its thread started: the answer and its instructions name the commits of
+  the tickets that claimed the same and shipped. Work that nobody claimed is not known.
+- **When the other ticket is cancelled,** a queued ticket stays blocked, as with any other wait. For a thread at work Chief
+  gets a question: does this ticket change it now, or does it give up its claim? It comes at once, also while the thread
+  still waits for another ticket, and a thread that is being started is asked about once it runs. `done` is refused until
+  the answer. Each claim is asked about by itself. "Give up the claim" takes that one off the ticket, and the next ticket in
+  line that claims the same is asked. Undo gives it back.
+- **Notices of the board** wait while a thread rests for a claim or for room: news of the base, a machine that is back, a claim
+  that Chief adds. The thread hears them once it goes on, with its claims as they stand then. An answer and a message that
+  someone sends still wake it.
+- **When a claim is given up,** threads that waited only for it go on. A queued ticket still waits until its **Waits on** changes.
+- Two threads never wait for each other: a claim that would do that is refused.
+
+Tickets without a claim in common never wait for each other, also when they change the same file. Pi does not look for such changes by itself: it
+goes by what Chief and the threads claim. The brief shows a ticket's claims as **Changes alone**.
+
 ### When the base moves
 
 Other tickets ship while a thread works. Pi tells a thread of it only when something landed on its base in a file that the
@@ -695,6 +725,8 @@ These have no control on the page:
 | `check_in`, `all_well` | See "Check-ins" | Chief |
 | `inspect_thread` | What a thread and its subagents do now. A person opens the thread | Chief |
 | `hold_updates` with `minutes` | Collects finished tickets into one message. A question or a failure still comes at once | Chief |
+| `claim` | Says what a ticket changes that no other may change meanwhile, and answers whose turn it is | A ticket's thread |
+| `queue` and `set_ticket` with `claims` | The same, from outside the ticket. `overview` has them, and the page shows them as **Changes alone** | All |
 | `report` | A thread reports on its own ticket, with a `briefing` for the person, `visuals`, also beside the approved `design`, and, for a design, its `prototype` or a `designChange` to agree to | A ticket's thread |
 
 The ticket column's width and visibility, the tabs, the drawers, **Back**, **Show more** and an open ticket are the
@@ -760,6 +792,7 @@ PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=<chrome> npm test -- "plugins/chief/test/*.
 - `migration.test.ts`: how the stored versions of the board upgrade.
 - `one-chief.test.ts`: how an old board becomes the new one, and how rules apply.
 - `board.test.ts`: the server, with real git, a real remote and restarts.
+- `claims.test.ts`: tickets that change the same thing, with real git: their order, the turn of each, and cancellation.
 - `agent.test.ts`: every tool, called from an agent's script. Chief and its threads are real sessions on models that follow
   a script. `TMPDIR` must be on the file system that holds `node_modules`, for the stand-in `gh`.
 - `page.test.ts`: the page in a browser, in the untidy project of `roam/test/shop.ts`. It saves its screenshots in

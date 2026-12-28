@@ -1,7 +1,8 @@
 // Tells a ticket's thread when something landed on its base in files the ticket changes too. The board keeps what each
 // thread was told of, so the same change is told once, also after a restart; a thread it doesn't touch hears nothing.
 import type { BaseNews } from "../gd-git/contract.ts";
-import { BOARD_NAME, type Ticket } from "./contract.ts";
+import { isParked } from "./claims.ts";
+import { BOARD_NAME, type Board, type Ticket } from "./contract.ts";
 import { isReached } from "./machines.ts";
 import { worktreesAt } from "./places.ts";
 import { type BoardSide, type Call, log, projectOf } from "./project-board.ts";
@@ -9,18 +10,21 @@ import { tell } from "./questions.ts";
 import { lacksDesign } from "./standing.ts";
 
 /** Whether a thread goes on with work that the base can touch. One that rests on a person or a review is left alone. */
-export const hearsOfBase = (ticket: Ticket) =>
+export const hearsOfBase = (board: Pick<Board, "tasks">, ticket: Ticket) =>
 	ticket.workState === "working" &&
 	ticket.worktreeId !== null &&
 	(ticket.execution === "busy" || ticket.execution === "subagents_working" || ticket.execution === "idle") &&
+	// One that rests for a claim or for room is told once it goes on, of all that landed until then.
+	ticket.resumes === undefined &&
+	!isParked(board, ticket) &&
 	!lacksDesign(ticket);
 
 /** Changes when a look is due before its time: a thread went to work, or the project itself moved a base. */
-export const baseKey = (tickets: readonly Ticket[]): string =>
-	tickets
+export const baseKey = (board: Pick<Board, "tasks">): string =>
+	Object.values(board.tasks)
 		.flatMap((ticket) => {
 			const { id, attempts, shipped } = ticket;
-			if (hearsOfBase(ticket)) return [`${id}:${attempts.length}`];
+			if (hearsOfBase(board, ticket)) return [`${id}:${attempts.length}`];
 			return shipped?.how === "merge" ? [shipped.takenBack?.commit ?? shipped.commit] : [];
 		})
 		.join();
@@ -29,7 +33,7 @@ export async function tellOfBase(side: BoardSide, root: Call): Promise<void> {
 	const { board } = side;
 	const worktrees = await worktreesAt(await projectOf(side, root), root);
 	if (worktrees === undefined) return;
-	const hearing = Object.values(board.value.value.tasks).filter(hearsOfBase);
+	const hearing = Object.values(board.value.value.tasks).filter((ticket) => hearsOfBase(board.value.value, ticket));
 	// The threads of a machine that is out hear of the base once it is back.
 	const reached = await Promise.all(hearing.map((ticket) => isReached(side, ticket, root)));
 	const asked = hearing.filter((_ticket, at) => reached[at]);
@@ -51,7 +55,7 @@ export async function tellOfBase(side: BoardSide, root: Call): Promise<void> {
 			const { id } = asked.find(({ worktreeId }) => worktreeId === each.worktreeId)!;
 			const ticket = draft.tasks[id];
 			// Told otherwise meanwhile, as of a conflict.
-			if (ticket === undefined || !hearsOfBase(ticket) || draft.baseTold?.[id]?.commit !== told[id]?.commit)
+			if (ticket === undefined || !hearsOfBase(draft, ticket) || draft.baseTold?.[id]?.commit !== told[id]?.commit)
 				continue;
 			draft.baseTold = { ...draft.baseTold, [id]: { commit: each.commit, files: each.files } };
 			tell(ticket, newsText(each));

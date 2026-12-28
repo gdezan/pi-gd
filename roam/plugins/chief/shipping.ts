@@ -3,6 +3,7 @@
 import { epochNow, invalid, until } from "@earendil-works/pi-roam/v1";
 import type { MergeCheck, ShipResult } from "../gd-git/contract.ts";
 import { heldUpBy } from "./checks.ts";
+import { freeClaims } from "./claim-order.ts";
 import { BOARD_NAME, type Board, type ReviewTask, type Ticket } from "./contract.ts";
 import { approvedRounds } from "./design-rounds.ts";
 import { unfounded, unlikeDesign } from "./fidelity.ts";
@@ -218,6 +219,7 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 			Object.assign(now, { workState: "resolved", shipped: how, untold: {} });
 			if (how.how === "merge") recheckMerges(board);
 			log(now, "shipped");
+			freeClaims(board, now);
 		});
 	// Work done in the project's own folder is there already.
 	if (commit === undefined || worktreeId === null) {

@@ -96,7 +96,7 @@ const orchestrationOf = (session: SessionId, done: (chosen: Chosen) => boolean =
 	});
 
 const verbs =
-	"Object.fromEntries(Object.entries({ review: 0, send_to_child: 0, check_in: 0, inspect_thread: 0, all_well: 0, hold_updates: 0, tell: 0, report: 0 }).filter(([name]) => listed.includes(name)))";
+	"Object.fromEntries(Object.entries({ review: 0, send_to_child: 0, check_in: 0, inspect_thread: 0, all_well: 0, hold_updates: 0, tell: 0, claim: 0, report: 0 }).filter(([name]) => listed.includes(name)))";
 const HAS = `const listed = (await api("gdezan__chief__board")).split("\\n").at(-1).split(", "); const has = Object.keys(${verbs});`;
 
 it("starts one Chief for the project, and gives each session the tools of what it is to it", async () => {
@@ -127,7 +127,7 @@ it("starts one Chief for the project, and gives each session the tools of what i
 
 	const [ticket] = Object.values((await w.board()).tasks);
 	const thread = await w.heard(ticket!.childSession!);
-	assert.equal(thread.results[0]!.match(/\[.*\]/s)![0].replace(/\s/g, ""), js(["tell", "report"]));
+	assert.equal(thread.results[0]!.match(/\[.*\]/s)![0].replace(/\s/g, ""), js(["tell", "claim", "report"]));
 	assert.ok(thread.sections["chief-thread"]!.includes(ticket!.attempts[0]!.id));
 	assert.equal(thread.sections.chief, undefined);
 	assert.equal(w.h.sections().has("chief"), false, "another session of the project stays as it was");
@@ -504,7 +504,7 @@ it("queues, changes, orders, deletes and starts tickets, and names what only a h
 	const manual = await w.ticket(one!, ({ workState }) => workState === "working");
 	assert.equal((await orchestrationOf(manual.childSession!))?.mode, "solo", "a manual start honors the edited choice");
 	for (const refusal of [started.twice, started.gone]) assert.match(refusal!, /the ticket is not queued/);
-	assert.match(started.plan!, /only its title, brief, design and design rules can change/);
+	assert.match(started.plan!, /only its title, brief, design, design rules and claims can change/);
 
 	const { cancelled, still, deleted } = await w.script<Record<string, Ticket & string & { taskIds: string[] }>>(`
 		await board.rules({ change: { threads: null } });
@@ -1817,4 +1817,41 @@ it("asks for one answer where an outcome comes with routine work", async () => {
 	);
 	assert.doesNotMatch(both, /all_well/);
 	assert.deepEqual(heard.answers.filter(Boolean), ["It started.", outcome]);
+});
+
+it("lets a thread claim what it changes, and leaves one in peace that waits for its turn", async () => {
+	await w.close();
+	await open({ stallMs: 1_500 });
+	const claims = (...names: string[]) =>
+		runs(
+			`const { ticket } = await board.status({}); return board.claim({ taskId: ticket.taskId, claims: ${js(names)} });`,
+		);
+	const first = await w.model("First", [claims("notes format"), "Mine.", "Still at it."]);
+	const second = await w.model("Second", [claims("Notes format"), "I wait.", "Woken."]);
+	const [one] = await w.script<Ticket[]>(`return ${adding({ title: "One", model: first })};`);
+	await w.ticket(one!.id, ({ claims }) => claims !== undefined);
+	const [two] = await w.script<Ticket[]>(`return ${adding({ title: "Two", model: second })};`);
+	const waiting = await w.ticket(
+		two!.id,
+		({ claims, execution, childSession }) => claims !== undefined && execution === "idle" && childSession !== null,
+	);
+	assert.deepEqual(waiting.dependsOn, [one!.id]);
+	const heard = await heardOnce(waiting.childSession!, ({ answers }) => answers.includes("I wait."));
+	assert.match(heard.results[0]!, /"waits": *\[\s*\{\s*"claim": *"Notes format"/);
+	await w.ticket(two!.id, ({ activityLine }) => activityLine === "Waits for: One");
+
+	const [three] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Three", claims: ["notes format"], holdQueue: true })};`,
+	);
+	assert.deepEqual([three!.claims, three!.dependsOn], [["notes format"], [one!.id, two!.id]]);
+	// The one before is reminded once it rests without a report; the one that has to wait is not.
+	await w.ticket(one!.id, ({ stalledNudges }) => stalledNudges > 0);
+	await sleep(2_500, context);
+	assert.equal((await w.ticket(two!.id, () => true)).stalledNudges, 0);
+	const freed = await w.script<Ticket>(
+		`return board.set_ticket({ taskId: ${js(three!.id)}, claims: null, dependsOn: null });`,
+	);
+	assert.deepEqual([freed.claims, freed.dependsOn], [undefined, undefined]);
+	await w.script(`return board.resolve({ taskId: ${js(one!.id)}, reason: "Not needed." });`);
+	await heardOnce(waiting.childSession!, ({ inputs }) => inputs.some((each) => each.includes("It is your turn")));
 });

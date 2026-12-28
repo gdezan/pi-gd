@@ -223,6 +223,8 @@ export const TicketQuestion = obj({
 	change: opt(DesignChange),
 	/** The call that asked, with its conversation; left out: a report asked. */
 	call: opt(str()),
+	/** The one claim of a cancelled ticket that it is about, as its ticket names it. */
+	claim: opt(str()),
 	/** The conversation that asked; left out: the main one. */
 	conversation: opt(ConversationKey),
 	/** The subagent that asked. */
@@ -775,8 +777,12 @@ export const Ticket = obj({
 	requestId: opt(str()),
 	/** Its place in the queue. It stays once the ticket has started, and says that it came from there. */
 	queueOrder: opt(int()),
-	/** The tickets that must all be resolved before this one starts. */
+	/** The tickets that must all be resolved before this one starts, or, once it has, before it changes what both claim. */
 	dependsOn: opt(arr(str(), { min: 1 })),
+	/** What no other open ticket may change meanwhile, by name, such as a stored data format. See `claims.ts`. */
+	claims: opt(arr(str(), { min: 1 })),
+	/** Since when its thread, which rested for a claim, may go on once fewer threads work than the rules allow. */
+	resumes: opt(EpochMs),
 	/** Only a start by hand takes it from the queue. */
 	holdQueue: opt(bool()),
 	useWorktree: opt(bool()),
@@ -870,6 +876,21 @@ export type Lead = Static<typeof Lead>;
 
 const DependsOn = union([str(), arr(str())]);
 
+export const Claims = arr(str({ min: 1, max: 120 }), { max: 8 });
+
+/** What a thread hears of its claims. */
+export const ClaimState = obj({
+	/** Its own to change now. None while Chief has to say who goes on after a cancelled ticket. */
+	yours: arr(str()),
+	/** Those another ticket changes first. */
+	waits: arr(obj({ claim: str(), taskId: str(), title: str() })),
+	/** How each of its own stands and what to build on, as its instructions say it too. */
+	said: arr(str()),
+	/** What other open tickets claim, to notice the same thing under another name. */
+	others: arr(obj({ claim: str(), taskId: str(), title: str() })),
+});
+export type ClaimState = Static<typeof ClaimState>;
+
 /** One ticket to add. */
 export const NewTicket = obj({
 	title: str({ min: 1 }),
@@ -889,6 +910,8 @@ export const NewTicket = obj({
 	ship: opt(Ship),
 	/** The id of a ticket on the board, or of each of several. */
 	dependsOn: opt(DependsOn),
+	/** Where another open ticket claims one of these too, this one waits on it. */
+	claims: opt(Claims),
 	holdQueue: opt(bool()),
 	/** Left out: true in a git repository. False works in the project's folder. */
 	useWorktree: opt(bool()),
@@ -901,7 +924,7 @@ export type NewTicket = Static<typeof NewTicket>;
 
 /** `expectedRevision`: the `updatedAt` the caller saw; the call is refused once it differs. Left out: not checked. */
 export const QueuedTicket = { taskId: str(), expectedRevision: opt(EpochMs) };
-/** The fields given change, the others stay. Once a thread has the ticket, only its title, brief, design and design rules may change. */
+/** The fields given change, the others stay. Once a thread has the ticket, only its title, brief, design, design rules and claims may change. */
 export const TicketChange = obj({
 	...QueuedTicket,
 	title: opt(str({ min: 1 })),
@@ -920,6 +943,8 @@ export const TicketChange = obj({
 	ship: opt(union([Ship, nul()])),
 	/** All it waits on from then on; `null` or none: nothing. */
 	dependsOn: opt(union([DependsOn, nul()])),
+	/** All it claims from then on; `null` or none: nothing. It can change after the start too. */
+	claims: opt(union([Claims, nul()])),
 	holdQueue: opt(bool()),
 });
 export type TicketChange = Static<typeof TicketChange>;
@@ -946,7 +971,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 24,
+	version: 25,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -1038,6 +1063,11 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		 * once the one sent last stays, and an earlier one changes nothing.
 		 */
 		report: method(ReportTask, Ticket),
+		/**
+		 * For the ticket's own thread: all it claims from then on. What another ticket at work claimed first is not its own
+		 * until that one is closed, and `done` is refused until then. Refused where the two would wait on each other.
+		 */
+		claim: method(obj({ taskId: str(), claims: Claims }), ClaimState),
 		/**
 		 * Where the browser of the person who asks loads each file of a ticket's report and of its design's rounds for a
 		 * day, by the file's id.
@@ -1152,6 +1182,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 				"owed",
 				"outcomesTold",
 				"report",
+				"claim",
 				"askPerson",
 				"askInCall",
 				"answerDecision",

@@ -249,8 +249,12 @@ const without = (
 		...(needed.length === 0 ? {} : { required: needed }),
 	} as unknown as Schema;
 };
+/** Until version 20: a ticket that claimed nothing. */
+const unclaimedTicket = without(Ticket, ["claims", "resumes", "questions"], {
+	questions: arr(without(TicketQuestion, ["claim"], {})),
+});
 /** Until version 19: a ticket that did not say which worktree was being made for it. */
-const unmadeTicket = without(Ticket, ["making"], {});
+const unmadeTicket = without(unclaimedTicket, ["making"], {});
 /** Until version 18: a ticket that waited on one other at most. */
 const singleTicket = without(unmadeTicket, ["dependsOn"], { dependsOn: opt(str()) });
 /** Until version 17: a ticket whose merge was not tried before its review. */
@@ -286,7 +290,7 @@ const uncheckedTicket = without(singleTicket, ["mergeCheck", "history"], {
 /** Until version 15: pictures with no design beside them, a review that compared none, and no change of a design to agree to. */
 const unpaired = { visuals: opt(arr(without(ReportVisual, ["design"], {}))) };
 const OldReport = without(TicketReport, ["visuals"], unpaired);
-const OldQuestion = without(TicketQuestion, ["change"], {});
+const OldQuestion = without(TicketQuestion, ["change", "claim"], {});
 const OldTicket = without(uncheckedTicket, ["latestReport", "review", "answers", "questions", "designRounds"], {
 	latestReport: union([OldReport, nul()]),
 	review: opt(without(TicketReview, ["designs"], {})),
@@ -1498,6 +1502,58 @@ it("keeps a version 18 board as it is, also the list of what a ticket waits on",
 	try {
 		const thing = await k.thingIn(await k.workspace(ids.session("project")));
 		await k.host.root((ctx) => eighteenth.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		await k.host.root(async (ctx) => {
+			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
+		}, context);
+	} finally {
+		await k.close();
+	}
+});
+
+/** The board of version 19, whose tickets claimed nothing. */
+const nineteenthProject = union([
+	obj({
+		...BOARD,
+		tasks: map(unclaimedTicket),
+		baseTold: opt(map(BaseTold)),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<Board | null>;
+const nineteenth = chiefOf(19, nineteenthProject);
+
+it("keeps a version 19 board as it is, also the machines that are out and a worktree being made", async () => {
+	assert.equal(schemaFingerprint(nineteenthProject, "project"), "30596a15ea60abbc", "as it shipped");
+	const old = fromOld(board);
+	const task = old.tasks.t!;
+	const machine = "11111111-1111-4111-8111-111111111111";
+	const making = { id: "tree", location: { machine, folder: "/plants" } };
+	const out = {
+		name: "Laptop",
+		since: at,
+		said: "It does not answer",
+		waiting: ["next"],
+		told: ["t"],
+		chiefTold: true,
+	};
+	const stored = {
+		...old,
+		outages: { [machine]: out },
+		baseTold: { t: { commit: "4c1d2e", files: ["care.txt"] } },
+		tasks: {
+			t: task,
+			next: { ...task, id: "next", workState: "queued", holdQueue: true, dependsOn: ["t", "u"], making },
+		},
+	} as unknown as Board;
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: nineteenth.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const thing = await k.thingIn(await k.workspace(ids.session("project")));
+		await k.host.root((ctx) => nineteenth.value.start(thing, stored, ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);

@@ -8,9 +8,9 @@ import { hasReady } from "./launch.ts";
 import { MachineHealth } from "./machines.ts";
 import { machineOf } from "./places.ts";
 import { chiefPlugin } from "./plugin.ts";
-import { type BoardSide, type Call, isAtWork, log, plain, projectOf, touch } from "./project-board.ts";
-import { tell } from "./questions.ts";
-import { startableIn } from "./queue.ts";
+import { type BoardSide, type Call, log, plain, projectOf, touch } from "./project-board.ts";
+import { dropUnsent, tell } from "./questions.ts";
+import { isAtWork, startableIn } from "./queue.ts";
 import { awaitsMergeCheck } from "./standing.ts";
 
 /** Whether a started ticket has a step on its machine before it. */
@@ -30,6 +30,9 @@ export const machinesKey = (tickets: readonly Ticket[]): string =>
 const goesOn = ({ workState, execution }: Ticket) =>
 	(workState === "working" || workState === "needs_you") && execution !== "stopped" && execution !== "archived";
 
+/** The start of the id of a letter that tells of a machine. */
+const OUTAGE_MAIL = "chief-outage:";
+
 type Out = Readonly<Record<string, Pick<Outage, "name" | "since" | "said">>>;
 
 /** Puts what is known of the machines on the board, and tells its threads what is new of it. */
@@ -48,8 +51,14 @@ function keepOutages(
 		);
 		const told = (kept?.told ?? []).filter((id) => tasks[id] !== undefined && goesOn(tasks[id]));
 		for (const ticket of waiting) {
-			if (ticket.workState !== "working" || !isAtWork(ticket) || told.includes(ticket.id)) continue;
-			tell(ticket, lostText(name));
+			if (ticket.workState !== "working" || told.includes(ticket.id)) continue;
+			// It still thinks that the machine is out, since the word that it is back was held.
+			if (dropUnsent(ticket, OUTAGE_MAIL)) {
+				told.push(ticket.id);
+				continue;
+			}
+			if (!isAtWork(ticket)) continue;
+			tell(ticket, lostText(name), OUTAGE_MAIL);
 			log(ticket, "told", `${name} can't be reached. ${said}`, BOARD_NAME);
 			told.push(ticket.id);
 		}
@@ -64,8 +73,9 @@ function keepOutages(
 			if (ticket === undefined || !goesOn(ticket)) continue;
 			// It has the usual time to go on before a reminder.
 			touch(ticket);
-			if (!told.includes(id)) continue;
-			tell(ticket, backText(name));
+			// Where it never heard of the outage, it needs no word of its end.
+			if (!told.includes(id) || dropUnsent(ticket, OUTAGE_MAIL)) continue;
+			tell(ticket, backText(name), OUTAGE_MAIL);
 			log(ticket, "told", `${name} is back.`, BOARD_NAME);
 		}
 	}

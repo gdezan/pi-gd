@@ -55,6 +55,8 @@ import {
 	BRIEFING_MAX,
 	CHECK_MAX,
 	ChiefKind,
+	ClaimState,
+	Claims,
 	DesignChoice,
 	DesignRound,
 	DesignRules,
@@ -149,6 +151,7 @@ const NOW = {
 		"What its thread asked. One without an `answer` is open; `waitsFor` says who answers it",
 	),
 	dependsOn: opt(described(arr(str()), "The tickets that must all be resolved before it starts, by `id`")),
+	claims: opt(described(arr(str()), "What no other open ticket may change meanwhile, by name")),
 	holdQueue: opt(bool()),
 	shipAs: opt(Ship),
 	shipProblem: opt(obj({ reason: ShipRefusal, said: str() })),
@@ -181,8 +184,8 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 			name: "set-ticket",
 			description:
 				"Changes a ticket: the fields you give change, the others stay. Once a thread has it, only `title`, the brief" +
-				`, \`design\` and \`designRules\` can change, and the thread is not told: Chief tells it with ${named("send-to-child")}. null takes away \`model\` ` +
-				"(then its slot's), `ship` or a field of `designRules` (then the project's rule) or `dependsOn`, which takes one `id` or a list and is all it waits on from then on. `designRules` counts for this " +
+				`, \`design\`, \`designRules\` and \`claims\` can change, and the thread is not told: Chief tells it with ${named("send-to-child")}. Only of a claim that it has to wait for now it hears by itself. null takes away \`model\` ` +
+				"(then its slot's), `ship` or a field of `designRules` (then the project's rule) or `dependsOn`, which takes one `id` or a list and is all it waits on from then on. `claims` is all it claims from then on, null for none, as `queue` explains. A ticket can't stop waiting for one that has the same claim: change the claim of the one that doesn't change that thing. `designRules` counts for this " +
 				"ticket only: give it when the person said so, with `asked: true`, also to take it away. `holdQueue: true` keeps it from starting by " +
 				`itself. ${TICKET} ${REVISION}`,
 			parameters: TicketChange,
@@ -354,6 +357,7 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 				tell(here),
 				...(role === "thread"
 					? [
+							claim(here),
 							ticketTool(here, {
 								name: "report",
 								description:
@@ -774,7 +778,9 @@ function queue(here: Here) {
 			`failed. Check ${named("overview")} first: a correction of what a ticket delivers goes to that ticket, and an ` +
 			`independent request gets its own, also where both touch the same file. ${BRIEF} ` +
 			"`dependsOn`: the `id` of a ticket that must be resolved first, or a list of several: it starts once all are. Add those " +
-			"before it. A cancelled one keeps it from starting. `holdQueue`, only when " +
+			"before it. A cancelled one keeps it from starting. `claims`: what it changes that no other open ticket may change " +
+			"meanwhile, each by a short name, such as `notes board stored format`, never a file or folder. Of two tickets with one " +
+			"claim, Pi has the later wait for the earlier in `dependsOn`. Those without one in common go on side by side. `holdQueue`, only when " +
 			"the person asks for it: it does not start by itself.",
 		parameters: Tickets,
 		structuredOutputSchema: TicketsNow,
@@ -962,6 +968,24 @@ function ticketTool<P extends object>(
 					context,
 				),
 			),
+	});
+}
+
+function claim(here: Here) {
+	return defineTool({
+		name: "claim",
+		scope: "main",
+		description:
+			"Claims what your ticket changes that no other open ticket may change meanwhile, before you change it: a stored data " +
+			"format with its version and migrations, or a function or component that you rewrite. Each by a short name, never a " +
+			"file or folder. `claims` is all your ticket claims from then on, so repeat those you keep; an empty list gives all up. " +
+			"`waits`: that ticket changes it first. Leave it alone, do the rest of your ticket, then end your turn without a " +
+			"report: a message comes once it is your turn, and `done` is refused until then. `said`: how each of yours stands, with the commits that landed since you started: have them in your branch before you change it. `others`: what other tickets claim. " +
+			`\`taskId\` is in your instructions and in ${named("status")}.`,
+		parameters: obj({ taskId: str(), claims: Claims }),
+		structuredOutputSchema: ClaimState,
+		execute: async (args, _api, context) =>
+			answered(await chord(async (ctx) => (await opened(here, "edit", "project", ctx)).claim(args, ctx), context)),
 	});
 }
 

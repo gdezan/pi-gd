@@ -28,7 +28,8 @@ import {
 } from "@earendil-works/pi-roam/v1/sessions";
 import type { ConversationView, LiveState } from "@earendil-works/pi-roam/v1/worker";
 import { CHIEF, type ExecutionState, type ThreadSnapshot, type Ticket } from "./contract.ts";
-import { type BoardSide, type Call, isAtWork, isClosed, plain, projectOf, ticketIn } from "./project-board.ts";
+import { type BoardSide, type Call, isClosed, plain, projectOf, ticketIn } from "./project-board.ts";
+import { isAtWork } from "./queue.ts";
 import { short } from "./short.ts";
 import { callKey } from "./standing.ts";
 

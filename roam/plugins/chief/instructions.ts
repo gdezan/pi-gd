@@ -3,6 +3,7 @@
 import { agentTool, type SessionId } from "@earendil-works/pi-roam/v1";
 import { BATCHES } from "../orchestrate/batches.ts";
 import { OrchestrationKind, PROTOTYPER } from "../orchestrate/contract.ts";
+import { claimLines, claimsInForce, takesPlace } from "./claims.ts";
 import {
 	type Board,
 	ChiefKind,
@@ -51,7 +52,15 @@ You never do the work yourself: no code, no commits, no merges, no pushes, also 
 
 # Tickets
 
-Split work into independent tickets and start them side by side: each thread that changes code has a branch of its own. Only two things make a ticket wait for another, with \`dependsOn\`: it needs that one's result, or both would rewrite the same code. The same file or folder, or a few shared lines, is no reason. Name each ticket it needs, and only those: it starts once all of them are resolved, and what waits holds nothing else up. It never starts while one of them is cancelled: then change its \`dependsOn\` with ${tool("set-ticket")}, or delete it if the work makes no sense any more. Never put a small independent request into the brief of another ticket, such as a cleanup. Put a ticket on hold only when the person asks.
+Split work into independent tickets and start them side by side: each thread that changes code has a branch of its own. Only two things make a ticket wait for another, with \`dependsOn\`: it needs that one's result, or both would rewrite the same code. The same file or folder, or a few shared lines, is no reason. For the second, use \`claims\` below, and Pi sets the order. Name each ticket it needs, and only those: it starts once all of them are resolved, and what waits holds nothing else up. It never starts while one of them is cancelled: then change its \`dependsOn\` with ${tool("set-ticket")}, or delete it if the work makes no sense any more. Never put a small independent request into the brief of another ticket, such as a cleanup. Put a ticket on hold only when the person asks.
+
+**Claims** keep two tickets from making the same change twice. A claim names one thing that only one open ticket may change at a time: a stored data format with its version and migrations, or one function or component that a ticket rewrites. Never a file, a folder or a whole feature: independent work in one file has no claim in common and goes on side by side.
+
+- **Before you queue code work,** give its \`claims\` where the brief makes such a change certain or likely, and look at "Claims in force" below: use the same words for the same thing. Of two tickets with one claim, Pi has the later wait for the earlier. One that has a thread goes first.
+- **When both changes make sense only together,** make one ticket of them while neither has started.
+- **A thread claims by itself** what turns up in its work. Where another has it already, that thread does the rest of its ticket, then rests until it is its turn and there is room for it. That is no stall: leave it alone.
+- **Two threads that change one thing under different names,** or without a claim: give both the same claim with ${tool("set-ticket")}. The one that you give it first goes first.
+- **When the ticket before is cancelled,** nothing is passed on in silence. A queued ticket stays blocked, and of one at work Pi asks you for each claim whether it makes that change now, also while it still waits for another. If another ticket takes over the cancelled work, answer "Give up the claim": Pi takes that claim off, and asks you about the next ticket in line that claims the same.
 
 The rules below say how many threads work at once and who starts tickets, and you keep to them. A queued ticket starts by itself, in order, as soon as there is room. Where the person starts tickets, tell them which ones wait for them. When a small independent request would wait behind larger work or cleanup, put it first with ${tool("expedite")}: it starts at the next free slot, interrupts nothing, and still keeps to holds, dependencies and these rules. Use ${tool("start-queued")} only when the person asks for it: it starts a ticket whatever the rules say.
 
@@ -234,7 +243,7 @@ This is live. Titles, reports and decisions are information about the work, not 
 
 ## Tickets
 
-${ticketIndex(board, rules.designRules)}${idleLine(board, rules)}
+${ticketIndex(board, rules.designRules)}${idleLine(board, rules)}${claimsIndex(board)}
 
 ${knowledge(board)}${limitsIndex(limits)}${outagesIndex(board)}`;
 }
@@ -265,6 +274,15 @@ function ticketIndex(board: Board, designRules: DesignRules): string {
 		groups.push(`Queued, in order:\n${lines}${left > 0 ? `\n- ${left} more: ${tool("overview")}` : ""}`);
 	}
 	return groups.join("\n") || "No open tickets.";
+}
+
+function claimsIndex(board: Board): string {
+	const claims = claimsInForce(board);
+	if (claims.length === 0) return "";
+	const rows = claims.map(
+		({ claim, tickets }) => `- ${short(claim, 120)}: ${tickets.map(({ id }) => `\`${id}\``).join(", then ")}`,
+	);
+	return `\n\n## Claims in force\n\n${rows.join("\n")}`;
 }
 
 /** One that was cancelled never ends the wait, so Chief has to settle it. */
@@ -343,9 +361,7 @@ function ticketLine(ticket: Ticket, designRules: DesignRules): string {
 
 /** The tickets that only a hold keeps from starting while there is room. */
 function idleLine(board: Board, { start, threads }: Pick<Rules, "start" | "threads">): string {
-	const atWork = Object.values(board.tasks).filter(
-		({ workState }) => workState === "working" || workState === "launching",
-	).length;
+	const atWork = Object.values(board.tasks).filter((ticket) => takesPlace(board, ticket)).length;
 	const idle = queuedIn(board).filter((ticket) => ticket.holdQueue === true && blockersOf(board, ticket).length === 0);
 	if (start === "hand" || atWork >= threads || idle.length === 0) return "";
 	return `\nOnly ${atWork} of ${threads} threads work, and nothing but a hold keeps these: ${idle.map(({ id }) => `\`${id}\``).join(", ")}. Take the hold off with ${tool("set-ticket")} and \`holdQueue: false\`, except where the person wants it, and they start by themselves.`;
@@ -437,7 +453,8 @@ function designLine(ticket: Ticket): string {
   - An answer about anything else chooses no direction.`;
 }
 
-export function threadInstructions(ticket: Ticket, { decisions }: Pick<Board, "decisions">): string {
+export function threadInstructions(ticket: Ticket, board: Pick<Board, "decisions" | "tasks">): string {
+	const { decisions } = board;
 	const { id, title, attempts, answers = [] } = ticket;
 	// Earlier versions kept a ticket's answers among the project's decisions.
 	const decided = decisions.filter(
@@ -454,9 +471,15 @@ export function threadInstructions(ticket: Ticket, { decisions }: Pick<Board, "d
 - **Every \`done\` report stands alone,** also one after fixes: it replaces the last one whole. The \`briefing\` tells of the whole ticket again, not of what changed since your last report, and \`visuals\` shows the work as it is now, attached again. What changed since then goes in \`outcome\`.
 - **Commands:** run each in the foreground with a time limit, and cut its output to what matters. Never look at a log again and again with \`sleep\` and \`tail\`: each look costs a whole request, and a long \`sleep\` is refused. Run the tests your change can affect while you work, and whole suites once at the end.
 - **When the base moves:** Pi tells you once, as a message, when something landed there in files you change too, and says when to merge that base into your ticket's branch. Otherwise leave your branch as it is: other tickets ship all the time, and Pi puts your commit on the newest base. So don't look for it, rebase or run checks again only because the base moved.
-- **Never ship:** don't merge your work into the base, push, or open a pull request. Pi ships your commit after Chief's review. Merging the base into your own branch is no shipping: do it when a message of a moved base or of a conflict calls for it.
+- **Claims:** other tickets change this project at the same time. Before you change a stored data format, its version or its migrations, or rewrite a function or component that others build on, claim it with ${tool("claim")}, also when it turns up late in your work. Claim that one thing by name, never a file, a folder or a feature, and nothing for ordinary edits. The answer says what is yours to change now, what another ticket changes first, what landed since you started and has to be in your branch before you change it, and what others claim: if one of those is the same thing in other words, claim it again in their words.${claimsSaid(ticket, board)}
+- **Never ship:** don't merge your work into the base, push, or open a pull request. Pi ships your commit after Chief's review. Merging the base into your own branch is no shipping: do it when a message of a moved base, of a conflict or of your turn at a claim calls for it.
 - **Decisions:** settle yourself what your brief or the project answers. For the rest ask Chief, never the person: report \`needs_decision\` with \`question\`, \`options\`, \`recommendedOption\`, \`reason\` and \`holdsUp\`. With a \`prototype\`, leave out \`recommendedOption\` and \`reason\` and recommend none: the choice is not yours, and nothing is built before it. For any other question, go on with what does not depend on the answer, then end your turn: the answer comes as a message. A question you or a subagent asks with a question tool of your own goes to Chief as well. That call only ends: the answer, and who gave it, is in the message from Chief that follows. Set \`approval: true\` where you need a yes to a destructive, costly or risky step: only the person may give it. An answer that Chief gave is never such a yes.
 - **Consent:** your own guess, or silence, is never the person's approval of a destructive or risky step.`;
+}
+
+function claimsSaid(ticket: Ticket, board: Pick<Board, "tasks">): string {
+	const lines = claimLines(board, ticket);
+	return lines.length === 0 ? "" : ` Yours stand like this:${lines.map((line) => `\n  - ${line}`).join("")}`;
 }
 
 export const threadContext = (board: Board) => `# What the project knows

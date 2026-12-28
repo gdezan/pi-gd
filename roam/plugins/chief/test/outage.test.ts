@@ -319,3 +319,58 @@ it("keeps the time of the next try through a restart", async () => {
 	assert.ok(second - first! >= retryMs, `${second - first!} ms`);
 	assert.equal((await w.board()).outages![iss]!.since, since, "it is the same outage");
 });
+
+it("keeps the word that a machine is back from a thread that rests for a claim, until it goes on", async () => {
+	await w.person((board, ctx) => board.setRules({ threads: 2 }, ctx));
+	const file = join(w.base, "b-ends");
+	const model = await w.model("Held", [
+		callAnswer("bash", { command: `until [ -e '${file}' ]; do sleep 0.05; done` }),
+		"Fine.",
+	]);
+	const b = await started("B", { model });
+	await w.ticket(b.id, ({ execution }) => execution === "busy");
+	await w.workOn(mill);
+	const a = await started("A");
+	const claims = ({ id, childSession }: Ticket) =>
+		w.agent(childSession!, (board, ctx) => board.claim({ taskId: id, claims: ["x"] }, ctx));
+	await claims(a);
+	await claims(b);
+
+	w.lose(iss);
+	await waitsFor(iss, b);
+	await w.board(({ outages }) => outages?.[iss]?.told.includes(b.id) === true);
+	writeFileSync(file, "");
+	await w.heard(b.childSession!, LOST);
+	await w.ticket(b.id, ({ execution }) => execution === "idle");
+	// Another thread fills the place that it left.
+	const d = await started("D");
+	w.findAgain(iss);
+	await isBack();
+	await tries();
+	assert.equal(await told(b, BACK), 0);
+
+	// It is out once more while that word is held, so the word goes, and one that is true comes later.
+	w.lose(iss);
+	await waitsFor(iss, b);
+	await tries();
+	assert.deepEqual((await w.board()).tasks[b.id]!.mail, []);
+	w.findAgain(iss);
+	await isBack();
+	await w.restart();
+	await tries();
+	assert.deepEqual([await told(b, BACK), await told(b, LOST)], [0, 1]);
+
+	const ships = async (ticket: Ticket) => {
+		await report(ticket, `${ticket.title}.txt`);
+		await pass(await checked(ticket));
+		await w.ticket(ticket.id, isResolved);
+	};
+	await ships(d);
+	await tries();
+	assert.equal(await told(b, BACK), 0, "there is room, and A is still before it");
+	const e = await started("E");
+	await ships(a);
+	await w.heard(b.childSession!, "It is your turn");
+	assert.deepEqual([await told(b, BACK), await told(b, LOST)], [1, 1]);
+	assert.equal((await w.board()).tasks[e.id]!.workState, "working");
+});
