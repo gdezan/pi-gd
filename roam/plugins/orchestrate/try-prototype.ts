@@ -18,8 +18,9 @@ const runner = (code: string) => `<script>addEventListener("load", async () => {
 	} catch (error) { console.error(String(error)); }
 });</script>`;
 
-/** The name, the trade-offs and the picker give up their room too. */
-const ALONE = "<style>#prototype-chrome{display:none!important}</style>";
+/** The name, the trade-offs and the picker give up their room too: the page may have measured them, and does so again on a resize. */
+const ALONE =
+	'<style>#prototype-chrome{display:none!important}</style><script>dispatchEvent(new Event("resize"))</script>';
 
 /** A window can't be as narrow as a phone, so the page stands in a frame of the size asked for. */
 const framed = (page: string, width: number, height: number) =>

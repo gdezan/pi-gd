@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- In a relay, the main agent records what each leg left, and each fresh subagent but a reviewer gets it as a short handoff
+  with its brief: the goal, the best result and its commit, the measurements, verified facts apart from guesses, open
+  questions and failed tries. A worse leg never replaces the best result. New agent tools: `start_relay`, `record_leg` and
+  `read_handoff`.
 - In a team, each `worker` and `designer` starts in a git worktree and branch of its own, with the project's setup, from the
   commit checked out in the main agent's folder. The new agent tool `integrate_writer` merges its work, checks that the merge
   has it and removes the worktree. Interrupted, changed or unmerged work stays. No writer can be started, resumed or moved into

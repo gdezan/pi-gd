@@ -57,6 +57,7 @@ import { briefOf, INSTRUCTIONS } from "./instructions.ts";
 import { chosenOf, type OldChosen } from "./migrate.ts";
 import { orchestratePlugin } from "./plugin.ts";
 import { isPrototyper, prototyping } from "./prototype.ts";
+import { handoffNow } from "./relay.ts";
 import { orchestrationTools } from "./tools.ts";
 import { isWriter, writerPlaces } from "./writers.ts";
 
@@ -295,7 +296,19 @@ export default defineFacet((host, facet) => {
 										)
 									: undefined;
 							if (call.name === SPAWN) {
-								const made = briefed(call.arguments as Parameters<typeof asHelper>[0], modelOf, session);
+								// A prototype is no leg, and a reviewer judges without the lead's opinions.
+								const handoff =
+									chosen.value?.mode === "relay" &&
+									!isPrototyper(call.arguments.name) &&
+									roleOf(call.arguments.name) !== "reviewer"
+										? await handoffNow(api, context)
+										: undefined;
+								const made = briefed(
+									call.arguments as Parameters<typeof asHelper>[0],
+									modelOf,
+									session,
+									handoff,
+								);
 								return made.block === undefined
 									? admit({ name: SPAWN, arguments: made.arguments }, api, context)
 									: made;
@@ -361,13 +374,18 @@ const told = (messages: readonly Message[]): string | undefined =>
 	}, undefined);
 
 /** A spawn with its role's model and tools, whatever the call named, never a fork, and what every brief says. */
-function briefed(args: Parameters<typeof asHelper>[0], modelOf: (slot: Slot) => ModelChoice, session: SessionId) {
+function briefed(
+	args: Parameters<typeof asHelper>[0],
+	modelOf: (slot: Slot) => ModelChoice,
+	session: SessionId,
+	handoff?: string,
+) {
 	const role = roleOf(args.name);
 	if (role === undefined)
 		return {
 			block: `Orchestration is on: begin the subagent's name with its role (${Object.keys(ROLES).join(", ")}), as in worker-building-csv-export. The role decides its model.`,
 		};
 	const { context: _fresh, ...given } = asHelper(args, role, modelOf);
-	const task = `${args.task ?? ""}${isPrototyper(args.name) ? prototyping(session) : ""}`;
+	const task = `${args.task ?? ""}${isPrototyper(args.name) ? prototyping(session) : ""}${handoff === undefined ? "" : `\n\n---\n${handoff}`}`;
 	return { arguments: { ...given, name: args.name!, task: briefOf(role, task) } };
 }

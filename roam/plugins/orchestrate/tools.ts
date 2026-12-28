@@ -42,6 +42,7 @@ import {
 import { BUILT_IN, isNamed, presetOf } from "./presets.ts";
 import { makePrototype } from "./prototype.ts";
 import { readGit } from "./read-git.ts";
+import { readHandoff, recordLeg, startRelay } from "./relay.ts";
 import { tryPrototype } from "./try-prototype.ts";
 import { integrateWriter } from "./writers.ts";
 
@@ -62,13 +63,16 @@ const Status = obj({
 export const orchestrationTools: KindToolsDeclaration = {
 	description:
 		"Orchestration: how this session's agent works (solo, team or relay), its three models (Default, Simple, Reviewer) " +
-		"and the presets that set them; read and change. Also design prototypes behind a picker, git that only reads, and " +
-		"taking over the work of a subagent from its own worktree.",
+		"and the presets that set them; read and change. Also a relay's handoffs, design prototypes " +
+		"behind a picker, git that only reads, and taking over the work of a subagent from its own worktree.",
 	tools: ({ here, ...objects }) => [
 		status(here),
 		configure(here),
 		savePreset(here),
 		removePreset(here),
+		startRelay(),
+		recordLeg(),
+		readHandoff(),
 		makePrototype(here),
 		tryPrototype(),
 		readGit(),

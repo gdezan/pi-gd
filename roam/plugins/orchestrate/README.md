@@ -62,14 +62,35 @@ Solo, nothing but the brief of a prototype. In a team and in a relay:
   agent can have one writer at a time at work in its folder, and a second is refused.
 - A shell command that sleeps 20 seconds or longer is refused, for the main agent and its subagents: each look sends the
   whole conversation again. The refusal says how to wait for something in one call.
-- In a relay, a leg gets the goal, the commit, the files and what was measured, and not the tries before it. The Reviewer
-  judges each leg's commit.
+- In a relay, every subagent but a reviewer and a prototyping designer gets a handoff after its brief. See
+  [Handoffs of a relay](#handoffs-of-a-relay).
+  The Reviewer judges each leg's commit.
 - Every brief says which role it is for, that questions go to the main agent, and that the first line of the answer is the
   result.
 - A mechanical change in more than three files reaches a worker in batches of one to three (`batches.ts`), each with a check
   before the next one. Files that must change together stay in one batch. Chief briefs its Simple tickets the same way.
 - Checks stay close to the change. After a trivial merge conflict on a branch that was verified, only the checks of the
   touched part run again.
+
+## Handoffs of a relay
+
+A fresh agent has none of the conversation before it. So that it doesn't repeat what failed, the main agent is instructed to
+start a record and to add each leg to it once it was judged (`relay.ts`). Nothing captures a leg by itself: one that the main
+agent doesn't record is missing. The plugin then adds the record to the brief of each subagent started in relay mode, except
+a reviewer, which must not be swayed by the main agent's guesses and verdicts, and a prototyping designer:
+
+- the goal, the measure, the start, and the results of the newest six legs in order;
+- the best result and its commit. The plugin works it out: a leg that was not accepted or measured worse never replaces it.
+  Without a measure, it is the last accepted leg;
+- the leg before: what it tried, and why it was accepted or not;
+- verified facts with their proof, and apart from them guesses and open questions. They stay until a leg settles them;
+- every failed try, with the reason.
+
+Every text is one line of at most 300 characters, so logs and transcripts don't fit. The facts, guesses, open questions and
+failed tries have 6,000 characters together. A leg that would pass that is refused, and nothing is dropped unasked: the main
+agent settles what matters less, or says several entries as one. So the whole handoff stays under 11,000 characters, however
+long the relay is. Text that looks like a password, token, key or login header is refused. The record is kept with the
+session, through compactions and restarts, until the next relay starts. Only the newest leg can be corrected.
 
 ## Prototypes
 
@@ -106,6 +127,9 @@ In a session's scripts, under `gdezan__orchestrate__mode__`:
 
 `make_prototype` and `try_prototype` have no control: a person asks the agent for a prototype. In the prototype, the picker is each person's own
 view.
+
+`start_relay`, `record_leg` and `read_handoff` have no control: they are the main agent's notes for its next subagent, which
+has them in its brief for you to read.
 
 `read_git` has no control: it runs git commands that only read, for subagents without a shell.
 
@@ -153,7 +177,9 @@ it. T3 Code leaves taking the work over to the agent. Here one tool merges it an
 - `read` can open any file that the session may read. "Only reads" means that nothing is changed.
 - A poll that hides its sleep, such as one in a script file, is not seen. Quoted text such as `echo "sleep 60"` is refused too.
 - The limit of three holds for what the main agent starts or wakes. A subagent, or a person, can still wake one more.
-- In a Gemini session, Antigravity asks you before each `read_git`.
+- In a Gemini session, Antigravity asks you before each `read_git`, and each time the agent starts, adds to or reads a handoff.
+- A handoff is as true as what the main agent records. The plugin keeps facts and guesses apart, but does not check a proof,
+  and it knows only the common forms of a key.
 - A prototype's scripts are inline, 2 MB with everything, and hold no frames: Pi Roam's widgets allow no more.
 
 ## Moving over from the four roles

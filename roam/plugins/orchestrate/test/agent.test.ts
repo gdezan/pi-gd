@@ -580,3 +580,165 @@ it("puts directions from outside the project in one widget, and tells a prototyp
 	assert.match(prototype!, /in this session's own folder\*\*, `\/tmp\/prototype-[0-9a-f-]{36}\/`/);
 	assert.doesNotMatch(other!, /How to prototype/);
 });
+
+it("hands each fresh leg of a relay the best result, also after a worse one, and nothing of the conversation", async () => {
+	const briefs: string[] = [];
+	const leg = (answer: string) => (context: { messages: readonly unknown[] }) => {
+		briefs.push(JSON.stringify(context.messages));
+		return says(answer);
+	};
+	const [start, better, worse] = ["a".repeat(40), "b".repeat(40), "c".repeat(40)];
+	h.respond([says("Noted.")]);
+	await h.ask("CHATTER: my cat is called Biscuit.", context);
+	const first = await script(
+		`${MINE} ${OFFERED}
+		await mine.configure({ mode: "relay", models: { lead: model, worker: model, reviewer: model } });
+		const early = await failed(mine.record_leg({ leg: "worker-none", tried: "x", accepted: false, why: "y" }));
+		await mine.start_relay({ goal: "Make the cold start fast", commit: "${start}",
+			measure: { what: "Median cold start of 5 runs", unit: "ms", better: "lower", start: 200 },
+			guesses: ["The font loads twice"], open: ["Why is the first run slower?"] });
+		const answer = await spawn({ name: "worker-loading-lazily", task: "Load the editor lazily.", wait: true });
+		const record = { leg: "worker-loading-lazily", tried: "Load the editor lazily", accepted: true, why: "Median of 5 runs fell", commit: "${better}", value: 120 };
+		const refused = {
+			value: await failed(mine.record_leg({ ...record, value: undefined })),
+			log: await failed(mine.record_leg({ ...record, why: "line one\\nline two" })),
+			secret: await failed(mine.record_leg({ ...record, why: "Ran with token=abcd1234efgh" })),
+			settled: await failed(mine.record_leg({ ...record, settled: ["Never said"] })),
+		};
+		await mine.record_leg({ ...record, settled: ["The font loads twice"],
+			facts: [{ fact: "The font loads once", proof: "network trace of the start" }],
+			guesses: ["Parsing the theme takes 30 ms"], failed: [{ tried: "Preload the editor", why: "Start rose to 210 ms" }] });
+		return { early, answer, refused };`,
+		leg("PROBE OUTPUT 0x7f3a: lazily loaded."),
+	);
+	assert.match(String(first.early), /call start_relay first/);
+	const refused = first.refused as Record<string, string>;
+	assert.match(refused.value!, /needs its measured `value`/);
+	assert.notEqual(refused.log, "done");
+	assert.match(refused.secret!, /password, token or key/);
+	assert.match(refused.settled!, /no fact, guess, open question or failed try "Never said"/);
+
+	await h.restart(context);
+	const second = await script(
+		`${MINE}
+		await spawn({ name: "worker-caching-modules", task: "Cache the modules.", wait: true });
+		await mine.record_leg({ leg: "worker-caching-modules", tried: "Cache modules on disk", accepted: true, why: "Reading the cache cost more than it saved",
+			commit: "${worse}", value: 150, open: ["Does the cache help on a slow disk?"] });
+		await spawn({ name: "worker-trimming-theme", task: "Trim the theme.", wait: true });
+		await spawn({ name: "designer-prototyping-start", task: "Draw it.", wait: true });
+		await spawn({ name: "reviewer-caching-1", task: "Review it.", wait: true });
+		return mine.read_handoff({});`,
+		leg("PROBE OUTPUT 0x9b1c: cached."),
+		leg("Trimmed."),
+		leg("Drawn."),
+		leg("Reviewed."),
+	);
+	assert.equal(briefs.length, 5);
+	assert.match(briefs[0]!, /Best result so far:\*\* 200 ms at commit `a{40}`/);
+	assert.match(briefs[1]!, /Previous leg:\*\* worker-loading-lazily/);
+	for (const without of briefs.slice(3))
+		assert.doesNotMatch(without, /Handoff from the legs before|Parsing the theme/);
+	const handoff = String(second.handoff);
+	const third = briefs[2]!;
+	assert.ok(third.includes(JSON.stringify(handoff).slice(1, -1)), "the brief has the handoff whole");
+	assert.match(third, /Trim the theme\./);
+	const section = (title: string) =>
+		handoff.split("\n\n").find((part) => part.startsWith(`**${title}`)) ?? assert.fail(`no ${title}`);
+	assert.match(section("Goal"), /Make the cold start fast/);
+	assert.match(section("Best result so far"), /120 ms at commit `b{40}` \(worker-loading-lazily/);
+	assert.match(section("Previous leg"), /worker-caching-modules: Cache modules on disk\. Result: 150 ms/);
+	assert.match(
+		section("Results"),
+		/200 ms at commit `a{40}`.*120 ms at commit `b{40}`.*150 ms at commit `c{40}`, accepted, but worse/s,
+	);
+	assert.match(section("Verified facts"), /The font loads once \(proof: network trace/);
+	assert.doesNotMatch(section("Verified facts"), /theme/);
+	assert.match(section("Guesses"), /Parsing the theme takes 30 ms/);
+	assert.match(section("Open questions"), /Why is the first run slower\?.*slow disk/s);
+	assert.match(
+		section("Failed tries"),
+		/Preload the editor: Start rose to 210 ms.*Cache modules on disk: Reading the cache cost more/s,
+	);
+	assert.doesNotMatch(
+		third,
+		/CHATTER|Biscuit|PROBE OUTPUT|The font loads twice|Load the editor lazily\.\\n|Cache the modules\./,
+	);
+});
+
+it("refuses credentials and text of more than one line anywhere in a relay's record", async () => {
+	const result = await script(`${MINE}
+		const start = (more) => failed(mine.start_relay({ goal: "Go faster", commit: "${"a".repeat(40)}", ...more }));
+		const measure = { what: "Time", unit: "ms", better: "lower", start: 9 };
+		await start({ measure, open: ["Known?"] });
+		const leg = (more) => failed(mine.record_leg({ leg: "worker-a", tried: "It", accepted: false, why: "Slower", ...more }));
+		const secrets = ["password=hunter", "DB_PASSWORD: correcthorse", "AWS_SECRET_ACCESS_KEY=abcdef", '{"client_secret": "abcdef"}',
+			"Authorization: Basic dXNlcjpwYXNz", "curl with basic dXNlcjpodW50ZXI=", "ran it with --token abcdef", "PASS=hunter", "DB_PASS=correcthorse", "db_pass: correcthorse",
+			"curl -u ann:hunter https://example.com", "curl -sSu 'ann:hunter' https://example.com", "curl -uann:hunter https://example.com",
+			"curl --user ann:hunter https://example.com", 'curl --user="ann:hunter" https://example.com', "https://user:pass@example.com"];
+		const lines = ["one\\ntwo", "one\\rtwo", "one\\u2028two", " "];
+		const everywhere = async (text) => [
+			await start({ goal: text }), await start({ measure: { ...measure, what: text } }), await start({ measure: { ...measure, unit: text } }),
+			await leg({ leg: text }), await leg({ tried: text }), await leg({ why: text }), await leg({ settled: [text] }),
+			await leg({ facts: [{ fact: text, proof: "x" }] }), await leg({ facts: [{ fact: "x", proof: text }] }), await leg({ guesses: [text] }),
+			await leg({ open: [text] }), await leg({ failed: [{ tried: text, why: "x" }] }), await leg({ failed: [{ tried: "x", why: text }] }),
+		];
+		return {
+			secrets: await Promise.all(secrets.map((why) => leg({ why }))),
+			secretEverywhere: await everywhere("password=hunter"),
+			lines: (await Promise.all(lines.map(everywhere))).flat(),
+			plain: await leg({ why: "Basic authentication took longer, at 900 output tokens: the password field was slow", settled: ["Known?"] }),
+			alike: await leg({ why: "12 passed, bypass: none; git push -u origin main, and curl -u without a login failed" }),
+		};`);
+	for (const answer of [...(result.secrets as string[]), ...(result.secretEverywhere as string[])])
+		assert.match(answer, /looks like it has a password, token or key/);
+	assert.equal((result.lines as string[]).filter((answer) => answer === "done").length, 0);
+	for (const allowed of [result.plain, result.alike]) assert.equal(allowed, "done");
+});
+
+it("keeps a relay's record and handoff short, and says so instead of dropping what is not settled", async () => {
+	const result = await script(`${MINE}
+		const long = (text) => text.padEnd(300, "x");
+		const commit = (n) => String(n).padStart(64, "0");
+		await mine.start_relay({ goal: long("Goal "), commit: commit(0), open: [long("Open ")],
+			measure: { what: long("Time "), unit: "u".repeat(40), better: "lower", start: 1000 } });
+		const leg = (n, more) => ({ leg: ("worker-" + n + "-").padEnd(80, "n"), tried: long("Try " + n + " "), accepted: true, why: long("Why " + n + " "), commit: commit(n), value: 500 + n, ...more });
+		const large = await failed(mine.record_leg(leg(1, {
+			facts: Array.from({ length: 8 }, (_, i) => ({ fact: long("Fact " + i), proof: long("Proof " + i) })),
+			failed: Array.from({ length: 8 }, (_, i) => ({ tried: long("Bad " + i), why: long("Because " + i) })) })));
+		const unchanged = (await mine.read_handoff({})).handoff.includes("worker-1-");
+		let refusedAt = 0, settled = 0, most = 0;
+		for (let n = 1; n <= 40; n++) {
+			let said = await failed(mine.record_leg(leg(n)));
+			if (said !== "done") {
+				refusedAt ||= n;
+				settled++;
+				said = await failed(mine.record_leg(leg(n, { settled: [long("Try " + (settled + 1) + " ")] })));
+			}
+			if (said !== "done") throw new Error(said);
+			most = Math.max(most, (await mine.read_handoff({})).handoff.length);
+		}
+		return { large, unchanged, refusedAt, most, ...(await mine.read_handoff({})),
+			old: await failed(mine.record_leg(leg(38))), corrected: (await mine.record_leg(leg(40, { why: "Said better", settled: [long("Try " + (settled + 1) + " ")] }))).handoff };`);
+	assert.match(String(result.large), /characters, and 6000 fit/);
+	assert.equal(result.unchanged, false, "a refused leg leaves the record alone");
+	assert.ok(Number(result.refusedAt) > 5);
+	assert.ok(Number(result.most) <= 11_000, String(result.most));
+	const handoff = String(result.handoff);
+	assert.match(handoff, /Best result so far:\*\* 501 u{40} at commit `0{63}1`/);
+	assert.match(handoff, /Previous leg:\*\* worker-40-/);
+	assert.match(handoff, /34 earlier legs left out/);
+	assert.match(handoff, /- Open x/);
+	assert.match(handoff, /- Try 39 x/);
+	assert.match(String(result.old), /only the newest leg can be corrected/);
+	assert.match(String(result.corrected), /Why: Said better/);
+	assert.doesNotMatch(String(result.corrected), /Why 40 /);
+	const { durable } = await h.harness(context);
+	const Kept = defineDoc({
+		kind: orchestratePlugin.id("relay"),
+		version: 1,
+		scope: "session",
+		initial: (): JsonObject => ({}),
+		checkpointWhen: () => true,
+	});
+	assert.ok(JSON.stringify(await durable.snapshot(Kept, context)).length < 25_000, "what is kept is bounded too");
+});
