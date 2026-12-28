@@ -68,8 +68,8 @@ padding-inline: var(--gd-pad-dialog, var(--semantic-dimension-space-padding-x-la
 | Independent sections: project-to-project, card-to-card | `--gd-gap-section` | 16 px | `gap-medium` |
 | Major layout regions: page sections, start screen blocks | `--gd-gap-region` | 24 px | `gap-large` |
 | Chips, tags, branch badges | `--gd-pad-chip` | 4 px | `padding-x-small` |
-| Compact buttons, tabs, pickers | `--gd-pad-control` | 8 px (12 px) | `padding-medium` |
-| List, menu, and navigation row inline inset | `--gd-pad-row` | 8 px (16 px) | `padding-medium` |
+| Compact buttons, tabs, pickers | `--gd-pad-control` | 8 px | `padding-medium` |
+| List, menu, and navigation row inline inset | `--gd-pad-row` | 8 px | `padding-medium` |
 | Outer shell of a list panel whose rows have their own padding | `--gd-pad-panel-shell` | 4 px | `padding-x-small` |
 | Popovers, notices, composer box, inset sub-cards | `--gd-pad-panel` | 12 px | `padding-large` |
 | Dialog header/footer inline edge, settings card rows | `--gd-pad-dialog` | 16 px | `padding-x-large` |

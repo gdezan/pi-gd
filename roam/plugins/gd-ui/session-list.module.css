@@ -677,7 +677,7 @@
 :where(:root[data-gd-touch]) {
 	.list {
 		/* Where the words of every row start and end, those of a lead's outline too. */
-		--gd-row-edge: var(--gd-pad-row);
+		--gd-row-edge: var(--gd-space-4);
 	}
 
 	:is(.project, .pinned):is(.project, .pinned),

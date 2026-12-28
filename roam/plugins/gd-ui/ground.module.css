@@ -54,8 +54,6 @@
 	--gd-ask-tint: color-mix(in oklab, var(--semantic-color-icon-information) 11%, transparent);
 	/* What the lists' rows lie on, also where the canvas is the ground. */
 	--gd-sheet: var(--semantic-color-background-canvas);
-	--gd-pad-control: var(--gd-space-3);
-	--gd-pad-row: var(--gd-space-4);
 	--gd-pad-page: var(--gd-space-4);
 }
 

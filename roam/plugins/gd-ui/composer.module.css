@@ -193,7 +193,7 @@
 	display: flex;
 	flex: none;
 	order: 1;
-	margin-inline-start: var(--gd-gap-fused);
+	margin-inline-start: var(--gd-gap-related);
 }
 
 .besideModel:empty {
@@ -209,7 +209,7 @@
 /* The model and its thinking level read as one: "Claude Opus 5.5 Medium ⌄". */
 :root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-picker] {
 	block-size: max(var(--gd-composer-button), calc(28 * var(--gd-u)));
-	padding-inline: var(--gd-pad-control);
+	padding-inline: var(--gd-pad-chip);
 	border-radius: 7px;
 	color: var(--semantic-color-text-secondary);
 	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
@@ -369,16 +369,16 @@
 	--gd-line-height: max(40px, calc(36 * var(--gd-u)));
 
 	[data-composer-field] {
-		gap: 0;
+		gap: var(--gd-gap-atomic);
 		padding: 0;
 		border-radius: 0;
 		scale: none;
 
 		> :has([data-message]) {
-			--composer-prompt-padding: var(--gd-space-2);
+			--composer-prompt-padding: var(--gd-pad-panel);
 			box-sizing: border-box;
 			margin: 0;
-			padding: var(--gd-gap-fused) 46px;
+			padding: 0 46px;
 			border: 1px solid var(--gd-line-strong);
 			border-radius: 24px;
 			box-shadow: none;
@@ -397,7 +397,7 @@
 		}
 
 		[data-next-prompt-accept] {
-			inset-block-start: 7px;
+			inset-block-start: var(--gd-space-2);
 			inset-inline-end: 49px;
 			block-size: 32px;
 			margin: 0;
@@ -410,7 +410,7 @@
 			position: static;
 			block-size: var(--gd-line-height);
 			margin: 0;
-			padding: 0 var(--gd-pad-chip);
+			padding: 0 var(--gd-space-2);
 			overflow-x: auto;
 			scrollbar-width: none;
 			color: var(--gd-text-quiet);
@@ -423,7 +423,7 @@
 
 		:is([data-composer-attach], [data-composer-send], [data-composer-stop])[class] {
 			position: absolute;
-			inset-block-end: calc(var(--gd-line-height) + 3px);
+			inset-block-end: calc(var(--gd-line-height) + var(--gd-gap-atomic) + 3px);
 			inline-size: 44px;
 			min-inline-size: 44px;
 			block-size: 44px;
