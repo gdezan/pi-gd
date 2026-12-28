@@ -83,7 +83,7 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 18,
+	version: 19,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -96,7 +96,8 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// place and of a ticket, and a design's optional `major`. Version 14 lacks only the optional `design` of a visual,
 	// `designs` of a review, `change` of a question, and `agreed`, `change` and `withdrawn` of an answer. Until version 15 work passed review without
 	// a word on its design. Version 15 lacks only the optional `baseTold`, and
-	// version 16 a ticket's optional `mergeCheck`. Until version 18 a ticket waited on one other at most.
+	// version 16 a ticket's optional `mergeCheck`. Until version 18 a ticket waited on one other at most. Version 18 lacks
+	// only the optional `outages`, and a ticket's optional `making`.
 	migrate: (old, from) => {
 		if (old === null) return null;
 		const now =
@@ -111,6 +112,7 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 										: withQuestions(from >= 3 ? (old as AnsweredBoard) : fromLevels(old as LeveledBoard)),
 								),
 					);
+		if (from >= 18) return now as Static<typeof ProjectValue>;
 		return withSeveralWaits(from >= 15 ? now : withComparisons(now)) as Static<typeof ProjectValue>;
 	},
 });

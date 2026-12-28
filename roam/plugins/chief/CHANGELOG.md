@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- When a machine can't be reached, its tickets wait and say so, and tickets on other machines go on. Chief asks for the
+  machine at most once every 30 seconds for all of them, also through a restart, and tells each thread at work there, and
+  itself, once. When it is back,
+  queued work starts, reported work ships and the threads go on, each once. What is on hold stays on hold, and nothing that
+  may have happened is done again: no second worktree for a ticket, also when Pi restarts while one is made, no second push,
+  and no new pull request for one that was closed. Agent tools: `overview` gives `outages`.
+- Rules are read and saved while the project's machine does not answer. Agent tools: `rules` then says `shipNotChecked`
+  in place of an error.
 - A ticket can wait on several others, and starts once all of them are resolved, whichever is done first. Tick them under
   **Waits on**. Work that can start is never held up by work that waits. A ticket no longer starts when one it waits on is
   cancelled or deleted: it says so, until you take that one off. Agent tools: `dependsOn` in `queue` and `set_ticket` takes one

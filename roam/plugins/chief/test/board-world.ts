@@ -33,10 +33,17 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { type WidgetId, WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
-import { AgentConversation, AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	AgentConversation,
+	AgentKind,
+	SessionControl,
+	SessionDefaultsKind,
+	SessionWorkspace,
+} from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ids,
 	TEST_MODEL_PROVIDER,
@@ -50,6 +57,7 @@ import type { Message } from "@earendil-works/pi-roam/v1/worker";
 import { type Board, ChiefKind, type Lead, type Ticket } from "../contract.ts";
 import type { OldBoard } from "../migrate.ts";
 import { addOldBoards, changeCopy } from "./copied.ts";
+import { hostFile, TestHost } from "./hosts/contract.ts";
 import { OldBoardStore } from "./old-board.ts";
 
 const PLUGINS = join(import.meta.dirname, "..", "..");
@@ -67,22 +75,29 @@ type Call = Ctx<PiRoamPrincipal>;
  * Before a letter is taken up, before it is sent, right after, or once it is there and the call that asked is told so.
  * `show`: a prototype is asked about without its version, as before version 8, and not asked about anew.
  */
-type Cut = "unsent" | "before" | "after" | "told" | "show";
+/** `made`: a worktree is there and nothing says so; `kept`: Git's plugin knows it, and the board does not. */
+type Cut = "made" | "kept" | "unsent" | "before" | "after" | "told" | "show";
+export const HOST_RETRY_MS = 1_000;
 export type World = Awaited<ReturnType<typeof world>>;
 
 /**
  * `workers`: the sessions run Chief's own worker code too, so their calls ask Chief. `from`: the folder of an older
  * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`, and only one that holds no uploads has that. `baseMs`: how often a base is
- * asked for what others pushed, which is minutes otherwise.
+ * asked for what others pushed, which is minutes otherwise. `hosts`: there are machines to lose, each asked for again
+ * after `retryMs`.
  */
 export async function world({
 	workers = false,
 	from,
 	baseMs,
+	hosts = false,
+	retryMs = HOST_RETRY_MS,
 }: {
 	readonly workers?: boolean;
 	readonly from?: string;
 	readonly baseMs?: number;
+	readonly hosts?: boolean;
+	readonly retryMs?: number;
 } = {}) {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "chief-board-")));
 	const repo = join(base, "plants");
@@ -117,6 +132,15 @@ export async function world({
 	});
 	addOldBoards(plugins[0]!);
 	if (baseMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "BASE_MS = 5 * MINUTE", `BASE_MS = ${baseMs}`);
+	if (hosts) {
+		changeCopy(plugins[0]!, "machines.ts", "RETRY_MS = 30_000", `RETRY_MS = ${retryMs}`);
+		changeCopy(plugins[0]!, "machines.ts", "FRESH_MS = 60_000", "FRESH_MS = 500");
+		changeCopy(plugins[0]!, "machines.ts", "PROBE_MS = 20_000", "PROBE_MS = 3_000");
+		changeCopy(plugins[0]!, "machines.ts", "WAYS_MS = 8_000", "WAYS_MS = 1_500");
+		cpSync(join(import.meta.dirname, "hosts"), join(base, "plugins", "hosts"), { recursive: true });
+		plugins.push(join(base, "plugins", "hosts"));
+		Object.assign(process.env, { CHIEF_TEST_HOSTS: base });
+	}
 	const sent = join(base, "stop-once-sent");
 	const settles = "await board.change(({ chief, tasks }) => {\n\t\t// Started fresh meanwhile";
 	const waits = `while (existsSync(${JSON.stringify(sent)})) await sleep(50, root);`;
@@ -137,6 +161,22 @@ export async function world({
 	changeCopy(plugins[0]!, "reconcile.ts", takes, `${stopsAt("unsent")}\n${takes}`);
 	const tells = "await sendTo({ host }, childSession!, input as Parameters<typeof sendTo>[2], root);";
 	changeCopy(plugins[0]!, "reconcile.ts", tells, `${stopsAt("before")}\n${tells}\n${stopsAt("after")}`);
+	const saves = "const { id: worktreeId, path: worktreePath, branch } = worktree;";
+	changeCopy(plugins[0]!, "launch.ts", "import {", 'import { existsSync } from "node:fs";\nimport {');
+	changeCopy(plugins[0]!, "launch.ts", saves, `${stopsAt("kept").replace("sleep(", "pauseFor(")}\n${saves}`);
+	changeCopy(
+		plugins[0]!,
+		"launch.ts",
+		"import {",
+		'import { sleep as pauseFor } from "@earendil-works/pi-roam/v1";\nimport {',
+	);
+	const git1 = join(base, "plugins", "gd-git");
+	const records = "const worktree = await keepMade(at, fields, ctx, id);";
+	const stopped = stopsAt("made").replace("sleep(20, root)", "pauseFor(20, ctx)");
+	changeCopy(git1, "worktrees/server.ts", records, `${stopped}\n${records}`);
+	const gitImports =
+		'import { existsSync } from "node:fs";\nimport { sleep as pauseFor } from "@earendil-works/pi-roam/v1";\n';
+	changeCopy(git1, "worktrees/server.ts", "import {", `${gitImports}import {`);
 	const anew = "const version = await versionOf(childSession!, prototype!, root);";
 	changeCopy(plugins[0]!, "reconcile.ts", anew, `${stopsAt("show")}\n${anew}`);
 	changeCopy(plugins[0]!, "server.ts", "import ", 'import { existsSync, readFileSync } from "node:fs";\nimport ');
@@ -293,6 +333,47 @@ export async function world({
 				const things = await ctx.get(Things, {});
 				return (await things.archivedOf({ workspaces: [session] }, ctx))[0]?.archived;
 			}),
+		/** A machine of its own, which `lose` takes away. */
+		host: (name: string) =>
+			asServer(async (ctx) => {
+				const args = { workspace: pi, name, input: {}, by };
+				return (await makeThing(await ctx.get(Things, {}), TestHost, args, ctx)).thing;
+			}),
+		/** Has what the project starts from now on work on `machine`. */
+		workOn: (machine: MachineId) =>
+			asServer(async (ctx) => {
+				const list = await ctx.get(ThingsList, {
+					workspace: project,
+					kind: SessionDefaultsKind.name,
+					from: "here",
+				});
+				const { rows } = await until(list.list, (now) => now.rows.length > 0, within("the defaults", ctx));
+				const thing = idOf(SessionDefaultsKind, rows[0]!)!;
+				const defaults = await ctx.get(SessionDefaultsKind.contract, { workspace: project, thing });
+				const location = { kind: "folder", location: { machine, folder: ids.folder(repo) } } as const;
+				await withTicks(defaults, "edit")!.setFields({ location }, ctx);
+				const session = await chief();
+				const agents = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+				const [row] = (await until(agents.list, (now) => now.rows.length > 0, within("the agent", ctx))).rows;
+				const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
+				await withTicks(agent, "configure")!.moveLocation({ location: location.location }, ctx);
+			}),
+		/** `silent`: it answers nothing, where it would refuse otherwise. */
+		lose: (machine: MachineId, how: "silent" | "" = "") => writeFileSync(hostFile("out", machine), how),
+		/** Takes it away right after a command with `words` did its work there. */
+		loseAfter: (machine: MachineId, words: string) => writeFileSync(hostFile("lost-after", machine), words),
+		findAgain: (machine: MachineId) => {
+			rmSync(hostFile("lost-after", machine), { force: true });
+			rmSync(hostFile("out", machine));
+		},
+		/** When the plugin in folder `by` tried it while it was out. */
+		tries: (machine: MachineId, by: string): number[] =>
+			existsSync(hostFile("tried", machine))
+				? readFileSync(hostFile("tried", machine), "utf8")
+						.trim()
+						.split("\n")
+						.flatMap((each) => (each.startsWith(`${by} `) ? [Number(each.split(" ")[1])] : []))
+				: [],
 		/** What `session`, or its subagent `name`, was told, once `text` is part of it. */
 		heard: (
 			session: SessionId,
@@ -370,7 +451,8 @@ export async function world({
 		},
 		restart: async () => {
 			for (const stop of [sent, unsent]) rmSync(stop, { force: true });
-			for (const at of ["unsent", "before", "after", "told", "show"] as const) rmSync(cut(at), { force: true });
+			for (const at of ["made", "kept", "unsent", "before", "after", "told", "show"] as const)
+				rmSync(cut(at), { force: true });
 			// The next server of a real Pi is another process, which has none of this one's memory.
 			Reflect.deleteProperty(globalThis, Symbol.for("gdezan.chief.proof-uploads"));
 			server = await server.restart(context);

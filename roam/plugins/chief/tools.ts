@@ -31,18 +31,16 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
-import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import { chord, type ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	defineTool,
-	inEffectAt,
 	type KindTool,
 	type KindToolsDeclaration,
 	ROLE_FIX,
 	type SessionObjects,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { ShipHow, ShipRefusal, WorktreesKind } from "../gd-git/worktrees/contract.ts";
+import { ShipHow, ShipRefusal, type ShipWays } from "../gd-git/worktrees/contract.ts";
 import { Mode, OrchestrationKind, type SlotModelsChange } from "../orchestrate/contract.ts";
 import {
 	checkOffered,
@@ -64,6 +62,7 @@ import {
 	ExecutionState,
 	Live,
 	NewTicket,
+	Outage,
 	OwnDesignRules,
 	OwnRules,
 	ProjectDecision,
@@ -493,6 +492,10 @@ const Overview = obj({
 	),
 	decisions: described(arr(ProjectDecision), "One with `supersededBy` is no longer in force"),
 	docs: arr(ProjectDocLink),
+	outages: described(
+		map(Outage),
+		"The machines that can't be reached, by id. What is `waiting` goes on by itself once its machine is back: don't try the machine, start the work again or move it",
+	),
 });
 
 function overview(here: Here) {
@@ -555,6 +558,7 @@ function overview(here: Here) {
 						),
 						decisions: board.decisions,
 						docs: board.docs,
+						outages: board.outages ?? {},
 					};
 				}, context),
 			),
@@ -680,8 +684,11 @@ const RulesNow = obj({
 		arr(obj({ ship: Ship, why: str() })),
 		"The values of `ship` that can't work in this project now, and why",
 	),
+	shipNotChecked: opt(described(str(), "Why nothing is known of `cannotShip`; the rest of the answer stands")),
 });
 
+const NOT_CHECKED =
+	"The project's machine did not answer, so nothing is known of the ways to ship there. The rules above are complete, and a change you gave is saved: don't give it again.";
 const WHY: Record<ShipRefusal, string> = {
 	dirty: "the worktree has changes that are not committed",
 	moved: "the branch is no longer at the reviewed commit",
@@ -726,35 +733,31 @@ function rules(here: Here) {
 							await setDefaults(here, shared, ctx);
 						}
 					}
-					const [shared, board, defaults, presets, cannotShip] = await Promise.all([
+					const [shared, board, defaults, presets] = await Promise.all([
 						opened(here, "read", "shared", ctx),
 						opened(here, "read", whose === "every" ? "shared" : "any", ctx),
 						defaultsOf(here, ctx),
 						presetsOf(here, ctx),
-						refusedWays(here, ctx),
 					]);
+					const refused = refusedWays(await board.shipWays({}, ctx));
 					const own = board.project.value.rules;
 					const rules = rulesOf(defaults, shared.project.value.rules, whose === "every" ? {} : own);
-					return { rules, preset: presetOf(presets, rules.models)?.name ?? null, own, cannotShip };
+					return { rules, preset: presetOf(presets, rules.models)?.name ?? null, own, ...refused };
 				}, context),
 			),
 	});
 }
 
-async function refusedWays(here: Here, ctx: Scope): Promise<Static<typeof RulesNow>["cannotShip"]> {
-	const [worktrees, defaults] = await Promise.all([
-		inEffectAt(here, undefined, WorktreesKind, ctx),
-		inEffectAt(here, undefined, SessionDefaultsKind, ctx),
-	]);
-	const place = defaults && (await until(withTicks(defaults, "read")!.defaults, () => true, ctx)).location;
-	const ways =
-		worktrees === undefined || place?.kind !== "folder"
-			? ({ merge: "failed", pull: "failed" } as const)
-			: await withTicks(worktrees, "read")!.canShip({ location: place.location }, ctx);
-	return (["ask", "pull", "merge"] as const).flatMap((ship) => {
+type Refused = Pick<Static<typeof RulesNow>, "cannotShip" | "shipNotChecked">;
+
+/** What the project's machine says of the ways to ship. The rules are read and saved here, so they never wait for it. */
+function refusedWays(ways: ShipWays | null): Refused {
+	if (ways === null) return { cannotShip: [], shipNotChecked: NOT_CHECKED };
+	const cannotShip = (["ask", "pull", "merge"] as const).flatMap((ship) => {
 		const why = ways[ship === "pull" ? "pull" : "merge"];
 		return why === null ? [] : [{ ship, why: WHY[why] }];
 	});
+	return { cannotShip };
 }
 
 const Tickets = obj({ tickets: arr(NewTicket, { min: 1 }) });

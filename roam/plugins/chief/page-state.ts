@@ -16,21 +16,21 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { type SessionModelsHold, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { type ShipWays, WorktreesKind } from "../gd-git/worktrees/contract.ts";
+import type { ShipWays } from "../gd-git/worktrees/contract.ts";
 import { useDefaults } from "../orchestrate/contract.web.ts";
 import {
 	type AttemptRecord,
 	type Board,
 	ChiefKind,
 	type Lead,
+	type Outage,
 	type OwnRules,
 	type Rules,
 	type Ticket,
 	type TicketChange,
 } from "./contract.ts";
-import { blockersOf, queuedIn } from "./queue.ts";
+import { blockersOf, outageOf, queuedIn } from "./queue.ts";
 import { rulesOf } from "./rules.ts";
 import { openQuestions, waitsForYou } from "./standing.ts";
 
@@ -40,7 +40,6 @@ export const READ = ["project", "lead"] as const;
 export type HeldChief = Held<typeof ChiefKind.contract, typeof READ>;
 
 const INFO = ["info"] as const;
-const NOTHING = [] as const;
 const BOARD_READ = ["project"] as const;
 
 /** Pi's own id, which a thing's params need in place of `PI_WORKSPACE`. */
@@ -93,27 +92,23 @@ export function useRules(own: OwnRules): Rules | undefined {
 	);
 }
 
-/** Which ways to ship can't work in a project, and why; `undefined` until its machine has answered. */
-export function useShipWays(project: WorkspaceId): ShipWays | undefined {
-	const listed = useThings(project, { kind: WorktreesKind });
-	const row = listed.kind === "ready" ? inEffectOf(listed.rows, WorktreesKind.name) : undefined;
-	const hold = useThing(WorktreesKind, project, row === undefined ? undefined : idOf(WorktreesKind, row), NOTHING);
-	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
-	const nearest = useNearestDefaults(project);
-	const place = nearest.kind === "ready" ? nearest.defaults?.location : undefined;
-	const { machine, folder } = place?.kind === "folder" ? place.location : {};
-	const { overlap } = useAction(hold.kind === "ready" ? hold.held : undefined);
+/** Which ways to ship can't work in a project, and why; `undefined` while its machine has not answered. */
+export function useShipWays(held: HeldChief): ShipWays | undefined {
+	const { read } = held.can;
+	const out = Object.keys(held.data.project.outages ?? {}).join();
+	const { overlap } = useAction(held);
 	const [ways, setWays] = useState<ShipWays>();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a machine that comes back is asked anew.
 	useEffect(() => {
-		if (read === undefined || machine === undefined || folder === undefined) return;
+		if (read === undefined) return;
 		let current = true;
-		void overlap((ctx) => read.canShip({ location: { machine, folder } }, ctx)).then((answer) => {
-			if (current && answer.kind === "done") setWays(answer.value);
+		void overlap((ctx) => read.shipWays({}, ctx)).then((answer) => {
+			if (current && answer.kind === "done") setWays(answer.value ?? undefined);
 		});
 		return () => {
 			current = false;
 		};
-	}, [read, machine, folder, overlap]);
+	}, [read, out, overlap]);
 	return ways;
 }
 
@@ -179,10 +174,15 @@ export const openThreadOf = ({ workState, execution, childSession }: Ticket) =>
 export const attemptOf = (ticket: Ticket): AttemptRecord | undefined => ticket.attempts.at(-1);
 
 /** Where a queued ticket stands: the first in `line` starts next, a `manual` one starts only by hand. */
+/** The outage that a ticket's line tells of. What it asks a person comes first. */
+export const outageShown = (board: Board, { id }: Ticket, group: Group): Outage | undefined =>
+	group === "needs" || group === "asks" ? undefined : outageOf(board, id);
+
 export type Standing =
 	| { readonly kind: "line"; readonly place: number }
 	/** `by`: the one that was cancelled, if any, which only a change of the ticket settles. `more`: how many besides. */
 	| { readonly kind: "blocked"; readonly by: string; readonly more: number; readonly cancelled: boolean }
+	| { readonly kind: "machine"; readonly name: string }
 	| { readonly kind: "held" | "manual" };
 export function standingOf(board: Board, ticket: Ticket, start: Rules["start"]): Standing {
 	const blockers = blockersOf(board, ticket).flatMap((id) => board.tasks[id] ?? []);
@@ -192,6 +192,8 @@ export function standingOf(board: Board, ticket: Ticket, start: Rules["start"]):
 		return { kind: "blocked", by: by.title, more: blockers.length - 1, cancelled: gone !== undefined };
 	if (ticket.holdQueue === true) return { kind: "held" };
 	if (start === "hand") return { kind: "manual" };
+	const outage = outageOf(board, ticket.id);
+	if (outage !== undefined) return { kind: "machine", name: outage.name };
 	const line = queuedIn(board).filter((each) => each.holdQueue !== true && blockersOf(board, each).length === 0);
 	return { kind: "line", place: line.findIndex(({ id }) => id === ticket.id) + 1 };
 }

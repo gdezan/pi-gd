@@ -16,7 +16,7 @@ import {
 } from "react";
 import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
 import styles from "./chief.module.css";
-import type { Ticket, TicketQuestion } from "./contract.ts";
+import type { Outage, Ticket, TicketQuestion } from "./contract.ts";
 import { comesFirst } from "./design-rules.ts";
 import { SearchResults, useSearchQuery } from "./history.tsx";
 import { messages } from "./messages.ts";
@@ -25,6 +25,7 @@ import {
 	groupOf,
 	groupsOf,
 	type HeldChief,
+	outageShown,
 	type Standing,
 	standingOf,
 	useLastAnswered,
@@ -95,6 +96,7 @@ export function Tickets({ held, workspace, setup, opened, setOpened, toCard }: L
 	const rowOf = (ticket: Ticket, group: Group, onPress = () => toggle(ticket.id)) => (
 		<Row
 			group={group}
+			outage={outageShown(board, ticket, group)}
 			how={how(ticket, group)}
 			key={ticket.id}
 			marks={group === "queued" ? row(ticket) : undefined}
@@ -263,6 +265,7 @@ export function Row({
 	ticket,
 	group,
 	standing,
+	outage,
 	how = "",
 	open,
 	current = false,
@@ -277,6 +280,8 @@ export function Row({
 	readonly group: Group;
 	/** A queued ticket's. */
 	readonly standing: Standing | undefined;
+	/** Its machine is out. */
+	readonly outage: Outage | undefined;
 	readonly how?: string;
 	readonly open: boolean;
 	/** Whether the page shows its thread. */
@@ -317,7 +322,7 @@ export function Row({
 			>
 				{sign ??
 					(standing === undefined ? (
-						<StateSign group={group} ticket={ticket} />
+						<StateSign group={group} outage={outage} ticket={ticket} />
 					) : (
 						<StandingSign standing={standing} />
 					))}
@@ -325,7 +330,7 @@ export function Row({
 				{end ?? (standing === undefined ? <TicketTime group={group} ticket={ticket} /> : <span />)}
 				{open && group === "needs" && ticket.workState === "needs_you" ? null : (
 					<span className={styles.ticketFact} data-warm={calls ? "" : undefined}>
-						{standing === undefined ? line(ticket, group) : standingWords(standing)}
+						{standing === undefined ? line(ticket, group, outage) : standingWords(standing)}
 						{how === "" ? null : ` · ${how}`}
 					</span>
 				)}

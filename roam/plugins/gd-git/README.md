@@ -152,6 +152,9 @@ Chief ships a finished ticket's worktree with `checkMerge`, `ship`, `revert`, `c
 thing (`worktrees/ship.ts`, `worktrees/upstream.ts`). They run on the machine that holds the repository. They have no control and no agent tool here:
 Chief checks the work first, and its own page and tools are the way in.
 
+- **Before the start**, `createOnce` makes the ticket's worktree under an ID that Chief saved first. Asked again, it answers
+  the worktree that is there. One that an earlier call left unfinished is refused with its path and branch, and stays.
+  `isBegun` says whether there is anything of that ID.
 - **Before the review**, `checkMerge` fetches the base and tries the same merge on it. It makes no commit, changes no branch
   and pushes nothing. It answers `clean`, the files in `conflict`, or `refused` when that can't be found out, such as a
   base that can't be fetched. `ship` merges anew, whatever this said.
@@ -163,7 +166,26 @@ Chief checks the work first, and its own page and tools are the way in.
   them out. The ticket's own commits stay on its branch.
 - **Without a remote** the merge is local. A checkout of the base without changes is brought along; one with changes to
   tracked files, or with an untracked file in the way, refuses it.
-- **Pull request** pushes the branch without force and opens one, or answers the one that is open.
+- **Pull request** pushes the branch without force and opens one, or answers the one that is open. It opens no other one for
+  work whose pull request was closed. New work after a merged one gets a new one.
+- **An answer that was lost** is never taken for a no. Before each push and before a pull request is asked for, a note goes
+  into the repository's config, as `pi-ship.<worktree ID>.pull`: the step, the repository's page on GitHub, the branch, the
+  base, the commit, and the pull request's number once that is known. It holds no remote's address. A retry goes by it:
+  - A pull request counts only in that repository, from that branch and not a fork's, into that base, and where it has the
+    commit, also after others added to it or it was merged.
+  - Nothing is pushed or opened where it was closed, where GitHub lists none or several that it could be, where it was merged
+    and may lack the commit, or where the worktree is on another branch or ships into another base by then. The ticket says
+    which one it is and how to go on.
+  - A commit whose push may have failed is not pushed a second time.
+- **The remote has to push to the pull request's repository.** Before a push, its address is compared with the repository `gh`
+  works on. Names of your ssh config, `ssh.github.com`, `insteadOf` and a repository's older name all count. A fork, a
+  mirror, a second push address or a folder is refused, and nothing is pushed. No message shows a sign-in in an address.
+- **Work counts as shipped only once GitHub shows it** in the pull request. GitHub can take a moment, so it is looked at for a
+  few seconds. After that the ticket says what GitHub shows, and **Try again** only looks again.
+- **Only the branch that is checked out** in the worktree is pushed. Without one, or where git can't say, nothing is.
+- **Your `pre-push` hook** decides on each push itself. Git doesn't tell its refusal from a lost connection for sure, so the
+  same commit isn't pushed again: push it to its branch yourself and try again, or have the thread report a new commit. What the
+  remote itself refused, such as by a protected branch, can be tried again.
 - **Taking back** adds a commit to the base that undoes the merge, unless later work conflicts with it. A pull request
   isn't taken back here.
 - **What landed on the base**: `baseNews` answers the files that a worktree and its base both changed, and the newest commits

@@ -29,7 +29,7 @@ import type { ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
 import type { Mode } from "../orchestrate/contract.ts";
 import type { PausedSession, UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import styles from "./chief.module.css";
-import type { DesignRules, Ship, Ticket, TicketEvent, TicketSlot } from "./contract.ts";
+import type { DesignRules, Outage, Ship, Ticket, TicketEvent, TicketSlot } from "./contract.ts";
 import { chooserOf, designRulesOf } from "./design-rules.ts";
 import { messages } from "./messages.ts";
 import { attemptOf, type Group, openThreadOf, questionOf, type Standing, useSeconds } from "./page-state.ts";
@@ -196,8 +196,17 @@ const EXECUTION_SIGN = {
 } as const satisfies Readonly<Record<Ticket["execution"], SignName>>;
 
 /** Where a ticket stands, as a sign: its thread's own work, its subagents', or what it waits for. */
-export function StateSign({ ticket, group }: { readonly ticket: Ticket; readonly group: Group }) {
+export function StateSign({
+	ticket,
+	group,
+	outage,
+}: {
+	readonly ticket: Ticket;
+	readonly group: Group;
+	readonly outage?: Outage | undefined;
+}) {
 	const paused = pausedOf(ticket, usePausedSessions());
+	if (outage !== undefined) return <Sign name="waiting" warm />;
 	if (paused) return <Sign name="waiting" warm={paused.longWait} />;
 	const { workState, execution, shipped } = ticket;
 	const name = (): SignName => {
@@ -221,7 +230,13 @@ export function StateSign({ ticket, group }: { readonly ticket: Ticket; readonly
 	return <Sign name={name()} warm={asks} />;
 }
 
-const STANDING_SIGN = { line: "queued", blocked: "link", held: "paused", manual: "queued" } as const;
+const STANDING_SIGN = {
+	line: "queued",
+	blocked: "link",
+	held: "paused",
+	manual: "queued",
+	machine: "waiting",
+} as const;
 export const StandingSign = ({ standing }: { readonly standing: Standing }) => (
 	<Sign name={STANDING_SIGN[standing.kind]} />
 );
@@ -236,6 +251,8 @@ export function useStandingWords(): (standing: Standing) => string {
 				return t(standing.cancelled ? "waitsOnCancelled" : "waitsOn", standing.by, standing.more);
 			case "held":
 				return t("ticketOnHold");
+			case "machine":
+				return t("waitsForMachine", standing.name);
 			case "manual":
 				return t("startsByHand");
 		}
@@ -267,11 +284,12 @@ export function TicketTime({ ticket, group }: { readonly ticket: Ticket; readonl
 }
 
 /** What a ticket's thread does or waits for, in one line. */
-export function useTicketLine(): (ticket: Ticket, group: Group) => string {
+export function useTicketLine(): (ticket: Ticket, group: Group, outage: Outage | undefined) => string {
 	const { t, locale } = useMessages(messages);
 	const bySession = usePausedSessions();
 	return useCallback(
-		(ticket, group) => {
+		(ticket, group, outage) => {
+			if (outage !== undefined) return t("waitsForMachine", outage.name);
 			const paused = pausedOf(ticket, bySession);
 			if (paused)
 				return t(

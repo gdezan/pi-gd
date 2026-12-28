@@ -249,8 +249,10 @@ const without = (
 		...(needed.length === 0 ? {} : { required: needed }),
 	} as unknown as Schema;
 };
+/** Until version 19: a ticket that did not say which worktree was being made for it. */
+const unmadeTicket = without(Ticket, ["making"], {});
 /** Until version 18: a ticket that waited on one other at most. */
-const singleTicket = without(Ticket, ["dependsOn"], { dependsOn: opt(str()) });
+const singleTicket = without(unmadeTicket, ["dependsOn"], { dependsOn: opt(str()) });
 /** Until version 17: a ticket whose merge was not tried before its review. */
 const uncheckedTicket = without(singleTicket, ["mergeCheck", "history"], {
 	history: opt(
@@ -306,7 +308,10 @@ const unprototyped = reportWithout("prototype");
 /** Until version 14: a design without its `major`, and no design rules. */
 const DESIGN_RULES = ["designRules", "designAs"] as const;
 const unruledDesign = { design: opt(without(TicketDesign, ["major"], {})) };
-const UNRULED = { ...BOARD, rules: without(BOARD.rules, ["designRules"], {}) } as typeof BOARD;
+/** Until version 19: a board that said nothing of machines that are out. */
+const { outages: _outages, ...UNLOST } = BOARD;
+const BEFORE_OUTAGES = { ...UNLOST, tasks: map(unmadeTicket) } as typeof UNLOST;
+const UNRULED = { ...BEFORE_OUTAGES, rules: without(BOARD.rules, ["designRules"], {}) } as typeof BEFORE_OUTAGES;
 /** Until version 7: a decision without what it was `about`. */
 const BEFORE_ABOUT = { ...UNRULED, decisions: arr(without(ProjectDecision, ["about"], {})) };
 /** Until version 6: a board without its activity. */
@@ -1202,7 +1207,7 @@ it("opens a version 13 board with its design rounds, their files, wishes and cho
 /** The board of version 14, whose work was never held beside its design. */
 const fourteenthProject = union([
 	obj({
-		...BOARD,
+		...BEFORE_OUTAGES,
 		tasks: map(OldTicket),
 		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
 	}),
@@ -1307,7 +1312,7 @@ for (const [version, before] of [
 /** The board of version 15, before it kept what each thread was told of its base. */
 const fifteenthProject = union([
 	obj({
-		...BOARD,
+		...BEFORE_OUTAGES,
 		tasks: map(uncheckedTicket),
 		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
 	}),
@@ -1351,7 +1356,7 @@ it("opens a version 15 board, and leaves its reviewed work, design rules and act
 /** The board of version 16, before the merge of reported work was tried. */
 const sixteenthProject = union([
 	obj({
-		...BOARD,
+		...BEFORE_OUTAGES,
 		tasks: map(uncheckedTicket),
 		baseTold: opt(map(BaseTold)),
 		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
@@ -1401,7 +1406,7 @@ it("opens a version 16 board as it was, and has only the work that waits for its
 /** The board of version 17, whose tickets waited on one other at most. */
 const seventeenthProject = union([
 	obj({
-		...BOARD,
+		...BEFORE_OUTAGES,
 		tasks: map(singleTicket),
 		baseTold: opt(map(BaseTold)),
 		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
@@ -1460,6 +1465,42 @@ it("keeps what each ticket of a version 17 board waits on, also a cancelled one,
 				assert.deepEqual(ticket, before);
 				assert.deepEqual(dependsOn, waits[id as keyof typeof waits], id);
 			}
+		}, context);
+	} finally {
+		await k.close();
+	}
+});
+
+/** The board of version 18, which said nothing of machines that are out. */
+const eighteenthProject = union([
+	obj({
+		...BEFORE_OUTAGES,
+		baseTold: opt(map(BaseTold)),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<Board | null>;
+const eighteenth = chiefOf(18, eighteenthProject);
+
+it("keeps a version 18 board as it is, also the list of what a ticket waits on", async () => {
+	assert.equal(schemaFingerprint(eighteenthProject, "project"), "abe0fbc2a30365c3", "as it shipped");
+	const old = fromOld(board);
+	const task = old.tasks.t!;
+	const stored = {
+		...old,
+		tasks: { t: task, next: { ...task, id: "next", workState: "queued", holdQueue: true, dependsOn: ["t", "u"] } },
+	} as Board;
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: eighteenth.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const thing = await k.thingIn(await k.workspace(ids.session("project")));
+		await k.host.root((ctx) => eighteenth.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		await k.host.root(async (ctx) => {
+			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
 		}, context);
 	} finally {
 		await k.close();

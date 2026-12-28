@@ -25,9 +25,9 @@ import {
 	union,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
-import { ConversationKey, type InputAuthor, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { ConversationKey, type InputAuthor, Location, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { WidgetId, WidgetVersion } from "@earendil-works/pi-roam/v1/html-widgets";
-import { ShipHow, ShipRefusal } from "../gd-git/worktrees/contract.ts";
+import { ShipHow, ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
 import { DIRECTIONS, Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
 import {
 	MessageRef,
@@ -732,6 +732,8 @@ export const Ticket = obj({
 	/** The managed worktree of `gdezan.git`; `null` without that plugin. */
 	worktreeId: union([str(), nul()]),
 	worktreePath: union([str(), nul()]),
+	/** The worktree that was asked for, saved first. It stays until that is known to be there, so no other one is made. */
+	making: opt(obj({ id: str(), location: Location })),
 	attempts: arr(AttemptRecord),
 	latestReport: union([TicketReport, nul()]),
 	/** The last `revision` given out, over all attempts, also to a report that never came through. */
@@ -783,6 +785,22 @@ export const Ticket = obj({
 });
 export type Ticket = Static<typeof Ticket>;
 
+/** A machine that can't be reached, and the tickets that wait for it. */
+export const Outage = obj({
+	/** The machine's name. */
+	name: str(),
+	since: EpochMs,
+	/** Why, in the words of what tried to reach it. */
+	said: str(),
+	/** The tickets whose next step needs it. */
+	waiting: arr(str()),
+	/** The tickets whose threads were told, and are told again once it is back. */
+	told: arr(str()),
+	/** Chief was told of it. */
+	chiefTold: opt(bool()),
+});
+export type Outage = Static<typeof Outage>;
+
 /** One project's Chief: its conversation and everything it keeps. */
 export const BOARD = {
 	chief: obj({
@@ -810,6 +828,8 @@ export const BOARD = {
 	rules: OwnRules,
 	/** By the ticket's id. */
 	tasks: map(Ticket),
+	/** By the machine's id; gone once it is back. */
+	outages: opt(map(Outage)),
 	decisions: arr(ProjectDecision),
 	docs: arr(ProjectDocLink),
 	/** Goes up with every change. */
@@ -926,7 +946,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 23,
+	version: 24,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -943,6 +963,8 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		 * project's things, and the conversation in its `lead`.
 		 */
 		open: method(obj({}), obj({ thing: ThingId, session: SessionId })),
+		/** Which ways to ship can't work at this place, and why. `null`: its machine did not answer in time. */
+		shipWays: method(obj({}), union([ShipWays, nul()])),
 		/** Ends the conversation and keeps the board; the next message or report starts a new one. */
 		startFresh: method(obj({})),
 		/** Sends Chief a message as the caller, for whoever has no composer at hand. */
@@ -1096,6 +1118,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 			gives: [
 				"project",
 				"lead",
+				"shipWays",
 				"proofUrls",
 				"proofFile",
 				"search",

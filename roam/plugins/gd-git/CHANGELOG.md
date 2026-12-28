@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Shipping a pull request again after a lost answer finds the push and the pull request that were made. It opens no other
+  one for work whose pull request was closed, whatever became of its commits and branch, and pushes nothing over a branch
+  that changed. It takes a pull request only for the same repository, branch, base and commit, and says so where it can't
+  tell whether a push or a pull request arrived.
+- A pull request is shipped only once GitHub shows the work in it. A remote that pushes to another repository, such as a
+  fork, and a worktree without a branch are refused before anything is pushed.
+- Chief can ask for a worktree again without a second one being made.
 - The plugin is now Git (`gdezan.git`), which took Commits over. Settings saved for Commits start over. Its agent tools
   are under `gdezan__git__commits__`.
 - Managed git worktrees: a session can work in one of its own, on a branch the text generator names after the first

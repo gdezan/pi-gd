@@ -2,7 +2,8 @@
 // thread was told of, so the same change is told once, also after a restart; a thread it doesn't touch hears nothing.
 import type { BaseNews } from "../gd-git/contract.ts";
 import { BOARD_NAME, type Ticket } from "./contract.ts";
-import { worktreesAt } from "./launch.ts";
+import { isReached } from "./machines.ts";
+import { worktreesAt } from "./places.ts";
 import { type BoardSide, type Call, log, projectOf } from "./project-board.ts";
 import { tell } from "./questions.ts";
 import { lacksDesign } from "./standing.ts";
@@ -28,7 +29,11 @@ export async function tellOfBase(side: BoardSide, root: Call): Promise<void> {
 	const { board } = side;
 	const worktrees = await worktreesAt(await projectOf(side, root), root);
 	if (worktrees === undefined) return;
-	const asked = Object.values(board.value.value.tasks).filter(hearsOfBase);
+	const hearing = Object.values(board.value.value.tasks).filter(hearsOfBase);
+	// The threads of a machine that is out hear of the base once it is back.
+	const reached = await Promise.all(hearing.map((ticket) => isReached(side, ticket, root)));
+	const asked = hearing.filter((_ticket, at) => reached[at]);
+	if (asked.length === 0) return;
 	const told = board.baseTold.value;
 	const news = await worktrees.baseNews(
 		{

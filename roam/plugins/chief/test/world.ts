@@ -22,9 +22,16 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
-import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import {
+	AgentConversation,
+	AgentKind,
+	SessionDefaultsKind,
+	SessionWorkspace,
+} from "@earendil-works/pi-roam/v1/sessions";
 import {
 	builtInPlugin,
 	ids,
@@ -36,6 +43,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall, type Message } from "@earendil-works/pi-roam/v1/worker";
+import { Desk } from "../../../test/desk/contract.ts";
 import { type Board, ChiefKind, type Ticket } from "../contract.ts";
 import { EMPTY_OLD_BOARD, type OldBoard } from "../migrate.ts";
 import { addOldBoards, changeCopy } from "./copied.ts";
@@ -46,8 +54,12 @@ const PLUGINS = join(import.meta.dirname, "..", "..");
 type Call = Ctx<PiRoamPrincipal>;
 export type World = Awaited<ReturnType<typeof world>>;
 
-/** `stallMs`: how long a thread may rest without a report, which is minutes otherwise. */
-export async function world({ stallMs, usage }: { readonly stallMs?: number; readonly usage?: boolean } = {}) {
+type Options = { readonly stallMs?: number; readonly usage?: boolean; readonly desk?: boolean };
+/**
+ * `stallMs`: how long a thread may rest without a report, which is minutes otherwise. `desk`: new threads start on a
+ * second machine, which `DESK_OFF` takes away.
+ */
+export async function world({ stallMs, usage, desk }: Options = {}) {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "chief-")));
 	const folder = join(base, "notes");
 	const remote = join(base, "remote.git");
@@ -79,7 +91,10 @@ export async function world({ stallMs, usage }: { readonly stallMs?: number; rea
 	if (stallMs !== undefined)
 		changeCopy(copyOf("chief"), "reconcile.ts", "STALL_MS = 2 * MINUTE", `STALL_MS = ${stallMs}`);
 
-	const extra = usage ? [join(PLUGINS, "provider-usage"), join(PLUGINS, "../test/limited")] : [];
+	const extra = [
+		...(usage ? [join(PLUGINS, "provider-usage"), join(PLUGINS, "../test/limited")] : []),
+		...(desk ? [join(PLUGINS, "../test/desk")] : []),
+	];
 	const server = await testServer({ plugins: [...copied, ...extra, TEST_MODEL_PROVIDER] }, context);
 	const owner = await theOwner(server, context);
 	const by = { kind: "person", person: owner.person } as const;
@@ -91,6 +106,19 @@ export async function world({ stallMs, usage }: { readonly stallMs?: number; rea
 		const args = { workspace: pi, name: "notes", input: { folder: ids.folder(folder) }, by };
 		return (await makeWorkspace(await ctx.get(Things, {}), Project, args, ctx)).workspace;
 	});
+	let second: MachineId | undefined;
+	if (desk)
+		await asServer(async (ctx) => {
+			const args = { workspace: pi, name: "desk", input: {}, by };
+			const { thing: machine } = await makeThing(await ctx.get(Things, {}), Desk, args, ctx);
+			second = machine;
+			const list = await ctx.get(ThingsList, { workspace: project, kind: SessionDefaultsKind.name, from: "here" });
+			const { rows } = await until(list.list, (now) => now.rows.length > 0, within("the defaults", ctx));
+			const thing = idOf(SessionDefaultsKind, rows[0]!)!;
+			const defaults = await ctx.get(SessionDefaultsKind.contract, { workspace: project, thing });
+			const location = { kind: "folder", location: { machine, folder: ids.folder(folder) } } as const;
+			await withTicks(defaults, "edit")!.setFields({ location }, ctx);
+		});
 	const inPlace = ["subagents", "providers", "tools", "environments"].map(builtInPlugin);
 	const h = await testHarness(
 		server,
@@ -158,6 +186,8 @@ export async function world({ stallMs, usage }: { readonly stallMs?: number; rea
 		base,
 		quiet,
 		git,
+		/** Drops the connection to the desk, so that the next use makes one. */
+		dropDesk: () => asServer((ctx) => reconnectMachine(second!, ctx)),
 		hasBoard,
 		/** Makes the session whose agent runs here the project's Chief, as one that was it before the last update. */
 		lead: () =>

@@ -7,7 +7,16 @@ import type { LeadOutlineProps } from "../gd-ui/contract.web.ts";
 import styles from "./chief.module.css";
 import { ChiefKind, type Ticket } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { type Group, groupsOf, type HeldChief, openThreadOf, READ, useOpened, useThingInEffect } from "./page-state.ts";
+import {
+	type Group,
+	groupsOf,
+	type HeldChief,
+	openThreadOf,
+	outageShown,
+	READ,
+	useOpened,
+	useThingInEffect,
+} from "./page-state.ts";
 import { useOpenThread } from "./parts.tsx";
 import { BoardProject, IfReadable } from "./readable.tsx";
 import { useSetup, useTicketExit } from "./ticket.tsx";
@@ -80,6 +89,7 @@ function Tickets({ held, project, Machine, threads }: ListProps) {
 			} as HTMLAttributes<HTMLElement>,
 			sign: waits && !failed ? <span className={styles.outlineDot} /> : undefined,
 			standing: undefined,
+			outage: outageShown(held.data.project, ticket, group),
 			ticket,
 		};
 		if ((group === "asks" || group === "working") && thread !== null) {

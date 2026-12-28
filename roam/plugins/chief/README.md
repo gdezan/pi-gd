@@ -140,6 +140,28 @@ Chief checks the model you chose or the one of the ticket's slot, and tries agai
 A thread set to resume at reset keeps its place **At work**. Its clock shows when it will resume. Chief waits to check
 on it. If Chief itself is waiting for a reset, reports stay on the board until it can read them.
 
+### When a machine can't be reached
+
+A computer that sleeps or loses its connection stops only the work that needs it. Its tickets say **Waits for** and the
+machine's name. Tickets on other machines go on.
+
+- Chief asks for the machine at most once every 30 seconds, for all projects and threads together. A restart of Pi doesn't
+  shorten that. No thread is told to ask by itself.
+- A thread at work there when the machine is lost is told once that it is out and once that it is back. A thread that is
+  idle or waits for you is not told. Chief is told once that a machine is out, not that it is back.
+- Queued tickets keep their place and start once the machine is back. Reported work is checked, and passed work ships. A
+  ticket on hold stays on hold.
+- Nothing that may have happened is done twice. A thread is told to look at what a command left behind before it repeats
+  it. Shipping finds a merge or pull request that was already made. A pull request that somebody closed is not opened
+  again, and a branch that somebody changed is not pushed over: the ticket says so and waits for you.
+- If the machine was lost while a ticket's worktree was being made, the ticket fails and says so. Start it again once the
+  machine is back: it takes that worktree if it is whole, and never makes a second one. After a restart of Pi in that
+  moment Chief looks by itself. A worktree that was left unfinished is named on the ticket, for you to check and remove.
+- You can still read and change the tickets and the rules. The rules only can't say which ways to ship work there. What needs the machine at
+  once, such as **Take it back**, is refused and changes nothing.
+
+Agent tools: `overview` gives `outages`, with what waits. `rules` gives `shipNotChecked` while the machine does not answer.
+
 ### Design first
 
 Chief judges each ticket that changes what people see or do, apart from its model and mode, and says why:
@@ -622,6 +644,7 @@ that directs its own ticket.
 | **Design rounds**, **Approved**, **Open the chosen design**, **Open the prototype** | `overview`, in `designRounds`. `save_design` answers a round, which ones are approved, and puts copies of its page and pictures on the agent's machine. `gdezan__orchestrate__mode__try_prototype` shows the page, on the `direction` that `save_design` answers. None: the page doesn't have the one that was chosen | All |
 | **Approved design** and **Built**, the size, state and steps of a view, and what the comparison came to | `overview`, in `latestReport` and `review.designs`. `save_design` puts both pictures of each view on the agent's machine, in `compared` | All |
 | **Try the directions** | `pi__things__workspace__open` with the question's `prototype` in `questions` of `overview`. `pi__html_widgets__widget__read` has its source, with the names and trade-offs | With access to the thread |
+| **Waits for** a machine that can't be reached | `overview`, in `outages` | All |
 | Whether its commit merges into the base, or that this could not be checked | `overview`, in `mergeCheck` and `history` | All |
 | Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | All |
 | Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | All |
@@ -703,6 +726,8 @@ person's own view, so they have no tool.
   was, and the thread sends its report again.
 - A thread's checks and pictures are its own claim. Chief's review and **Take it back** make a false one less costly.
 - Two tickets can merge without a conflict and still break each other. The checks don't run again after a merge.
+- An outage is found when a step needs the machine, or at a look once a minute. A command that a thread runs before that
+  waits for its own time limit. Pi Roam's own parts, such as the file view, still ask for the machine by themselves.
 - Pi compares files, not meaning. A thread is not told when a file changed that its own code only uses, nor once its work is
   reported.
 - After a check-in woke Chief, the next one is Chief's to set. If it sets none, only a thread that rests is still noticed.

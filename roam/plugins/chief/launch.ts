@@ -2,10 +2,8 @@
 import {
 	type EpochMs,
 	epochNow,
-	idOf,
 	reportError,
 	sessionOf,
-	ThingsList,
 	until,
 	uuidv7,
 	type WorkspaceId,
@@ -13,13 +11,14 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
-import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { type WorktreeRecord, WorktreesKind } from "../gd-git/contract.ts";
+import type { WorktreeRecord } from "../gd-git/contract.ts";
 import { SessionOrchestration } from "../orchestrate/contract.ts";
 import { keptChecks } from "./checks.ts";
 import type { Board, NewTicket, Rules, Ticket } from "./contract.ts";
 import { changeDesignRules, designRulesOf } from "./design-rules.ts";
+import { isReached } from "./machines.ts";
+import { locationIn, worktreesAt } from "./places.ts";
 import { chiefPlugin } from "./plugin.ts";
 import {
 	type BoardSide,
@@ -41,7 +40,7 @@ import {
 } from "./project-board.ts";
 import { blockersOf, isNotStarted, pullsBefore, queuedIn, renumber, startableIn, wouldCycle } from "./queue.ts";
 import { modelOf } from "./rules.ts";
-import { locationOf, presenceOf, sendTo, within } from "./thread.ts";
+import { presenceOf, sendTo, within } from "./thread.ts";
 
 /** A new worktree fetches its base and runs the project's setup, and a new session starts a worker. */
 const START_WITHIN = 15 * 60_000;
@@ -154,17 +153,30 @@ export function takeReady(board: Board, rules: Rules, providers: Cooldowns): voi
 	for (const ticket of readyIn(board, rules, providers)) take(board, ticket, rules);
 }
 
-export async function pullReady(side: BoardSide, root: Call, providers: Cooldowns): Promise<void> {
+/** Whether a queued ticket could start now. */
+export const hasReady = async (side: BoardSide, root: Call, providers: Cooldowns): Promise<boolean> =>
+	readyIn(side.board.value.value, await rulesAt(side, root), providers).length > 0;
+
+/** Starts what can start. `false`: the project's machine is out, so all of it stays queued. */
+export async function pullReady(side: BoardSide, root: Call, providers: Cooldowns): Promise<boolean> {
+	if (!(await isReached(side, undefined, root))) return false;
 	const rules = await rulesAt(side, root);
-	if (readyIn(side.board.value.value, rules, providers).length === 0) return;
 	await side.board.change((board) => {
 		takeReady(board, rules, providers);
 		return null;
 	}, root);
+	return true;
 }
 
-/** Starts a taken ticket's thread. A restart runs it again: each step it finished is recorded and not repeated. */
-export async function start(side: BoardSide, id: string, root: Call): Promise<void> {
+const MAYBE_MADE =
+	"Its machine was lost while the ticket's worktree was being made there, so nobody knows whether that worktree exists. Pi did not try again. Once the machine is back, start the ticket again: Pi looks for that worktree first and never makes a second one.";
+
+/**
+ * Starts a taken ticket's thread. A restart runs it again: each step it finished is recorded and not repeated. `false`:
+ * its machine is out, and the ticket goes on from there once that is back.
+ */
+export async function start(side: BoardSide, id: string, root: Call): Promise<boolean> {
+	if (!(await isReached(side, ticketIn(side.board.value.value, id), root))) return false;
 	try {
 		await side.host.root(
 			async (own) => {
@@ -176,7 +188,10 @@ export async function start(side: BoardSide, id: string, root: Call): Promise<vo
 	} catch (error) {
 		// Pi stops: the next one goes on.
 		root.abortSignal?.throwIfAborted();
-		const outcome = (error instanceof Error ? error.message : String(error)).replace(/^(chief|git): /, "");
+		const isLost = !(await isReached(side, ticketIn(side.board.value.value, id), root, epochNow()).catch(() => true));
+		if (isLost && ticketIn(side.board.value.value, id).making === undefined) return false;
+		const said = (error instanceof Error ? error.message : String(error)).replace(/^(chief|git): /, "");
+		const outcome = isLost ? MAYBE_MADE : said;
 		await side.board.change((board) => {
 			const ticket = ticketIn(board, id);
 			if (ticket.workState !== "launching") return null;
@@ -191,6 +206,7 @@ export async function start(side: BoardSide, id: string, root: Call): Promise<vo
 			return null;
 		}, root);
 	}
+	return true;
 }
 
 /** Makes the ticket's worktree and session, each recorded as soon as it is there. */
@@ -234,14 +250,20 @@ async function openThread(side: BoardSide, id: string, root: Call): Promise<void
 		await (await worktreesAt(project, root))!.attachSession({ worktreeId: worktree.id, session }, root);
 }
 
+const isSame = (one: Location, other: Location) => one.machine === other.machine && one.folder === other.folder;
+
 type Workplace = { readonly location: Location | undefined; readonly worktree?: WorktreeRecord };
 
 /** Where the ticket's thread works: in a worktree of its own where the project is a repository. */
 async function workplaceOf(side: BoardSide, project: WorkspaceId, ticket: Ticket, root: Call): Promise<Workplace> {
 	const { board } = side;
-	const location = await locationIn(side, project, root);
+	const now = await locationIn(side, project, root);
 	const worktrees = ticket.useWorktree === false ? undefined : await worktreesAt(project, root);
-	if (location === undefined || worktrees === undefined) return { location };
+	if (now === undefined || worktrees === undefined) return { location: now };
+	// An earlier start may have left one where the project was then.
+	const asked = ticket.making;
+	const isThere = asked !== undefined && !isSame(asked.location, now) && (await worktrees.isBegun(asked, root));
+	const location = isThere ? asked.location : now;
 	const inIt = (worktree: WorktreeRecord): Workplace => ({
 		location: { machine: worktree.machine, folder: worktree.path },
 		worktree,
@@ -262,10 +284,18 @@ async function workplaceOf(side: BoardSide, project: WorkspaceId, ticket: Ticket
 		...(baseBranch === undefined ? {} : { baseBranch }),
 		...(ticket.branch === null ? {} : { branch: ticket.branch }),
 	};
-	const { worktree } = await worktrees.create(from, root);
+	const making = { id: asked?.id ?? uuidv7(), location };
+	if (asked === undefined || !isSame(asked.location, location))
+		await board.change((now) => {
+			ticketIn(now, ticket.id).making = plain(making);
+			return null;
+		}, root);
+	const { worktree } = await worktrees.createOnce({ ...from, id: making.id }, root);
 	const { id: worktreeId, path: worktreePath, branch } = worktree;
 	await board.change((now) => {
-		Object.assign(ticketIn(now, ticket.id), { worktreeId, worktreePath, branch });
+		const made = ticketIn(now, ticket.id);
+		Object.assign(made, { worktreeId, worktreePath, branch });
+		delete made.making;
 		return null;
 	}, root);
 	return inIt(worktree);
@@ -322,25 +352,6 @@ const SETUP =
 const REPORT =
 	"When the work is done, commit it, run the checks on that commit, and report the commit with each check and its result. Don't push, merge or open a pull request: Chief ships the commit once it passed review. Leave the commit out only if you changed no files.";
 
-/** Where the project's work happens: with its Chief, which a person may have moved, else where new sessions start. */
-export async function locationIn(side: BoardSide, project: WorkspaceId, root: Call): Promise<Location | undefined> {
-	const { session } = side.board.value.value.chief;
-	const chiefs = session === null ? undefined : await locationOf(session, root);
-	if (chiefs !== undefined) return chiefs;
-	const { location } = await nearestDefaults(project, root);
-	return location?.kind === "folder" ? location.location : undefined;
-}
-
-/** The project's managed worktrees; `undefined` without the plugin `gdezan.git`. */
-export async function worktreesAt(project: WorkspaceId, root: Call) {
-	const things = await root.get(ThingsList, { workspace: project, kind: WorktreesKind.name, from: "" });
-	const { rows } = await until(things.list, () => true, root);
-	const nearest = rows.findLast(({ hidden, available }) => available && !hidden);
-	if (nearest === undefined) return undefined;
-	const held = await root.get(WorktreesKind.contract, { workspace: project, thing: idOf(WorktreesKind, nearest)! });
-	return withTicks(held, "edit");
-}
-
 /** The branch a ticket's worktree has now: `gdezan.git` renames the first one after the brief. */
 export async function branchOf(side: BoardSide, { worktreeId }: Ticket, root: Call): Promise<string | undefined> {
 	const worktrees = await worktreesAt(await projectOf(side, root), root);
@@ -351,15 +362,22 @@ export async function branchOf(side: BoardSide, { worktreeId }: Ticket, root: Ca
 
 /** Whether a closed ticket left a worktree that no thread ever got. */
 export const isLeftBehind = (ticket: Ticket) =>
-	isClosed(ticket) && ticket.childSession === null && ticket.worktreeId !== null;
+	isClosed(ticket) && ticket.childSession === null && (ticket.worktreeId ?? ticket.making) != null;
 
-export async function dropWorktree(side: BoardSide, { id, worktreeId }: Ticket, root: Call): Promise<void> {
+/** `false`: the worktree's machine is out. */
+export async function dropWorktree(side: BoardSide, ticket: Ticket, root: Call): Promise<boolean> {
+	const { id, making } = ticket;
+	const worktreeId = ticket.worktreeId ?? making!.id;
+	if (!(await isReached(side, ticket, root))) return false;
 	const worktrees = await worktreesAt(await projectOf(side, root), root);
 	await worktrees
-		?.remove({ worktreeId: worktreeId!, force: true }, root)
+		?.remove({ worktreeId, force: true }, root)
 		.catch((error: unknown) => reportError("chief: removing a worktree no thread got", error, root));
 	await side.board.change((board) => {
-		Object.assign(ticketIn(board, id), { worktreeId: null, worktreePath: null, branch: null });
+		const dropped = ticketIn(board, id);
+		Object.assign(dropped, { worktreeId: null, worktreePath: null, branch: null });
+		if (dropped.making?.id === making?.id) delete dropped.making;
 		return null;
 	}, root);
+	return true;
 }

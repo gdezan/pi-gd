@@ -417,7 +417,7 @@ const WorktreesKindV5 = WorktreesKindV4.evolve((e) =>
 );
 
 /** A worktree can be a subagent's own, which its session integrates. */
-export const WorktreesKind = WorktreesKindV5.evolve((e) =>
+const WorktreesKindV6 = WorktreesKindV5.evolve((e) =>
 	e
 		.state("worktrees", arr(WorktreeRecord))
 		.result("list", arr(WorktreeInfo))
@@ -455,6 +455,32 @@ export const WorktreesKind = WorktreesKindV5.evolve((e) =>
 		})
 		.changeTick("edit", {
 			gives: ["use", "remove", "cleanup", "ship", "revert", "integrateWriter", "setSettings"],
+		}),
+);
+
+/** A worktree can be asked for again by whoever does not know whether it was made. */
+export const WorktreesKind = WorktreesKindV6.evolve((e) =>
+	e
+		/**
+		 * `create` for whoever chose the worktree's `id` and saved it first: however often it is asked for, one is made.
+		 * Answers the one that is there. Refused, with nothing changed, where an earlier call left one unfinished.
+		 */
+		.addMethod("createOnce", obj({ ...CREATE, setUp: opt(bool()), id: str({ min: 1, max: 200 }) }), CreatedWorktree)
+		/** Whether anything of such a worktree is there, finished or not. */
+		.addMethod("isBegun", obj({ location: Location, id: str({ min: 1, max: 200 }) }), bool())
+		.changeTick("use", {
+			gives: [
+				"read",
+				"create",
+				"createOnce",
+				"isBegun",
+				"createForWriter",
+				"checkMerge",
+				"attachSession",
+				"syncSession",
+				"restore",
+				"markRenamed",
+			],
 		}),
 );
 

@@ -1,7 +1,7 @@
 // Work that goes from a worktree into its base: a merge or a pull request, and taking a merge back. A merge is one
 // commit made from git's objects alone and pushed, so no checkout is touched. Without a remote the repository pushes to
 // itself, which brings a clean checkout of the base along and refuses one with changes.
-import { BACKGROUND_CONTEXT, type Context, invalid } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, type Context, invalid, sleep } from "@earendil-works/pi-roam/v1";
 import { CommandFailed, LONG_S, Machine, type Output } from "../git.ts";
 import { openPull, wrapped } from "../run.ts";
 import type {
@@ -35,6 +35,8 @@ const FETCH_S = 60;
 const MERGE_S = 2 * 60;
 const GH_S = 15;
 const RETRIES = 3;
+/** GitHub shows a push in its pull request a moment later. */
+const SHOWS_AFTER_MS = [0, 500, 1000, 2000];
 const SAID_LINES = 40;
 /** The remote's name for the repository itself. */
 export const ITSELF = ".";
@@ -62,25 +64,13 @@ export function shipWork(
 
 		if (work.how === "pull") {
 			if (onto.remote === ITSELF) return refused("no-remote", "The repository has no remote.");
-			const branch = (there && (await line(at, ["branch", "--show-current"], context))) || record.branch;
-			const lookup = async (name: string): Promise<Pull[] | ShipResult> => {
-				const pulls = await pullsOf(at, name, context);
-				if (!Array.isArray(pulls)) return pulls;
-				const made = pulls.find(({ state, headRefOid }) => state !== "CLOSED" && headRefOid === commit);
-				return made === undefined ? pulls : { kind: "pull", number: made.number, url: made.url };
-			};
-			if (branch !== record.branch) {
-				const previous = await lookup(record.branch);
-				if (!Array.isArray(previous)) return previous;
-			}
-			if (branch === onto.base) return refused("failed", `The worktree is on ${branch} itself.`);
-			const pulls = await lookup(branch);
-			if (!Array.isArray(pulls)) return pulls;
-			const problem = (await unready()) ?? (await push(at, onto.remote, commit, branch, context))?.refusal;
-			if (problem !== undefined) return problem;
-			const open = pulls.find(({ state }) => state === "OPEN");
-			const { number, url } = open ?? (await openPull(at, onto, branch, work, context));
-			return { kind: "pull", number, url };
+			// The recorded one can be another by now, so it is only looked at, never pushed to.
+			const current = there ? await line(at, ["branch", "--show-current"], context) : undefined;
+			return shipPull(
+				at,
+				{ ...work, commit, onto, head: current || undefined, recorded: record.branch, unready },
+				context,
+			);
 		}
 
 		const marks = [`Ticket: ${work.ticket}`, `Ticket-Commit: ${commit}`];
@@ -293,9 +283,9 @@ export async function shipWays({ env }: Host, folder: string, context: Context):
 	const at = new Machine(env, repo.root);
 	const pullRefusal = async () => {
 		if ((await remoteOf(at, context)) === ITSELF) return "no-remote";
-		const pulls = await pullsOf(at, "~none", context);
+		const found = await repositoryUrl(at, context);
 		// Offline or a slow GitHub says nothing about whether a pull request can be opened.
-		return !Array.isArray(pulls) && pulls.reason === "no-github" ? "no-github" : null;
+		return typeof found !== "string" && found.reason === "no-github" ? "no-github" : null;
 	};
 	return { merge: (await oldGit(at, context))?.reason ?? null, pull: await pullRefusal() };
 }
@@ -414,7 +404,11 @@ async function commitOnto(
 	}
 }
 
-/** Pushes without force; `behind`: the branch has commits that `commit` lacks. */
+/**
+ * Pushes without force; `behind`: the branch has commits that `commit` lacks, `isSure`: git or the remote refused the
+ * branch in so many words. Without that the remote may have taken the commit: a connection that ended after it did can
+ * look like a `pre-push` hook that refused.
+ */
 async function push(at: Machine, remote: string, commit: string, branch: string, context: Context) {
 	const itself = remote === ITSELF;
 	const updating = "--receive-pack=git -c receive.denyCurrentBranch=updateInstead receive-pack";
@@ -427,15 +421,334 @@ async function push(at: Machine, remote: string, commit: string, branch: string,
 	const behind = /\[rejected\]|cannot lock ref|failed to update ref|incorrect old value/.test(said);
 	const forbidden = /\[remote rejected\]|permission to \S+ denied|error: 403|write access|read.only/i.test(said);
 	const reason = behind || !forbidden ? "failed" : itself ? "base-in-use" : "protected";
-	return { behind, refusal: refused(reason, said) };
+	const isSure = output.stdout
+		.split(/\r?\n/)
+		.some(
+			(row) =>
+				row.startsWith("!\t") && /\t\[(remote )?rejected\]/.test(row) && row.includes(`:refs/heads/${branch}\t`),
+		);
+	return { behind, isSure, refusal: refused(reason, said) };
 }
 
-type Pull = Readonly<Record<"url" | "state" | "headRefOid", string>> & { readonly number: number };
+/** Where the remote takes pushes, which can be another place than the one it fetches from. */
+const pushUrl = async (at: Machine, remote: string, context: Context) =>
+	(await must(at, ["remote", "get-url", "--push", remote], context)).trim();
 
-/** The pull requests of `branch`, newest first. */
-async function pullsOf(at: Machine, branch: string, context: Context): Promise<Pull[] | Refused> {
-	const fields = "number,url,state,headRefOid";
-	const argv = ["gh", "pr", "list", "--head", branch, "--state", "all", "--json", fields];
+/** Whether `commit` has `other` in its history; no where one of them is not here. */
+const contains = async (at: Machine, commit: string, other: string, context: Context) =>
+	other !== "" && (await line(at, ["merge-base", "--is-ancestor", other, commit], context)) !== undefined;
+
+/** The commit `branch` is at now where the remote takes pushes, fetched; `undefined`: there is no such branch. */
+async function branchOn(at: Machine, remote: string, branch: string, context: Context): Promise<string | undefined> {
+	const ref = `refs/heads/${branch}`;
+	const url = await pushUrl(at, remote, context);
+	const listed = await must(at, ["ls-remote", url, ref], context, FETCH_S);
+	const tip = listed
+		.split("\n")
+		.find((row) => row.endsWith(`\t${ref}`))
+		?.split("\t")[0];
+	if (tip !== undefined && (await line(at, ["cat-file", "-t", tip], context)) === undefined)
+		await must(at, ["fetch", "--no-tags", url, ref], context, FETCH_S);
+	return tip;
+}
+
+type Pull = Readonly<Record<"url" | "state" | "headRefOid" | "baseRefName", string>> & {
+	readonly number: number;
+	readonly isCrossRepository: boolean;
+};
+
+/**
+ * What Pi last began to do on GitHub for a worktree's work, saved before it is begun, because its answer can be lost.
+ * `push`: `commit` goes to `head`. `open`: it is there, and a pull request was asked for. `done`: `number` has it.
+ */
+type PullNote = {
+	readonly step: "push" | "open" | "done";
+	/** The repository's page on GitHub, which holds no sign-in as a remote's address can. */
+	readonly repository: string;
+	readonly head: string;
+	readonly base: string;
+	readonly commit: string;
+	/** The work's own pull request, once that is known. */
+	readonly number?: number;
+	/** The newest pull request of `head` before, 0 for none: one that Pi asked for has a higher number. */
+	readonly after: number;
+};
+
+type PullWork = Pick<ShipWork, "worktreeId" | "commit" | "title" | "body"> & {
+	readonly onto: Onto;
+	/** The branch the worktree is known to be on now, and the one its record has. */
+	readonly head: string | undefined;
+	readonly recorded: string;
+	readonly unready: () => Promise<Refused | undefined>;
+};
+
+/** Brings the work to its branch and opens its pull request, or finds the one that has it. Nothing uncertain is repeated. */
+async function shipPull(
+	at: Machine,
+	{ worktreeId, commit, title, body, onto, head, recorded, unready }: PullWork,
+	context: Context,
+): Promise<ShipResult> {
+	const { remote, base } = onto;
+	const repository = await repositoryUrl(at, context);
+	if (typeof repository !== "string") return repository;
+	const note = pullNote(at, worktreeId, context);
+	const before = await note.read();
+	const holds = async ({ headRefOid }: Pull, id: string) => {
+		if (headRefOid === id) return true;
+		if (headRefOid === "") return false;
+		// Others added to it, and its branch can be gone.
+		if ((await line(at, ["cat-file", "-t", headRefOid], context)) === undefined)
+			await run(at, ["git", "fetch", "--no-tags", await pushUrl(at, remote, context), headRefOid], context, FETCH_S);
+		return contains(at, headRefOid, id, context);
+	};
+	const done = async ({ number, url }: Pick<Pull, "number" | "url">, branch: string): Promise<ShipResult> => {
+		await note.write({ step: "done", repository, head: branch, base, commit, number, after: number });
+		return { kind: "pull", number, url };
+	};
+	/** Only what GitHub shows counts: a push says nothing of a pull request that is somewhere else. */
+	const shown = async (number: number, branch: string): Promise<ShipResult> => {
+		let last: Pull | undefined;
+		for (const ms of SHOWS_AFTER_MS) {
+			await sleep(ms, context);
+			const pulls = await pullsOf(at, repository, branch, context);
+			if (!Array.isArray(pulls)) return pulls;
+			last = pulls.find((pull) => pull.number === number);
+			if (last?.state === "CLOSED") return closed(last);
+			if (last?.baseRefName === base && (await holds(last, commit))) return done(last, branch);
+		}
+		const what =
+			last === undefined
+				? `doesn't list the pull request #${number} from ${branch}`
+				: `shows the pull request #${number} into ${last.baseRefName} at ${last.headRefOid || "no commit"}`;
+		return refused(
+			"failed",
+			`${commit} is on ${branch} at ${remote}, but GitHub ${what}, so Pi can't tell that it has the work. Try again in a moment: Pi only looks again and pushes nothing. If it stays so, look at it in ${repository}.`,
+		);
+	};
+
+	const noted = before === undefined ? undefined : await notedPull(at, before, repository, holds, context);
+	if (noted !== undefined && "kind" in noted) return noted;
+	if (before !== undefined) {
+		const isSame = before.head === head && before.base === base;
+		if (noted !== undefined && before.base === base && (await holds(noted, commit))) return done(noted, before.head);
+		const isMerged = noted?.state === "MERGED";
+		const isSettled = before.step === "done" || (noted !== undefined && (await holds(noted, before.commit)));
+		// Work that goes on after a merge is new. Anything else would be a guess.
+		if (isMerged ? !isSettled || before.commit === commit : !isSame)
+			return refused(
+				"failed",
+				isMerged
+					? `The pull request #${noted.number} was merged, and Pi can't tell that it had ${before.commit}: ${noted.url}. Pi pushed nothing and opened no other one. Look at what was merged, then ship the work another way.`
+					: `Pi began to ship this work from ${before.head} into ${before.base}${noted === undefined ? "" : `, as pull request #${noted.number}`}. It is on ${head ?? "no known branch"} now and meant for ${base}. Pi pushed nothing. Go back to that branch and base and try again, or ship the work another way.`,
+			);
+	}
+
+	let open = noted?.state === "OPEN" ? noted : undefined;
+	let after = before?.after ?? 0;
+	if (open === undefined) {
+		for (const name of new Set([recorded, head ?? recorded])) {
+			const pulls = await pullsOf(at, repository, name, context);
+			if (!Array.isArray(pulls)) return pulls;
+			// An older one of a branch with the same name, whose work reached the base since, is not this work's.
+			const known = `refs/remotes/${remote}/${base}`;
+			for (const pull of pulls.filter(({ baseRefName }) => baseRefName === base)) {
+				if (pull.state !== "CLOSED") {
+					if (await holds(pull, commit)) return done(pull, name);
+				} else if (
+					(await contains(at, commit, pull.headRefOid, context)) &&
+					!(await contains(at, known, pull.headRefOid, context))
+				)
+					return closed(pull);
+			}
+			if (name !== head) continue;
+			open = pulls.find(({ state, baseRefName }) => state === "OPEN" && baseRefName === base);
+			after = Math.max(0, ...pulls.map(({ number }) => number));
+		}
+	}
+	if (head === base) return refused("failed", `The worktree is on ${head} itself.`);
+	const problem = (await unready()) ?? (await notThere(at, remote, repository, context));
+	if (problem !== undefined) return problem;
+	if (head === undefined)
+		return refused(
+			"failed",
+			"The worktree is not known to be on a branch, so Pi pushed nothing. Check out the branch of this work there and try again, or ship the work another way.",
+		);
+
+	const own = open === undefined ? {} : { number: open.number };
+	const next = { repository, head, base, commit, ...own, after } as const;
+	const tip = await branchOn(at, remote, head, context);
+	const isThere = tip === commit || (tip !== undefined && (await contains(at, tip, commit, context)));
+	// Whoever brought it there may take it back before GitHub shows it, and a retry must not push over that.
+	if (isThere) await note.write({ ...next, step: "push" });
+	if (tip !== commit) {
+		if (isThere)
+			return open !== undefined
+				? shown(open.number, head)
+				: refused(
+						"failed",
+						`${head} on ${remote} is at ${tip}, which has more than the reviewed commit ${commit}, and it has no open pull request. Pi opened none.`,
+					);
+		if (before?.commit === commit)
+			return refused(
+				"failed",
+				`Pi began to push ${commit} to ${head} on ${remote} before. The branch ${tip === undefined ? "is not there" : `is at ${tip}`} now, so the push failed, such as by a \`pre-push\` hook, or someone took it back. Pi did not push again. To go on, push the commit to that branch yourself and try again, or ship the work another way.`,
+			);
+		await note.write({ ...next, step: "push" });
+		const failed = await push(at, remote, commit, head, context);
+		if (failed?.isSure) {
+			await (before === undefined ? note.clear() : note.write(before));
+			return failed.refusal;
+		}
+		if (failed !== undefined && (await branchOn(at, remote, head, context)) !== commit) return failed.refusal;
+	}
+	if (open !== undefined) return shown(open.number, head);
+
+	await note.write({ ...next, step: "open" });
+	let opened: Pick<Pull, "number" | "url">;
+	try {
+		opened = await openPull(at, { base }, head, { title, body }, context);
+	} catch (error) {
+		// The commit is on its branch all the same.
+		if (error instanceof CommandFailed && opensNone(error.said)) await note.write({ ...next, step: "push" });
+		throw error;
+	}
+	if (!isIn(repository, opened)) return refused("failed", `gh opened ${opened.url}, which is not in ${repository}.`);
+	await note.write({ ...next, step: "open", number: opened.number });
+	return shown(opened.number, head);
+}
+
+/**
+ * Why a push to `remote` is not known to reach `repository`, and only that. It can go to a fork or a mirror while `gh`
+ * works on another repository. The refusal has no address, which can hold a sign-in.
+ */
+async function notThere(
+	at: Machine,
+	remote: string,
+	repository: string,
+	context: Context,
+): Promise<Refused | undefined> {
+	const urls = (await must(at, ["remote", "get-url", "--push", "--all", remote], context)).trim().split(/\r?\n/);
+	for (const url of urls) {
+		const to = await pageOf(at, url, new URL(repository), context);
+		if (to?.toLowerCase() === repository.toLowerCase()) continue;
+		// A renamed one still takes pushes under its old name.
+		const known = to === undefined ? undefined : await asked<{ url: string }>(at, viewing(to), context);
+		if (known !== undefined && !("kind" in known) && known.url === repository) continue;
+		return refused(
+			"failed",
+			`${remote} pushes to ${to ?? "an address that is not known to be on GitHub"}, and the pull request belongs in ${repository}. Pi pushed nothing. Have ${remote} push only there and try again, or ship the work another way.`,
+		);
+	}
+	return undefined;
+}
+
+/** The page of the repository at a remote's address, where that is on the host of `github`. */
+async function pageOf(at: Machine, address: string, github: URL, context: Context): Promise<string | undefined> {
+	const page = (path: string) => {
+		const name = path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
+		return /^[\w.-]+\/[\w.-]+$/.test(name) ? `${github.origin}/${name}` : undefined;
+	};
+	const url = address.includes("://") && URL.canParse(address) ? new URL(address) : undefined;
+	if (url !== undefined && /^https?:$/.test(url.protocol))
+		return url.host === github.host ? page(url.pathname) : undefined;
+	const short = address.includes("://") ? null : /^(?:[^@/\s]+@)?([^:/\s]{2,}):(.+)$/.exec(address);
+	const [host, path] =
+		url !== undefined && /^(ssh|git\+ssh|ssh\+git):$/.test(url.protocol)
+			? [url.hostname, url.pathname]
+			: [short?.[1] ?? "", short?.[2] ?? ""];
+	if (!/^\w[\w.-]*$/.test(host)) return undefined;
+	const isGitHub = (name: string) => name === github.hostname || name === `ssh.${github.hostname}`;
+	if (isGitHub(host.toLowerCase())) return page(path);
+	// A name of the person's own ssh config, such as for a second account.
+	const { exitCode, stdout } = await run(at, ["ssh", "-G", host], context);
+	const real = exitCode === 0 ? /^hostname (\S+)$/m.exec(stdout)?.[1] : undefined;
+	return real !== undefined && isGitHub(real.toLowerCase()) ? page(path) : undefined;
+}
+
+/** Kept in the repository under the worktree's id, so that a renamed or another branch doesn't lose it. */
+function pullNote(at: Machine, worktreeId: string, context: Context) {
+	const key = `pi-ship.${worktreeId}.pull`;
+	return {
+		read: async (): Promise<PullNote | undefined> => {
+			const said = await line(at, ["config", "--local", "--get", key], context);
+			return said === undefined ? undefined : (JSON.parse(said) as PullNote);
+		},
+		write: (note: PullNote) => must(at, ["config", "--local", key, JSON.stringify(note)], context),
+		clear: () => must(at, ["config", "--local", "--unset-all", key], context),
+	};
+}
+
+/**
+ * The pull request that a note is about, open or merged; `undefined`: none was asked for yet. Refused where it was closed,
+ * or where it can't be told from others.
+ */
+async function notedPull(
+	at: Machine,
+	{ step, repository, head, base, commit, number, after }: PullNote,
+	now: string,
+	holds: (pull: Pull, id: string) => Promise<boolean>,
+	context: Context,
+): Promise<Pull | Refused | undefined> {
+	const what = number === undefined ? `a pull request from ${head} into ${base}` : `the pull request #${number}`;
+	const unsure = (why: string) =>
+		refused(
+			"failed",
+			`Pi began to ship ${commit} as ${what} in ${repository} before, and can't tell how that ended: ${why}. Pi pushed nothing and opened no other one. Look at it there. Where there is none, open it yourself from that branch and try again, or ship the work another way.`,
+		);
+	if (repository !== now) return unsure(`the repository on GitHub is ${now} now`);
+	const pulls = await pullsOf(at, repository, head, context);
+	if (!Array.isArray(pulls)) return pulls;
+	const ours = pulls.filter((pull) =>
+		number !== undefined
+			? pull.number === number
+			: pull.number > after && (step === "open" || pull.baseRefName === base),
+	);
+	if (step === "push" && number === undefined && ours.length === 0) return undefined;
+	const [found, other] = ours;
+	if (found === undefined) return unsure("GitHub lists none");
+	if (other !== undefined) return unsure(`GitHub lists ${ours.map((pull) => `#${pull.number}`).join(" and ")}`);
+	if (found.state === "CLOSED") return closed(found);
+	if (found.baseRefName !== base) return unsure(`#${found.number} goes into ${found.baseRefName}`);
+	if (number === undefined && !(await holds(found, commit)))
+		return unsure(`#${found.number} is not known to have that commit`);
+	return found;
+}
+
+const closed = ({ number, url }: Pull) =>
+	refused(
+		"failed",
+		`The pull request #${number} of this work was closed: ${url}. Pi opens no other one and pushes nothing. Reopen it and try again, or ship the work another way.`,
+	);
+
+const isIn = (repository: string, { number, url }: Pick<Pull, "number" | "url">) =>
+	url === `${repository}/pull/${number}`;
+
+/** Whether `gh` failed with an answer that says no pull request was made. Any other failure can come after it was. */
+const opensNone = (said: string) =>
+	/gh auth login|GH_TOKEN/i.test(said) ||
+	(said.includes("(createPullRequest)") &&
+		/No commits between|(Head|Base) (sha|ref) |must be a collaborator|does not have the correct permissions|Resource not accessible/i.test(
+			said,
+		));
+
+/** The pull requests from `branch` of `repository` itself, not of a fork, newest first. */
+async function pullsOf(at: Machine, repository: string, branch: string, context: Context): Promise<Pull[] | Refused> {
+	const fields = "number,url,state,headRefOid,baseRefName,isCrossRepository";
+	const argv = ["pr", "list", "--head", branch, "--state", "all", "--limit", "100", "--json", fields];
+	const pulls = await asked<Pull[]>(at, argv, context);
+	return Array.isArray(pulls) ? pulls.filter((pull) => !pull.isCrossRepository && isIn(repository, pull)) : pulls;
+}
+
+const viewing = (...page: readonly string[]) => ["repo", "view", ...page, "--json", "url"];
+
+/** The page of the repository that `gh pr` works on here. */
+async function repositoryUrl(at: Machine, context: Context): Promise<string | Refused> {
+	const found = await asked<{ url: string }>(at, viewing(), context);
+	return "kind" in found ? found : found.url;
+}
+
+async function asked<T extends object>(at: Machine, args: readonly string[], context: Context): Promise<T | Refused> {
+	const argv = ["gh", ...args];
 	let output: Output;
 	try {
 		output = await run(at, argv, context, GH_S);
@@ -445,7 +758,7 @@ async function pullsOf(at: Machine, branch: string, context: Context): Promise<P
 			? refused("failed", error.said)
 			: refused("no-github", "gh can't be started.");
 	}
-	if (output.exitCode === 0) return JSON.parse(output.stdout) as Pull[];
+	if (output.exitCode === 0) return JSON.parse(output.stdout) as T;
 	const { said } = new CommandFailed(argv, output);
 	return refused(/gh auth login|GH_TOKEN/i.test(said) ? "no-github" : "failed", said);
 }

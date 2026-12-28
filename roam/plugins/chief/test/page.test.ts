@@ -19,12 +19,13 @@ import {
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { type WidgetId, WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
-import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentConversation, SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	BROWSER_SKIP,
 	callAnswer,
@@ -38,6 +39,7 @@ import {
 	type Viewport,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { DESK_OFF, DESK_RUNS, Desk } from "../../../test/desk/contract.ts";
 import { assertButtonsReached, tap, tapInGear } from "../../../test/pointer.ts";
 import { GAPS, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
 import { GdUiKind, type LookChange } from "../../gd-ui/contract.ts";
@@ -3033,3 +3035,52 @@ it("opens a thread from Chief's own session only while it is in the project", { 
 	await shot("own-session-moved-dark");
 	assertNoErrors();
 });
+
+const DESK_NAMED = "which can't be reached";
+/** Has the project's work done on the desk. */
+const workOnDesk = () =>
+	shop.page.server.host.root(async (ctx) => {
+		const nearestOf = async (kind: typeof Desk.name | typeof SessionDefaultsKind.name, workspace: WorkspaceId) => {
+			const { list } = await ctx.get(ThingsList, { workspace, kind, from: "" });
+			return (await until(list, ({ rows }) => rows.length > 0, within(kind, ctx))).rows.at(-1)!;
+		};
+		const machine = (await nearestOf(Desk.name, shop.pi)).thing as MachineId;
+		const thing = idOf(SessionDefaultsKind, await nearestOf(SessionDefaultsKind.name, shop.shop))!;
+		const defaults = await ctx.get(SessionDefaultsKind.contract, { workspace: shop.shop, thing });
+		const location = { kind: "folder", location: { machine, folder: ids.folder(shop.deskFolder) } } as const;
+		await withTicks(defaults, "edit")!.setFields({ location }, ctx);
+	}, context);
+
+for (const [where, viewport] of Object.entries({ desktop: DESKTOP, phone: PHONE }))
+	it(`says on each ticket which machine it waits for, on a ${where}`, { skip: BROWSER_SKIP }, async () => {
+		process.env[DESK_RUNS] = "1";
+		try {
+			await openFirst(viewport);
+			await workOnDesk();
+			await sendFirst();
+			const add = (title: string, more: object = {}) =>
+				asOwner((chief, ctx) =>
+					chief.add(
+						{ tickets: [{ title, goal: `${title}, for every station.`, useWorktree: false, ...more }] },
+						ctx,
+					),
+				);
+			await add(DOES);
+			const { tasks } = await boardWhen((now) => titled(now, DOES)?.execution === "idle");
+			const does = Object.values(tasks)[0]!;
+			await shop.deskOff();
+			await add(LATER);
+			await add(LAST, { holdQueue: true });
+			const later = titled(await boardWhen((now) => titled(now, LAST) !== undefined), LATER)!;
+			await sleep(3_000, context);
+			if (viewport === PHONE) await turnTickets();
+			await shot(`outage-${where}`);
+			await says(rowOf(does), DESK_NAMED);
+			await says(rowOf(later), DESK_NAMED);
+			await says(`${SIDE} [data-chief-standing="held"]`, "On hold");
+			assertNoErrors();
+		} finally {
+			delete process.env[DESK_RUNS];
+			delete process.env[DESK_OFF];
+		}
+	});

@@ -45,6 +45,7 @@ import { CommandFailed } from "../git.ts";
 import { messages } from "../messages.ts";
 import { gitPlugin } from "../plugin.ts";
 import {
+	type CreateWorktree,
 	DEFAULT_PROJECT_WORKTREE_OVERRIDES,
 	holdersOf,
 	ProjectWorktreeOverrides,
@@ -58,6 +59,7 @@ import {
 	worktreeSettings,
 } from "./contract.ts";
 import {
+	begunFor,
 	changesIn,
 	createWorktree,
 	createWriterWorktree,
@@ -330,9 +332,10 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 				at: Awaited<ReturnType<typeof on>>,
 				made: Omit<WorktreeRecord, "id" | "createdAt" | "lastActiveAt" | "sessions">,
 				context: Context,
+				id: string = uuidv7(),
 			) => {
 				const now = Date.now() as EpochMs;
-				const worktree = { id: uuidv7(), ...made, createdAt: now, lastActiveAt: now, sessions: [] };
+				const worktree = { id, ...made, createdAt: now, lastActiveAt: now, sessions: [] };
 				try {
 					await store.put({ thing, record: worktree }, context);
 				} catch (error) {
@@ -341,6 +344,23 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 				}
 				return worktree;
 			};
+			const createIn = (
+				{ location, baseBranch, startFromOrigin, branch, setUp }: CreateWorktree,
+				ctx: Ctx<PiRoamPrincipal>,
+				id?: string,
+			) =>
+				said(async () => {
+					const { machine, folder } = location;
+					const at = await on(machine, ctx);
+					const { envSymlinked, envCopied, fetchedRemote, setup, ...made } = await createWorktree(
+						at,
+						{ repoPath: folder, baseBranch, startFromOrigin, branch, setUp, id },
+						ctx,
+					);
+					const fields = { machine, ...made, startFromOrigin: fetchedRemote, renamed: branch !== undefined };
+					const worktree = await keepMade(at, fields, ctx, id);
+					return { worktree, envSymlinked, envCopied, fetchedRemote, ...(setup === undefined ? {} : { setup }) };
+				});
 			const place = () => self.liveQuery(store.places.of, { thing }, { first: 1 });
 
 			return {
@@ -364,24 +384,19 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 						records.map((record) => worktreeInfo(things, (each) => on(each.machine, ctx), record, ctx)),
 					);
 				},
-				create: ({ location, baseBranch, startFromOrigin, branch, setUp }, ctx) =>
+				create: (args, ctx) => createIn(args, ctx),
+				createOnce: ({ id, ...args }, ctx) =>
+					// A call that was cut off may still be taking its worktree back.
+					turnIn(`create ${thing} ${id}`, async () => {
+						const there = (await store.of({ thing }, ctx)).find((each) => each.id === id);
+						if (there !== undefined)
+							return { worktree: there, envSymlinked: 0, envCopied: 0, fetchedRemote: there.startFromOrigin };
+						return createIn(args, ctx, id);
+					}),
+				isBegun: ({ location: { machine, folder }, id }, ctx) =>
 					said(async () => {
-						const { machine, folder } = location;
-						const at = await on(machine, ctx);
-						const { envSymlinked, envCopied, fetchedRemote, setup, ...made } = await createWorktree(
-							at,
-							{ repoPath: folder, baseBranch, startFromOrigin, branch, setUp },
-							ctx,
-						);
-						const fields = { machine, ...made, startFromOrigin: fetchedRemote, renamed: branch !== undefined };
-						const worktree = await keepMade(at, fields, ctx);
-						return {
-							worktree,
-							envSymlinked,
-							envCopied,
-							fetchedRemote,
-							...(setup === undefined ? {} : { setup }),
-						};
+						if ((await store.of({ thing }, ctx)).some((each) => each.id === id)) return true;
+						return (await begunFor(await on(machine, ctx), folder, id, ctx)) !== undefined;
 					}),
 				createForWriter: ({ location: { machine, folder }, session, name }, ctx) =>
 					said(async () => {

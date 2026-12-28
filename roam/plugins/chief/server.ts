@@ -55,6 +55,8 @@ import { PageStore, pageFor, readConversation, searchHistory, servePages, source
 import { conversationOf, startFresh } from "./home.ts";
 import { addTicket, branchOf, checkedWaits, checkRevision, take, takeReady } from "./launch.ts";
 import { ProviderLimits, serveLimits } from "./limits.ts";
+import { MachineHealth, serveMachines, shipWaysAt } from "./machines.ts";
+import { machineOf } from "./places.ts";
 import { chiefPlugin } from "./plugin.ts";
 import {
 	BoardValue,
@@ -134,6 +136,7 @@ export default defineFacet((host) => {
 	serveProof(host);
 	servePages(host);
 	serveLimits(host);
+	serveMachines(host);
 	serveReconciler(host);
 	keepBoards(host);
 });
@@ -255,6 +258,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			if (own !== undefined) return own.open({}, ctx);
 			return { thing, session: await conversationOf(side, makerOf(ctx)) };
 		},
+		shipWays: (_args, ctx) => shipWaysAt(host, workspace, ctx),
 		startFresh: (_args, ctx) => startFresh(side, ctx),
 		tell: async ({ text }, ctx) => {
 			const own = await boardOf(side, workspace, ctx);
@@ -286,16 +290,20 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			if (own !== undefined) return own.add({ tickets }, ctx);
 			if (tickets.some(({ designRules }) => designRules !== undefined && !isPersons(designRules))) throw notAsked();
 			const models = tickets.map(({ model }) => model);
-			const { rules, providers } = await host.root(async (root) => {
+			const { rules, providers, isOut } = await host.root(async (root) => {
 				await projectOf(side, root);
 				await checkOffered(side, models, root);
 				const { limits } = await root.get(ProviderLimits, {});
 				await until(limits, (now) => now !== null, root);
-				return { rules: await rulesAt(side, root), providers: limits.value!.providers };
+				const machine = await machineOf(side, undefined, root);
+				const { out } = await root.get(MachineHealth, {});
+				const isOut = machine !== undefined && (await until(out, () => true, root))[machine] !== undefined;
+				return { rules: await rulesAt(side, root), providers: limits.value!.providers, isOut };
 			}, ctx);
 			return board.change((draft) => {
 				const added = tickets.map((asked) => addTicket(draft, asked).id);
-				takeReady(draft, rules, providers);
+				// They stay queued, and start once the project's machine is back.
+				if (!isOut) takeReady(draft, rules, providers);
 				return added.map((id) => ticketIn(draft, id));
 			}, ctx);
 		},

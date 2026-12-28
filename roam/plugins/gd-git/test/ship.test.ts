@@ -10,6 +10,7 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,7 +24,7 @@ import type { ShipWork } from "../contract.ts";
 import { createWorktree } from "../worktrees/git-ops.ts";
 import { checkMerge, revertWork, shipWays, shipWork } from "../worktrees/ship.ts";
 import { baseNews } from "../worktrees/upstream.ts";
-import { GH } from "./fake-gh.ts";
+import { GH, onGitHub, showsOnly } from "./fake-gh.ts";
 import { world } from "./worktrees-world.ts";
 import { standInGh } from "./world.ts";
 
@@ -67,6 +68,7 @@ beforeEach(() => {
 	save(repo, "care.txt", "water\nsun\nsoil\n");
 	git(base, "clone", "--quiet", "--bare", repo, remote);
 	git(repo, "remote", "add", "origin", remote);
+	git(repo, "remote", "set-url", "--push", "origin", onGitHub(base, remote));
 	git(repo, "fetch", "--quiet");
 	git(base, "clone", "--quiet", remote, other);
 	host = { env: new NodeExecutionEnv({ cwd: base }), home: ids.folder(base), platform: "posix" };
@@ -83,7 +85,15 @@ const ship = (from: Worktree, commit: string, more: Partial<ShipWork> = {}) =>
 	shipWork(
 		host,
 		from,
-		{ worktreeId: "w", commit, how: "merge", ticket: "t1", title: "feat: ferns", body: "Ferns like shade.", ...more },
+		{
+			worktreeId: from.path,
+			commit,
+			how: "merge",
+			ticket: "t1",
+			title: "feat: ferns",
+			body: "Ferns like shade.",
+			...more,
+		},
 		context,
 	);
 const revert = (commit: string) =>
@@ -377,12 +387,578 @@ it("opens one pull request for the branch and keeps it up to date", async () => 
 	git(from.path, "switch", from.branch);
 	gh({ state: "CLOSED", headRefOid: second });
 	git(from.path, "branch", "-m", "renamed");
-	assert.deepEqual(await ship(from, second, { how: "pull" }), {
-		...pull,
-		number: 43,
-		url: pull.url.replace("42", "43"),
+	await refusedPull(from, second, /#42 of this work was closed/);
+	assert.equal(git(remote, "branch", "--list", from.branch, "renamed"), "", "what a person closed stays closed");
+});
+
+const refusedPull = async (from: Worktree, commit: string, why: RegExp, into = "main") => {
+	const result = await ship(from, commit, { how: "pull", base: into });
+	assert.equal(result.kind, "refused", JSON.stringify(result));
+	assert.match((result as { said: string }).said, why);
+};
+const pushes = () =>
+	existsSync(join(base, "pushes")) ? readFileSync(join(base, "pushes"), "utf8").trim().split("\n").length : 0;
+/** Ships as a pull request while the machine is lost right after, or before, its first command with `words`. */
+async function lost(from: Worktree, commit: string, words: string, when: "after" | "before" = "after") {
+	hook(join(remote, "hooks", "post-receive"), `echo push >> '${join(base, "pushes")}'`);
+	const whole = host;
+	let isOut = false;
+	const env = new Proxy(whole.env, {
+		get: (target, name) => {
+			const member = Reflect.get(target, name, target);
+			if (typeof member !== "function") return member;
+			return async (...args: unknown[]) => {
+				const hit = name === "exec" && String(args[0]).includes(words);
+				if (isOut || (hit && when === "before")) {
+					isOut = true;
+					throw new Error("No route to host");
+				}
+				const answer = await member.apply(target, args);
+				isOut ||= hit;
+				if (isOut) throw new Error("The connection was lost");
+				return answer;
+			};
+		},
 	});
-	assert.equal(pulls()[1]!.head, "renamed");
+	host = { ...whole, env };
+	try {
+		const result = await ship(from, commit, { how: "pull" }).catch((error: unknown) => error);
+		assert.ok(isOut, `it came to ${words}`);
+		assert.notEqual((result as { kind?: string }).kind, "pull");
+	} finally {
+		host = whole;
+	}
+}
+
+it("opens the pull request of a push whose answer was lost, and pushes once", async () => {
+	const from = await worktree();
+	const commit = save(from.path, "ferns.txt", "shade\n");
+	await lost(from, commit, "git,push");
+	assert.deepEqual([pushes(), pulls().length], [1, 0]);
+	assert.equal((await ship(from, commit, { how: "pull" })).kind, "pull");
+	assert.deepEqual([pushes(), pulls().length], [1, 1]);
+});
+
+it("pushes nothing where a push may have been taken back or never arrived, until a person settles it", async () => {
+	const from = await worktree();
+	const commit = save(from.path, "ferns.txt", "shade\n");
+	await lost(from, commit, "git,push");
+	git(remote, "branch", "-D", from.branch);
+	await refusedPull(from, commit, /Pi began to push .* before. The branch is not there now/);
+	assert.deepEqual([pushes(), pulls().length], [1, 0]);
+	git(from.path, "push", "--quiet", "origin", `${commit}:refs/heads/${from.branch}`);
+	assert.equal((await ship(from, commit, { how: "pull" })).kind, "pull");
+
+	const other = await worktree();
+	const second = save(other.path, "moss.txt", "rain\n");
+	await lost(other, second, "git,push", "before");
+	await refusedPull(other, second, /Pi did not push again/);
+	assert.equal(git(remote, "branch", "--list", other.branch), "");
+});
+
+it("leaves a branch that a person changed after a lost push as it is", async () => {
+	const from = await worktree();
+	const commit = save(from.path, "ferns.txt", "shade\n");
+	await lost(from, commit, "git,push");
+	git(other, "fetch", "--quiet");
+	git(other, "switch", "--quiet", from.branch);
+	const more = save(other, "ferns.txt", "deep shade\n");
+	git(other, "push", "--quiet");
+	await refusedPull(from, commit, /has more than the reviewed commit/);
+	assert.equal(git(remote, "rev-parse", from.branch), more);
+	assert.equal(pulls().length, 0);
+
+	// Set to other work by hand.
+	git(other, "reset", "--quiet", "--hard", "origin/main");
+	const theirs = save(other, "ferns.txt", "no ferns\n");
+	git(other, "push", "--quiet", "--force");
+	await refusedPull(from, commit, /Pi did not push again/);
+	assert.equal(git(remote, "rev-parse", from.branch), theirs);
+});
+
+it("finds a pull request whose answer was lost, and opens none for one that was closed meanwhile", async () => {
+	const from = await worktree();
+	const commit = save(from.path, "ferns.txt", "shade\n");
+	await lost(from, commit, "pr,create");
+	assert.equal(pulls().length, 1);
+	assert.deepEqual(await ship(from, commit, { how: "pull" }), {
+		kind: "pull",
+		number: 42,
+		url: "https://github.com/acme/plants/pull/42",
+	});
+	const close = () => writeFileSync(process.env.FAKE_GH!, JSON.stringify([{ ...pulls()[0], state: "CLOSED" }]));
+	close();
+	await refusedPull(from, commit, /#42 of this work was closed/);
+	git(remote, "branch", "-D", from.branch);
+	await refusedPull(from, commit, /#42 of this work was closed/);
+	// Work that builds on what was closed is the same work.
+	await refusedPull(from, save(from.path, "ferns.txt", "more shade\n"), /#42 of this work was closed/);
+	assert.deepEqual([pushes(), pulls().length], [1, 1]);
+});
+
+/** What GitHub says of pull requests from now on. */
+const gh = (...now: readonly Record<string, unknown>[]) => writeFileSync(process.env.FAKE_GH!, JSON.stringify(now));
+
+for (const [what, changed] of [
+	["a commit that someone added", undefined],
+	["no commit", { headRefOid: "" }],
+	["a commit of other work", { headRefOid: "0".repeat(40) }],
+] as const)
+	it(`opens no other pull request for one whose answer was lost and that was closed at ${what}`, async () => {
+		const from = await worktree();
+		const commit = save(from.path, "ferns.txt", "shade\n");
+		await lost(from, commit, "pr,create");
+		git(other, "fetch", "--quiet");
+		git(other, "switch", "--quiet", from.branch);
+		const more = save(other, "ferns.txt", "deep shade\n");
+		git(other, "push", "--quiet");
+		gh({ ...pulls()[0], state: "CLOSED", headRefOid: more, ...changed });
+		git(other, "push", "--quiet", "--force", "origin", `${commit}:${from.branch}`);
+		assert.equal(git(remote, "rev-parse", from.branch), commit);
+		await refusedPull(from, commit, /#42 of this work was closed/);
+		git(from.path, "switch", "--quiet", "-c", "another");
+		await refusedPull(from, commit, /#42 of this work was closed/);
+		await refusedPull(from, save(from.path, "ferns.txt", "more shade\n"), /#42 of this work was closed/);
+		assert.deepEqual([pushes(), pulls().length], [3, 1], "the two others are the person's");
+		gh({ ...pulls()[0], state: "OPEN" });
+		git(from.path, "switch", "--quiet", from.branch);
+		assert.partialDeepStrictEqual(await ship(from, commit, { how: "pull" }), { kind: "pull", number: 42 });
+	});
+
+it("asks for a pull request once where nobody knows whether it was opened, and takes the one a person opens", async () => {
+	const from = await worktree();
+	const commit = save(from.path, "ferns.txt", "shade\n");
+	const older = {
+		number: 7,
+		url: "https://github.com/acme/plants/pull/7",
+		state: "CLOSED",
+		headRefOid: "",
+		base: "main",
+		head: from.branch,
+	};
+	gh(older);
+	await lost(from, commit, "pr,create", "before");
+	await refusedPull(from, commit, /can't tell how that ended: GitHub lists none/);
+	assert.equal(pulls().length, 1);
+	gh(older, { ...older, number: 50, url: older.url.replace("7", "50"), state: "OPEN" });
+	assert.partialDeepStrictEqual(await ship(from, commit, { how: "pull" }), { kind: "pull", number: 50 });
+	assert.equal(pulls().length, 2);
+});
+
+it("tells a pull request that GitHub refused from one it may have opened", async () => {
+	const from = await worktree();
+	const commit = save(from.path, "ferns.txt", "shade\n");
+	const fails = `${process.env.FAKE_GH}.fails`;
+	writeFileSync(fails, "pull request create failed: GraphQL: must be a collaborator (createPullRequest)");
+	await refusedPull(from, commit, /must be a collaborator/);
+	rmSync(fails);
+	assert.partialDeepStrictEqual(await ship(from, commit, { how: "pull" }), { kind: "pull", number: 42 });
+
+	const other = await worktree();
+	const second = save(other.path, "moss.txt", "rain\n");
+	writeFileSync(fails, "HTTP 502: Bad Gateway (https://api.github.com/graphql)");
+	await refusedPull(other, second, /502/);
+	rmSync(fails);
+	const [first, made] = pulls();
+	gh(first!, { ...made, state: "CLOSED", headRefOid: "" });
+	await refusedPull(other, second, /#43 of this work was closed/);
+	assert.equal(pulls().length, 2);
+});
+
+it("opens another pull request for work that goes on after its last one was merged", async () => {
+	const from = await worktree();
+	const first = save(from.path, "ferns.txt", "shade\n");
+	await ship(from, first, { how: "pull" });
+	gh({ ...pulls()[0], state: "MERGED" });
+	assert.partialDeepStrictEqual(await ship(from, first, { how: "pull" }), { number: 42 });
+	const second = save(from.path, "ferns.txt", "more shade\n");
+	assert.partialDeepStrictEqual(await ship(from, second, { how: "pull" }), { number: 43 });
+});
+
+for (const [what, takeBack] of [
+	["deleted", (branch: string) => git(remote, "branch", "-D", branch)],
+	["set back", (branch: string) => git(remote, "update-ref", `refs/heads/${branch}`, "main")],
+] as const)
+	it(`does not push again where the remote took a push, the connection ended and the branch was ${what}`, async () => {
+		const from = await worktree();
+		const commit = save(from.path, "ferns.txt", "shade\n");
+		const taken = join(base, "taken");
+		// The remote ends right after the branch is there, before it answers.
+		const ends = join(remote, "hooks", "reference-transaction");
+		hook(ends, `[ "$1" = committed ] || exit 0\necho taken >> '${taken}'\nkill -9 $PPID`);
+		const whole = host;
+		const env = new Proxy(whole.env, {
+			get: (target, name) => {
+				const member = Reflect.get(target, name, target);
+				if (typeof member !== "function") return member;
+				return async (...args: unknown[]) => {
+					const answer = await member.apply(target, args);
+					if (name === "exec" && String(args[0]).includes("git,push")) {
+						rmSync(ends);
+						assert.equal(git(remote, "rev-parse", from.branch), commit, "the remote took it");
+						takeBack(from.branch);
+					}
+					return answer;
+				};
+			},
+		});
+		host = { ...whole, env };
+		await refusedPull(from, commit, /hung up|unexpected disconnect/);
+		host = whole;
+		const tip = () => git(remote, "for-each-ref", "--format=%(objectname)", `refs/heads/${from.branch}`);
+		const left = tip();
+		await refusedPull(from, commit, /Pi did not push again/);
+		assert.equal(tip(), left);
+		assert.equal(readFileSync(taken, "utf8"), "taken\n");
+		assert.equal(pulls().length, 0);
+	});
+
+it("finds the pull request of its work where a person pushed more to it", async () => {
+	const from = await worktree();
+	const commit = save(from.path, "ferns.txt", "shade\n");
+	await lost(from, commit, "pr,create");
+	git(other, "fetch", "--quiet");
+	git(other, "switch", "--quiet", from.branch);
+	const more = save(other, "ferns.txt", "deep shade\n");
+	git(other, "push", "--quiet");
+	assert.equal((await ship(from, commit, { how: "pull" })).kind, "pull");
+	assert.equal(git(remote, "rev-parse", from.branch), more);
+	assert.equal(pulls().length, 1);
+});
+
+it("pushes again after a push that is known to have failed", async () => {
+	const from = await worktree();
+	const commit = save(from.path, "ferns.txt", "shade\n");
+	const refuses = join(remote, "hooks", "pre-receive");
+	hook(refuses, "echo no ferns >&2; exit 1");
+	await refusedPull(from, commit, /no ferns/);
+	rmSync(refuses);
+	assert.equal((await ship(from, commit, { how: "pull" })).kind, "pull");
+});
+
+it("has the repository's pre-push hook decide on each push itself, by what the remote has then", async () => {
+	const from = await worktree();
+	const own = join(repo, ".git", "hooks", "pre-push");
+	const seen = join(base, "seen");
+	const seenNow = () => readFileSync(seen, "utf8").trim().split("\n");
+	const none = "0".repeat(40);
+	const head = `refs/heads/${from.branch}`;
+	hook(own, `cat >> '${seen}'\necho no moss >&2\nexit 1`);
+	const first = save(from.path, "ferns.txt", "shade\n");
+	await refusedPull(from, first, /no moss/);
+	assert.equal(seenNow().length, 1);
+	assert.equal(git(remote, "branch", "--list", from.branch), "", "nothing went past the hook");
+	// Nothing says for sure that it was the hook, so the same commit is not pushed again.
+	await refusedPull(from, first, /Pi did not push again/);
+	assert.equal(seenNow().length, 1);
+	assert.equal(pulls().length, 0);
+
+	hook(own, `cat >> '${seen}'`);
+	const second = save(from.path, "ferns.txt", "more shade\n");
+	assert.partialDeepStrictEqual(await ship(from, second, { how: "pull" }), { kind: "pull", number: 42 });
+	const third = save(from.path, "ferns.txt", "deep shade\n");
+	assert.partialDeepStrictEqual(await ship(from, third, { how: "pull" }), { kind: "pull", number: 42 });
+	assert.deepEqual(
+		seenNow().map((row) => row.split(" ").slice(1)),
+		[
+			[first, head, none],
+			[second, head, none],
+			[third, head, second],
+		],
+		"once for each push, with what the remote had",
+	);
+});
+
+/** A first pull request at one commit, then a push of a second one whose answer is lost. */
+async function lostUpdate(when: "after" | "before" = "after") {
+	const from = await worktree();
+	const first = save(from.path, "ferns.txt", "shade\n");
+	assert.partialDeepStrictEqual(await ship(from, first, { how: "pull" }), { number: 42 });
+	const second = save(from.path, "ferns.txt", "more shade\n");
+	await lost(from, second, "git,push", when);
+	return { from, first, second };
+}
+
+it("finds a known pull request again that others added to and merged after the answer to an update was lost", async () => {
+	const { from, second } = await lostUpdate();
+	git(other, "fetch", "--quiet");
+	git(other, "switch", "--quiet", from.branch);
+	const more = save(other, "moss.txt", "rain\n");
+	git(other, "push", "--quiet", "origin", "HEAD", "HEAD:main");
+	gh({ ...pulls()[0], state: "MERGED", headRefOid: more });
+	git(other, "push", "--quiet", "--force", "origin", `${second}:${from.branch}`);
+	const count = pushes();
+	assert.partialDeepStrictEqual(await ship(from, second, { how: "pull" }), { kind: "pull", number: 42 });
+	assert.deepEqual([pushes(), pulls().length], [count, 1]);
+	assert.equal(git(remote, "rev-parse", from.branch), second);
+});
+
+for (const [what, when, headOf] of [
+	["at a commit that is nowhere now", "after", () => "1".repeat(40)],
+	["before the update came", "before", (first: string) => first],
+] as const)
+	it(`opens no other pull request where a known one was merged ${what}`, async () => {
+		const { from, first, second } = await lostUpdate(when);
+		gh({ ...pulls()[0], state: "MERGED", headRefOid: headOf(first) });
+		git(from.path, "push", "--quiet", "origin", `${second}:refs/heads/${from.branch}`);
+		const count = pushes();
+		await refusedPull(from, second, /#42 was merged, and Pi can't tell that it had/);
+		await refusedPull(from, save(from.path, "ferns.txt", "deep shade\n"), /#42 was merged, and Pi can't tell/);
+		assert.deepEqual([pushes(), pulls().length], [count, 1]);
+	});
+
+it("takes a pull request only for its own repository, base and branch", async () => {
+	const from = await worktree();
+	const commit = save(from.path, "ferns.txt", "shade\n");
+	git(remote, "branch", "release", "main");
+	await lost(from, commit, "pr,create");
+	const [made] = pulls();
+	gh({ ...made, base: "release" });
+	await refusedPull(from, commit, /#42 goes into release/);
+	gh({ ...made, isCrossRepository: true });
+	await refusedPull(from, commit, /GitHub lists none/);
+	gh({ ...made }, { ...made, number: 43, url: made!.url!.toString().replace("42", "43") });
+	await refusedPull(from, commit, /GitHub lists #42 and #43/);
+	gh({ ...made });
+	const moved = `${process.env.FAKE_GH}.repository`;
+	writeFileSync(moved, "https://github.com/other/plants");
+	await refusedPull(from, commit, /the repository on GitHub is https:\/\/github.com\/other\/plants now/);
+	rmSync(moved);
+	assert.partialDeepStrictEqual(await ship(from, commit, { how: "pull" }), { kind: "pull", number: 42 });
+	await refusedPull(from, commit, /into main, as pull request #42. It is on .* now and meant for release/, "release");
+	assert.equal(pushes(), 1);
+
+	// One that a person opened into another base before is not what is asked for.
+	const second = await worktree();
+	const work = save(second.path, "moss.txt", "rain\n");
+	git(second.path, "push", "--quiet", "origin", `${work}:refs/heads/${second.branch}`);
+	gh(made!, {
+		...made,
+		number: 43,
+		url: made!.url!.toString().replace("42", "43"),
+		head: second.branch,
+		base: "release",
+	});
+	assert.partialDeepStrictEqual(await ship(second, work, { how: "pull" }), { kind: "pull", number: 44 });
+	assert.equal(pulls()[2]!.base, "main");
+});
+
+it("never pushes work of one branch to another one that has its pull request", async () => {
+	const from = await worktree();
+	const first = save(from.path, "ferns.txt", "shade\n");
+	await ship(from, first, { how: "pull" });
+	git(from.path, "switch", "--quiet", "-c", "another");
+	const second = save(from.path, "ferns.txt", "more shade\n");
+	await refusedPull(from, second, /as pull request #42. It is on another now/);
+	assert.equal(git(remote, "rev-parse", from.branch), first);
+	assert.equal(git(remote, "branch", "--list", "another"), "");
+	assert.equal(pulls().length, 1);
+});
+
+/** Another repository on GitHub, with `main` as the work's own has it. */
+function another(name: string): string {
+	const folder = join(base, `${name.replace("/", "-")}.git`);
+	git(base, "clone", "--quiet", "--bare", remote, folder);
+	return folder;
+}
+
+it("pushes nothing where the remote takes it to another repository than the pull request's", async () => {
+	const from = await worktree();
+	const first = save(from.path, "ferns.txt", "shade\n");
+	const own = git(repo, "remote", "get-url", "--push", "origin");
+	const to = (address: string) => git(repo, "remote", "set-url", "--push", "origin", address);
+	const fork = another("ann/plants");
+	const wrong =
+		/origin pushes to https:\/\/github.com\/ann\/plants, and the pull request belongs in https:\/\/github.com\/acme\/plants/;
+	to(onGitHub(base, fork, "ann/plants"));
+	await refusedPull(from, first, wrong);
+	to(own);
+	assert.partialDeepStrictEqual(await ship(from, first, { how: "pull" }), { kind: "pull", number: 42 });
+
+	const second = save(from.path, "ferns.txt", "more shade\n");
+	to("git@github.com:ann/plants.git");
+	await refusedPull(from, second, wrong);
+	to("https://ann:s3cret@github.com/ann/plants.git");
+	const said = await ship(from, second, { how: "pull" });
+	assert.match(JSON.stringify(said), wrong);
+	assert.doesNotMatch(JSON.stringify(said), /s3cret/);
+	for (const address of [fork, "git@mirror:acme/plants.git", "https://git.example.com/acme/plants.git"]) {
+		to(address);
+		await refusedPull(from, second, /origin pushes to an address that is not known to be on GitHub/);
+	}
+	to(own);
+	git(repo, "remote", "set-url", "--push", "--add", "origin", "git@github.com:ann/plants.git");
+	await refusedPull(from, second, wrong);
+	assert.equal(git(fork, "branch", "--list", from.branch), "");
+	assert.equal(git(remote, "rev-parse", from.branch), first);
+
+	git(repo, "config", "--unset-all", "remote.origin.pushurl");
+	git(repo, "config", "remote.origin.pushurl", own);
+	assert.partialDeepStrictEqual(await ship(from, second, { how: "pull" }), { kind: "pull", number: 42 });
+	assert.equal(git(remote, "rev-parse", from.branch), second);
+});
+
+for (const [what, address] of [
+	["a name of the ssh config", "git@github-work:acme/plants.git"],
+	["GitHub's other ssh host", "ssh://git@ssh.github.com:443/acme/plants.git"],
+	["git's own short name", "gh:acme/plants"],
+	["the name before a rename", "git@github.com:acme/seeds.git"],
+] as const)
+	it(`ships over a remote with ${what}`, async () => {
+		const from = await worktree();
+		const commit = save(from.path, "ferns.txt", "shade\n");
+		onGitHub(base, remote, "acme/seeds");
+		symlinkSync(remote, `${process.env.FAKE_GH}.hub/acme/plants`);
+		git(repo, "config", "url.git@github.com:.insteadOf", "gh:");
+		writeFileSync(
+			`${process.env.FAKE_GH}.renamed`,
+			JSON.stringify({ "https://github.com/acme/seeds": "https://github.com/acme/plants" }),
+		);
+		git(repo, "remote", "set-url", "--push", "origin", address);
+		assert.partialDeepStrictEqual(await ship(from, commit, { how: "pull" }), { kind: "pull", number: 42 });
+		assert.equal(git(remote, "rev-parse", from.branch), commit);
+	});
+
+it("counts work as shipped only once GitHub shows it in the pull request, and looks again without a push", async () => {
+	hook(join(remote, "hooks", "post-receive"), `echo push >> '${join(base, "pushes")}'`);
+	const from = await worktree();
+	const main = git(repo, "rev-parse", "main");
+	const first = save(from.path, "ferns.txt", "shade\n");
+	const never = () => rmSync(`${process.env.FAKE_GH}.shows`);
+	showsOnly(main);
+	await refusedPull(from, first, new RegExp(`GitHub shows the pull request #42 into main at ${main}`));
+	await refusedPull(from, first, /GitHub shows the pull request #42 into main/);
+	assert.deepEqual([pushes(), pulls().length], [1, 1]);
+	never();
+	assert.partialDeepStrictEqual(await ship(from, first, { how: "pull" }), { kind: "pull", number: 42 });
+
+	const second = save(from.path, "ferns.txt", "more shade\n");
+	showsOnly(first);
+	await refusedPull(from, second, new RegExp(`GitHub shows the pull request #42 into main at ${first}`));
+	await refusedPull(from, second, /GitHub shows the pull request #42 into main/);
+	assert.equal(git(remote, "rev-parse", from.branch), second);
+	assert.deepEqual([pushes(), pulls().length], [2, 1]);
+	never();
+	assert.partialDeepStrictEqual(await ship(from, second, { how: "pull" }), { kind: "pull", number: 42 });
+	assert.deepEqual([pushes(), pulls().length], [2, 1]);
+
+	// It takes GitHub a moment.
+	const third = save(from.path, "ferns.txt", "deep shade\n");
+	showsOnly(second, 3);
+	assert.partialDeepStrictEqual(await ship(from, third, { how: "pull" }), { kind: "pull", number: 42 });
+	assert.deepEqual([pushes(), pulls().length], [3, 1]);
+});
+
+it("looks again without a push where GitHub showed an update late and its answer was lost", async () => {
+	const { from, first, second } = await lostUpdate();
+	const count = pushes();
+	showsOnly(first);
+	await refusedPull(from, second, new RegExp(`GitHub shows the pull request #42 into main at ${first}`));
+	rmSync(`${process.env.FAKE_GH}.shows`);
+	assert.partialDeepStrictEqual(await ship(from, second, { how: "pull" }), { kind: "pull", number: 42 });
+	assert.deepEqual([pushes(), pulls().length], [count, 1]);
+});
+
+for (const [what, more] of [
+	["the commit itself", false],
+	["a commit on top of it", true],
+] as const)
+	it(`does not push over a person who published ${what} and took it back before GitHub showed it`, async () => {
+		hook(join(remote, "hooks", "post-receive"), `echo push >> '${join(base, "pushes")}'`);
+		const from = await worktree();
+		const first = save(from.path, "ferns.txt", "shade\n");
+		assert.partialDeepStrictEqual(await ship(from, first, { how: "pull" }), { kind: "pull", number: 42 });
+		const second = save(from.path, "ferns.txt", "more shade\n");
+		git(other, "fetch", "--quiet", from.path, second);
+		git(other, "switch", "--quiet", "--detach", second);
+		if (more) save(other, "moss.txt", "rain\n");
+		git(other, "push", "--quiet", "origin", `HEAD:${from.branch}`);
+		showsOnly(first);
+		const stale = new RegExp(`GitHub shows the pull request #42 into main at ${first}`);
+		await refusedPull(from, second, stale);
+		await refusedPull(from, second, stale);
+
+		git(other, "push", "--quiet", "--force", "origin", `${first}:${from.branch}`);
+		rmSync(`${process.env.FAKE_GH}.shows`);
+		const count = pushes();
+		await refusedPull(from, second, /Pi did not push again/);
+		assert.deepEqual([pushes(), pulls().length], [count, 1]);
+		assert.equal(count, 3, "the first is Pi's, the others are the person's");
+		assert.equal(git(remote, "rev-parse", from.branch), first);
+
+		git(other, "push", "--quiet", "origin", `HEAD:${from.branch}`);
+		assert.partialDeepStrictEqual(await ship(from, second, { how: "pull" }), { kind: "pull", number: 42 });
+	});
+
+it("pushes no work of a worktree that is on no known branch, and still finds what was shipped", async () => {
+	const from = await worktree();
+	const first = save(from.path, "ferns.txt", "shade\n");
+	git(from.path, "checkout", "--quiet", "--detach");
+	await refusedPull(from, first, /not known to be on a branch, so Pi pushed nothing/);
+	assert.equal(git(remote, "branch", "--list", from.branch), "");
+	git(from.path, "switch", "--quiet", from.branch);
+	assert.partialDeepStrictEqual(await ship(from, first, { how: "pull" }), { kind: "pull", number: 42 });
+	git(from.path, "checkout", "--quiet", "--detach");
+	assert.partialDeepStrictEqual(await ship(from, first, { how: "pull" }), { kind: "pull", number: 42 });
+	const second = save(from.path, "ferns.txt", "more shade\n");
+	await refusedPull(from, second, /It is on no known branch now/);
+
+	// Git can't say which branch it is.
+	git(from.path, "switch", "--quiet", "-C", from.branch);
+	const whole = host;
+	const env = new Proxy(whole.env, {
+		get: (target, name) => {
+			const member = Reflect.get(target, name, target);
+			if (typeof member !== "function") return member;
+			return (...args: unknown[]) =>
+				name === "exec" && String(args[0]).includes("--show-current")
+					? member.call(target, ["git", "no-such-command"], ...args.slice(1))
+					: member.apply(target, args);
+		},
+	});
+	host = { ...whole, env };
+	await refusedPull(from, second, /It is on no known branch now/);
+	host = whole;
+	assert.equal(git(remote, "rev-parse", from.branch), first);
+	assert.equal(pulls().length, 1);
+	assert.partialDeepStrictEqual(await ship(from, second, { how: "pull" }), { kind: "pull", number: 42 });
+});
+
+it("keeps no sign-in of a remote's address in what it notes", async () => {
+	const from = await worktree();
+	const commit = save(from.path, "ferns.txt", "shade\n");
+	git(repo, "remote", "set-url", "origin", "https://ann:s3cret@github.com/acme/plants.git");
+	await lost(from, commit, "pr,create");
+	const noted = git(repo, "config", "--local", "--get-regexp", "^pi-ship");
+	assert.match(noted, /"repository":"https:\/\/github.com\/acme\/plants"/);
+	assert.doesNotMatch(noted, /s3cret|ann/);
+});
+
+it("makes one worktree for one id, and none beside what an earlier call left unfinished", async () => {
+	const w = await world();
+	try {
+		const args = { location: w.at(w.repo), id: "ticket-1" };
+		const once = () => w.held((thing, ctx) => thing.createOnce(args, ctx));
+		const [one, two] = await Promise.all([once(), once()]);
+		assert.equal(one.worktree.id, "ticket-1");
+		assert.deepEqual(two.worktree, one.worktree);
+		const listed = () => w.gitIn(w.repo, "worktree", "list").split("\n").length;
+		assert.equal(listed(), 2);
+		const left = { ...args, id: "ticket-2" };
+		const home = {
+			env: new NodeExecutionEnv({ cwd: w.repo }),
+			home: one.worktree.path.split("/.pi/")[0],
+			platform: "posix",
+		};
+		await createWorktree(home as unknown as typeof host, { repoPath: w.repo, id: left.id }, context);
+		await assert.rejects(
+			w.held((thing, ctx) => thing.createOnce(left, ctx)),
+			/an earlier start left an unfinished worktree/,
+		);
+		assert.equal(listed(), 3);
+	} finally {
+		await w.close();
+	}
 });
 
 it("says why a way to ship can't work, and pushes nothing then", async () => {

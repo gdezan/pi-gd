@@ -19,5 +19,5 @@ export const ChiefDigest = chiefPlugin.entry<{
 	readonly outcomes?: string[];
 }>("digest");
 
-/** Where Chief was woken to look at a thread at work. The page hides it, and its turn too when all was well. */
-export const ChiefCheckpoint = chiefPlugin.entry<{ readonly taskId: string; readonly title: string }>("checkpoint");
+/** Where Chief was woken to look at a thread at work, or told of a machine (without `taskId`). The page hides it, and its turn too when all was well. */
+export const ChiefCheckpoint = chiefPlugin.entry<{ readonly taskId?: string; readonly title: string }>("checkpoint");

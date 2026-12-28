@@ -32,8 +32,10 @@ import { answerOf, approvedRounds } from "./design-rounds.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
 import { nameOf, unpaired } from "./fidelity.ts";
 import { conversationOf, tellChief } from "./home.ts";
-import { dropWorktree, isLeftBehind, labelled, pullReady, start } from "./launch.ts";
+import { dropWorktree, hasReady, isLeftBehind, labelled, pullReady, start } from "./launch.ts";
 import { DEFER_MS, ProviderLimits } from "./limits.ts";
+import { FRESH_MS, MachineHealth, RETRY_MS } from "./machines.ts";
+import { lookAtMachines, machinesKey, tellOfOutages, untoldOutages } from "./outages.ts";
 import { chiefPlugin } from "./plugin.ts";
 import {
 	type BoardSide,
@@ -50,7 +52,7 @@ import {
 } from "./project-board.ts";
 import { ProofStore } from "./proof.ts";
 import { nextMail, sending, showAgain, undoId, unversioned } from "./questions.ts";
-import { startableIn } from "./queue.ts";
+import { outageOf, startableIn } from "./queue.ts";
 import { checkMerge, shipOut } from "./shipping.ts";
 import { awaitsMergeCheck, isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
 import {
@@ -74,8 +76,6 @@ import {
 } from "./thread.ts";
 
 const MINUTE = 60_000;
-/** How long after something that failed it is tried again. */
-const RETRY_MS = 30_000;
 /** How old a merge check may be when Chief is told of the work: others push to the base too. */
 const MERGE_CHECK_MS = MINUTE;
 /** How long a thread may rest without a report. */
@@ -88,6 +88,8 @@ const ASKS_MS = 10_000;
 const BASE_MS = 5 * MINUTE;
 const NUDGE =
 	"Chief: you stopped without a report on this task. If work is left, go on with it. Otherwise report it to Chief now, as done, blocked, needs_decision or failed.";
+
+const START_QUEUED = "start what is queued";
 
 /** Server code of this plugin only: it checks no caller. */
 export const Reconciler = chiefPlugin.local("reconciler", {
@@ -114,6 +116,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		const { board } = side;
 		const open = effectsOpen(self, ChiefKind.name);
 		const { limits } = self.get(ProviderLimits, {});
+		const { out } = self.get(MachineHealth, {});
 		const paused = (session: SessionId | null) => (session === null ? undefined : limits.value?.sessions[session]);
 		const schedule = new CheckSchedule();
 		let due = Number.POSITIVE_INFINITY;
@@ -206,6 +209,52 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			}
 		};
 
+		/** What stopped because its machine is out. It is tried again when one is back, and at the usual time. */
+		const forMachine = new Set<string>();
+		/** The machines that were out when that was last looked at. */
+		let known: string[] = [];
+		/** `run` for work that answers `false` while its machine is out. */
+		const runThere = (key: string, work: (root: Call) => Promise<boolean>, context: Context) => {
+			const again = retryAt.get(key) ?? 0;
+			if (again > Date.now()) dueBy(again);
+			run(
+				key,
+				async (root) => {
+					const reached = await work(root);
+					if (reached) forMachine.delete(key);
+					else {
+						forMachine.add(key);
+						known = Object.keys(out.value ?? {});
+						// So that the ticket says at once what it waits for.
+						machinesAt = 0;
+					}
+					return reached;
+				},
+				context,
+			);
+		};
+		let machinesAt = 0;
+		let machinesFor = "";
+		const lookAtTheirMachines = (
+			tasks: readonly Ticket[],
+			providers: Readonly<Record<string, EpochMs>>,
+			context: Context,
+		) => {
+			const key = machinesKey(tasks);
+			const isIdle = key === "" && board.value.value.outages === undefined && !forMachine.has(START_QUEUED);
+			if (!isIdle && (key !== machinesFor || machinesAt <= Date.now()))
+				run(
+					"look at the machines",
+					async (root) => {
+						machinesFor = key;
+						machinesAt = Date.now() + FRESH_MS;
+						machinesAt = (await lookAtMachines(side, providers, root)) ?? machinesAt;
+					},
+					context,
+				);
+			if (!isIdle && machinesAt > Date.now()) dueBy(machinesAt);
+		};
+
 		let baseAt = 0;
 		let lookedFor = "";
 		/** One that fails waits for the next time, so that a remote out of reach is not asked again and again. */
@@ -235,7 +284,13 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				const thread = task.childSession === null ? undefined : threads.get(task.childSession);
 				return thread === undefined
 					? undefined
-					: nextStep(task, thread, now, paused(task.childSession) !== undefined);
+					: nextStep(
+							task,
+							thread,
+							now,
+							paused(task.childSession) !== undefined,
+							outageOf(board.value.value, task.id) !== undefined,
+						);
 			};
 			const { tasks, chief } = board.value.value;
 			const holdEnds = chief.holdUntil !== null && chief.holdUntil <= now;
@@ -287,19 +342,23 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			if (unclaimed) run("reclaim proof", reclaim, context);
 			if (startableIn(board.value.value).length > 0) {
 				for (const reset of Object.values(usage.providers)) if (reset > Date.now()) dueBy(reset);
-				await side.host.root((root) => pullReady(side, root, usage.providers), context);
+				if (await side.host.root((root) => hasReady(side, root, usage.providers), context))
+					runThere(START_QUEUED, (root) => pullReady(side, root, usage.providers), context);
 			}
 			follow(board.value.value, context);
 			const tasks = Object.values(board.value.value.tasks);
 			// One after the other: worktrees of one repository are made one at a time.
+			const starts = (id: string) => `start ${id}`;
 			const [next] = tasks
-				.filter(({ workState }) => workState === "launching")
+				.filter(({ id, workState }) => workState === "launching" && (retryAt.get(starts(id)) ?? 0) <= Date.now())
 				.sort((a, b) => latestAttempt(a).startedAt - latestAttempt(b).startedAt);
-			if (next !== undefined) run("start a thread", (root) => start(side, next.id, root), context);
+			if (next !== undefined && !tasks.some(({ id }) => running.has(starts(id))))
+				runThere(starts(next.id), (root) => start(side, next.id, root), context);
 			for (const task of tasks) {
-				if (task.workState === "shipping") run(`ship ${task.id}`, (root) => shipOut(side, task.id, root), context);
+				if (task.workState === "shipping")
+					runThere(`ship ${task.id}`, (root) => shipOut(side, task.id, root), context);
 				if (awaitsMergeCheck(task))
-					run(`check the merge of ${task.id}`, (root) => checkMerge(side, task.id, root), context);
+					runThere(`check the merge of ${task.id}`, (root) => checkMerge(side, task.id, root), context);
 				// First, so that a stop never takes a message along.
 				if (!isClosed(task) && task.halt !== undefined)
 					run(`halt ${task.id}`, (root) => quiesce(side, task, root), context);
@@ -311,11 +370,13 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				if (old !== undefined && !isClosed(task) && task.childSession !== null && task.execution !== "archived")
 					run(`show ${task.id} again`, (root) => askAnew(side, task, old, root), context);
 				if (isLeftOpen(task)) run(`put away ${task.id}`, (root) => putAway(side, task, root), context);
-				if (isLeftBehind(task)) run(`put away ${task.id}`, (root) => dropWorktree(side, task, root), context);
+				if (isLeftBehind(task)) runThere(`drop away ${task.id}`, (root) => dropWorktree(side, task, root), context);
 			}
+			lookAtTheirMachines(tasks, usage.providers, context);
 			lookAtBase(tasks, context);
 			for (const { id, checkAt } of tasks) {
-				if (checkAt == null) continue;
+				// A thread that waits for its machine gives Chief nothing to look at.
+				if (checkAt == null || outageOf(board.value.value, id) !== undefined) continue;
 				if (checkAt > Date.now()) dueBy(checkAt);
 				else run(`check ${id}`, (root) => checkpoint(side, id, checkAt, root, paused), context);
 			}
@@ -329,6 +390,8 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			}
 			const now = board.value.value;
 			if (now.chief.holdUntil !== null) dueBy(now.chief.holdUntil);
+			if (untoldOutages(now).length > 0 && paused(now.chief.session) === undefined)
+				run("tell Chief of a machine", (root) => tellOfOutages(side, root), context);
 			if (now.chief.sending !== undefined || toTell(now).length > 0) {
 				const reset = paused(now.chief.session);
 				if (reset === undefined) run("wake Chief", (root) => wake(side, root), context);
@@ -336,6 +399,17 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			}
 		};
 		self.on(limits, () => dueBy(0));
+		self.on(out, () => {
+			const now = out.value ?? {};
+			const back = known.some((machine) => now[machine] === undefined);
+			known = Object.keys(now);
+			machinesAt = 0;
+			dueBy(0);
+			if (!back) return;
+			// Only work that stopped for a machine, and never what failed for another reason.
+			for (const key of forMachine) retryAt.delete(key);
+			forMachine.clear();
+		});
 		self.onLive(async (context) => {
 			const watched = await board.value.watch(context);
 			watched.start(async () => dueBy(0));
@@ -470,13 +544,19 @@ type Step =
 	| { readonly kind: "wait"; readonly until: number }
 	| { readonly kind: "nudge" | "tell" };
 
-/** What the board has to do about a thread as it is now; `undefined`: nothing. */
-export function nextStep(task: Ticket, thread: Thread, now: EpochMs, waiting: boolean): Step | undefined {
+/** What the board has to do about a thread as it is now; `undefined`: nothing. `waiting`: for a provider's limit. */
+export function nextStep(
+	task: Ticket,
+	thread: Thread,
+	now: EpochMs,
+	waiting: boolean,
+	machineIsOut = false,
+): Step | undefined {
 	if (task.execution !== thread.execution || task.subagentCount !== thread.subagentCount)
 		return { kind: "moved", thread };
 	if (task.activityLine !== thread.line) return { kind: "line", thread };
 	if (task.workState !== "working" || isAtWork(thread) || task.stalledNudges >= TOLD) return undefined;
-	if (thread.execution === "failed" && waiting) return undefined;
+	if (machineIsOut || (thread.execution === "failed" && waiting)) return undefined;
 	const until = Math.max(task.updatedAt, thread.lastActivityAt) + STALL_MS;
 	if (until > now) return { kind: "wait", until };
 	// A reminder can't help one that failed, and one a person stopped or archived is not to start again.

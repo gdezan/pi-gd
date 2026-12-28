@@ -1,5 +1,5 @@
 // The order in which queued tickets start, and what keeps one from starting. Pure over the board, for every facet.
-import type { Board, Ticket } from "./contract.ts";
+import type { Board, Outage, Ticket } from "./contract.ts";
 
 type Queueing = Pick<Ticket, "workState" | "queueOrder" | "createdAt" | "dependsOn">;
 type Tasks<T extends Queueing = Queueing> = { readonly tasks: Readonly<Record<string, T>> };
@@ -33,6 +33,10 @@ export const pullsBefore = ({ tasks }: Pick<Board, "tasks">, { dependsOn = [], b
 	baseBranch !== undefined ? [] : dependsOn.flatMap((id) => (tasks[id]?.shipped?.how === "pull" ? [tasks[id]] : []));
 export const buildsOnPull = (board: Pick<Board, "tasks">, ticket: Ticket): boolean =>
 	pullsBefore(board, ticket).length > 0;
+
+/** The machine that a ticket's next step waits for, while that is out. */
+export const outageOf = ({ outages = {} }: Pick<Board, "outages">, id: string): Outage | undefined =>
+	Object.values(outages).find(({ waiting }) => waiting.includes(id));
 
 export function renumber(queue: readonly Ticket[]): void {
 	for (const [at, ticket] of queue.entries()) ticket.queueOrder = at;

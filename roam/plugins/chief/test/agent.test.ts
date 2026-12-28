@@ -16,7 +16,8 @@ import {
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { BROWSER_SKIP, callAnswer, SHOTS, within } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { GH } from "../../gd-git/test/fake-gh.ts";
+import { DESK_OFF } from "../../../test/desk/contract.ts";
+import { GH, onGitHub } from "../../gd-git/test/fake-gh.ts";
 import { standInGh } from "../../gd-git/test/world.ts";
 import { type Chosen, OrchestrationKind, SessionOrchestration } from "../../orchestrate/contract.ts";
 import { prototypePage } from "../../orchestrate/prototype-page.ts";
@@ -289,9 +290,9 @@ it("ships by each rule what Chief reviewed, for the person only with their words
 		({ workState, attempts, latestReport }) =>
 			workState === "ready" && attempts.length === 1 && latestReport!.outcome.startsWith("fixed"),
 	);
-	// The fake answers for GitHub, which the remote has to be on. A push still goes to the folder.
+	// The fake answers for GitHub, which the remote has to be on. A push still goes to the folder, over an `ssh` that stays here.
 	w.git(w.folder, "remote", "set-url", "origin", "https://github.com/acme/notes.git");
-	w.git(w.folder, "remote", "set-url", "--push", "origin", w.remote);
+	w.git(w.folder, "remote", "set-url", "--push", "origin", onGitHub(w.base, w.remote));
 	await w.script(`${REVIEW} return pass(${js(pull!.id)});`);
 	const opened = await w.ticket(pull!.id, ({ workState }) => workState === "resolved");
 	assert.partialDeepStrictEqual(opened.shipped, { how: "pull", number: 42 });
@@ -351,6 +352,33 @@ it("ships the other way where the first is refused", async () => {
 	await w.script(`return board.ship_as({ taskId: ${js(id)}, how: "merge" });`);
 	const { shipped } = await w.ticket(id, ({ workState }) => workState === "resolved");
 	assert.equal(shipped!.how, "merge");
+});
+
+it("reads and saves rules while the project's machine is out, and says what it could not check", async () => {
+	await w.close();
+	w = await world({ desk: true });
+	type Answer = { readonly rules: Rules; readonly cannotShip: unknown[]; readonly shipNotChecked?: string };
+	try {
+		await w.lead();
+		assert.equal((await w.script<Answer>("return board.rules({});")).shipNotChecked, undefined);
+		process.env[DESK_OFF] = "1";
+		// As a connection that broke: the kept one is gone.
+		await w.dropDesk();
+		const { read, saved, now } = await w.script<Record<string, Answer>>(`return {
+			read: await board.rules({}),
+			saved: await board.rules({ change: { threads: 5 } }),
+			now: await board.overview({}),
+		};`);
+		for (const { shipNotChecked, cannotShip } of [read!, saved!]) {
+			assert.match(shipNotChecked!, /a change you gave is saved: don't give it again/);
+			assert.deepEqual(cannotShip, []);
+		}
+		assert.equal(saved!.rules.threads, 5);
+		assert.equal((await w.board()).rules.threads, 5);
+		assert.partialDeepStrictEqual(now, { outages: {} });
+	} finally {
+		delete process.env[DESK_OFF];
+	}
 });
 
 it("reads and changes the rules of the project and the shared ones, by preset too, and gives a thread its mode and models", async () => {

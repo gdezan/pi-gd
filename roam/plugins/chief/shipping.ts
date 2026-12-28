@@ -6,8 +6,9 @@ import { heldUpBy } from "./checks.ts";
 import { BOARD_NAME, type Board, type ReviewTask, type Ticket } from "./contract.ts";
 import { approvedRounds } from "./design-rounds.ts";
 import { unfounded, unlikeDesign } from "./fidelity.ts";
-import { locationIn, worktreesAt } from "./launch.ts";
+import { isReached, needsMachine } from "./machines.ts";
 import { messages } from "./messages.ts";
+import { locationIn, worktreesAt } from "./places.ts";
 import {
 	type BoardSide,
 	type Call,
@@ -65,8 +66,10 @@ export function checkVerdict(
 }
 
 /** Refuses to close work as having no commit while its worktree holds some: the thread's word is no proof. */
-export async function checkNothingLeft(side: BoardSide, { worktreeId }: Ticket, root: Call): Promise<void> {
+export async function checkNothingLeft(side: BoardSide, ticket: Ticket, root: Call): Promise<void> {
+	const { worktreeId } = ticket;
 	if (worktreeId === null) return;
+	await needsMachine(side, ticket, root);
 	const worktrees = await worktreesAt(await projectOf(side, root), root);
 	if (worktrees === undefined) throw gitIsOff();
 	const records = await until(worktrees.worktrees, () => true, root);
@@ -106,12 +109,17 @@ const CHECK_WITHIN = 5 * 60_000;
 
 /**
  * Tries the merge of a reported commit before Chief reviews it. A conflict goes back to the thread, and Chief does not
- * hear of that report. `shipOut` merges anew, so nothing here is a yes to ship.
+ * hear of that report. `shipOut` merges anew, so nothing here is a yes to ship. `false`: the machine is out, and it is
+ * tried once that is back.
  */
-export async function checkMerge(side: BoardSide, id: string, root: Call): Promise<void> {
+export async function checkMerge(side: BoardSide, id: string, root: Call): Promise<boolean> {
 	const ticket = ticketIn(side.board.value.value, id);
 	const { worktreeId, latestReport, baseBranch } = ticket;
-	if (!isFullId(latestReport!.commit!)) return askFullId(side, id, root);
+	if (!isFullId(latestReport!.commit!)) {
+		await askFullId(side, id, root);
+		return true;
+	}
+	if (!(await isReached(side, ticket, root))) return false;
 	let result: MergeCheck;
 	try {
 		result = await side.host.root(
@@ -127,6 +135,7 @@ export async function checkMerge(side: BoardSide, id: string, root: Call): Promi
 		root.abortSignal?.throwIfAborted();
 		result = failedWith(error);
 	}
+	if (await isLost(side, ticket, result, root)) return false;
 	await side.board.change((board) => {
 		const now = board.tasks[id];
 		if (now === undefined || !awaitsMergeCheck(now) || now.latestReport?.revision !== latestReport?.revision)
@@ -150,6 +159,7 @@ export async function checkMerge(side: BoardSide, id: string, root: Call): Promi
 		}
 		return null;
 	}, root);
+	return true;
 }
 
 /** Sends back work that an older Chief let its thread report under a name or a short id: only the thread knows what it meant. */
@@ -180,8 +190,17 @@ const failedWith = (error: unknown) =>
 		said: error instanceof Error ? error.message : String(error),
 	}) as const;
 
-/** Ships a ticket that is `shipping`. Safe to repeat: `gdezan.git` finds a merge or pull request it made before. */
-export async function shipOut(side: BoardSide, id: string, root: Call): Promise<void> {
+/** Whether git failed because its machine went away, which says nothing about the work. */
+const isLost = async (side: BoardSide, ticket: Ticket, result: ShipResult | MergeCheck, root: Call) =>
+	result.kind === "refused" &&
+	result.reason === "failed" &&
+	!(await isReached(side, ticket, root, epochNow()).catch(() => true));
+
+/**
+ * Ships a ticket that is `shipping`. Safe to repeat: `gdezan.git` finds a merge or pull request it made before, also one
+ * whose result was lost with its machine. `false`: that machine is out, and the ticket ships once it is back.
+ */
+export async function shipOut(side: BoardSide, id: string, root: Call): Promise<boolean> {
 	const ticket = ticketIn(side.board.value.value, id);
 	const { worktreeId, latestReport, shipAs, title, baseBranch, childSession, review } = ticket;
 	const commit = latestReport?.commit;
@@ -201,7 +220,11 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 			log(now, "shipped");
 		});
 	// Work done in the project's own folder is there already.
-	if (commit === undefined || worktreeId === null) return void (await shipped({ how: "none", at: epochNow() }));
+	if (commit === undefined || worktreeId === null) {
+		await shipped({ how: "none", at: epochNow() });
+		return true;
+	}
+	if (!(await isReached(side, ticket, root))) return false;
 
 	let result: ShipResult;
 	try {
@@ -219,6 +242,7 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 		root.abortSignal?.throwIfAborted();
 		result = failedWith(error);
 	}
+	if (await isLost(side, ticket, result, root)) return false;
 	const at = epochNow();
 	switch (result.kind) {
 		case "merged":
@@ -247,6 +271,7 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 			});
 		}
 	}
+	return true;
 }
 
 export async function takeBack(side: BoardSide, id: string, root: Call): Promise<Ticket> {
@@ -272,6 +297,7 @@ export async function takeBack(side: BoardSide, id: string, root: Call): Promise
 			return ticket;
 		}, root);
 	}
+	await needsMachine(side, undefined, root);
 	const project = await projectOf(side, root);
 	const [location, worktrees] = [await locationIn(side, project, root), await worktreesAt(project, root)];
 	if (location === undefined || worktrees === undefined)

@@ -105,10 +105,11 @@ export type Setup = {
 
 const NOTHING_OWN = {};
 
-export function useSetup({ data: { project, lead } }: HeldChief, workspace: WorkspaceId): Setup {
+export function useSetup(held: HeldChief, workspace: WorkspaceId): Setup {
+	const { project, lead } = held.data;
 	return {
 		rules: useRules(lead.used ? project.rules : NOTHING_OWN),
-		ways: useShipWays(workspace),
+		ways: useShipWays(held),
 		models: useModels(workspace),
 	};
 }

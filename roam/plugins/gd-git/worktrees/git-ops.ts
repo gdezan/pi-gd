@@ -1,6 +1,6 @@
 // The git work of managed worktrees, on the machine that holds them: over its `ExecutionEnv`, so the server's cleanup
 // and a session's worker run the same commands.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
 	appendedPath,
 	BACKGROUND_CONTEXT,
@@ -271,17 +271,26 @@ export type NewWorktree = {
 	readonly branch?: string | undefined;
 	/** Runs the project's own setup too, where the project accepted the start's commit; a worktree whose setup fails is taken back. */
 	readonly setUp?: boolean | undefined;
+	/** Its folder's name and temporary branch follow from this, so git itself refuses a second one for the same id. */
+	readonly id?: string | undefined;
 };
 
 export async function createWorktree(
 	host: Host,
-	{ repoPath, baseBranch, startFromOrigin = true, branch: named, setUp = false }: NewWorktree,
+	{ repoPath, baseBranch, startFromOrigin = true, branch: named, setUp = false, id }: NewWorktree,
 	context: Context,
 ) {
 	const { env } = host;
 	const repo = await repositoryOf(env, repoPath, context);
 	if (repo === undefined) throw invalid("args", `git: ${repoPath} is in no git repository`);
 	const at = new Machine(env, repoPath);
+	const begun = id === undefined ? undefined : await begunFor(host, repoPath, id, context);
+	// Whether it was set up, and whose it is by now, nobody knows.
+	if (begun !== undefined)
+		throw invalid(
+			"args",
+			`git: an earlier start left an unfinished worktree at ${begun.path}, on branch ${begun.branch}. Nothing was changed. If nothing in it is needed, remove both (\`git worktree remove --force\`, then \`git branch -D\`) and start again.`,
+		);
 	const base = baseBranch ?? (repo.defaultBranch || repo.current || "HEAD");
 	if (base !== "HEAD" && (await line(at, ["check-ref-format", "--branch", base], context)) === undefined)
 		throw invalid("args", `git: ${base} is no branch name`);
@@ -304,8 +313,33 @@ export async function createWorktree(
 	let start = fetched ? remote : (await hasRef(at, local, context)) ? local : undefined;
 	start ??= (await hasRef(at, remote, context)) ? remote : undefined;
 	if (start === undefined && baseBranch !== undefined) throw invalid("args", `git: there is no branch ${base}`);
-	const from = { root: repo.root, base, start: start ?? "HEAD", branch: named, setUp };
+	const from = { root: repo.root, base, start: start ?? "HEAD", branch: named, setUp, short: id && shortOf(id) };
 	return { ...(await addWorktree(host, from, context)), fetchedRemote: fetched };
+}
+
+const worktreesFolder = ({ home }: Host, repoRoot: string) => {
+	const slug =
+		lastName(repoRoot)
+			.replace(/[^A-Za-z0-9._-]+/g, "-")
+			.replace(/^[.-]+/, "") || "repository";
+	return appendedPath(home, `.pi/worktrees/${slug}`)!;
+};
+
+const shortOf = (id: string) => createHash("sha256").update(id).digest("hex").slice(0, 12);
+
+/** What is there of the worktree made for `id`: its folder or its branch, finished or not. */
+export async function begunFor(host: Host, repoPath: string, id: string, context: Context) {
+	const repo = await repositoryOf(host.env, repoPath, context);
+	if (repo === undefined) return undefined;
+	const short = shortOf(id);
+	const path = appendedPath(worktreesFolder(host, repo.root), short)!;
+	const branch = `pi/${short}`;
+	const listed = (await worktreesIn(host, repo.root, context)).find((each) => lastName(each.path) === short);
+	const isThere =
+		listed !== undefined ||
+		(await exists(host.env, path, context)) ||
+		(await hasRef(new Machine(host.env, repo.root), `refs/heads/${branch}`, context));
+	return isThere ? { path, branch: listed?.branch ?? branch } : undefined;
 }
 
 /** For a subagent: from the commit checked out in `folder`, on a branch of its name. `undefined`: there is no commit. */
@@ -332,27 +366,27 @@ async function addWorktree(
 		start,
 		branch: named,
 		setUp,
+		short: given,
 	}: {
 		readonly root: FolderPath;
 		readonly base: string;
 		readonly start: string;
 		readonly branch: string | undefined;
 		readonly setUp: boolean;
+		readonly short?: string | undefined;
 	},
 	context: Context,
 ) {
 	const { env } = host;
-	const slug =
-		lastName(repoRoot)
-			.replace(/[^A-Za-z0-9._-]+/g, "-")
-			.replace(/^[.-]+/, "") || "repository";
-	const parent = appendedPath(host.home, `.pi/worktrees/${slug}`)!;
-	const short = randomBytes(4).toString("hex");
+	const parent = worktreesFolder(host, repoRoot);
+	const short = given ?? randomBytes(4).toString("hex");
 	let path = appendedPath(parent, short)!;
-	for (let n = 2; await exists(env, path, context); n++) path = appendedPath(parent, `${short}-${n}`)!;
+	for (let n = 2; given === undefined && (await exists(env, path, context)); n++)
+		path = appendedPath(parent, `${short}-${n}`)!;
 	const made = await env.createDir(parent, { recursive: true }, context);
 	if (!made.ok) throw made.error;
-	const branch = named ?? (await freeBranchName(env, repoRoot, `pi/${short}`, context));
+	const branch =
+		named ?? (given === undefined ? await freeBranchName(env, repoRoot, `pi/${short}`, context) : `pi/${short}`);
 	const root = new Machine(env, repoRoot);
 	// Before the new branch is there: it may take the default branch's name.
 	const accepted = setUp ? await acceptedTip(root, context) : undefined;
