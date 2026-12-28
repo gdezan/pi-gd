@@ -773,8 +773,8 @@ export const Ticket = obj({
 	requestId: opt(str()),
 	/** Its place in the queue. It stays once the ticket has started, and says that it came from there. */
 	queueOrder: opt(int()),
-	/** The ticket that must be resolved before this one starts. */
-	dependsOn: opt(str()),
+	/** The tickets that must all be resolved before this one starts. */
+	dependsOn: opt(arr(str(), { min: 1 })),
 	/** Only a start by hand takes it from the queue. */
 	holdQueue: opt(bool()),
 	useWorktree: opt(bool()),
@@ -848,6 +848,8 @@ export const Lead = obj({
 });
 export type Lead = Static<typeof Lead>;
 
+const DependsOn = union([str(), arr(str())]);
+
 /** One ticket to add. */
 export const NewTicket = obj({
 	title: str({ min: 1 }),
@@ -865,8 +867,8 @@ export const NewTicket = obj({
 	model: opt(ModelChoice),
 	/** Left out: the project's rule. */
 	ship: opt(Ship),
-	/** The id of a ticket on the board. */
-	dependsOn: opt(str()),
+	/** The id of a ticket on the board, or of each of several. */
+	dependsOn: opt(DependsOn),
 	holdQueue: opt(bool()),
 	/** Left out: true in a git repository. False works in the project's folder. */
 	useWorktree: opt(bool()),
@@ -896,7 +898,8 @@ export const TicketChange = obj({
 	model: opt(union([ModelChoice, nul()])),
 	/** `null`: the project's rule. */
 	ship: opt(union([Ship, nul()])),
-	dependsOn: opt(union([str(), nul()])),
+	/** All it waits on from then on; `null` or none: nothing. */
+	dependsOn: opt(union([DependsOn, nul()])),
 	holdQueue: opt(bool()),
 });
 export type TicketChange = Static<typeof TicketChange>;
@@ -923,7 +926,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 22,
+	version: 23,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -977,9 +980,9 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		startQueued: method(obj(QueuedTicket), Ticket),
 		/** Those left out come after, in the order they had. */
 		reorderQueue: method(obj({ taskIds: arr(str()) })),
-		/** Puts a queued one first. It still waits for room, its hold, its dependency and a start by hand, as before. */
+		/** Puts a queued one first. It still waits for room, its hold, its dependencies and a start by hand, as before. */
 		expedite: method(Task, Ticket),
-		/** What waited on it waits no more. */
+		/** Where another ticket waits on it, it stays on the board as cancelled instead, and that one stays blocked. */
 		deleteQueued: method(Task),
 		/** `steer`: reaches a thread at work at its next step, not after its turn. */
 		sendToChild: method(obj({ taskId: str(), text: str({ min: 1 }), steer: opt(bool()) }), Ticket),
@@ -1058,7 +1061,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		returnForFixes: method(obj({ taskId: str(), note: str({ min: 1 }) }), Ticket),
 		/** Stops its thread and closes it without shipping anything. */
 		resolve: method(obj({ taskId: str(), reason: str({ min: 1 }) }), Ticket),
-		/** As `resolve`, for work nobody wants any more. What waited on it waits no more. */
+		/** As `resolve`, for work nobody wants any more. What waits on it stays blocked until its `dependsOn` changes. */
 		cancel: method(obj({ taskId: str(), reason: opt(str()) }), Ticket),
 
 		/** For every ticket. */

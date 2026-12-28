@@ -301,11 +301,14 @@ it("ships by each rule what Chief reviewed, for the person only with their words
 
 	// What builds on the open pull request would bring its work into main with a merge.
 	const [next] = await w.script<Ticket[]>(
-		`return ${adding({ title: "Go on", useWorktree: true, branch: "go-on", dependsOn: pull!.id, model: await thread("next.txt") })};`,
+		`return ${adding({ title: "Go on", useWorktree: true, branch: "go-on", dependsOn: [ask!.id, pull!.id], model: await thread("next.txt") })};`,
 	);
 	const built = await ready(next!.id);
 	assert.ok(existsSync(join(built.worktreePath!, "pull.txt")));
 	assert.equal(built.shipAs, "pull", "whatever the project's rule");
+	const [brief] = (await w.heard(built.childSession!)).inputs.filter((text) => text.includes("Builds on: "));
+	assert.match(brief!, /- "Pull it": branch `pull-it`, https/);
+	assert.doesNotMatch(brief!, /"Ask me"/, "what was merged is on the default branch");
 
 	const back = await w.script<Record<string, Ticket & string>>(`return {
 		pull: await failed(board.take_back({ taskId: ${js(pull!.id)} })),
@@ -428,6 +431,9 @@ it("queues, changes, orders, deletes and starts tickets, and names what only a h
 			lost: await failed(board.queue({ tickets: [{ title: "Lost", goal: "Lost.", dependsOn: "none" }] })),
 			order: await board.reorder_queue({ taskIds: [three.id, two.id] }),
 			blocked: await failed(board.start_queued({ taskId: two.id })),
+			several: await board.set_ticket({ taskId: three.id, dependsOn: [one.id, two.id, one.id] }),
+			round: await failed(board.set_ticket({ taskId: one.id, dependsOn: [four.id, three.id] })),
+			none: await board.set_ticket({ taskId: three.id, dependsOn: null }),
 			left: await board.delete_queued({ taskId: four.id }),
 			overview: (await board.overview({ workStates: ["queued"] })).tickets,
 		};`);
@@ -439,6 +445,9 @@ it("queues, changes, orders, deletes and starts tickets, and names what only a h
 	assert.match(result.nothing!, /at least one field/);
 	assert.match(result.lost!, /no such ticket/);
 	assert.match(result.blocked!, /waits on one that is not resolved/);
+	assert.deepEqual(result.several!.dependsOn, [one, two]);
+	assert.match(result.round!, /would wait on itself/);
+	assert.equal(result.none!.dependsOn, undefined);
 	assert.deepEqual(result.left!.taskIds, [three, two, one]);
 	assert.deepEqual(
 		result.overview!.map(({ title }) => title),
@@ -468,6 +477,23 @@ it("queues, changes, orders, deletes and starts tickets, and names what only a h
 	assert.equal((await orchestrationOf(manual.childSession!))?.mode, "solo", "a manual start honors the edited choice");
 	for (const refusal of [started.twice, started.gone]) assert.match(refusal!, /the ticket is not queued/);
 	assert.match(started.plan!, /only its title, brief, design and design rules can change/);
+
+	const { cancelled, still, deleted } = await w.script<Record<string, Ticket & string & { taskIds: string[] }>>(`
+		await board.rules({ change: { threads: null } });
+		await board.cancel({ taskId: ${js(one)} });
+		const [six] = ${adding({ title: "Six", dependsOn: started.five!.id, holdQueue: true })};
+		return {
+			cancelled: await failed(board.start_queued({ taskId: ${js(two)} })),
+			still: (await board.overview({ taskId: ${js(two)} })).tickets[0],
+			deleted: six,
+		};`);
+	assert.match(cancelled!, /waits on one that is not resolved/);
+	assert.deepEqual([still!.workState, still!.dependsOn], ["queued", [one]]);
+	assert.deepEqual(deleted!.dependsOn, [started.five!.id], "one id alone is a list of one");
+	assert.match(
+		w.h.sections().get("chief-context")!,
+		new RegExp(`Two \\| default, solo \\| never starts as it is: it waits on \`${one}\`, cancelled`),
+	);
 });
 
 it("expedites a small ticket to the next free slot, past no hold, dependency, limit or start by hand", async () => {

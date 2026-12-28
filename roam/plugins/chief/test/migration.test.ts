@@ -249,8 +249,10 @@ const without = (
 		...(needed.length === 0 ? {} : { required: needed }),
 	} as unknown as Schema;
 };
+/** Until version 18: a ticket that waited on one other at most. */
+const singleTicket = without(Ticket, ["dependsOn"], { dependsOn: opt(str()) });
 /** Until version 17: a ticket whose merge was not tried before its review. */
-const uncheckedTicket = without(Ticket, ["mergeCheck", "history"], {
+const uncheckedTicket = without(singleTicket, ["mergeCheck", "history"], {
 	history: opt(
 		arr(
 			without(TicketEvent, ["kind"], {
@@ -1390,6 +1392,74 @@ it("opens a version 16 board as it was, and has only the work that waits for its
 			const now = (await ctx.get(Inspection, { thing })).project.value!;
 			assert.deepEqual(now, stored);
 			assert.deepEqual([now.tasks.t!, now.tasks.passed!].map(awaitsMergeCheck), [true, false]);
+		}, context);
+	} finally {
+		await k.close();
+	}
+});
+
+/** The board of version 17, whose tickets waited on one other at most. */
+const seventeenthProject = union([
+	obj({
+		...BOARD,
+		tasks: map(singleTicket),
+		baseTold: opt(map(BaseTold)),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<KeptBoard | null>;
+const seventeenth = chiefOf(17, seventeenthProject);
+
+it("keeps what each ticket of a version 17 board waits on, also a cancelled one, and drops only an id without a ticket", async () => {
+	assert.equal(schemaFingerprint(seventeenthProject, "project"), "328260a6c7719d6f", "as it shipped");
+	const old = fromOld(board);
+	const { shipped: _shipped, shipAs: _shipAs, ...task } = old.tasks.t!;
+	const ticket = (id: string, workState: Ticket["workState"], dependsOn?: string) => ({
+		...task,
+		id,
+		workState,
+		...(dependsOn === undefined ? {} : { dependsOn }),
+	});
+	const queued = { held: "cancelled", behind: "ready", lost: "deleted", free: undefined };
+	const stored = JSON.parse(
+		JSON.stringify({
+			...old,
+			tasks: {
+				ready: ticket("ready", "ready"),
+				cancelled: ticket("cancelled", "cancelled"),
+				unstarted: { ...ticket("unstarted", "failed", "cancelled"), childSession: null },
+				running: ticket("running", "working", "cancelled"),
+				runningLost: ticket("runningLost", "working", "deleted"),
+				...Object.fromEntries(
+					Object.entries(queued).map(([id, on]) => [id, { ...ticket(id, "queued", on), holdQueue: true }]),
+				),
+			},
+		}),
+	) as KeptBoard;
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: seventeenth.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const thing = await k.thingIn(await k.workspace(ids.session("project")));
+		await k.host.root((ctx) => seventeenth.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		await k.host.root(async (ctx) => {
+			const now = (await ctx.get(Inspection, { thing })).project.value!;
+			const waits = {
+				held: ["cancelled"],
+				behind: ["ready"],
+				lost: undefined,
+				unstarted: ["cancelled"],
+				running: ["cancelled"],
+				runningLost: ["deleted"],
+			};
+			for (const [id, { dependsOn, ...ticket }] of Object.entries(now.tasks)) {
+				const { dependsOn: _one, ...before } = stored.tasks[id]!;
+				assert.deepEqual(ticket, before);
+				assert.deepEqual(dependsOn, waits[id as keyof typeof waits], id);
+			}
 		}, context);
 	} finally {
 		await k.close();

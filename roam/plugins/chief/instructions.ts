@@ -16,7 +16,7 @@ import {
 	type TicketState,
 } from "./contract.ts";
 import { chooserOf, comesFirst, designRulesOf } from "./design-rules.ts";
-import { blockerOf, queuedIn } from "./queue.ts";
+import { blockersOf, queuedIn } from "./queue.ts";
 import { waysOf } from "./rules.ts";
 import { short } from "./short.ts";
 import { awaitsMergeCheck, isUndecided, openQuestions, waitsForYou } from "./standing.ts";
@@ -51,7 +51,7 @@ You never do the work yourself: no code, no commits, no merges, no pushes, also 
 
 # Tickets
 
-Split work into independent tickets and start them side by side: each thread that changes code has a branch of its own. Only two things make a ticket wait for another, with \`dependsOn\`: it needs that one's result, or both would rewrite the same code. The same file or folder, or a few shared lines, is no reason. Never put a small independent request into the brief of another ticket, such as a cleanup. Put a ticket on hold only when the person asks.
+Split work into independent tickets and start them side by side: each thread that changes code has a branch of its own. Only two things make a ticket wait for another, with \`dependsOn\`: it needs that one's result, or both would rewrite the same code. The same file or folder, or a few shared lines, is no reason. Name each ticket it needs, and only those: it starts once all of them are resolved, and what waits holds nothing else up. It never starts while one of them is cancelled: then change its \`dependsOn\` with ${tool("set-ticket")}, or delete it if the work makes no sense any more. Never put a small independent request into the brief of another ticket, such as a cleanup. Put a ticket on hold only when the person asks.
 
 The rules below say how many threads work at once and who starts tickets, and you keep to them. A queued ticket starts by itself, in order, as soon as there is room. Where the person starts tickets, tell them which ones wait for them. When a small independent request would wait behind larger work or cleanup, put it first with ${tool("expedite")}: it starts at the next free slot, interrupts nothing, and still keeps to holds, dependencies and these rules. Use ${tool("start-queued")} only when the person asks for it: it starts a ticket whatever the rules say.
 
@@ -242,17 +242,29 @@ function ticketIndex(board: Board, designRules: DesignRules): string {
 	const queue = queuedIn(board);
 	if (queue.length > 0) {
 		const lines = listed(queue.slice(0, INDEX_MAX), (ticket) => {
-			const blocker = blockerOf(board, ticket);
-			return [
-				line(ticket),
-				...(blocker === undefined ? [] : [`waits on \`${blocker}\``]),
-				...(ticket.holdQueue === true ? ["on hold"] : []),
-			].join(" | ");
+			return [line(ticket), ...waitsSaid(board, ticket), ...(ticket.holdQueue === true ? ["on hold"] : [])].join(
+				" | ",
+			);
 		});
 		const left = queue.length - INDEX_MAX;
 		groups.push(`Queued, in order:\n${lines}${left > 0 ? `\n- ${left} more: ${tool("overview")}` : ""}`);
 	}
 	return groups.join("\n") || "No open tickets.";
+}
+
+/** One that was cancelled never ends the wait, so Chief has to settle it. */
+function waitsSaid(board: Board, ticket: Ticket): string[] {
+	const isGone = (id: string) => board.tasks[id]?.workState === "cancelled";
+	const blockers = blockersOf(board, ticket);
+	const open = blockers.filter((id) => !isGone(id));
+	const gone = blockers.filter(isGone);
+	const named = (ids: readonly string[]) => ids.map((id) => `\`${id}\``).join(", ");
+	return [
+		...(open.length === 0 ? [] : [`waits on ${named(open)}`]),
+		...(gone.length === 0
+			? []
+			: [`never starts as it is: it waits on ${named(gone)}, cancelled. Change its \`dependsOn\` or delete it`]),
+	];
 }
 
 const WHEN_SAID = {
@@ -319,7 +331,7 @@ function idleLine(board: Board, { start, threads }: Pick<Rules, "start" | "threa
 	const atWork = Object.values(board.tasks).filter(
 		({ workState }) => workState === "working" || workState === "launching",
 	).length;
-	const idle = queuedIn(board).filter((ticket) => ticket.holdQueue === true && blockerOf(board, ticket) === undefined);
+	const idle = queuedIn(board).filter((ticket) => ticket.holdQueue === true && blockersOf(board, ticket).length === 0);
 	if (start === "hand" || atWork >= threads || idle.length === 0) return "";
 	return `\nOnly ${atWork} of ${threads} threads work, and nothing but a hold keeps these: ${idle.map(({ id }) => `\`${id}\``).join(", ")}. Take the hold off with ${tool("set-ticket")} and \`holdQueue: false\`, except where the person wants it, and they start by themselves.`;
 }

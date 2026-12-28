@@ -7,25 +7,32 @@ type Tasks<T extends Queueing = Queueing> = { readonly tasks: Readonly<Record<st
 const inOrder = (a: Queueing, b: Queueing) =>
 	(a.queueOrder ?? Number.POSITIVE_INFINITY) - (b.queueOrder ?? Number.POSITIVE_INFINITY) || a.createdAt - b.createdAt;
 
+/** No thread has it yet, so everything about it can change. */
+export const isNotStarted = ({ workState, childSession }: Pick<Ticket, "workState" | "childSession">) =>
+	workState === "queued" || (workState === "failed" && childSession === null);
+
 /** The queued tickets, the first to start first. */
 export const queuedIn = <T extends Queueing>({ tasks }: Tasks<T>): T[] =>
 	Object.values(tasks)
 		.filter(({ workState }) => workState === "queued")
 		.sort(inOrder);
 
-/** The open ticket a queued one waits on, by id. A cancelled one will never be resolved, so nothing waits on it. */
-export function blockerOf({ tasks }: Tasks, { dependsOn }: Queueing): string | undefined {
-	const state = dependsOn === undefined ? undefined : tasks[dependsOn]?.workState;
-	return state === undefined || state === "resolved" || state === "cancelled" ? undefined : dependsOn;
-}
+/**
+ * Those a queued ticket still waits on, by id. A cancelled one brings no result, so what needs it stays blocked until
+ * its `dependsOn` changes.
+ */
+export const blockersOf = ({ tasks }: Tasks, { dependsOn = [] }: Queueing): string[] =>
+	dependsOn.filter((id) => tasks[id]?.workState !== "resolved");
 
 /** Those that may start by themselves, the next one first. */
 export const startableIn = <T extends Queueing & Pick<Ticket, "holdQueue">>(board: Tasks<T>): T[] =>
-	queuedIn(board).filter((ticket) => ticket.holdQueue !== true && blockerOf(board, ticket) === undefined);
+	queuedIn(board).filter((ticket) => ticket.holdQueue !== true && blockersOf(board, ticket).length === 0);
 
-/** Whether a ticket's thread starts on the branch of one that went out as a pull request, which may not be merged yet. */
-export const buildsOnPull = ({ tasks }: Pick<Board, "tasks">, { dependsOn, baseBranch }: Ticket): boolean =>
-	dependsOn !== undefined && baseBranch === undefined && tasks[dependsOn]?.shipped?.how === "pull";
+/** Those a ticket waited on that went out as pull requests, which may not be merged yet: its thread starts on such a branch. */
+export const pullsBefore = ({ tasks }: Pick<Board, "tasks">, { dependsOn = [], baseBranch }: Ticket): Ticket[] =>
+	baseBranch !== undefined ? [] : dependsOn.flatMap((id) => (tasks[id]?.shipped?.how === "pull" ? [tasks[id]] : []));
+export const buildsOnPull = (board: Pick<Board, "tasks">, ticket: Ticket): boolean =>
+	pullsBefore(board, ticket).length > 0;
 
 export function renumber(queue: readonly Ticket[]): void {
 	for (const [at, ticket] of queue.entries()) ticket.queueOrder = at;
@@ -33,10 +40,8 @@ export function renumber(queue: readonly Ticket[]): void {
 
 /** Whether `taskId` would wait on itself, at once or through others, if it waited on `dependsOn`. */
 export function wouldCycle({ tasks }: Tasks, taskId: string, dependsOn: string): boolean {
-	const seen = new Set<string>();
-	for (let at: string | undefined = dependsOn; at !== undefined && !seen.has(at); at = tasks[at]?.dependsOn) {
-		if (at === taskId) return true;
-		seen.add(at);
-	}
-	return false;
+	const seen = new Set([dependsOn]);
+	// What is added while it runs is gone through too.
+	for (const at of seen) for (const next of tasks[at]?.dependsOn ?? []) seen.add(next);
+	return seen.has(taskId);
 }

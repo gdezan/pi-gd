@@ -18,6 +18,7 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { type OldRoles, slotsOf } from "../orchestrate/migrate.ts";
 import type { Board, OwnRules, Ticket } from "./contract.ts";
 import { unlikeDesign } from "./fidelity.ts";
+import { isNotStarted } from "./queue.ts";
 
 // Pi Roam reads a stored value only with the schema it was written with. So nothing below ever changes, and it takes
 // no schema from `contract.ts` or from Pi Roam's own contracts, which do.
@@ -158,7 +159,7 @@ export function fromOld({ chiefs, tasks, childLeadModel, autoPull, ...kept }: Ol
 		...(model === null ? {} : { models: { lead: model } }),
 	};
 	const held = new Set(Object.values(chiefs).flatMap(({ heldTaskIds }) => heldTaskIds));
-	return {
+	return withSeveralWaits({
 		...kept,
 		chief: {
 			session,
@@ -175,8 +176,24 @@ export function fromOld({ chiefs, tasks, childLeadModel, autoPull, ...kept }: Ol
 		tasks: Object.fromEntries(
 			Object.entries(tasks).map(([id, task]) => [id, asking(ticketOf(task), kept.decisions)]),
 		),
-	};
+	});
 }
+
+/**
+ * A board from while a ticket waited on one other at most. What it waited on stays, also where that was cancelled:
+ * a ticket that has not started then waits until a change takes it off. Only an id with no ticket behind it goes from
+ * such a one, since nothing could show what it waits on.
+ */
+export const withSeveralWaits = <B extends Pick<Board, "tasks">>({ tasks, ...kept }: B) => ({
+	...kept,
+	tasks: Object.fromEntries(
+		Object.entries(tasks).map(([id, { dependsOn, ...ticket }]) => {
+			const one = dependsOn as unknown as string | undefined;
+			const isLost = one === undefined || (tasks[one] === undefined && isNotStarted(ticket));
+			return [id, { ...ticket, ...(isLost ? {} : { dependsOn: [one] }) } as Ticket];
+		}),
+	),
+});
 
 /** A ticket from while its one question was its report's. */
 export type AnsweredTicket = Omit<Ticket, "questions" | "mail"> & {
@@ -314,7 +331,7 @@ function ticketOf({
 	...kept
 }: OldTask): AnsweredTicket {
 	return {
-		...kept,
+		...(kept as Omit<typeof kept, "dependsOn">),
 		slot: "lead",
 		mode: orchestrate ? "team" : "solo",
 		...(kept.workState === "ready" ? { shipAs: "ask" } : {}),

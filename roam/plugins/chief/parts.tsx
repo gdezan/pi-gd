@@ -19,6 +19,7 @@ import {
 	type RefObject,
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useId,
 	useLayoutEffect,
 	useRef,
@@ -232,7 +233,7 @@ export function useStandingWords(): (standing: Standing) => string {
 			case "line":
 				return standing.place === 1 ? t("upNext") : t("placeInLine", standing.place);
 			case "blocked":
-				return t("waitsOn", standing.by);
+				return t(standing.cancelled ? "waitsOnCancelled" : "waitsOn", standing.by, standing.more);
 			case "held":
 				return t("ticketOnHold");
 			case "manual":
@@ -660,6 +661,41 @@ export function Radios<Id extends string>({
 	);
 }
 
+/** Any of several. */
+export function Checks<Id extends string>({
+	name,
+	label,
+	choices,
+	chosen,
+	onChoose,
+}: {
+	readonly name: string;
+	readonly label: string;
+	readonly choices: readonly Choice<Id>[];
+	readonly chosen: readonly Id[];
+	readonly onChoose: (chosen: readonly Id[]) => void;
+}) {
+	return (
+		<fieldset aria-label={label} className={styles.radios} data-chief-checks={name}>
+			{choices.map(({ id, name: title, does }) => (
+				<label className={styles.radio} data-chief-choice={id} key={id}>
+					<input
+						checked={chosen.includes(id)}
+						onChange={({ target }) =>
+							onChoose(target.checked ? [...chosen, id] : chosen.filter((each) => each !== id))
+						}
+						type="checkbox"
+					/>
+					<span>
+						{title}
+						{does === undefined ? null : <small>{does}</small>}
+					</span>
+				</label>
+			))}
+		</fieldset>
+	);
+}
+
 /** One of a few short ones. */
 export function Segments<Id extends string>({
 	name,
@@ -702,6 +738,7 @@ export function Pop({
 	trigger,
 	className,
 	own = false,
+	onClose,
 	children,
 }: {
 	readonly name: string;
@@ -710,9 +747,13 @@ export function Pop({
 	readonly className?: string | undefined;
 	/** What it says holds only here. */
 	readonly own?: boolean;
+	/** Also when it goes away while it is open. */
+	readonly onClose?: () => void;
 	readonly children: ReactNode | ((close: () => void) => ReactNode);
 }) {
 	const popup = usePopup();
+	const closed = useEffectEvent(() => onClose?.());
+	useEffect(() => (popup.open ? () => closed() : undefined), [popup.open]);
 	return (
 		<Popover.Root popup={popup}>
 			<Popover.Trigger

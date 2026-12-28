@@ -122,7 +122,9 @@ A queued ticket says where it stands: **Up next**, its place in line, what it wa
 say so**. Open it to change it:
 
 - The sentence under the brief says how it will be done. Its words are the controls: Default, Simple or another model, solo,
-  with a team or in relay, whether it starts with the design, what happens when it is done, and which ticket it waits on.
+  with a team or in relay, whether it starts with the design, what happens when it is done, and which tickets it waits on.
+- **Waits on** takes any number of open tickets. What you tick is saved when you close the list. The ticket starts once
+  all of them are resolved. See "When a ticket waits on others".
 - Leaving a field saves it. If a save fails, your words stay until you **Save** them again or **Discard changes**.
 - Move it with its arrows, with Alt and an arrow key, or by dragging it.
 - **Expedite** puts it first, so that it starts at the next free slot. It interrupts no thread. A ticket on hold, one that
@@ -302,12 +304,13 @@ not with how the screen looked before.
 | Shipping | Pi merges it or opens its pull request | Wait |
 | Failed | It could not start, or its thread failed | Start it again, write to its thread, or close it |
 | Resolved | It shipped, or it was closed with a reason | Take it back, if it shipped or closed without a commit |
-| Cancelled | Someone stopped it | |
+| Cancelled | Someone stopped it, or deleted it while another ticket waits on it | |
 
 1. **Queue.** A correction goes to the ticket that has the work. An independent request gets a ticket of its own, also when
    it touches the same file, and Chief expedites a small one that would wait behind larger work or cleanup.
    A ticket goes to the end of the queue, whoever adds it. It starts at once if there is room. Otherwise it
-   starts when a thread reports or its ticket closes. A ticket on hold, or one that waits on an open ticket, is passed over.
+   starts when a thread reports or its ticket closes. A ticket on hold, or one that waits on others, is passed
+   over, and what can start behind it starts.
 2. **Start.** Chief follows your choices. Otherwise, it uses a separate worktree for code changes in a git repository
    and the project folder for read-only work. A ticket starts solo, even with a worktree. Chief chooses a team only for two
    or more independent parts, and a relay for work that is stuck, has several phases or improves one thing step by step. It
@@ -456,11 +459,23 @@ commit on the base, and no checkout is touched.
 - **Refused**: the ticket says why. **Try again** once the cause is gone, or choose the other way. **Rules** says beforehand
   which ways can't work in the project.
 - **Building on a pull request**: a ticket that waited on one which went out as a pull request starts from that branch, and
-  goes out as a pull request too. A merge would bring the other one's work along.
+  goes out as a pull request too. A merge would bring the other one's work along. If it waited on several tickets, it
+  starts from the first pull request, and its brief tells the thread to merge the others and the default branch first.
 - **No commit**: the ticket closes with Chief's review. The server refuses that while its worktree has work the thread did
   not report.
 - **Take it back**: a new commit undoes the merge. A ticket without a commit goes back to review. A pull request is closed
   or reverted on GitHub.
+
+### When a ticket waits on others
+
+- It starts once every ticket it waits on is resolved, in whatever order they finish, and only as far as holds, the number
+  of threads and your starts by hand allow. A ticket that was closed with a reason counts as resolved.
+- A cancelled ticket brings no result, so what waits on it does not start, not even by hand. The ticket says so. Take the
+  cancelled one off under **Waits on**, or delete the ticket.
+- The same holds for a queued ticket that you delete: while another one waits on it, it stays under **Shipped** as cancelled.
+- After the update to this version, a ticket that had not started waits on its cancelled one again, also where that had let
+  it go before. One whose other ticket was deleted before the update waits on nothing, since that ticket is gone.
+- Tickets can't wait on each other in a circle. Such a change is refused.
 
 ### When the base moves
 

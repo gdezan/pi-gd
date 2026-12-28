@@ -63,6 +63,7 @@ import {
 	APPROVER_WORDS,
 	BranchChip,
 	Brief,
+	Checks,
 	chooserWords,
 	DESIGN_WORDS,
 	EVENT_WORDS,
@@ -997,7 +998,9 @@ export function TicketEditor({
 				<SetupSentence
 					board={board}
 					change={change}
+					edit={edit}
 					fields={fields}
+					onSave={() => void save()}
 					rules={setup.rules}
 					setup={setup}
 					ticket={ticket}
@@ -1100,6 +1103,8 @@ function SetupSentence({
 	rules,
 	setup: { ways, models },
 	change,
+	edit,
+	onSave,
 }: {
 	readonly ticket: Ticket;
 	readonly fields: TicketChanges;
@@ -1107,6 +1112,9 @@ function SetupSentence({
 	readonly rules: Rules;
 	readonly setup: Setup;
 	readonly change: (patch: TicketChanges) => void;
+	/** As `change`, but saved only with `onSave`: a ticket must not start between two choices that belong together. */
+	readonly edit: (patch: TicketChanges) => void;
+	readonly onSave: () => void;
 }) {
 	const { t } = useMessages(messages);
 	const { t: tOrchestrate } = useMessages(orchestrateMessages);
@@ -1125,13 +1133,15 @@ function SetupSentence({
 	const changeOwn = (patch: NonNullable<TicketChanges["designRules"]>) =>
 		change({ designRules: { ...fields.designRules, ...patch } });
 	const ship = (fields.ship === undefined ? ticket.ship : fields.ship) ?? undefined;
-	const waitsOn = (fields.dependsOn === undefined ? ticket.dependsOn : fields.dependsOn) ?? undefined;
+	const waitsOn = [(fields.dependsOn === undefined ? ticket.dependsOn : fields.dependsOn) ?? []].flat();
 	const model = named ?? rules.models[chosen];
 	const ships = useShipChoices(ways);
 	const says = SHIP_WORDS[ship ?? rules.ship][2];
 	const open = Object.values(board.tasks).filter(
 		({ id, workState }) =>
-			id === waitsOn || (workState !== "resolved" && workState !== "cancelled" && !wouldCycle(board, ticket.id, id)),
+			waitsOn.includes(id) ||
+			ticket.dependsOn?.includes(id) ||
+			(workState !== "resolved" && workState !== "cancelled" && !wouldCycle(board, ticket.id, id)),
 	);
 	const SlotWord = (
 		<Pop
@@ -1290,14 +1300,31 @@ function SetupSentence({
 						key="waits"
 						label={t("dependsOn")}
 						name="depends-on"
-						trigger={waitsOn === undefined ? t("noOther") : (board.tasks[waitsOn]?.title ?? "")}
+						onClose={onSave}
+						trigger={
+							waitsOn.length === 0
+								? t("noOther")
+								: waitsOn.length === 1
+									? (board.tasks[waitsOn[0]!]?.title ?? "")
+									: t("severalOthers", waitsOn.length)
+						}
 					>
-						<Radios
-							choices={[{ id: "", name: t("noOther") }, ...open.map(({ id, title }) => ({ id, name: title }))]}
-							chosen={waitsOn ?? ""}
+						{open.length === 0 ? <p className={styles.fact}>{t("nothingToWaitOn")}</p> : null}
+						<Checks
+							choices={open.map(({ id, title, workState }) => ({
+								id,
+								name: title,
+								does:
+									workState === "cancelled"
+										? t("wasCancelled")
+										: workState === "resolved"
+											? t("wasResolved")
+											: undefined,
+							}))}
+							chosen={waitsOn}
 							label={t("dependsOn")}
 							name="depends-on"
-							onChoose={(id) => change({ dependsOn: id === "" ? null : id })}
+							onChoose={(ids) => edit({ dependsOn: [...ids] })}
 						/>
 					</Pop>,
 				]}

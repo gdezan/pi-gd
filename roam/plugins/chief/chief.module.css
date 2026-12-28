@@ -897,6 +897,10 @@
 
 .radios {
 	display: grid;
+	min-inline-size: 0;
+	padding: 0;
+	border: 0;
+	margin-block: 0;
 	margin-inline: calc(-1 * var(--gd-pad-row, var(--semantic-dimension-space-padding-medium)));
 }
 

@@ -149,7 +149,7 @@ const NOW = {
 		arr(TicketQuestion),
 		"What its thread asked. One without an `answer` is open; `waitsFor` says who answers it",
 	),
-	dependsOn: opt(str()),
+	dependsOn: opt(described(arr(str()), "The tickets that must all be resolved before it starts, by `id`")),
 	holdQueue: opt(bool()),
 	shipAs: opt(Ship),
 	shipProblem: opt(obj({ reason: ShipRefusal, said: str() })),
@@ -183,7 +183,7 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 			description:
 				"Changes a ticket: the fields you give change, the others stay. Once a thread has it, only `title`, the brief" +
 				`, \`design\` and \`designRules\` can change, and the thread is not told: Chief tells it with ${named("send-to-child")}. null takes away \`model\` ` +
-				"(then its slot's), `ship` or a field of `designRules` (then the project's rule) or `dependsOn`. `designRules` counts for this " +
+				"(then its slot's), `ship` or a field of `designRules` (then the project's rule) or `dependsOn`, which takes one `id` or a list and is all it waits on from then on. `designRules` counts for this " +
 				"ticket only: give it when the person said so, with `asked: true`, also to take it away. `holdQueue: true` keeps it from starting by " +
 				`itself. ${TICKET} ${REVISION}`,
 			parameters: TicketChange,
@@ -198,7 +198,7 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 			name: "expedite",
 			description:
 				"Puts a queued ticket first, so that it starts at the next free slot: for a small independent request that would " +
-				"wait behind larger work or cleanup. It interrupts no thread, and still waits for its hold, its dependency, room, " +
+				"wait behind larger work or cleanup. It interrupts no thread, and still waits for its hold, its dependencies, room, " +
 				`and the person where they start tickets. ${TICKET}`,
 			parameters: TaskId,
 			act: (board, args, ctx) => board.expedite(args, ctx),
@@ -209,7 +209,7 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 			description:
 				"Starts one ticket's thread now, whatever the rules say: a queued one, also on hold, or a failed one again. Only " +
 				"when the person asks for it, since queued tickets start by themselves as the rules allow. Refused while it " +
-				`waits on another. ${TICKET} ${REVISION}`,
+				`waits on another, also on a cancelled one. ${TICKET} ${REVISION}`,
 			parameters: obj(QueuedTicket),
 			act: (board, args, ctx) => board.startQueued(args, ctx),
 		}),
@@ -252,7 +252,9 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 		}),
 		ticketTool(here, {
 			name: "cancel",
-			description: `Stops a ticket nobody wants any more, and archives its thread. ${TICKET}`,
+			description:
+				"Stops a ticket nobody wants any more, and archives its thread. What waits on it does not start without its result: " +
+				`change the \`dependsOn\` of that with ${named("set-ticket")}, or delete it. ${TICKET}`,
 			parameters: obj({ taskId: str(), reason: opt(str()) }),
 			act: (board, args, ctx) => board.cancel(args, ctx),
 		}),
@@ -768,7 +770,8 @@ function queue(here: Here) {
 			"starting to the person, tell them that the tickets wait for them. One that can't start comes back to Chief as " +
 			`failed. Check ${named("overview")} first: a correction of what a ticket delivers goes to that ticket, and an ` +
 			`independent request gets its own, also where both touch the same file. ${BRIEF} ` +
-			"`dependsOn`: the `id` of a ticket that must be resolved first, so add that one before it. `holdQueue`, only when " +
+			"`dependsOn`: the `id` of a ticket that must be resolved first, or a list of several: it starts once all are. Add those " +
+			"before it. A cancelled one keeps it from starting. `holdQueue`, only when " +
 			"the person asks for it: it does not start by itself.",
 		parameters: Tickets,
 		structuredOutputSchema: TicketsNow,
@@ -801,7 +804,7 @@ function deleteQueued(here: Here) {
 	return defineTool({
 		name: "delete-queued",
 		scope: "main",
-		description: `Deletes a queued ticket for good; what waited on it waits no more. ${TICKET}`,
+		description: `Deletes a queued ticket for good. Where another ticket waits on it, it stays on the board as cancelled instead, and that one does not start until its \`dependsOn\` changes. ${TICKET}`,
 		parameters: TaskId,
 		structuredOutputSchema: QueueNow,
 		execute: async (args, _api, context) =>

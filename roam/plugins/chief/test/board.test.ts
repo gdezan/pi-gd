@@ -261,6 +261,137 @@ it("never swaps a model it lacks, starts that ticket again, and fills the room i
 	assert.equal(await w.isArchived(childSession!), true);
 });
 
+for (const order of [
+	["Left", "Right"],
+	["Right", "Left"],
+] as const)
+	it(`starts each ticket of a diamond once, past restarts, where ${order[0]} is done first`, async () => {
+		await w.person((board, ctx) => board.open({}, ctx));
+		await w.person((board, ctx) => board.setRules({ threads: 2, ship: "merge" }, ctx));
+		const byTitle = async () =>
+			Object.fromEntries(Object.values((await w.board()).tasks).map((ticket) => [ticket.title, ticket]));
+		const states = async () =>
+			Object.fromEntries(Object.entries(await byTitle()).map(([title, { workState }]) => [title, workState]));
+		const add = async (title: string, dependsOn?: string | string[]) => {
+			const asked = { title, goal: `${title}.`, ...(dependsOn === undefined ? {} : { dependsOn }) };
+			return (await w.person((board, ctx) => board.add({ tickets: [asked] }, ctx)))[0]!.id;
+		};
+		const ship = async (id: string, file: string) => {
+			const { childSession, worktreePath, attempts } = await w.ticket(id, isAtWork);
+			const commit = w.save(worktreePath!, file, file);
+			const report = { taskId: id, attemptId: attempts[0]!.id, status: "done", outcome: "Done.", commit } as const;
+			const checks = PASSED.map((each) => ({ ...each }));
+			await w.agent(childSession!, (board, ctx) => board.report({ ...report, checks }, ctx));
+			await w.ticket(id, isChecked);
+			await passed(await w.ticket(id, isReady), commit);
+			await w.ticket(id, ({ workState }) => workState === "resolved");
+		};
+		const root = await add("Root");
+		const ids = { Left: await add("Left", root), Right: await add("Right", root) };
+		const join_ = await add("Join", [ids.Left, ids.Right]);
+		const alone = await add("Alone");
+		await w.ticket(alone, isAtWork);
+		await w.ticket(root, isAtWork);
+		assert.deepEqual(
+			await states(),
+			{ Root: "working", Left: "queued", Right: "queued", Join: "queued", Alone: "working" },
+			"what waits holds up nothing behind it",
+		);
+
+		await ship(root, "root.txt");
+		await w.ticket(ids.Left, isAtWork);
+		assert.partialDeepStrictEqual(await states(), { Right: "queued", Join: "queued" }, "there is room for one");
+		await w.restart();
+		await w.person((board, ctx) => board.resolve({ taskId: alone, reason: "Enough." }, ctx));
+		await w.ticket(ids.Right, isAtWork);
+
+		await ship(ids[order[0]], `${order[0]}.txt`);
+		const after = await add("After");
+		await w.ticket(after, isAtWork);
+		assert.equal((await states()).Join, "queued", "one of two is not enough");
+		await w.restart();
+		assert.equal((await states()).Join, "queued");
+		await ship(ids[order[1]], `${order[1]}.txt`);
+		const { worktreePath } = await w.ticket(join_, isAtWork);
+		for (const file of ["root.txt", "Left.txt", "Right.txt"]) assert.ok(existsSync(join(worktreePath!, file)), file);
+
+		await w.restart();
+		const all = Object.values(await byTitle());
+		assert.deepEqual(
+			all.map(({ title, attempts, history = [] }) => [
+				title,
+				attempts.length,
+				history.filter(({ kind }) => kind === "started").length,
+			]),
+			all.map(({ title }) => [title, 1, 1]),
+		);
+		assert.equal(new Set(all.map(({ childSession }) => childSession)).size, all.length);
+		for (const { title, childSession } of all.filter(({ workState }) => workState === "working"))
+			assert.equal((await w.heard(childSession!, `Goal: ${title}.`)).length, 1);
+	});
+
+it("starts nothing whose prerequisite was cancelled or deleted, on hold or by hand, until that is settled", async () => {
+	await w.person((board, ctx) => board.open({}, ctx));
+	await w.person((board, ctx) => board.setRules({ threads: 6 }, ctx));
+	const goal = "Do it.";
+	const add = async (title: string, more: Partial<NewTicket> = {}) =>
+		(await w.person((board, ctx) => board.add({ tickets: [{ title, goal, useWorktree: false, ...more }] }, ctx)))[0]!
+			.id;
+	const set = (taskId: string, change: { dependsOn?: string | string[] | null; holdQueue?: boolean }) =>
+		w.person((board, ctx) => board.setTicket({ taskId, ...change }, ctx));
+	const start = (taskId: string) => w.person((board, ctx) => board.startQueued({ taskId }, ctx));
+	const resolve = (taskId: string) => w.person((board, ctx) => board.resolve({ taskId, reason: "Enough." }, ctx));
+	/** A ticket behind all others starts, so each one before it was passed over. */
+	const passedOver = async (...waiting: string[]) => {
+		await resolve(await w.ticket(await add("Behind"), isAtWork).then(({ id }) => id));
+		const { tasks } = await w.board();
+		for (const id of waiting) assert.deepEqual([tasks[id]!.workState, tasks[id]!.attempts], ["queued", []], id);
+	};
+	const [one, two] = [await add("One"), await add("Two")];
+	const both = await add("Both", { dependsOn: [one, two] });
+	const held = await add("Held", { dependsOn: [one, two], holdQueue: true });
+	const single = await add("Single", { dependsOn: one });
+	const later = await add("Later", { dependsOn: both });
+
+	await assert.rejects(set(both, { dependsOn: [two, later] }), refusal("errorCycle"));
+	await assert.rejects(set(both, { dependsOn: [both] }), refusal("errorCycle"));
+	assert.deepEqual((await w.ticket(both, () => true)).dependsOn, [one, two], "a refused change changes nothing");
+
+	await w.person((board, ctx) => board.cancel({ taskId: one }, ctx));
+	await w.ticket(two, isAtWork);
+	await resolve(two);
+	await passedOver(both, held, single, later);
+	await w.restart();
+	await passedOver(both, held, single, later);
+	await assert.rejects(start(both), refusal("errorBlocked"));
+	await assert.rejects(add("New", { dependsOn: [two, one] }), refusal("errorWaitsCancelled"));
+
+	await set(held, { dependsOn: [two] });
+	await passedOver(held);
+	await set(held, { holdQueue: false });
+	await w.ticket(held, isAtWork);
+	await set(single, { dependsOn: null });
+	await w.ticket(single, isAtWork);
+
+	// Deleted, it can bring no result either.
+	await w.person((board, ctx) => board.deleteQueued({ taskId: both }, ctx));
+	assert.equal((await w.ticket(both, () => true)).workState, "cancelled");
+	await passedOver(later);
+	await w.person((board, ctx) => board.deleteQueued({ taskId: later }, ctx));
+	assert.equal((await w.board()).tasks[later], undefined, "nothing waited on it");
+
+	await w.person((board, ctx) => board.setRules({ start: "hand" }, ctx));
+	const byHand = await add("By hand", { dependsOn: [held, single] });
+	await resolve(single);
+	await assert.rejects(start(byHand), refusal("errorBlocked"));
+	await resolve(held);
+	await w.ticket(held, ({ execution }) => execution === "archived");
+	assert.equal((await w.ticket(byHand, () => true)).workState, "queued", "the person starts it");
+	await start(byHand);
+	const { attempts } = await w.ticket(byHand, isAtWork);
+	assert.equal(attempts.length, 1);
+});
+
 it("sets a ticket's worktree up before its thread starts, and leaves nothing of one whose setup fails", async () => {
 	const declare = (command: string) => {
 		const scripts = [
@@ -3595,6 +3726,76 @@ describe("a server that runs the last Chief which took a commit by any name", ()
 			await passed(byName, commit);
 			await w.ticket(byName.id, ({ workState }) => workState === "resolved");
 			assert.deepEqual(w.errors(), []);
+		},
+	);
+});
+
+describe("a server that runs the last Chief whose tickets waited on one other at most", () => {
+	const last = earlierChief("5f326d0bc7af9097d105c77e5b0e2bd201c1d5a5");
+
+	it(
+		"starts nothing that waits on a cancelled ticket after the update, until that is taken off, and leaves started work",
+		{ skip: !last },
+		async () => {
+			await w.close();
+			const folder = last!();
+			try {
+				w = await world({ from: folder });
+			} finally {
+				rmSync(folder, { recursive: true });
+			}
+			await w.person((board, ctx) => board.open({}, ctx));
+			await w.person((board, ctx) => board.setRules({ start: "hand", threads: 6 }, ctx));
+			const add = async (title: string, more: Partial<NewTicket> = {}) => {
+				const ticket = { title, goal: "Do it.", useWorktree: false, ...more };
+				return (await w.person((board, ctx) => board.add({ tickets: [ticket] }, ctx)))[0]!.id;
+			};
+			const start = (taskId: string) => w.person((board, ctx) => board.startQueued({ taskId }, ctx));
+			const gone = await add("Gone");
+			const waits = await add("Waits", { dependsOn: gone });
+			const held = await add("Held", { dependsOn: gone, holdQueue: true });
+			const running = await add("Running", { dependsOn: gone });
+			await w.person((board, ctx) => board.cancel({ taskId: gone }, ctx));
+			await start(running);
+			const { childSession, attempts } = await w.ticket(running, isAtWork);
+
+			await w.upgrade();
+			const { tasks } = await w.board(({ tasks }) => Array.isArray(tasks[waits]!.dependsOn));
+			for (const id of [waits, held, running]) assert.deepEqual(tasks[id]!.dependsOn, [gone]);
+			assert.deepEqual(
+				[tasks[running]!.workState, tasks[running]!.childSession, tasks[running]!.attempts],
+				["working", childSession, attempts],
+			);
+			const notStarted = async () => {
+				const { tasks } = await w.board();
+				for (const id of [waits, held])
+					assert.deepEqual([tasks[id]!.workState, tasks[id]!.attempts], ["queued", []], tasks[id]!.title);
+			};
+			for (const id of [waits, held]) await assert.rejects(start(id), refusal("errorBlocked"));
+			await w.person((board, ctx) => board.setRules({ start: "self" }, ctx));
+			await w.ticket(await add("Behind"), isAtWork);
+			await notStarted();
+			await w.person((board, ctx) => board.setTicket({ taskId: held, holdQueue: false }, ctx));
+			await w.ticket(await add("Behind that"), isAtWork);
+			await w.restart();
+			await w.ticket(await add("After a restart"), isAtWork);
+			await notStarted();
+
+			for (const taskId of [waits, held]) {
+				await w.person((board, ctx) => board.setTicket({ taskId, dependsOn: null }, ctx));
+				assert.equal((await w.ticket(taskId, isAtWork)).attempts.length, 1);
+			}
+
+			const report = {
+				taskId: running,
+				attemptId: attempts[0]!.id,
+				status: "failed",
+				outcome: "It broke.",
+			} as const;
+			await w.agent(childSession!, (board, ctx) => board.report(report, ctx));
+			await start(running);
+			const again = await w.ticket(running, isAtWork);
+			assert.deepEqual([again.childSession, again.attempts.length], [childSession, 2], "started work can go on");
 		},
 	);
 });

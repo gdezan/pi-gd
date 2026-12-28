@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- A ticket can wait on several others, and starts once all of them are resolved, whichever is done first. Tick them under
+  **Waits on**. Work that can start is never held up by work that waits. A ticket no longer starts when one it waits on is
+  cancelled or deleted: it says so, until you take that one off. Agent tools: `dependsOn` in `queue` and `set_ticket` takes one
+  id or a list, and `overview` and the tools that answer a ticket give a list.
 - A Simple ticket with a mechanical change in more than three files is briefed in batches of one to three, so its edits come
   in step by step. Files that must change together stay in one batch. Smaller tickets keep their short brief.
 

@@ -53,7 +53,7 @@ import { changeDesignRules, comesFirst, designRulesOf } from "./design-rules.ts"
 import { mismatches } from "./fidelity.ts";
 import { PageStore, pageFor, readConversation, searchHistory, servePages, sourcesFor } from "./history.ts";
 import { conversationOf, startFresh } from "./home.ts";
-import { addTicket, branchOf, checkRevision, checkWaitsOn, isNotStarted, take, takeReady } from "./launch.ts";
+import { addTicket, branchOf, checkedWaits, checkRevision, take, takeReady } from "./launch.ts";
 import { ProviderLimits, serveLimits } from "./limits.ts";
 import { chiefPlugin } from "./plugin.ts";
 import {
@@ -97,7 +97,7 @@ import {
 	settleDesign,
 	takeBackAnswer,
 } from "./questions.ts";
-import { buildsOnPull, queuedIn, renumber, wouldCycle } from "./queue.ts";
+import { buildsOnPull, isNotStarted, queuedIn, renumber } from "./queue.ts";
 import { Reconciler, serveReconciler } from "./reconcile.ts";
 import { checkNothingLeft, checkVerdict, inReview, ship, shipIfCleared, takeBack } from "./shipping.ts";
 import {
@@ -240,16 +240,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 	const close = (taskId: string, workState: "resolved" | "cancelled", reason: string | undefined, ctx: Call) =>
 		direct(taskId, ctx, (ticket) => {
 			checkOpen(ticket);
-			ticket.workState = workState;
-			if (reason !== undefined) ticket.resolvedReason = reason;
-			log(ticket, "closed", reason);
-			delete ticket.shipProblem;
-			const attempt = ticket.attempts.at(-1);
-			if (attempt?.endedAt === null)
-				Object.assign(attempt, {
-					status: workState === "cancelled" ? "cancelled" : "stopped",
-					endedAt: epochNow(),
-				});
+			closeAs(ticket, workState, reason);
 		});
 
 	return {
@@ -391,12 +382,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				if (slot !== undefined || model !== undefined) delete ticket.heavy;
 				if (ship === null) delete ticket.ship;
 				else if (ship !== undefined) ticket.ship = ship;
-				if (dependsOn === null) delete ticket.dependsOn;
-				else if (dependsOn !== undefined) {
-					checkWaitsOn(draft, dependsOn);
-					if (wouldCycle(draft, taskId, dependsOn))
-						throw refused("the ticket would wait on itself, at once or through others", "errorCycle");
-					ticket.dependsOn = dependsOn;
+				if (dependsOn !== undefined) {
+					const waitsOn = checkedWaits(draft, ticket, dependsOn ?? []);
+					if (waitsOn === undefined) delete ticket.dependsOn;
+					else ticket.dependsOn = waitsOn;
 				}
 			});
 		},
@@ -468,14 +457,12 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			}, ctx),
 		deleteQueued: ({ taskId }, ctx) =>
 			board.change((draft) => {
-				if (ticketIn(draft, taskId).workState !== "queued")
-					throw refused("the ticket is not queued", "errorNotQueued");
-				delete draft.tasks[taskId];
-				for (const ticket of Object.values(draft.tasks)) {
-					if (ticket.dependsOn !== taskId) continue;
-					delete ticket.dependsOn;
+				const ticket = ticketIn(draft, taskId);
+				if (ticket.workState !== "queued") throw refused("the ticket is not queued", "errorNotQueued");
+				if (Object.values(draft.tasks).some((each) => isNotStarted(each) && each.dependsOn?.includes(taskId))) {
+					closeAs(ticket, "cancelled", undefined);
 					touch(ticket);
-				}
+				} else delete draft.tasks[taskId];
 				return null;
 			}, ctx),
 		sendToChild: async ({ taskId, text, steer = false }, ctx) => {
@@ -832,6 +819,16 @@ const REPORTED_AS = {
 function threadOf({ childSession }: Ticket): SessionId {
 	if (childSession === null) throw invalid("args", "chief: the ticket has no thread");
 	return childSession;
+}
+
+function closeAs(ticket: Ticket, workState: "resolved" | "cancelled", reason: string | undefined) {
+	ticket.workState = workState;
+	if (reason !== undefined) ticket.resolvedReason = reason;
+	log(ticket, "closed", reason);
+	delete ticket.shipProblem;
+	const attempt = ticket.attempts.at(-1);
+	if (attempt?.endedAt === null)
+		Object.assign(attempt, { status: workState === "cancelled" ? "cancelled" : "stopped", endedAt: epochNow() });
 }
 
 function checkOpen(ticket: Ticket) {

@@ -39,7 +39,7 @@ import {
 	ticketIn,
 	touch,
 } from "./project-board.ts";
-import { blockerOf, buildsOnPull, queuedIn, renumber, startableIn } from "./queue.ts";
+import { blockersOf, isNotStarted, pullsBefore, queuedIn, renumber, startableIn, wouldCycle } from "./queue.ts";
 import { modelOf } from "./rules.ts";
 import { locationOf, presenceOf, sendTo, within } from "./thread.ts";
 
@@ -58,12 +58,13 @@ export function addTicket(board: Board, asked: NewTicket): Ticket {
 		(each) => requestId !== undefined && each.requestId === requestId && each.workState !== "cancelled",
 	);
 	if (before !== undefined) return before;
-	if (dependsOn !== undefined) checkWaitsOn(board, dependsOn);
 	const id = uuidv7();
+	const waitsOn = checkedWaits(board, { id }, dependsOn);
 	const now = epochNow();
 	const queue = queuedIn(board);
 	board.tasks[id] = plain<Ticket>({
 		...asked,
+		dependsOn: waitsOn,
 		designRules: changeDesignRules(undefined, designRules ?? {}),
 		id,
 		slot,
@@ -88,26 +89,36 @@ export function addTicket(board: Board, asked: NewTicket): Ticket {
 	return board.tasks[id]!;
 }
 
-/** A ticket to wait on must be able to be resolved. */
-export function checkWaitsOn(board: Board, dependsOn: string): void {
-	if (ticketIn(board, dependsOn).workState === "cancelled")
-		throw refused("a ticket can't wait on a cancelled one", "errorClosed");
+/** What `ticket` waits on from now on, each once. One it adds must be able to be resolved, and must not wait on it. */
+export function checkedWaits(
+	board: Board,
+	{ id, dependsOn: before = [] }: Pick<Ticket, "id" | "dependsOn">,
+	asked: NewTicket["dependsOn"],
+): Ticket["dependsOn"] {
+	const waitsOn = [...new Set(typeof asked === "string" ? [asked] : asked)];
+	for (const each of waitsOn.filter((one) => !before.includes(one))) {
+		if (ticketIn(board, each).workState === "cancelled")
+			throw refused("a ticket can't wait on a cancelled one", "errorWaitsCancelled");
+		if (wouldCycle(board, id, each))
+			throw refused("the ticket would wait on itself, at once or through others", "errorCycle");
+	}
+	return waitsOn.length === 0 ? undefined : waitsOn;
 }
 
 export function checkRevision({ updatedAt }: Ticket, expected: EpochMs | undefined): void {
 	if (expected !== undefined && updatedAt !== expected) throw refused("the ticket changed", "errorTicketChanged");
 }
 
-/** No thread has it yet, so everything about it can change. */
-export const isNotStarted = ({ workState, childSession }: Ticket) =>
-	workState === "queued" || (workState === "failed" && childSession === null);
-
 /** Marks a queued or failed ticket for its start; the reconciler starts it, also after a restart. */
 export function take(board: Board, ticket: Ticket, { designRules }: Pick<Rules, "designRules">): void {
 	if (ticket.workState !== "queued" && ticket.workState !== "failed")
 		throw refused("the ticket is not queued", "errorNotQueued");
-	if (blockerOf(board, ticket) !== undefined)
-		throw refused("the ticket waits on one that is not resolved", "errorBlocked");
+	// One that started already keeps what it waited on, also where an older board let it go without that.
+	const blockers = blockersOf(board, ticket).filter(
+		(id) => isNotStarted(ticket) || (board.tasks[id] !== undefined && board.tasks[id].workState !== "cancelled"),
+	);
+	if (blockers.length > 0)
+		throw refused(`the ticket waits on one that is not resolved: ${blockers.join(", ")}`, "errorBlocked");
 	const checks = keptChecks(ticket);
 	if (checks.length > 0) ticket.earlierChecks = checks;
 	if (ticket.childSession === null) {
@@ -240,8 +251,9 @@ async function workplaceOf(side: BoardSide, project: WorkspaceId, ticket: Ticket
 	const repo = await worktrees.branches({ location }, root);
 	if (!repo.isGitRepo) return { location };
 	// Merged work is on the base already, and work that was closed without shipping is not wanted there.
-	const pulled = buildsOnPull(board.value.value, ticket) ? board.value.value.tasks[ticket.dependsOn!] : undefined;
-	const waitedOn = repo.branches.find(({ name }) => name === pulled?.branch);
+	const [waitedOn] = pullsBefore(board.value.value, ticket).flatMap(
+		({ branch }) => repo.branches.find(({ name }) => name === branch) ?? [],
+	);
 	const baseBranch = ticket.baseBranch ?? waitedOn?.name;
 	const from = {
 		location,
@@ -276,6 +288,7 @@ async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 			["Done", done],
 			["Proof", proof],
 			["Setup", worktreeId === null ? undefined : SETUP],
+			["Builds on", worktreeId === null ? undefined : builtOn(side.board.value.value, ticket)],
 			["Report", worktreeId === null ? undefined : REPORT],
 		],
 		"\n\n",
@@ -290,6 +303,17 @@ async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 		}
 		return null;
 	}, root);
+}
+
+/** A branch starts from one place, so what else the work needs is the thread's to merge. */
+function builtOn(board: Board, ticket: Ticket): string | undefined {
+	const pulls = pullsBefore(board, ticket);
+	if (pulls.length === 0 || ticket.dependsOn!.length === 1) return undefined;
+	const named = pulls.map(({ title, branch, shipped }) => {
+		const url = shipped?.how === "pull" ? shipped.url : "";
+		return `- "${title}": branch \`${branch}\`, ${url}`;
+	});
+	return `This work needs the results of several tickets, and some of them are pull requests that may not be merged yet:\n${named.join("\n")}\nYour branch starts from only one of them. Before you begin, fetch and merge into your branch the others whose branch is still there, and origin's default branch, which has the rest. Your work goes out as a pull request too.`;
 }
 
 const SETUP =

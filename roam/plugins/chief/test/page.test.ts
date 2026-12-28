@@ -745,6 +745,66 @@ for (const [name, viewport] of [
 		assertNoErrors();
 	});
 
+for (const [name, viewport] of [
+	["desktop", DESKTOP],
+	["phone", PHONE],
+] as const)
+	it(`has a ticket wait on several others on a ${name}`, { skip: BROWSER_SKIP }, async () => {
+		await withTickets(viewport);
+		const { browser } = shop.page;
+		const press = name === "phone" ? (selector: string) => tap(browser, selector) : click;
+		if (name === "phone") await turnTickets();
+		const SITE = "Publish the station site";
+		const goal = "Everyone can open the map and the archive.";
+		const queued = await boardWhen(() => true);
+		const [map, archive] = [titled(queued, LATER)!.id, titled(queued, LAST)!.id];
+		await asOwner((chief, ctx) => chief.add({ tickets: [{ title: SITE, goal, dependsOn: map }] }, ctx));
+		const site = titled(await boardWhen((now) => titled(now, SITE) !== undefined), SITE)!;
+		const row = rowOf(site);
+		const popup = '[data-chief-popup="depends-on"]';
+		const opens = async () => {
+			await middle(`${row} [data-chief-pop="depends-on"]`);
+			await press(`${row} [data-chief-pop="depends-on"]`);
+			await browser.settled(popup);
+		};
+		const closes = async () => {
+			await pressEscape();
+			await gone(popup);
+		};
+		await shows(row);
+		await press(`${row} [data-chief-unfold]`);
+		await shows(`${row}[data-open]`);
+		await says(`${row} [data-chief-setup]`, `It waits on ${LATER}.`);
+		await gone(`${row} [data-chief-start]`);
+
+		await opens();
+		await press(`${popup} [data-chief-choice="${archive}"]`);
+		await shows(`${popup} [data-chief-choice="${archive}"] input:checked`);
+		await shot(`22-waits-${name}-several`);
+		assert.deepEqual((await boardWhen(() => true)).tasks[site.id]!.dependsOn, [map], "saved once it is closed");
+		await closes();
+		await boardWhen(({ tasks }) => js(tasks[site.id]!.dependsOn) === js([map, archive]));
+		await says(`${row} [data-chief-setup]`, "It waits on 2 other tickets.");
+		await says(row, `Waits on: ${LATER} and 1 more`);
+		await middle(`${row} [data-chief-pop="depends-on"]`);
+		await shot(`22-waits-${name}-row-several`);
+
+		await asOwner((chief, ctx) => chief.cancel({ taskId: map }, ctx));
+		await says(row, `Can't start: ${LATER} was cancelled. Waits on 1 more`);
+		await middle(`${row} [data-chief-pop="depends-on"]`);
+		await shot(`22-waits-${name}-row-cancelled`);
+		await opens();
+		await says(popup, "Cancelled. Take it off");
+		await shot(`22-waits-${name}-cancelled`);
+		await press(`${popup} [data-chief-choice="${map}"]`);
+		await press(`${popup} [data-chief-choice="${archive}"]`);
+		await closes();
+		await boardWhen(({ tasks }) => tasks[site.id]!.dependsOn === undefined);
+		await says(`${row} [data-chief-setup]`, "It waits on no other ticket.");
+		await shows(`${row} [data-chief-start]`);
+		assertNoErrors();
+	});
+
 it("shows Chief only at the project heading alongside project documents", { skip: BROWSER_SKIP }, async () => {
 	await openFirst(PHONE);
 	await sendFirst();

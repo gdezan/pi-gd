@@ -30,7 +30,7 @@ import {
 	type Ticket,
 	type TicketChange,
 } from "./contract.ts";
-import { blockerOf, queuedIn } from "./queue.ts";
+import { blockersOf, queuedIn } from "./queue.ts";
 import { rulesOf } from "./rules.ts";
 import { openQuestions, waitsForYou } from "./standing.ts";
 
@@ -181,14 +181,18 @@ export const attemptOf = (ticket: Ticket): AttemptRecord | undefined => ticket.a
 /** Where a queued ticket stands: the first in `line` starts next, a `manual` one starts only by hand. */
 export type Standing =
 	| { readonly kind: "line"; readonly place: number }
-	| { readonly kind: "blocked"; readonly by: string }
+	/** `by`: the one that was cancelled, if any, which only a change of the ticket settles. `more`: how many besides. */
+	| { readonly kind: "blocked"; readonly by: string; readonly more: number; readonly cancelled: boolean }
 	| { readonly kind: "held" | "manual" };
 export function standingOf(board: Board, ticket: Ticket, start: Rules["start"]): Standing {
-	const by = blockerOf(board, ticket);
-	if (by !== undefined) return { kind: "blocked", by: board.tasks[by]?.title ?? "" };
+	const blockers = blockersOf(board, ticket).flatMap((id) => board.tasks[id] ?? []);
+	const gone = blockers.find(({ workState }) => workState === "cancelled");
+	const by = gone ?? blockers[0];
+	if (by !== undefined)
+		return { kind: "blocked", by: by.title, more: blockers.length - 1, cancelled: gone !== undefined };
 	if (ticket.holdQueue === true) return { kind: "held" };
 	if (start === "hand") return { kind: "manual" };
-	const line = queuedIn(board).filter((each) => each.holdQueue !== true && blockerOf(board, each) === undefined);
+	const line = queuedIn(board).filter((each) => each.holdQueue !== true && blockersOf(board, each).length === 0);
 	return { kind: "line", place: line.findIndex(({ id }) => id === ticket.id) + 1 };
 }
 
