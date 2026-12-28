@@ -680,6 +680,10 @@ it("tells a thread what the project knows, and takes a request sent twice once",
 	);
 });
 
+/** The lines that say which question, and which of its answers, a thread hears about. */
+const names = (questionId: string, decisionId: string) =>
+	`Its \`questionId\`: ${questionId}\nThe answer's \`decisionId\`: ${decisionId}`;
+
 it("answers a thread and takes the answer back, then opens work without a commit again", async () => {
 	await w.lead();
 	const model = await w.model("Asker", [reports(ASKS), "Asked.", "Going on.", "Waiting.", reports(DONE), "Reported."]);
@@ -700,11 +704,14 @@ it("answers a thread and takes the answer back, then opens work without a commit
 	assert.partialDeepStrictEqual((await w.board()).decisions, [
 		{ question: "Which format?", choice: "Parquet: Types matter.", by: "Chief", sourceTaskId: id },
 	]);
+	const [parquet] = (await w.board()).decisions;
 	await rests("working");
 	assert.equal((await w.script<Ticket>(`return board.undo_decision(${q});`)).workState, "needs_you");
 	assert.deepEqual((await w.board()).decisions, []);
 	await rests("needs_you");
 	await w.script(`return board.answer_decision({ ...${q}, choice: "CSV" });`);
+	const [csv] = (await w.board()).decisions;
+	assert.notEqual(csv!.id, parquet!.id);
 	const { childSession } = await rests("ready");
 
 	// Work without a commit closes on Chief's review, whatever the rule.
@@ -719,9 +726,17 @@ it("answers a thread and takes the answer back, then opens work without a commit
 	const { inputs } = await heardOnce(childSession!, (heard) => heard.inputs.length === 5);
 	for (const [index, words] of [
 		/Goal: Pick a format/,
-		/Answer: Parquet\nIn their words: Types matter\.\nWhat "Parquet" said: .*\nIts `questionId`: .*\nDecided by Chief, an agent\. No person gave this answer/,
-		/The answer "Parquet: Types matter\." to "Which format\?" was taken back/,
-		/Answer: CSV/,
+		new RegExp(
+			/Answer: Parquet\nIn their words: Types matter\.\nWhat "Parquet" said: .*\n/.source +
+				names(questions[0]!.id, parquet!.id) +
+				/\nDecided by Chief, an agent\. No person gave this answer/.source,
+		),
+		new RegExp(
+			/The answer "Parquet: Types matter\." to "Which format\?" was taken back[\s\S]*\n/.source +
+				names(questions[0]!.id, parquet!.id) +
+				"$",
+		),
+		new RegExp(`Answer: CSV\n${names(questions[0]!.id, csv!.id)}\n`),
 		/Quote the commas\./,
 	].entries())
 		assert.match(inputs[index]!, words);
@@ -865,14 +880,27 @@ it("takes what a thread and its subagent ask the person to Chief, and gives each
 	const lead = await heardOnce(own, ({ answers }) => answers.includes("Thank you."));
 	const sub = await w.heard(own, "map-reader");
 	const pointer = /The answer, and who gave it, is in the message from Chief that follows\./;
+	const [mapped, burned] = (await w.board()).decisions;
 	assert.match(sub.results[0]!, pointer);
 	assert.match(
 		sub.inputs[1]!,
-		/Which map\?\nAnswer: New\nAbout: There are two\.\nIts `questionId`: .*\nDecided by Chief, an agent\. No person/,
+		new RegExp(
+			/Which map\?\nAnswer: New\nAbout: There are two\.\n/.source +
+				names(map!.id, mapped!.id) +
+				/\nDecided by Chief, an agent\. No person/.source,
+		),
 	);
 	assert.match(lead.results[0]!, /I take the new one\./);
 	assert.match(lead.results[1]!, pointer);
-	assert.match(lead.inputs[1]!, /Burn the old map\?.*\nIn their words: No, keep it\..*\nDecided by .*, a person\./s);
+	assert.match(
+		lead.inputs[1]!,
+		new RegExp(
+			/Burn the old map\?.*\nIn their words: No, keep it\..*\n/.source +
+				names(burn.id, burned!.id) +
+				/\nDecided by .*, a person\./.source,
+			"s",
+		),
+	);
 	assert.deepEqual([lead.inputs.length, sub.inputs.length], [2, 2], "each hears its own answer, once");
 	const now = (await w.board()).tasks[id]!;
 	assert.deepEqual([now.latestReport, now.workState, now.mail], [null, "working", []]);
