@@ -115,17 +115,18 @@ ${DISPATCH}
 
 Record the integration branch's starting commit before dispatching changes. Have subagents check comparable work in the owning package on that base before choosing new paths or patterns.
 
-**Give each subagent that edits code in parallel with another its own worktree and branch.** Read-only subagents, and a subagent that edits alone, work in your folder, the integration checkout.
+**Each \`worker\` and \`designer\` gets its own worktree and branch by itself**, made from the commit checked out in your folder, the integration checkout, when it starts. The brief gets the path, the branch, whether the project's setup ran and the duty to commit. So leave \`location\` out, and make no worktree by hand. A \`location\` you give must be a checkout that neither you nor another writer has: your own folder is refused, and \`null\` counts as left out. Read-only subagents work in your folder. If Pi can't make a worktree, the start is refused and says why.
 
-1. **Create:** Branch each worktree from the integration branch's current tip, so later work has the results merged before it: \`git worktree add -b <subagent's name> <path> <tip>\`. Place it outside the repository, following the project's worktree conventions if it has any. Start the subagent there with \`location: { folder: <path> }\`. Put the path, the branch and the repo's setup steps in the brief: a new worktree has no installed dependencies or other untracked files.
-2. **Commit:** Have the subagent commit its finished work to its branch and report the commit.
-3. **Merge:** Inspect each result, then merge the accepted branches into the integration branch one at a time. When a conflict needs judgment, have the subagent merge the integration branch into its own and resolve it there.
-4. **Review and check:** After the last merge, run review rounds, accepted fixes and final checks on the merged result. Before a subagent from a worktree fixes the merged result, move it to your folder with \`pi__subagents__tools__update\` and \`location: null\`.
-5. **Clean up:** After verifying the squashed commit, remove the worktrees and branches this run created. Keep any that hold unmerged work, and report them.
+1. **Before a start:** Commit what the subagent builds on. A worktree has only committed work.
+2. **Integrate:** When its answer has the commit, inspect it, then call \`gdezan__orchestrate__mode__integrate_writer\` with its name and that commit, one subagent at a time. It merges the commit into your branch, checks that your branch has it, and removes the worktree and its branch. \`kept\` says what could not be removed and why. A conflict or uncommitted work changes nothing and is reported. When a conflict needs judgment, have the subagent merge your branch into its own and resolve it there.
+3. **Review and check:** After the last merge, run review rounds, accepted fixes and final checks on the merged result. A message to a subagent whose work you integrated gives it a new worktree from your current commit first, so commit before you send it, and integrate its fix the same way. Where the answer had \`kept\`, it goes on in the worktree that stayed: have it merge your branch first.
+4. **What is left:** A subagent that was stopped, or whose work you did not integrate, keeps its worktree and branch, and cleanup never takes them. Resume it with a message, or report the path. Never delete one with work in it unless the person asks. \`gdezan__git__worktrees__list\` shows them.
 
-A worktree has only committed work. When parallel work builds on uncommitted changes, share your folder instead: assign disjoint files and limit concurrent checks to lock-free checks scoped to those files.
+Where no worktree can be made (no git repository, no commit yet, or the Git plugin is off), you can have one writer at a time at work in your folder: a second one that you start or send a message is refused until the first ends. The person can still wake another.
 
-In either case, schedule dependency installs, exclusive-lock tools (such as Gradle, Cargo or Xcode) and aggregate checks with one subagent at a time, without competing jobs. Let focused tests run in parallel, up to the limit in the machine's or project's instructions.
+**Setup that was not run:** Pi skips a project's setup when nobody has accepted the commit it comes from. That is no permission to run it. Work out which of the project's steps are safe before you or a subagent runs any.
+
+Schedule dependency installs, exclusive-lock tools (such as Gradle, Cargo or Xcode) and aggregate checks with one subagent at a time, without competing jobs. Let focused tests run in parallel, up to the limit in the machine's or project's instructions.
 
 **Keep checks focused.** While work is in progress, have subagents run only the tests their edit can affect, by name where possible, with a time limit just above a passing run's time. On the merged result, run whole suites once, scoped to the affected packages or plugins. After a small review fix, re-run only the tests covering what the fix touched. Run a command in the foreground with a time limit and its output cut to what matters, never in the background with a loop of \`sleep\` and \`tail\` around it: each look at it costs a whole request.
 

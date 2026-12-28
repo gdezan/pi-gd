@@ -30,6 +30,8 @@ import { type Chosen, OrchestrationKind } from "../contract.ts";
 import { orchestratePlugin } from "../plugin.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
+/** The worker code imports the contract of Git, which needs the text generator. */
+const GIT = ["gd-git", "text-generator"].map((name) => join(PLUGIN, "..", name));
 /** A plugin of a folder of its own, as no plugin lies inside another: a spawn whose name ends in `-slow` starts late. */
 const SLOW_SPAWN = mkdtempSync(join(tmpdir(), "slow-spawn-"));
 writeFileSync(
@@ -59,7 +61,7 @@ after(() => rmSync(SLOW_SPAWN, { recursive: true }));
 let t: TestServer;
 let h: TestHarness;
 beforeEach(async () => {
-	t = await testServer({ plugins: [PLUGIN, SLOW_SPAWN, TEST_MODEL_PROVIDER] }, context);
+	t = await testServer({ plugins: [PLUGIN, ...GIT, SLOW_SPAWN, TEST_MODEL_PROVIDER] }, context);
 	h = await testHarness(
 		t,
 		{

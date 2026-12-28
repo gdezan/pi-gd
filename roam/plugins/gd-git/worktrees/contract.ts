@@ -99,8 +99,7 @@ export type WorktreeSettingsChange = Static<typeof WorktreeSettingsChange>;
 /** A change as an agent asks for it: with `global`, of Pi's defaults. */
 export const WorktreeSettingsAsked = obj({ ...CHANGE, global: opt(bool()) });
 
-/** A worktree Pi made and may remove. */
-export const WorktreeRecord = obj({
+const RECORD = {
 	id: str(),
 	machine: MachineId,
 	/** The main checkout it was made from. */
@@ -115,18 +114,33 @@ export const WorktreeRecord = obj({
 	sessions: arr(SessionId),
 	/** Its first branch name was replaced. */
 	renamed: bool(),
+};
+export const WorktreeRecordV1 = obj(RECORD);
+
+/** The subagent a worktree was made for. Its session alone may integrate it. */
+export const Writer = obj({
+	session: SessionId,
+	name: str(),
+	/** The commit it started from. */
+	base: str(),
 });
+export type Writer = Static<typeof Writer>;
+
+/** A worktree Pi made and may remove. */
+export const WorktreeRecord = obj({ ...RECORD, writer: opt(Writer) });
 export type WorktreeRecord = Static<typeof WorktreeRecord>;
 
 export const worksIn = (location: Location, { machine, path }: WorktreeRecord): boolean =>
 	location.machine === machine && pathBelow(path, location.folder) !== undefined;
 
+/** The sessions that need a worktree: those that work in it, and the one whose subagent it was made for. */
+export const holdersOf = ({ sessions, writer }: WorktreeRecord): readonly SessionId[] =>
+	writer === undefined ? sessions : [...new Set([...sessions, writer.session])];
+
 export const WorktreePull = obj({ number: int(), url: str(), merged: bool() });
 export type WorktreePull = Static<typeof WorktreePull>;
 
-/** A managed worktree as it is now. */
-export const WorktreeInfo = obj({
-	record: WorktreeRecord,
+const INFO = {
 	/**
 	 * Why its folder couldn't be checked; `null` when it was. While set, `exists`, `dirty`, `dirtyCount` and `pull` say
 	 * nothing.
@@ -142,7 +156,9 @@ export const WorktreeInfo = obj({
 	/** A session in it is working now. */
 	running: bool(),
 	pull: union([WorktreePull, nul()]),
-});
+};
+/** A managed worktree as it is now. */
+export const WorktreeInfo = obj({ record: WorktreeRecord, ...INFO });
 export type WorktreeInfo = Static<typeof WorktreeInfo>;
 
 export const BranchChoice = obj({
@@ -192,17 +208,14 @@ export const CreateWorktree = obj({
 export type CreateWorktree = Static<typeof CreateWorktree>;
 
 const CREATED = {
-	worktree: WorktreeRecord,
 	/** Env files of the main checkout linked, and copied where a link could not be made. */
 	envSymlinked: int(),
 	envCopied: int(),
 	fetchedRemote: bool(),
 };
-export const CreatedWorktree = obj({
-	...CREATED,
-	/** The setup the worktree declares. `ran` false: its commit isn't on origin's default branch, so nothing of it was run. */
-	setup: opt(obj({ command: str(), ran: bool() })),
-});
+/** The setup the worktree declares. `ran` false: its commit isn't on origin's default branch, so nothing of it was run. */
+const SETUP = { setup: opt(obj({ command: str(), ran: bool() })) };
+export const CreatedWorktree = obj({ worktree: WorktreeRecord, ...CREATED, ...SETUP });
 export type CreatedWorktree = Static<typeof CreatedWorktree>;
 
 const CleanupEntry = obj({ id: str(), path: str(), branch: str(), reason: str() });
@@ -262,6 +275,14 @@ export const MergeCheck = union([
 ]);
 export type MergeCheck = Static<typeof MergeCheck>;
 
+export const IntegrateResult = union([
+	/** `commit`: where the checkout is now. `kept`: why the worktree stays; left out, it and its branch are gone. */
+	obj({ kind: lit("integrated"), commit: str(), kept: opt(str()) }),
+	Conflict,
+	Refused,
+]);
+export type IntegrateResult = Static<typeof IntegrateResult>;
+
 export const RevertResult = union([obj({ kind: lit("reverted"), commit: str() }), Conflict, Refused]);
 export type RevertResult = Static<typeof RevertResult>;
 
@@ -294,7 +315,7 @@ const WorktreesKindV3 = gitPlugin.thing("worktrees", {
 	override: true,
 	state: {
 		settings: ProjectWorktreeOverrides,
-		worktrees: arr(WorktreeRecord),
+		worktrees: arr(WorktreeRecordV1),
 		lastSweepAt: union([EpochMs, nul()]),
 		/** Goes up when `list` may answer differently, also where `worktrees` stays the same. */
 		revision: int(),
@@ -303,8 +324,8 @@ const WorktreesKindV3 = gitPlugin.thing("worktrees", {
 		/** The repository a folder is in, and the branches a worktree can start from. */
 		branches: method(obj({ location: Location }), RepoBranches),
 		/** The managed worktrees as they are now; with `machine`, those there. */
-		list: method(obj({ machine: opt(MachineId) }), arr(WorktreeInfo)),
-		create: method(obj(CREATE), obj(CREATED)),
+		list: method(obj({ machine: opt(MachineId) }), arr(obj({ record: WorktreeRecordV1, ...INFO }))),
+		create: method(obj(CREATE), obj({ worktree: WorktreeRecordV1, ...CREATED })),
 		/** Records that a session works in a worktree, and that it was used now. */
 		attachSession: method(obj({ worktreeId: str(), session: SessionId }), nul()),
 		/** Records that a session works at `location`, and no longer in any other worktree. */
@@ -391,7 +412,51 @@ const WorktreesKindV4 = WorktreesKindV3.evolve((e) =>
 );
 
 /** `create` runs the project's own setup, where asked. */
-export const WorktreesKind = WorktreesKindV4.evolve((e) => e.method("create", CreateWorktree, CreatedWorktree));
+const WorktreesKindV5 = WorktreesKindV4.evolve((e) =>
+	e.method("create", CreateWorktree, obj({ worktree: WorktreeRecordV1, ...CREATED, ...SETUP })),
+);
+
+/** A worktree can be a subagent's own, which its session integrates. */
+export const WorktreesKind = WorktreesKindV5.evolve((e) =>
+	e
+		.state("worktrees", arr(WorktreeRecord))
+		.result("list", arr(WorktreeInfo))
+		.result("create", CreatedWorktree)
+		/**
+		 * Makes a worktree for subagent `name` of `session`: from the commit checked out at `location`, on a branch named
+		 * after the subagent, with the project's setup as `create` runs it. `null`: there is no commit to start from.
+		 */
+		.addMethod(
+			"createForWriter",
+			obj({ location: Location, session: SessionId, name: str({ min: 1, max: 200 }) }),
+			union([CreatedWorktree, nul()]),
+		)
+		/**
+		 * Merges a subagent's worktree into the checkout at `into`, then removes the worktree and its branch. Refused
+		 * unless it belongs to `session`, is clean and is at `commit`, an id as for `ship`. A conflict changes nothing.
+		 * Safe to call again.
+		 */
+		.addMethod(
+			"integrateWriter",
+			obj({ worktreeId: str(), session: SessionId, commit: str(), into: Location }),
+			IntegrateResult,
+		)
+		.changeTick("use", {
+			gives: [
+				"read",
+				"create",
+				"createForWriter",
+				"checkMerge",
+				"attachSession",
+				"syncSession",
+				"restore",
+				"markRenamed",
+			],
+		})
+		.changeTick("edit", {
+			gives: ["use", "remove", "cleanup", "ship", "revert", "integrateWriter", "setSettings"],
+		}),
+);
 
 /** Every project and worktrees thing, which the server follows to give each project one of its own. */
 export const ProjectWorktreeThings = gitPlugin.selection("project-worktrees", {

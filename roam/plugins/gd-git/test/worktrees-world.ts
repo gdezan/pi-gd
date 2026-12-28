@@ -64,7 +64,8 @@ process.exit(0);`;
 
 export type World = Awaited<ReturnType<typeof world>>;
 
-export async function world() {
+/** `more`: further plugins to load, by the names of their folders beside this one. */
+export async function world(more: readonly string[] = []) {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "pi-worktrees-test-")));
 	const repo = join(base, "plants");
 	const remote = join(base, "remote.git");
@@ -111,7 +112,14 @@ export async function world() {
 	for (const file of ["plugin.json", "plugin.ts", "contract.worker.ts"])
 		cpSync(join(GIT_PLUGIN, "..", "text-generator", file), join(generator, file));
 	writeFileSync(join(generator, "worker.ts"), GENERATOR);
-	const plugins = [copy, generator, TEST_MODEL_PROVIDER];
+	const others = more.map((name) => {
+		cpSync(join(GIT_PLUGIN, "..", name), join(root, name), {
+			recursive: true,
+			filter: (path) => basename(path) !== "test",
+		});
+		return join(root, name);
+	});
+	const plugins = [copy, generator, TEST_MODEL_PROVIDER, ...others];
 
 	const server: TestServer = await testServer({ plugins }, context);
 	const owner: PagePerson = await theOwner(server, context);

@@ -13,6 +13,7 @@ import {
 import type { MachineHost } from "@earendil-works/pi-roam/v1/server/environments";
 import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import { CommandFailed, Machine } from "../git.ts";
+import { branchName } from "../plan.ts";
 import type { BranchChoice, RepoBranches, WorktreePull } from "./contract.ts";
 import { setUpWorktree } from "./setup.ts";
 
@@ -303,9 +304,46 @@ export async function createWorktree(
 	let start = fetched ? remote : (await hasRef(at, local, context)) ? local : undefined;
 	start ??= (await hasRef(at, remote, context)) ? remote : undefined;
 	if (start === undefined && baseBranch !== undefined) throw invalid("args", `git: there is no branch ${base}`);
+	const from = { root: repo.root, base, start: start ?? "HEAD", branch: named, setUp };
+	return { ...(await addWorktree(host, from, context)), fetchedRemote: fetched };
+}
 
+/** For a subagent: from the commit checked out in `folder`, on a branch of its name. `undefined`: there is no commit. */
+export async function createWriterWorktree(
+	host: Host,
+	{ folder, name }: { readonly folder: string; readonly name: string },
+	context: Context,
+) {
+	const { env } = host;
+	const repo = await repositoryOf(env, folder, context);
+	if (repo === undefined) return undefined;
+	const start = await line(new Machine(env, folder), ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], context);
+	if (start === undefined) return undefined;
+	const branch = await freeBranchName(env, repo.root, branchName(name), context);
+	const from = { root: repo.root, base: repo.current || "HEAD", start, branch, setUp: true };
+	return { ...(await addWorktree(host, from, context)), start };
+}
+
+async function addWorktree(
+	host: Host,
+	{
+		root: repoRoot,
+		base,
+		start,
+		branch: named,
+		setUp,
+	}: {
+		readonly root: FolderPath;
+		readonly base: string;
+		readonly start: string;
+		readonly branch: string | undefined;
+		readonly setUp: boolean;
+	},
+	context: Context,
+) {
+	const { env } = host;
 	const slug =
-		lastName(repo.root)
+		lastName(repoRoot)
 			.replace(/[^A-Za-z0-9._-]+/g, "-")
 			.replace(/^[.-]+/, "") || "repository";
 	const parent = appendedPath(host.home, `.pi/worktrees/${slug}`)!;
@@ -314,53 +352,64 @@ export async function createWorktree(
 	for (let n = 2; await exists(env, path, context); n++) path = appendedPath(parent, `${short}-${n}`)!;
 	const made = await env.createDir(parent, { recursive: true }, context);
 	if (!made.ok) throw made.error;
-	const branch = named ?? (await freeBranchName(env, repo.root, `pi/${short}`, context));
-	const root = new Machine(env, repo.root);
+	const branch = named ?? (await freeBranchName(env, repoRoot, `pi/${short}`, context));
+	const root = new Machine(env, repoRoot);
 	// Before the new branch is there: it may take the default branch's name.
 	const accepted = setUp ? await acceptedTip(root, context) : undefined;
 	let added = false;
 	try {
-		await must(
-			root,
-			["worktree", "add", "--no-track", "-b", branch, "--", path, start ?? "HEAD"],
-			context,
-			CHECKOUT_S,
-		);
+		await must(root, ["worktree", "add", "--no-track", "-b", branch, "--", path, start], context, CHECKOUT_S);
 		added = true;
 		const placed = await env.canonicalPath(path, context);
 		if (!placed.ok) throw placed.error;
-		const place = { repoRoot: repo.root, path: placed.value as FolderPath };
+		const place = { repoRoot, path: placed.value as FolderPath };
 		const isAccepted = ["merge-base", "--is-ancestor", "HEAD", accepted ?? ""];
 		const trusted =
 			accepted !== undefined && (await line(new Machine(env, place.path), isAccepted, context)) !== undefined;
 		// Before the env files: a setup that writes one would write through its link into the main checkout.
 		const setup = setUp ? await setUpWorktree(host, { ...place, trusted }, context) : undefined;
-		const shared = await shareEnvFiles(host, repo.root, place.path, context);
+		const shared = await shareEnvFiles(host, repoRoot, place.path, context);
 		context.abortSignal?.throwIfAborted();
 		return {
 			...place,
 			branch,
 			baseBranch: base,
-			fetchedRemote: fetched,
 			setup,
 			...shared,
 		};
 	} catch (error) {
 		// A post-checkout hook can fail after Git registered the worktree. A branch alone may be someone else's.
 		if (!added) {
-			const list = await line(root, ["worktree", "list", "--porcelain", "-z"], BACKGROUND_CONTEXT).catch(
-				() => undefined,
-			);
-			const folder = host.platform === "windows" ? path.replaceAll("\\", "/") : path;
-			added =
-				list?.split("\0\0").some((record) => {
-					const fields = record.split("\0");
-					return fields[0] === `worktree ${folder}` && fields.includes(`branch refs/heads/${branch}`);
-				}) ?? false;
+			const listed = await worktreesIn(host, repoRoot, BACKGROUND_CONTEXT).catch(() => []);
+			added = listed.some((each) => each.path === path && each.branch === branch);
 		}
-		if (added) await discardWorktree(host, { repoRoot: repo.root, path, branch });
+		if (added) await discardWorktree(host, { repoRoot, path, branch });
 		throw error;
 	}
+}
+
+/** A path as git writes it, in the machine's own form. */
+export const nativePath = ({ platform }: Pick<Host, "platform">, path: string) =>
+	platform === "windows" ? path.replaceAll("/", "\\") : path;
+
+/** Every worktree git knows in the repository, also one whose folder is gone. `branch` is `undefined` for a detached one. */
+export async function worktreesIn({ env, platform }: Host, repoRoot: string, context: Context) {
+	const list = await must(new Machine(env, repoRoot), ["worktree", "list", "--porcelain", "-z"], context);
+	return list
+		.split("\0\0")
+		.filter(Boolean)
+		.map((record) => {
+			const field = (name: string) =>
+				record
+					.split("\0")
+					.find((each) => each.startsWith(`${name} `))
+					?.slice(name.length + 1);
+			const path = field("worktree") ?? "";
+			return {
+				path: nativePath({ platform }, path),
+				branch: field("branch")?.replace(/^refs\/heads\//, ""),
+			};
+		});
 }
 
 /** Takes back a worktree nobody has seen: its folder and its new branch. */

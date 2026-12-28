@@ -10,8 +10,15 @@ import {
 import type { Things } from "@earendil-works/pi-roam/v1/server";
 import type { MachineHost } from "@earendil-works/pi-roam/v1/server/environments";
 import { CommandFailed } from "../git.ts";
-import type { CleanupResult, CleanupRules, WorktreeInfo, WorktreeRecord } from "./contract.ts";
+import {
+	type CleanupResult,
+	type CleanupRules,
+	holdersOf,
+	type WorktreeInfo,
+	type WorktreeRecord,
+} from "./contract.ts";
 import { changesIn, GONE, inspectWorktree, isCheckedOut, removeWorktree } from "./git-ops.ts";
+import { isUntouched } from "./ship.ts";
 
 const DAY_MS = 86_400_000;
 /** A worktree is made before its session: until then, having none says nothing about it. */
@@ -32,7 +39,7 @@ export async function sessionsOf(things: ThingsRef, sessions: readonly SessionId
 
 export async function lookAt(things: ThingsRef, reach: ReachRecord, record: WorktreeRecord, context: Context) {
 	const [sessions, found] = await Promise.all([
-		sessionsOf(things, record.sessions, context),
+		sessionsOf(things, holdersOf(record), context),
 		reach(record)
 			.then(async (at) => ({ unavailable: null, at, ...(await inspectWorktree(at, record, context)) }))
 			.catch((error: unknown) => {
@@ -64,19 +71,24 @@ function ruleFor(
 	if (rules.onPrMerged && headMerged) return "its pull request is merged";
 	if (rules.inactiveDays !== null && now - record.lastActiveAt >= rules.inactiveDays * DAY_MS)
 		return `inactive for ${rules.inactiveDays} days`;
-	const unclaimed = record.sessions.length === 0 && now - record.createdAt < UNCLAIMED_MS;
+	const unclaimed = holdersOf(record).length === 0 && now - record.createdAt < UNCLAIMED_MS;
 	if (rules.onNoActiveSessions && activeSessions.length === 0 && !unclaimed) return "no active sessions";
 	return undefined;
 }
 
 /** Why a worktree the rules would remove stays. */
-function blockerOf({
-	dirty,
-	running,
-	activeSessions,
-	archivedSessions,
-}: Pick<WorktreeInfo, "dirty" | "running"> &
-	Readonly<Record<"activeSessions" | "archivedSessions", readonly SessionId[]>>): string | undefined {
+function blockerOf(
+	{ writer }: WorktreeRecord,
+	{
+		dirty,
+		running,
+		activeSessions,
+		archivedSessions,
+	}: Pick<WorktreeInfo, "dirty" | "running"> &
+		Readonly<Record<"activeSessions" | "archivedSessions", readonly SessionId[]>>,
+): string | undefined {
+	// An idle subagent looks like an unused worktree. Only its session knows whether its work was taken over.
+	if (writer !== undefined) return `the work of the subagent ${writer.name} is not integrated`;
 	if (dirty) return "it has uncommitted changes";
 	if (running) return "a session is working in it";
 	if (activeSessions.length + archivedSessions.length > 1) return "several sessions share it";
@@ -96,7 +108,7 @@ export type Sweep = {
 };
 
 /**
- * Removes the worktrees the rules say to, but never one with changes, one a session is working in or one several
+ * Removes the worktrees the rules say to, but never a subagent's own, one with changes, one a session is working in or one several
  * sessions share. A removed one stays known while it has sessions, so their next message makes it again.
  */
 export async function sweep(
@@ -119,7 +131,7 @@ export async function sweep(
 		const attached = found.activeSessions.length + found.archivedSessions.length;
 		// A folder already gone is only forgotten, once nothing would make it again.
 		if (reason === undefined || (!found.exists && attached > 0)) continue;
-		const blocked = blockerOf(found);
+		const blocked = blockerOf(record, found);
 		if (blocked !== undefined) {
 			skip(blocked);
 			continue;
@@ -128,10 +140,10 @@ export async function sweep(
 			// Looking takes a while, and settings or sessions may have changed meanwhile.
 			const now = await current(record);
 			if (now === undefined) continue;
-			const fresh = { ...found, ...(await sessionsOf(things, now.sessions, context)) };
+			const fresh = { ...found, ...(await sessionsOf(things, holdersOf(now), context)) };
 			reason = ruleFor(await rules(), now, fresh);
 			if (reason === undefined) continue;
-			const late = blockerOf(fresh);
+			const late = blockerOf(now, fresh);
 			if (late !== undefined) {
 				skip(late);
 				continue;
@@ -168,18 +180,20 @@ export async function forgetIfGone(
 }
 
 /**
- * After session `record` was in is removed for good: a worktree nobody else has goes with it, unless it has changes or
- * its machine can't be asked.
+ * After session `record` was in is removed for good: a worktree nobody else has goes with it, unless it has changes, holds
+ * a subagent's work or its machine can't be asked.
  */
 export async function removeAbandoned(
 	{ things, reach, drop }: Pick<Sweep, "things" | "reach" | "drop">,
 	record: WorktreeRecord,
 	context: Context,
 ): Promise<void> {
-	const { activeSessions, archivedSessions } = await sessionsOf(things, record.sessions, context);
+	const { activeSessions, archivedSessions } = await sessionsOf(things, holdersOf(record), context);
 	if (activeSessions.length + archivedSessions.length > 0) return;
 	try {
 		const at = await reach(record);
+		const { writer } = record;
+		if (writer !== undefined && !(await isUntouched(at, { ...record, base: writer.base }, context))) return;
 		if ((await isCheckedOut(at.env, record.path, context)) && (await changesIn(at.env, record.path, context)) > 0)
 			return;
 		await removeWorktree(at, record, { force: false }, context);

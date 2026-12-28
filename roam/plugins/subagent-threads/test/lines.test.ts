@@ -23,7 +23,7 @@ const PLUGINS = [
 	PLUGIN,
 	join(PLUGIN, "..", "gd-ui"),
 	join(PLUGIN, "..", "questions"),
-	join(PLUGIN, "..", "orchestrate"),
+	...["orchestrate", "gd-git", "text-generator"].map((name) => join(PLUGIN, "..", name)),
 	TEST_MODEL_PROVIDER,
 ];
 

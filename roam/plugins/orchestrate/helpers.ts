@@ -29,7 +29,7 @@ export const READS: ReadonlySet<string> = new Set([
 	...["send", "answer", "list"].map((name) => agentTool(SubagentToolsKind.name, name)),
 ]);
 /** Pi exports no name for it. */
-const CONFIGURE = "pi__sessions__session__configure";
+export const CONFIGURE = "pi__sessions__session__configure";
 
 export const roleOf = (name: unknown): Role | undefined =>
 	typeof name === "string"

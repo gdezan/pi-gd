@@ -5,7 +5,7 @@ import { BROWSER_SKIP, SHOTS } from "@earendil-works/pi-roam/v1/testing";
 import { assertButtonsReached } from "../../../test/pointer.ts";
 import { GAPS, openShop } from "../../../test/shop.ts";
 
-const plugins = ["orchestrate", "text-generator", "web-search", "gd-ui"].map((name) =>
+const plugins = ["orchestrate", "gd-git", "text-generator", "web-search", "gd-ui"].map((name) =>
 	join(import.meta.dirname, "../..", name),
 );
 

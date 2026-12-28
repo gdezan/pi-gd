@@ -30,7 +30,9 @@ const PANEL = "[data-orchestrate-panel]";
 
 const MAIN = [
 	callAnswer("codemode", {
+		// Two write at once only where each can have a worktree, which needs a commit.
 		code: `
+			await tools.bash({ command: "git init -q && git -c user.name=Ann -c user.email=ann@example.com commit -q --allow-empty -m Start" });
 			await tools.pi__subagents__tools__spawn({ name: "worker-csv-writer", task: "Write toCsv(notes)." });
 			await tools.pi__subagents__tools__spawn({ name: "designer-export-button", task: "Draw the button." });
 			return "started";`,
@@ -48,7 +50,11 @@ afterEach(() => page?.close(context));
 
 async function opened(viewport: Viewport, colorScheme: "dark" | "light") {
 	const place = viewport === PHONE ? "" : "[data-gd-beside-model] ";
-	const plugins = [PLUGIN, ...["gd-ui", "subagent-threads"].map(beside), TEST_MODEL_PROVIDER];
+	const plugins = [
+		PLUGIN,
+		...["gd-ui", "subagent-threads", "gd-git", "text-generator"].map(beside),
+		TEST_MODEL_PROVIDER,
+	];
 	page = await openPage({ plugins, as: owner, viewport, colorScheme }, context);
 	const { server, as } = page;
 	const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);

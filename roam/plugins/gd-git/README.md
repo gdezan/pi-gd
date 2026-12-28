@@ -172,6 +172,24 @@ Chief checks the work first, and its own page and tools are the way in.
 - **Called again**, each finds what it already did. The commit says `Ticket:` and `Ticket-Commit:`, and one that takes it
   back says `This reverts commit …`, as `git revert` does.
 
+### Subagents
+
+[Orchestrate](../orchestrate/README.md) makes a worktree for each subagent that writes, with `createForWriter`, and takes the
+work over with `integrateWriter` (`integrateWork` in `worktrees/ship.ts`). The record has the session, the subagent's name and
+the commit it started from.
+
+- It starts from the commit checked out in the main agent's folder, and fetches nothing.
+- Only the session it was made for can integrate it, and only while it is clean and at the commit named. Git must still
+  list the worktree at that path, in that repository and on that branch: another checkout in its place is refused.
+- The merge goes into the branch checked out there. It is tried first, so a conflict changes no file. Uncommitted changes
+  there stay, and those in files that the merge changes refuse it. It counts only once that branch has the commit in its
+  history, whatever git's exit code or the person's merge options.
+- Then, in the same turn of the repository, all of this is checked again, and that no session works there. Only then the worktree
+  goes, and its branch while that is still at the commit. This is the one place where a branch is deleted.
+- What can't go stays, with its record, and `kept` in the answer says why. Calling again finishes it.
+- The cleanup rules never take such a worktree, also a clean one, before it is integrated. When its session is removed for good,
+  only one in which nothing was done goes too. A person can still remove it by hand; its branch then stays.
+
 ### Agent tools
 
 In a session's scripts, under `gdezan__git__worktrees__`, for the worktrees of the project the session works in:

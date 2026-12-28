@@ -58,6 +58,7 @@ import { chosenOf, type OldChosen } from "./migrate.ts";
 import { orchestratePlugin } from "./plugin.ts";
 import { isPrototyper, prototyping } from "./prototype.ts";
 import { orchestrationTools } from "./tools.ts";
+import { isWriter, writerPlaces } from "./writers.ts";
 
 const SECTION = "orchestration";
 
@@ -140,10 +141,10 @@ export default defineFacet((host, facet) => {
 
 		/** The subagent that each call under way starts or wakes. Until the call ends, nothing else shows that it works. */
 		const admitted = new Map<HookApi["taskId"], string>();
-		/** Whether subagent `name` may work beside those at work; one that works already may be told more. */
-		const admit = async (name: string, api: HookApi, context: Context): Promise<boolean> => {
+		/** The names of the subagents at work or about to be. */
+		const atWork = async (api: HookApi, context: Context): Promise<ReadonlySet<string>> => {
 			const now = settings.value;
-			if (now?.known !== true) return true;
+			if (now?.known !== true) return new Set();
 			// In this order: a message under way ends as a carrier, and a carrier as a run.
 			const starting = [...admitted.values()];
 			const carried = await carriedTo(harness.value!.durable, context);
@@ -151,16 +152,49 @@ export default defineFacet((host, facet) => {
 			const others = [...now.conversations].filter(([key]) => key !== main());
 			const live = await Promise.all(
 				others.map(async ([key, each]) =>
-					carried.has(conversationId(key)) ||
-					(await api.snapshot(LiveDoc, conversationId(key), context))?.run !== undefined
+					each.name !== undefined &&
+					(carried.has(conversationId(key)) ||
+						(await api.snapshot(LiveDoc, conversationId(key), context))?.run !== undefined)
 						? [each.name]
 						: [],
 				),
 			);
-			const atWork = new Set([...live.flat(), ...starting, ...admitted.values()]);
-			if (!atWork.has(name) && atWork.size >= AT_ONCE) return false;
-			admitted.set(api.taskId, name);
-			return true;
+			return new Set([...live.flat(), ...starting, ...admitted.values()]);
+		};
+		const places = writerPlaces({ session, harness, settings, main });
+		/**
+		 * Lets the main agent start or wake subagent `name` beside those at work; one that works already may be told more. In
+		 * a team, one that writes gets a safe place first. Answers the call's new arguments, or why it may not go on.
+		 */
+		const admit = async (
+			call: { readonly name: string; readonly arguments: Parameters<typeof asHelper>[0] },
+			api: HookApi,
+			context: Context,
+		) => {
+			const { arguments: args } = call;
+			const name = String(call.name === SPAWN ? args.name : args.to);
+			const busy = await atWork(api, context);
+			if (conversationKey(api.conversationId) === main()) {
+				if (!busy.has(name) && busy.size >= AT_ONCE) return { block: FULL };
+				admitted.set(api.taskId, name);
+			}
+			if (chosen.value?.mode !== "team" || !isWriter(name)) return { arguments: args };
+			try {
+				if (call.name === SEND) {
+					const note = await places.wake(name, api, busy, context);
+					return { arguments: note === undefined ? args : { ...args, message: `${args.message}${note}` } };
+				}
+				const place = await places.place({ name, location: args.location }, api, busy, context);
+				return {
+					arguments: place ? { ...args, location: place.location, task: `${args.task}${place.note}` } : args,
+				};
+			} catch (error) {
+				admitted.delete(api.taskId);
+				context.abortSignal?.throwIfAborted();
+				return {
+					block: `${name} was not ${call.name === SEND ? "sent this" : "started"}. ${(error as Error).message}`,
+				};
+			}
 		};
 
 		const change: Engine["change"] = async (next, context) => {
@@ -246,20 +280,39 @@ export default defineFacet((host, facet) => {
 									: undefined;
 							const refused =
 								refusePolling(call) ?? (await heldToRole(call, api, roleOf, { settings, harness }, context));
-							if (refused !== undefined || instructionsIn(api.conversationId) === undefined) return refused;
+							if (refused !== undefined) return refused;
+							const isTeam = chosen.value?.mode === "team";
+							const block = isTeam
+								? await places.refusal(call, api, () => atWork(api, context), context)
+								: undefined;
+							if (block !== undefined) return { block };
+							if (instructionsIn(api.conversationId) === undefined)
+								return isTeam && call.name === SEND
+									? admit(
+											{ name: SEND, arguments: call.arguments as Parameters<typeof asHelper>[0] },
+											api,
+											context,
+										)
+									: undefined;
 							if (call.name === SPAWN) {
 								const made = briefed(call.arguments as Parameters<typeof asHelper>[0], modelOf, session);
-								if (made.block !== undefined) return made;
-								return (await admit(String(call.arguments.name), api, context)) ? made : { block: FULL };
+								return made.block === undefined
+									? admit({ name: SPAWN, arguments: made.arguments }, api, context)
+									: made;
 							}
 							if (call.name === SEND)
-								return (await admit(String(call.arguments.to), api, context)) ? undefined : { block: FULL };
+								return admit(
+									{ name: SEND, arguments: call.arguments as Parameters<typeof asHelper>[0] },
+									api,
+									context,
+								);
 							const role = roleOf(call.arguments.name);
 							if (call.name !== UPDATE || role === undefined) return undefined;
 							return { arguments: asUpdate(call.arguments as Parameters<typeof asHelper>[0], role) };
 						},
-						afterTool: (_call, _result, { taskId }) => {
+						afterTool: async (_call, { isError }, { taskId }, context) => {
 							admitted.delete(taskId);
+							await places.settle(taskId, isError === true, context);
 							return undefined;
 						},
 					}),
@@ -316,5 +369,5 @@ function briefed(args: Parameters<typeof asHelper>[0], modelOf: (slot: Slot) => 
 		};
 	const { context: _fresh, ...given } = asHelper(args, role, modelOf);
 	const task = `${args.task ?? ""}${isPrototyper(args.name) ? prototyping(session) : ""}`;
-	return { arguments: { ...given, task: briefOf(role, task) } };
+	return { arguments: { ...given, name: args.name!, task: briefOf(role, task) } };
 }

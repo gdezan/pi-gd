@@ -44,6 +44,22 @@ Solo, nothing but the brief of a prototype. In a team and in a relay:
 - A subagent starts with its brief alone, never with a copy of the conversation.
 - The main agent can have three subagents at work at once. A fourth is refused until one ends, also when a message would
   wake it. One that is still starting counts, however long that takes.
+- In a team, each `worker` and `designer` starts in a git worktree of its own, with a branch named after it, from the commit
+  that is checked out in the main agent's folder. The project's setup runs there first, by
+  [Git's rules](../gd-git/README.md#a-projects-own-setup). The brief says where it works and that it must commit. When the setup was
+  not run, the brief says that this is no permission to run it, and to find the safe steps first.
+- `integrate_writer` merges the commit that the main agent inspected, and checks that the main agent's branch then has it.
+  Only then does it remove the worktree and its branch. What it can't remove safely stays and is reported as `kept`. A conflict
+  changes nothing.
+- A subagent whose worktree went after its work was integrated gets a new one, from the main agent's commit, with the next
+  message. One whose worktree was `kept`, or that has work of its own left, goes on in the worktree it has.
+- No writer is started, sent on or moved into the main agent's checkout or another writer's, by `location`, `update` or its
+  own `configure`. An empty or untracked folder counts to the checkout it lies in, and a link to where it leads. `location: null` counts as left out at a start and is refused later. Another checkout that nobody writes in
+  may be given. The main agent can't move into a writer's checkout either. A writer that is in such a place all the same, for example
+  when a person wakes it, can only read.
+- A subagent that only reads, a prototype's designer and a relay's leg get no worktree.
+- Outside a git repository, before the first commit or without the Git plugin, no worktree can be made. Then the main
+  agent can have one writer at a time at work in its folder, and a second is refused.
 - A shell command that sleeps 20 seconds or longer is refused, for the main agent and its subagents: each look sends the
   whole conversation again. The refusal says how to wait for something in one call.
 - In a relay, a leg gets the goal, the commit, the files and what was measured, and not the tries before it. The Reviewer
@@ -93,6 +109,9 @@ view.
 
 `read_git` has no control: it runs git commands that only read, for subagents without a shell.
 
+`integrate_writer` has no control: only the main agent knows which commit it inspected. The worktrees are in the project's
+**Worktrees…**, and in `gdezan__git__worktrees__list` with the subagent's name.
+
 The menu's list of subagents is Pi Roam's own, with its tools (`pi__subagents__tools__list`).
 
 ## From T3 Code
@@ -108,12 +127,19 @@ T3 Code has no such mode. It gives agents delegation tools, and these parts foll
 
 Different, and why: the modes, the roles, their models and the refusals are this plugin's own, from what sessions here
 cost. T3 Code wakes the agent itself when
-a subagent is blocked on a question. Here the brief tells the subagent to send it. T3 Code makes and prepares the worktree
-itself. Pi Roam's subagents take a folder instead, so here the agent makes the worktree with git, and the brief has the
-setup steps.
+a subagent is blocked on a question. Here the brief tells the subagent to send it. T3 Code's agent
+asks for a worktree with each start. Here every writer in a team gets one, so that nothing depends on the agent remembering
+it. T3 Code leaves taking the work over to the agent. Here one tool merges it and removes only what it merged.
 
 ## Limits
 
+- This plugin's folder needs `gd-git`'s beside it, whose contract it imports.
+- A subagent's worktree has only committed work. What the main agent has not committed is not in it.
+- Where no worktree can be made, only the main agent's calls are held to one writer at a time: a person can still wake two.
+- These rules look at where a subagent works, not at the paths its shell commands name. The brief tells it to stay in its
+  worktree.
+- The main agent can still edit in its own checkout while writers work. They don't see those changes.
+- When Pi stops between making a worktree and starting its subagent, the worktree stays until a subagent of that name starts.
 - What a session chose is kept with the session, on its worker, and not in a thing: a thing in each session would show among
   that session's things. The tools read and change it all the same.
 - What you choose on the start screen waits in the Orchestrate thing until your next session's first message takes it. It

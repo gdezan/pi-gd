@@ -220,7 +220,7 @@ it("holds subagents to their role in Chief's session and in a team's thread", as
 	const { results } = await w.heard(childSession!, "worker-export");
 	const tried = JSON.parse(results[0]!.slice(results[0]!.indexOf("Output:") + 7)) as Record<string, string>;
 	for (const each of [tried.model, tried.level]) assert.match(each!, /Your role decides your model/);
-	assert.equal(tried.location, "done");
+	assert.match(tried.location!, /can't work in the main agent's folder/);
 });
 
 it("ships by each rule what Chief reviewed, for the person only with their words, and takes a merge back", async () => {

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- In a team, each `worker` and `designer` starts in a git worktree and branch of its own, with the project's setup, from the
+  commit checked out in the main agent's folder. The new agent tool `integrate_writer` merges its work, checks that the merge
+  has it and removes the worktree. Interrupted, changed or unmerged work stays. No writer can be started, resumed or moved into
+  the main agent's checkout or another writer's.
 - A worker on the Simple model gets a mechanical change in more than three files in batches of one to three: a first batch by
   name, a check for each batch and the way through the rest. Files that must change together stay in one batch. Smaller
   work keeps its short brief.

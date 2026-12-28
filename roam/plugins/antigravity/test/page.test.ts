@@ -63,7 +63,7 @@ async function opened(colorScheme: "dark" | "light", viewport = DESKTOP, pace = 
 	await fakeAgy(pace);
 	const plugins = [
 		...PLUGINS,
-		...["gd-ui", "subagent-threads", "orchestrate"].map(beside),
+		...["gd-ui", "subagent-threads", "orchestrate", "gd-git", "text-generator"].map(beside),
 		TEST_MODEL_PROVIDER,
 		...more,
 	];

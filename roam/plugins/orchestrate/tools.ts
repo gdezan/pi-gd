@@ -43,6 +43,7 @@ import { BUILT_IN, isNamed, presetOf } from "./presets.ts";
 import { makePrototype } from "./prototype.ts";
 import { readGit } from "./read-git.ts";
 import { tryPrototype } from "./try-prototype.ts";
+import { integrateWriter } from "./writers.ts";
 
 type Here = SessionObjects["here"];
 type Scope = Ctx<PiRoamPrincipal>;
@@ -61,8 +62,9 @@ const Status = obj({
 export const orchestrationTools: KindToolsDeclaration = {
 	description:
 		"Orchestration: how this session's agent works (solo, team or relay), its three models (Default, Simple, Reviewer) " +
-		"and the presets that set them; read and change. Also design prototypes behind a picker, and git that only reads.",
-	tools: ({ here }) => [
+		"and the presets that set them; read and change. Also design prototypes behind a picker, git that only reads, and " +
+		"taking over the work of a subagent from its own worktree.",
+	tools: ({ here, ...objects }) => [
 		status(here),
 		configure(here),
 		savePreset(here),
@@ -70,6 +72,7 @@ export const orchestrationTools: KindToolsDeclaration = {
 		makePrototype(here),
 		tryPrototype(),
 		readGit(),
+		integrateWriter({ here, ...objects }),
 	],
 };
 

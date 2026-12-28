@@ -111,7 +111,10 @@ it(
 );
 
 it("leaves a session's Persistent alone in the pickers of its roles", { skip: BROWSER_SKIP }, async (t) => {
-	const world = await openShop([PLUGIN, ...["gd-ui", "orchestrate"].map((name) => join(PLUGIN, "..", name))]);
+	const world = await openShop([
+		PLUGIN,
+		...["gd-ui", "orchestrate", "gd-git", "text-generator"].map((name) => join(PLUGIN, "..", name)),
+	]);
 	t.after(world.close);
 	const { pi, shop, sessions, page } = world;
 	const { browser, server } = page;

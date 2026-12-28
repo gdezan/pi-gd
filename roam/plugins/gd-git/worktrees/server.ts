@@ -8,6 +8,7 @@ import {
 	contribute,
 	type EpochMs,
 	eq,
+	evolveTable,
 	type FacetHost,
 	int,
 	invalid,
@@ -45,9 +46,11 @@ import { messages } from "../messages.ts";
 import { gitPlugin } from "../plugin.ts";
 import {
 	DEFAULT_PROJECT_WORKTREE_OVERRIDES,
+	holdersOf,
 	ProjectWorktreeOverrides,
 	ProjectWorktreeThings,
 	WorktreeRecord,
+	WorktreeRecordV1,
 	WorktreeSettings,
 	WorktreeSettingsChange,
 	WorktreesKind,
@@ -57,13 +60,14 @@ import {
 import {
 	changesIn,
 	createWorktree,
+	createWriterWorktree,
 	discardWorktree,
 	inspectBranches,
 	isCheckedOut,
 	removeWorktree,
 	restoreWorktree,
 } from "./git-ops.ts";
-import { checkMerge, hasWork, revertWork, shipWays, shipWork } from "./ship.ts";
+import { checkMerge, hasWork, integrateWork, revertWork, shipWays, shipWork, turnIn } from "./ship.ts";
 import { forgetIfGone, removeAbandoned, sessionsOf, sweep, worktreeInfo } from "./sweep.ts";
 import { type Asked, baseNews } from "./upstream.ts";
 
@@ -72,11 +76,14 @@ const FIRST_SWEEP_MS = 60_000;
 const SWEEP_MS = 3_600_000;
 const ROWS_MAX = 500;
 
-const Records = gitPlugin.table("worktrees", {
+export const RecordsV1 = gitPlugin.table("worktrees", {
 	version: 1,
-	columns: { thing: str<ThingId>(), id: str(), record: json(WorktreeRecord, { version: 1 }) },
+	columns: { thing: str<ThingId>(), id: str(), record: json(WorktreeRecordV1, { version: 1 }) },
 	key: ["thing", "id"],
 });
+const Records = evolveTable(RecordsV1, (table) =>
+	table.json("record", json(WorktreeRecord, { version: 2, migrate: (old) => old as WorktreeRecord })),
+);
 
 const Place = obj({ settings: ProjectWorktreeOverrides, lastSweepAt: int() });
 
@@ -96,7 +103,7 @@ const OfThing = obj({ thing: ThingId });
 const Home = obj({ thing: ThingId, workspace: WorkspaceId });
 
 /** Server code of this plugin only: it checks no caller. */
-const Store = gitPlugin.local("worktrees-store", {
+export const Store = gitPlugin.local("worktrees-store", {
 	version: 1,
 	params: {},
 	members: {
@@ -131,7 +138,7 @@ export function worktreesServer(host: FacetHost<PiRoamPrincipal>) {
 	keepWorktrees(host);
 }
 
-function serveStore(host: FacetHost<PiRoamPrincipal>) {
+export function serveStore(host: FacetHost<PiRoamPrincipal>) {
 	host.serve(Store, (_params, self) => {
 		const records = self.table(Records);
 		const places = self.table(Places);
@@ -318,6 +325,22 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 				if (!there) throw invalid("args", "git: there is no such worktree");
 				return null;
 			};
+			/** Records a worktree just made, which is taken back when that fails. */
+			const keepMade = async (
+				at: Awaited<ReturnType<typeof on>>,
+				made: Omit<WorktreeRecord, "id" | "createdAt" | "lastActiveAt" | "sessions">,
+				context: Context,
+			) => {
+				const now = Date.now() as EpochMs;
+				const worktree = { id: uuidv7(), ...made, createdAt: now, lastActiveAt: now, sessions: [] };
+				try {
+					await store.put({ thing, record: worktree }, context);
+				} catch (error) {
+					await discardWorktree(at, worktree);
+					throw error;
+				}
+				return worktree;
+			};
 			const place = () => self.liveQuery(store.places.of, { thing }, { first: 1 });
 
 			return {
@@ -350,23 +373,8 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 							{ repoPath: folder, baseBranch, startFromOrigin, branch, setUp },
 							ctx,
 						);
-						const now = Date.now() as EpochMs;
-						const worktree = {
-							id: uuidv7(),
-							machine,
-							...made,
-							startFromOrigin: fetchedRemote,
-							createdAt: now,
-							lastActiveAt: now,
-							sessions: [],
-							renamed: branch !== undefined,
-						};
-						try {
-							await store.put({ thing, record: worktree }, ctx);
-						} catch (error) {
-							await discardWorktree(at, worktree);
-							throw error;
-						}
+						const fields = { machine, ...made, startFromOrigin: fetchedRemote, renamed: branch !== undefined };
+						const worktree = await keepMade(at, fields, ctx);
 						return {
 							worktree,
 							envSymlinked,
@@ -375,6 +383,39 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 							...(setup === undefined ? {} : { setup }),
 						};
 					}),
+				createForWriter: ({ location: { machine, folder }, session, name }, ctx) =>
+					said(async () => {
+						const at = await on(machine, ctx);
+						const found = await createWriterWorktree(at, { folder, name }, ctx);
+						if (found === undefined) return null;
+						const { envSymlinked, envCopied, setup, start: base, ...made } = found;
+						const writer = { session, name, base };
+						const fields = { machine, ...made, startFromOrigin: false, renamed: true, writer };
+						const worktree = await keepMade(at, fields, ctx);
+						const env = { envSymlinked, envCopied, fetchedRemote: false };
+						return { worktree, ...env, ...(setup === undefined ? {} : { setup }) };
+					}),
+				integrateWriter: async ({ worktreeId, session, commit, into }, ctx) => {
+					const own = async () => {
+						const record = (await store.of({ thing }, ctx)).find(({ id }) => id === worktreeId);
+						return record?.writer?.session === session ? record : undefined;
+					};
+					const record = await own();
+					if (record === undefined)
+						throw invalid("args", "git: the worktree was made for no subagent of that session");
+					if (into.machine !== record.machine)
+						throw invalid("args", "git: the worktree is on another machine than the checkout it goes into");
+					if (worksIn(into, record)) throw invalid("args", "git: a worktree can't be integrated into itself");
+					const { base } = record.writer!;
+					const heldBy = async () => {
+						const now = await own();
+						if (now?.path !== record.path || now.branch !== record.branch) return "Its record changed.";
+						return now.sessions.length > 0 ? "A session works in the worktree." : undefined;
+					};
+					const forget = () => store.drop({ thing, id: worktreeId, onlyIfEmpty: true }, ctx);
+					const at = await on(record.machine, ctx);
+					return integrateWork(at, { ...record, base }, { commit, into: into.folder, heldBy, forget }, ctx);
+				},
 				attachSession: async ({ worktreeId, session }, ctx) =>
 					found(await store.attach({ thing, id: worktreeId, session }, ctx)),
 				markRenamed: async ({ worktreeId, branch }, ctx) =>
@@ -385,7 +426,7 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 						if (location !== null && worksIn(location, record)) await store.attach({ ...at, session }, ctx);
 						else if (record.sessions.includes(session)) {
 							await store.detach({ ...at, session }, ctx);
-							if (record.sessions.length === 1)
+							if (record.sessions.length === 1 && record.writer === undefined)
 								await forgetIfGone(
 									{
 										reach: (each) => on(each.machine, ctx),
@@ -411,7 +452,7 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 							throw refused("git: the worktree has uncommitted changes; force removes them too", "dirtyRefused");
 						// Read last: sessions may have come or gone while the folder was looked at.
 						const record = await recordOf(worktreeId, ctx);
-						const { activeSessions, archivedSessions } = await sessionsOf(things, record.sessions, ctx);
+						const { activeSessions, archivedSessions } = await sessionsOf(things, holdersOf(record), ctx);
 						const attached = [...activeSessions, ...archivedSessions];
 						if (soleSession !== undefined) {
 							if (attached.length !== 1 || attached[0] !== soleSession)
@@ -421,7 +462,10 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 								"git: sessions work in the worktree; force removes it all the same",
 								"attachedRefused",
 							);
-						await removeWorktree(at, record, { force: force || dirtyCount > 0 }, ctx);
+						// In turn: a subagent's work may be on its way into another checkout.
+						await turnIn(record.repoRoot, () =>
+							removeWorktree(at, record, { force: force || dirtyCount > 0 }, ctx),
+						);
 						await store.drop({ thing, id: worktreeId, onlyIfEmpty: true }, ctx);
 						return { removed: true, branch: record.branch };
 					}),
@@ -506,7 +550,7 @@ function keepWorktrees(host: FacetHost<PiRoamPrincipal>) {
 			const store = await ctx.get(Store, {});
 			const things = await ctx.get(Things, {});
 			for (const { thing, record } of await store.all({}, ctx)) {
-				if (!record.sessions.includes(session)) continue;
+				if (!holdersOf(record).includes(session)) continue;
 				const at = { thing, id: record.id };
 				await store.detach({ ...at, session }, ctx);
 				const home = (await store.home({ thing }, ctx)).workspace ?? (await things.pi({}, ctx));

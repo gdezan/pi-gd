@@ -1123,7 +1123,10 @@ it("keeps the list behind ⋯ with the last view closed, where none can be added
 });
 
 it("keeps the composer controls in reach over a phone keyboard", { skip: BROWSER_SKIP }, async () => {
-	const { pi, shop, start } = await world([GD_UI, join(PLUGINS, "orchestrate")]);
+	const { pi, shop, start } = await world([
+		GD_UI,
+		...["orchestrate", "gd-git", "text-generator"].map((name) => join(PLUGINS, name)),
+	]);
 	const { browser } = page;
 	const composer = "[data-coding-start-composer]";
 	const send = "[data-composer-send]";
@@ -1499,7 +1502,10 @@ it(
 );
 
 it("runs a session on another machine by touch, and opens its project's folders", { skip: BROWSER_SKIP }, async () => {
-	const { shop } = await world([GD_UI, join(PLUGINS, "orchestrate")], 320);
+	const { shop } = await world(
+		[GD_UI, ...["orchestrate", "gd-git", "text-generator"].map((name) => join(PLUGINS, name))],
+		320,
+	);
 	const { browser } = page;
 	await open(at(GAPS));
 	await there(`${FIELD} [data-orchestrate]`);

@@ -22,7 +22,7 @@ for (const [name, more] of [
 	["without gd-ui", []],
 ] as const) {
 	it(`opens from the command menu and stays open, ${name}`, { skip: BROWSER_SKIP }, async (test) => {
-		const shop = await openShop([PLUGIN, ...more.map(beside)], PHONE);
+		const shop = await openShop([PLUGIN, ...["gd-git", "text-generator", ...more].map(beside)], PHONE);
 		test.after(shop.close);
 		const { browser, open } = shop.page;
 		const place = `/w/${shop.pi}/${shop.shop}`;

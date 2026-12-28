@@ -22,6 +22,8 @@
   request, or take a merge back.
 - A new worktree can run the project's own setup, the `runOnWorktreeCreate` script of its `t3.json`. It runs
   only for work from origin's default branch, and before the `.env` files are linked. When it fails, no worktree is left. Agent tool: `setUp` in `create`.
+- A worktree can belong to a subagent: Orchestrate makes one for each that writes, and integrates it. The
+  cleanup rules never take one before it is integrated, and `list` names the subagent. Worktrees recorded before stay as they are.
 - Chief can ask whether a worktree's work would merge into its base as it is now. Nothing is committed or pushed.
 
 ## [0.1.0]
