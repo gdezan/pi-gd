@@ -25,7 +25,7 @@ import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { ids, kindServer } from "@earendil-works/pi-roam/v1/testing";
 import { STARTING_MODELS } from "../../orchestrate/presets.ts";
 import { OldValue, StoredBoard } from "../board-store.ts";
-import { BOARD, ChiefKind, Ship, Ticket, TicketReport } from "../contract.ts";
+import { BOARD, type Board, ChiefKind, Ship, Ticket, TicketReport } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { EMPTY_OLD_BOARD, fromOld, type LeveledBoard, OldBoard, OldTask, Report } from "../migrate.ts";
 import { chiefPlugin } from "../plugin.ts";
@@ -210,7 +210,7 @@ const without = (
 		],
 	} as unknown as Schema;
 };
-const leveledTicket = without(Ticket, ["slot", "slotWhy", "mode", "heavy"], {
+const leveledTicket = without(Ticket, ["slot", "slotWhy", "mode", "heavy", "design"], {
 	level: oneOf("light", "standard", "heavy"),
 	levelWhy: opt(str()),
 	team: bool(),
@@ -233,7 +233,7 @@ const leveledRules = obj({
 const leveledWith = (ticket: Schema) =>
 	union([obj({ ...BOARD, rules: leveledRules, tasks: map(ticket) }), nul()]) as unknown as Schema<LeveledBoard | null>;
 /** Chief as it was with `project` stored by version `version`, in `schema`. */
-const chiefOf = (version: number, schema: Schema<LeveledBoard | null>) => {
+const chiefOf = <T extends LeveledBoard | Board>(version: number, schema: Schema<T | null>) => {
 	const kind = chiefPlugin.thing("board", {
 		version: version + 3,
 		state: { project: schema },
@@ -379,6 +379,48 @@ it("moves levels and helper roles to the three models, and keeps what two of the
 			const { project: stored } = await ctx.get(Inspection, { thing });
 			assert.deepEqual(stored.value?.before, { levels, helpers }, "the next write keeps them too");
 		}, context);
+	} finally {
+		await k.close();
+	}
+});
+
+// Version 3: a ticket without its `design`.
+const thirdProject = union([
+	obj({
+		...BOARD,
+		tasks: map(without(Ticket, ["design"], {})),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<Board | null>;
+const third = chiefOf(3, thirdProject);
+
+it("opens a board from before the design step as it was, and keeps a ticket's design from then on", async () => {
+	assert.equal(schemaFingerprint(thirdProject, "project"), "a671590a32580893");
+	const old = fromOld(board);
+	const kept = { ...old.tasks.t!, slot: "worker", slotWhy: "One place", mode: "relay", heavy: true } as const;
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: third.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const project = await k.workspace(ids.session("project"));
+		const person = await k.person("Ann", project);
+		const thing = await k.thingIn(project);
+		await k.host.root((ctx) => third.value.start(thing, { ...old, tasks: { t: kept } }, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, server);
+		const design = { first: true, why: "Tabs or a drawer", asked: true };
+		await k.holding(person, project, thing, async (ref, ctx) => {
+			const held = withTicks(ref, "use")!;
+			assert.deepEqual((await until(held.project, () => true, ctx)).tasks, { t: kept });
+			await held.setTicket({ taskId: "t", design }, ctx);
+		});
+		await k.world.reload(chiefPlugin.name, context, server);
+		await k.holding(person, project, thing, async (ref, ctx) => {
+			const { t } = (await until(withTicks(ref, "read")!.project, () => true, ctx)).tasks;
+			assert.deepEqual(t, { ...kept, design, updatedAt: t!.updatedAt });
+		});
 	} finally {
 		await k.close();
 	}

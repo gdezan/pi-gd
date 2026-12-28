@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Chief marks a ticket **Design first** when its layout or interaction is still open, and says why. Routine fixes and
+  approved designs go straight to work. Your own word decides, in the conversation or on the queued ticket. Agent tools:
+  `queue` and `set_ticket` take `design`.
+
 - An unread answer from Chief puts a green dot on the project icon and a one-line preview under the project name.
   Both disappear when you see the answer in the conversation.
 

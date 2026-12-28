@@ -209,7 +209,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			}, ctx);
 		},
 		setTicket: async (
-			{ taskId, expectedRevision, slot, slotWhy, mode, model, ship, dependsOn, holdQueue, ...brief },
+			{ taskId, expectedRevision, slot, slotWhy, mode, design, model, ship, dependsOn, holdQueue, ...brief },
 			ctx,
 		) => {
 			await host.root((root) => checkOffered(side, [model], root), ctx);
@@ -218,8 +218,17 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			return direct(taskId, ctx, (ticket, draft) => {
 				checkRevision(ticket, expectedRevision);
 				if (changesPlan && !isNotStarted(ticket))
-					throw refused("a thread has the ticket, so only its title and brief can change", "errorStarted");
+					throw refused("a thread has the ticket, so only its title, brief and design can change", "errorStarted");
 				Object.assign(ticket, plain(brief), plan);
+				if (design !== undefined) {
+					const asked = caller.kind === "person" || design.asked === true;
+					if (ticket.design?.asked === true && !asked)
+						throw refused(
+							"the person chose this ticket's design step, so only their word changes it",
+							"errorDesign",
+						);
+					ticket.design = { first: design.first, why: design.why, ...(asked ? { asked } : {}) };
+				}
 				if (slot !== undefined || model !== undefined) delete ticket.heavy;
 				if (ship === null) delete ticket.ship;
 				else if (ship !== undefined) ticket.ship = ship;

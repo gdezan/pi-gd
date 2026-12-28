@@ -221,6 +221,16 @@ export type ProjectDocLink = Static<typeof ProjectDocLink>;
 export const TicketSlot = oneOf("lead", "worker");
 export type TicketSlot = Static<typeof TicketSlot>;
 
+/** Whether a ticket's layout or interaction is still open, whatever its model and mode. */
+export const TicketDesign = obj({
+	/** Its thread explores the design before it builds. */
+	first: bool(),
+	why: str(),
+	/** The person said so, so only their word changes it. */
+	asked: opt(bool()),
+});
+export type TicketDesign = Static<typeof TicketDesign>;
+
 /** What happens to finished work once it passed review. `ask`: a person accepts it, and then it merges. */
 export const Ship = oneOf("ask", "pull", "merge");
 export type Ship = Static<typeof Ship>;
@@ -325,6 +335,8 @@ export const Ticket = obj({
 	slotWhy: opt(str()),
 	/** How its thread works. */
 	mode: Mode,
+	/** Left out: nobody judged it, or the work has nothing to see. */
+	design: opt(TicketDesign),
 	/** Until it starts, the one named for it, and `null` is its slot's; then the one its thread started with. */
 	model: union([ModelChoice, nul()]),
 	/** Queued as heavy work when there were levels: until its slot or model changes, it gets the rules' `heavy` model. */
@@ -442,6 +454,7 @@ export const NewTicket = obj({
 	slotWhy: opt(str()),
 	/** Left out: `solo`. */
 	mode: opt(Mode),
+	design: opt(TicketDesign),
 	/** Left out: the slot's. */
 	model: opt(ModelChoice),
 	/** Left out: the project's rule. */
@@ -460,7 +473,7 @@ export type NewTicket = Static<typeof NewTicket>;
 
 /** `expectedRevision`: the `updatedAt` the caller saw; the call is refused once it differs. Left out: not checked. */
 export const QueuedTicket = { taskId: str(), expectedRevision: opt(EpochMs) };
-/** The fields given change, the others stay. Once a thread has the ticket, only its title and brief may change. */
+/** The fields given change, the others stay. Once a thread has the ticket, only its title, brief and design may change. */
 export const TicketChange = obj({
 	...QueuedTicket,
 	title: opt(str({ min: 1 })),
@@ -469,6 +482,8 @@ export const TicketChange = obj({
 	slot: opt(TicketSlot),
 	slotWhy: opt(str()),
 	mode: opt(Mode),
+	/** Refused without `asked` where the person chose it, unless a person changes it. */
+	design: opt(TicketDesign),
 	/** `null`: the slot's. */
 	model: opt(union([ModelChoice, nul()])),
 	/** `null`: the project's rule. */
@@ -492,7 +507,7 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 6,
+	version: 7,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {

@@ -173,7 +173,7 @@ export const Todo = ({
 		</>
 	);
 
-/** Which model does a ticket and in which mode, where that is not what most tickets have. */
+/** Which model does a ticket, in which mode, and whether its design comes first, where that is not what most have. */
 function useHow({ rules, models }: Setup): (ticket: Ticket, group: Group) => string {
 	const { t } = useMessages(messages);
 	const { t: tOrchestrate } = useMessages(orchestrateMessages);
@@ -186,6 +186,7 @@ function useHow({ rules, models }: Setup): (ticket: Ticket, group: Group) => str
 		return [
 			named ? models.nameOf(model) : ticket.slot === "lead" ? "" : t(SLOT_WORDS[ticket.slot][0]),
 			ticket.mode === "solo" ? "" : tOrchestrate(MODE_WORDS[ticket.mode][0]),
+			ticket.design?.first === true ? t("designFirst") : "",
 		]
 			.filter(Boolean)
 			.join(", ");

@@ -229,6 +229,7 @@ async function withTickets(viewport: Viewport): Promise<{ readonly asks: Ticket;
 			title,
 			goal: `${title}, for every station.`,
 			useWorktree: title === DOES,
+			...(title === LATER ? { design: { first: true, why: "The map could be a page or a panel." } } : {}),
 		}));
 		await chief.add({ tickets }, ctx);
 	});
@@ -484,6 +485,7 @@ it("answers, reviews, edits until a thread starts, and overrides a rule", { skip
 
 	const row = rowOf(later);
 	await unfold(row);
+	await shot("9-ticket-queued-dark");
 	await click(`${row} [data-chief-write]`);
 	await click(`${row} [data-chief-edit="title"]`);
 	await browser.evaluate("document.activeElement.setSelectionRange(999, 999)");
@@ -502,6 +504,15 @@ it("answers, reviews, edits until a thread starts, and overrides a rule", { skip
 	await pressEscape();
 	await gone('[data-chief-popup="mode"]');
 	await says(`${row} [data-chief-setup]`, "in relay");
+	await says(`${row} [data-chief-setup]`, "It explores the design first: The map could be a page or a panel.");
+	await says(`${row} [data-chief-unfold]`, "Design first");
+	await click(`${row} [data-chief-pop="design"]`);
+	await shot("9-ticket-design-dark");
+	await click('[data-chief-popup="design"] [data-chief-choice="settled"]');
+	await boardWhen((now) => js(now.tasks[later.id]!.design) === js({ first: false, why: "", asked: true }));
+	await pressEscape();
+	await gone('[data-chief-popup="design"]');
+	await says(`${row} [data-chief-setup]`, "It goes straight to work.");
 	await click(`${row} [data-chief-start]`);
 	await shows(`${row} [data-chief-fixed]`);
 	await gone(`${row} [data-chief-pop="slot"]`);

@@ -62,11 +62,14 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 3,
+	version: 4,
 	schema: ProjectValue,
 	empty: null,
-	// Version 1 lacks only a report's optional `briefing` and `visuals`.
-	migrate: (old) => (old === null ? null : (fromLevels(old as LeveledBoard) as Static<typeof ProjectValue>)),
+	// Version 1 lacks only a report's optional `briefing` and `visuals`, and version 3 a ticket's optional `design`.
+	migrate: (old, from) =>
+		old === null || from === 3
+			? (old as Static<typeof ProjectValue>)
+			: (fromLevels(old as LeveledBoard) as Static<typeof ProjectValue>),
 });
 
 const { rules: _rules, revision: _revision, ...NOTHING_KEPT } = fromOld(EMPTY_OLD_BOARD);

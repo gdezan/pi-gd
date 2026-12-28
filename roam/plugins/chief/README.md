@@ -74,18 +74,32 @@ A queued ticket says where it stands: **Up next**, its place in line, what it wa
 say so**. Open it to change it:
 
 - The sentence under the brief says how it will be done. Its words are the controls: Default, Simple or another model, solo,
-  with a team or in relay, what happens when it is done, and which ticket it waits on.
+  with a team or in relay, whether it starts with the design, what happens when it is done, and which ticket it waits on.
 - Leaving a field saves it. If a save fails, your words stay until you **Save** them again or **Discard changes**.
 - Move it with its arrows, with Alt and an arrow key, or by dragging it.
 - **Hold** keeps it from starting by itself. **Start now** starts it whatever the rules say, and so does dragging it to
   **At work**.
 
-Once a thread has a ticket, only its title and brief can change. Its model, mode and place in line are settled.
+Once a thread has a ticket, only its title, brief and design step can change. Its model, mode and place in line are settled.
 
 With Provider usage installed, Chief skips tickets whose provider is at its limit. They keep their place in line.
 Chief checks the model you chose or the one of the ticket's slot, and tries again at reset. **Start now** still works.
 A thread set to resume at reset keeps its place **At work**. Its clock shows when it will resume. Chief waits to check
 on it. If Chief itself is waiting for a reset, reports stay on the board until it can read them.
+
+### Design first
+
+Chief judges each ticket that changes what people see or do, apart from its model and mode, and says why:
+
+- **Design first**: the layout or interaction is still open, as in a redesign of the mobile navigation. The list says so,
+  and the open ticket gives the reason. The thread explores the design and asks which direction to build before it changes
+  production code. Once that choice is made, it builds it and doesn't ask again. An answer to another question doesn't
+  count as that choice.
+- **Straight to work**: the result is clear, as with a broken button, a label to remove or a mockup you approved.
+
+What you say goes over Chief's view. Tell Chief "just build it" or "show me options first", or choose it on the queued
+ticket. Agents can't change your choice without your word. The choice stays with the ticket, and its thread is told of it
+with every request.
 
 ## A ticket, from queue to shipped
 
@@ -239,8 +253,8 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
 
 - `project`: the board. It has Chief's conversation and the earlier ones, the rules of the project, tickets, decisions
   and documents.
-  Version 2 added a report's briefing and proof, and version 3 the three models and the modes. An older board upgrades when
-  Pi reads it, and keeps every word. See "From levels to three models".
+  Version 2 added a report's briefing and proof, version 3 the three models and the modes, and version 4 the design step.
+  An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report. They go with the
   next report or with the project's Chief.
 - `board-data`: the board of the old Chief. It keeps old notes and proposals private, even on an otherwise
@@ -288,8 +302,8 @@ that directs its own ticket.
 | **Save as preset**, delete a preset | `gdezan__orchestrate__mode__save_preset`, `remove_preset` | All |
 | The shared models | `rules` with `for: "every"`, or `gdezan__orchestrate__mode__configure` with `for: "default"` | All |
 | The names of the models to choose from | `pi__providers__model_provider__models` | All |
-| A queued ticket's title, brief, slot, model, mode, **When done**, **Waits on**, **Hold** and **Release** | `set_ticket` | All |
-| The title and brief of a ticket that started | `set_ticket`. The page only shows them | All |
+| A queued ticket's title, brief, slot, model, mode, design step and its reason, **When done**, **Waits on**, **Hold** and **Release** | `set_ticket` | All |
+| The title, brief and design step of a ticket that started | `set_ticket`. The page only shows them | All |
 | **Move up**, **Move down** and dragging in **Next** | `reorder_queue` | All |
 | **Start now**, **Start again** and dragging to **At work** | `start_queued` | All |
 | **Delete ticket** | `delete_queued` | All |

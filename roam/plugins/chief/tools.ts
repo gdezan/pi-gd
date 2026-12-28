@@ -69,6 +69,7 @@ import {
 	ThreadSnapshot,
 	Ticket,
 	TicketChange,
+	TicketDesign,
 	TicketSlot,
 	TicketState,
 	VISUALS_MAX,
@@ -93,6 +94,11 @@ const BRIEF =
 	"lookup or settled steps; `slotWhy`: a few words on why. `mode`: `solo` when left out, and right for almost all work. " +
 	"Honor the person's choice. Otherwise `team` only for two or more truly independent parts, named in the brief, and " +
 	"`relay` for work that is stuck, has phases or needs many tries. " +
+	"`design`, for a ticket that changes what people see or how they use it, says whether its layout or interaction is still " +
+	"open, whatever its slot and mode. `first: true`: the brief, a supplied or approved design and the decisions in force " +
+	"leave that choice open, so its thread explores it before it builds. `first: false`: a routine fix, or a design that is " +
+	"settled. `why`: the reason in a few words, never empty. `asked: true` only when the person said which: their word goes " +
+	"over your own view. " +
 	`\`model\` (${MODELS}) only when the person names one. \`ship\` only when this ticket differs from the ` +
 	"project's rule. Use a worktree for every code change. Set `useWorktree: false` for read-only work. " +
 	"A `requestId` sent again adds nothing twice.";
@@ -107,6 +113,7 @@ const NOW = {
 	execution: described(ExecutionState, "What its thread does"),
 	slot: TicketSlot,
 	mode: Mode,
+	design: opt(TicketDesign),
 	updatedAt: EpochMs,
 	childSession: described(union([SessionId, nul()]), "Its thread"),
 	branch: union([str(), nul()]),
@@ -138,8 +145,8 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 		ticketTool(here, {
 			name: "set-ticket",
 			description:
-				"Changes a ticket: the fields you give change, the others stay. Once a thread has it, only `title` and the brief " +
-				`can change, and the thread is not told: Chief tells it with ${named("send-to-child")}. null takes away \`model\` ` +
+				"Changes a ticket: the fields you give change, the others stay. Once a thread has it, only `title`, the brief " +
+				`and \`design\` can change, and the thread is not told: Chief tells it with ${named("send-to-child")}. null takes away \`model\` ` +
 				"(then its slot's), `ship` (then the project's rule) or `dependsOn`. `holdQueue: true` keeps it from starting by " +
 				`itself. ${TICKET} ${REVISION}`,
 			parameters: TicketChange,
@@ -368,7 +375,7 @@ function overview(here: Here) {
 	return defineTool({
 		name: "overview",
 		description:
-			"Reads the project's tickets, each with its brief, slot, mode, thread, attempts, latest report, review and how it shipped, " +
+			"Reads the project's tickets, each with its brief, slot, mode, design, thread, attempts, latest report, review and how it shipped, " +
 			"and the project's decisions and linked documents. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets. ` +
 			"`closed: false` leaves out resolved and cancelled " +

@@ -1,7 +1,16 @@
 // What a project's Chief and its tickets' threads are told before each request, so a compaction never loses it: the
 // instructions, which stay the same, and apart from them the project's board as it is then.
 import { agentTool, type SessionId } from "@earendil-works/pi-roam/v1";
-import { type Board, ChiefKind, type OwnRules, type Rules, type Ticket, type TicketState } from "./contract.ts";
+import {
+	type Board,
+	ChiefKind,
+	type OwnRules,
+	type ProjectDecision,
+	type Rules,
+	type Ticket,
+	type TicketDesign,
+	type TicketState,
+} from "./contract.ts";
 import { blockerOf, queuedIn } from "./queue.ts";
 import { waysOf } from "./rules.ts";
 import { short } from "./short.ts";
@@ -49,6 +58,13 @@ Honor the person's choices. Otherwise decide separately for each thread:
 - **\`mode: "solo"\`**, one agent, is for almost all work, and what a ticket has when you leave \`mode\` out. A team costs far more and is no faster on work whose parts need each other.
 - **\`"team"\`** only when the work has two or more parts that are truly independent and large enough to go on at the same time. Name those parts in the brief. A review is no reason: you have the work reviewed.
 - **\`"relay"\`** when the work got stuck, has phases that build on each other, or is an optimization with many tries. Its thread then goes through short, fresh legs.
+
+Decide too whether the design of each ticket that changes what people see or do is still open. This has nothing to do with its model or mode. Give it in \`design\`, with the reason in \`why\`:
+
+- **\`first: true\`** when a real product choice is open: a new or changed layout or interaction that could reasonably go several ways, where neither the request, a supplied or approved design, nor a decision in force says which. Its thread then explores the design before it builds.
+- **\`first: false\`** when the result is clear: something broken that should work, a label, color or element to change or remove, or a design that is approved or that the person gave to build. Name that design in the brief, with where to find it.
+
+What the person says decides, whatever the work looks like: "just build it" is \`first: false\` and "show me options first" is \`first: true\`, both with \`asked: true\`. Change such a choice only when they say so. Leave \`design\` out where there is nothing to see.
 
 The thread starts without this conversation, so its brief must stand alone. Leave out a field with nothing real to say, invent no requirements, and put no secrets in it. For work a person can see, ask in \`proof\` for before and after screenshots, or a short recording of what moves.
 
@@ -182,8 +198,12 @@ const SLOT_NAMES = { lead: "default", worker: "simple" } as const satisfies Reco
 
 /** Without what its thread does now, which changes many times while nothing on the board does. */
 function ticketLine(ticket: Ticket): string {
-	const { id, title, slot, mode, workState, latestReport, shipProblem, review, checkAt } = ticket;
+	const { id, title, slot, mode, design, workState, latestReport, shipProblem, review, checkAt } = ticket;
 	const about = [`\`${id}\` ${short(title, 100)}`, `${SLOT_NAMES[slot]}, ${mode}`];
+	if (design !== undefined && (design.first || design.asked === true))
+		about.push(
+			`${design.first ? "design first" : "no design step"}${design.asked === true ? ", as the person asked" : ""}`,
+		);
 	if (workState === "ready")
 		about.push(
 			shipProblem !== undefined
@@ -231,10 +251,29 @@ function listed<T>(items: readonly T[], line: (item: T) => string): string {
 	return lines.join("\n") || "None yet.";
 }
 
-export function threadInstructions({ id, title, attempts }: Ticket): string {
+/** The answers stand beside the classification, so a thread that no longer has its transcript doesn't ask again. */
+function designLine({ first, why }: TicketDesign, answers: readonly ProjectDecision[]): string {
+	const because = why.trim() === "" ? "" : ` Why: ${short(why).replace(/\.$/, "")}.`;
+	if (!first)
+		return `\n- **The design is settled:** build what the brief says, and don't open that choice again.${because}`;
+	const given = answers.map(
+		({ question, choice }) => `\n  - ${short(question)} → ${choice.replace(/\s+/g, " ").trim()}`,
+	);
+	return `\n- **Design first:** this ticket was queued with its layout or interaction open.${because} Check first whether that very choice is made by now: by an answer on this ticket, a message from Chief or a decision in force.
+  - Not made: before you change production code, explore it and report \`needs_decision\` with the directions as \`options\`.
+  - Made: build the chosen direction, and don't ask for it again. An answer about anything else chooses no direction.${given.length === 0 ? "" : `\n\n  Answers on this ticket so far:${given.join("")}`}`;
+}
+
+export function threadInstructions(
+	{ id, title, attempts, design }: Ticket,
+	{ decisions }: Pick<Board, "decisions">,
+): string {
+	const answers = decisions.filter(
+		({ sourceTaskId, supersededBy }) => sourceTaskId === id && supersededBy === undefined,
+	);
 	return `You work on ticket \`${id}\` ("${short(title, 100)}") for this project's Chief, the session that leads the project. This adds to your other instructions, Orchestrate's included: they say how to work, this says who you answer to.
 
-- **The bar:** your brief's \`done\` and \`proof\`. Add no requirements of your own.
+- **The bar:** your brief's \`done\` and \`proof\`. Add no requirements of your own.${design === undefined ? "" : designLine(design, answers)}
 - **Before you report \`done\`:** for a code change, commit all your work to your branch, leave nothing uncommitted, and run the project's checks on that commit. Your subagents must be finished too.
 - **Report:** when you are done, blocked, failed or need a decision, call ${tool("report")} in code mode with \`taskId: "${id}"\` and \`attemptId: "${attempts.at(-1)!.id}"\`. Your final text alone does NOT reach Chief. Give the \`outcome\`, the \`evidence\` your brief asks for, the \`commit\` if you made one, each of the \`checks\` with whether it really passed, and what is \`notVerified\`. A failed check you report is no shame; one you hide reaches everyone.
 - **\`briefing\`:** the person reads this first and may read nothing else. Say in one to four plain sentences what they can do or see now that they could not before, and anything they must know. Write it for someone who knows the product but not the code or this conversation: no commits, branches, files, commands, code names, checks or test counts. Those go in \`outcome\`, \`evidence\` and \`checks\`, which stay folded under "Technical details".

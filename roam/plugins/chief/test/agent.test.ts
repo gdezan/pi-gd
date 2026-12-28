@@ -450,7 +450,85 @@ it("queues, changes, orders, deletes and starts tickets, and names what only a h
 	const manual = await w.ticket(one!, ({ workState }) => workState === "working");
 	assert.equal((await orchestrationOf(manual.childSession!))?.mode, "solo", "a manual start honors the edited choice");
 	for (const refusal of [started.twice, started.gone]) assert.match(refusal!, /the ticket is not queued/);
-	assert.match(started.plan!, /only its title and brief can change/);
+	assert.match(started.plan!, /only its title, brief and design can change/);
+});
+
+it("keeps whether a ticket's design comes first, lets only the person's word change their choice, and tells its thread", async () => {
+	await w.lead();
+	const open = { first: true, why: "Tabs or a drawer" };
+	const settled = { first: false, why: "The mockup is approved" };
+	const result = await w.script<Record<string, Ticket & Ticket[] & string>>(`
+		await board.rules({ change: { start: "hand" } });
+		const [nav, page, none] = ${adding({ title: "Redesign navigation", mode: "relay", slot: "worker", design: open }, { title: "Build the page", design: settled }, { title: "Update a package" })};
+		return { nav, page, none, asked: await board.set_ticket({ taskId: page.id, design: { first: true, why: "Options first", asked: true } }),
+			refused: await failed(board.set_ticket({ taskId: page.id, design: ${js(settled)} })) };`);
+	const { nav, page, none } = result as Record<string, Ticket>;
+	assert.partialDeepStrictEqual(nav, { slot: "worker", mode: "relay", design: open });
+	assert.deepEqual([page!.design, none!.design], [settled, undefined]);
+	assert.deepEqual(result.asked!.design, { first: true, why: "Options first", asked: true });
+	assert.match(result.refused!, /only their word changes it/);
+
+	await w.person((board, ctx) => board.setTicket({ taskId: nav!.id, design: { first: false, why: "" } }, ctx));
+	const { again } = await w.script<{ again: string }>(
+		`return { again: await failed(board.set_ticket({ taskId: ${js(nav!.id)}, design: ${js(open)} })) };`,
+	);
+	assert.match(again, /only their word changes it/);
+	const listed = w.h.sections().get("chief-context")!;
+	assert.match(listed, /Redesign navigation \| simple, relay \| no design step, as the person asked/);
+	assert.match(listed, /Build the page \| default, solo \| design first, as the person asked/);
+
+	await w.script(`for (const taskId of ${js([page!.id, none!.id])}) await board.start_queued({ taskId }); return {};`);
+	const threadOf = async ({ id }: Ticket) => {
+		const { childSession } = await w.ticket(id, ({ workState }) => workState === "working");
+		return (await heardOnce(childSession!, ({ sections }) => sections["chief-thread"] != null)).sections[
+			"chief-thread"
+		]!;
+	};
+	assert.match(await threadOf(page!), /\*\*Design first:\*\* .* Why: Options first/);
+	assert.doesNotMatch(await threadOf(none!), /design is settled|Design first/);
+	const { design } = await w.script<Ticket>(
+		`return board.set_ticket({ taskId: ${js(page!.id)}, design: { ...${js(settled)}, asked: true } });`,
+	);
+	assert.deepEqual(design, { ...settled, asked: true }, "also once its thread has it");
+});
+
+it("gives a design-first thread the answers on its ticket, and forgets one that was taken back", async () => {
+	const asks = (question: string, ...labels: string[]) =>
+		reports({ status: "needs_decision", outcome: "Asked.", question, options: labels.map((label) => ({ label })) });
+	const model = await w.model("Designer", [
+		asks("Which icon set?", "Mosaic", "Material"),
+		"Asked.",
+		asks("Which navigation?", "Tabs", "Drawer"),
+		"Asked.",
+		"Building.",
+		"Waiting.",
+	]);
+	await w.lead();
+	const design = { first: true, why: "Tabs or a drawer" };
+	const [{ id } = { id: "" }] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Redesign navigation", design, model })};`,
+	);
+	const asked = (question: string) =>
+		w.ticket(id, ({ workState, latestReport }) => workState === "needs_you" && latestReport?.question === question);
+	const told = async (session: SessionId, done: (line: string) => boolean) =>
+		(await heardOnce(session, ({ sections }) => done(sections["chief-thread"] ?? ""))).sections["chief-thread"]!;
+
+	const session = (await asked("Which icon set?")).childSession!;
+	assert.doesNotMatch(await told(session, (line) => line.includes("Design first")), /Answers on this ticket/);
+	await w.person((board, ctx) => board.answerDecision({ taskId: id, choice: "Material" }, ctx));
+	await asked("Which navigation?");
+	const unrelated = await told(session, (line) => line.includes("Which icon set? → Material"));
+	assert.doesNotMatch(unrelated, /Which navigation\?/);
+
+	const customText = "With labels,\nand Chief in the middle";
+	await w.person((board, ctx) => board.answerDecision({ taskId: id, choice: "Tabs", customText }, ctx));
+	const chosen = "Which navigation? → Tabs: With labels, and Chief in the middle";
+	assert.match(await told(session, (line) => line.includes(chosen)), /Made: build the chosen direction/);
+	await heardOnce(session, ({ answers }) => answers.includes("Building."));
+	assert.deepEqual((await w.ticket(id, () => true)).design, design, "it keeps how it was queued");
+
+	await w.person((board, ctx) => board.undoDecision({ taskId: id }, ctx));
+	await told(session, (line) => line.includes("Material") && !line.includes(chosen));
 });
 
 it("tells a thread what the project knows, and takes a request sent twice once", async () => {

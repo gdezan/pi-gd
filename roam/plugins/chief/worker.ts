@@ -128,7 +128,7 @@ export default defineFacet((host, facet) => {
 					section("chief", () => (own === "chief" ? CHIEF_INSTRUCTIONS : undefined)),
 					section("chief-thread", (board) => {
 						const ticket = ticketOf(board, session);
-						return ticket && threadInstructions(ticket);
+						return ticket && threadInstructions(ticket, board);
 					}),
 					// Apart from the rest: only it is sent again when a ticket moves.
 					section("chief-context", (board) =>

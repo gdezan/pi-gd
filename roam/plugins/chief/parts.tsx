@@ -323,6 +323,12 @@ export const MODE_SAYS = {
 	relay: "inRelay",
 } as const satisfies Readonly<Record<Mode, string>>;
 
+/** Whether a thread explores the design before it builds: the choice's name, what it means, and what the sentence says. */
+export const DESIGN_WORDS = {
+	first: ["designFirst", "designFirstDoes", "saysDesignFirst"],
+	settled: ["designSettled", "designSettledDoes", "saysDesignSettled"],
+} as const;
+
 /** Each way to ship: its name, what it means, and what a ticket's sentence says of it. */
 export const SHIP_WORDS = {
 	ask: ["shipAsk", "shipAskDoes", "saysAsk"],

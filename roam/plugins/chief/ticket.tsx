@@ -47,6 +47,7 @@ import {
 	Act,
 	BranchChip,
 	Brief,
+	DESIGN_WORDS,
 	Main,
 	MODE_SAYS,
 	OpenThread,
@@ -467,6 +468,9 @@ function Review({ ticket, held }: TicketProps) {
 	);
 }
 
+/** A reason without its full stop, to stand inside a sentence. */
+const unended = (why: string) => why.trim().replace(/\.$/, "");
+
 /** How a ticket that has started is done, which is settled now. */
 function Settled({ ticket, setup: { rules, models } }: { readonly ticket: Ticket; readonly setup: Setup }) {
 	const { t } = useMessages(messages);
@@ -479,6 +483,9 @@ function Settled({ ticket, setup: { rules, models } }: { readonly ticket: Ticket
 				model === undefined ? "" : models.nameOf(model),
 				t(MODE_SAYS[ticket.mode]),
 			)}
+			{ticket.design === undefined
+				? null
+				: ` ${t("setupDesign", t(DESIGN_WORDS[ticket.design.first ? "first" : "settled"][2]), unended(ticket.design.why))}`}
 		</p>
 	);
 }
@@ -912,10 +919,12 @@ function SetupSentence({
 	const { t } = useMessages(messages);
 	const { t: tOrchestrate } = useMessages(orchestrateMessages);
 	const chosen = fields.slot ?? ticket.slot;
-	const why = (fields.slotWhy ?? ticket.slotWhy ?? "").replace(/\.$/, "");
+	const why = unended(fields.slotWhy ?? ticket.slotWhy ?? "");
 	const heavy = fields.slot === undefined && ticket.heavy;
 	const named = fields.model === undefined ? (namedModel({ ...ticket, heavy }, rules) ?? null) : fields.model;
 	const mode = fields.mode ?? ticket.mode;
+	const design = fields.design ?? ticket.design;
+	const designed = design?.first === true ? "first" : "settled";
 	const ship = (fields.ship === undefined ? ticket.ship : fields.ship) ?? undefined;
 	const waitsOn = (fields.dependsOn === undefined ? ticket.dependsOn : fields.dependsOn) ?? undefined;
 	const model = named ?? rules.models[chosen];
@@ -978,6 +987,24 @@ function SetupSentence({
 						? t("setupSlot", slot(0), why, models.nameOf(model), slot(1))
 						: t("setupNamed", slot(0), slot(1))
 				}
+			/>{" "}
+			<Sentence
+				slots={[
+					<Pop key="design" label={t("design")} name="design" trigger={t(DESIGN_WORDS[designed][2])}>
+						<Radios
+							choices={(["first", "settled"] as const).map((id) => ({
+								id,
+								name: t(DESIGN_WORDS[id][0]),
+								does: t(DESIGN_WORDS[id][1]),
+							}))}
+							chosen={designed}
+							label={t("design")}
+							name="design"
+							onChoose={(id) => change({ design: { first: id === "first", why: "" } })}
+						/>
+					</Pop>,
+				]}
+				text={t("setupDesign", slot(0), unended(design?.why ?? ""))}
 			/>{" "}
 			<Sentence
 				slots={[
