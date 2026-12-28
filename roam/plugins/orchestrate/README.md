@@ -64,7 +64,7 @@ A team and a relay start this one designer also where they would do a single pie
   real content and working controls, and try each one at desktop and phone size.
 - It writes one HTML file for each direction in its session's own folder, `prototype-<session>` in the temporary folder. `make_prototype`
   refuses a file inside the project. In a Chief ticket whose design waits, it has no shell and can write nowhere else.
-- `try_prototype` opens the page in a browser without a window. It answers a screenshot, the console and what a script found.
+- `try_prototype` opens the page in a browser without a window. It answers a screenshot of the size asked for, the console and what a script found. `alone` leaves out the picker and the trade-offs, to compare built work with a direction.
   It needs Chrome or Chromium on the agent's machine.
 - `make_prototype` puts them in one widget (`prototype-page.ts`): one direction over the whole frame, its name, strength and
   cost above it, and the skill's picker. 1 to 5, Left and Right switch, **R** plays an entrance again. Only the direction

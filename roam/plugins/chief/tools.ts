@@ -87,6 +87,7 @@ import {
 } from "./contract.ts";
 import { approvedRounds, filesOf, placeOf } from "./design-rounds.ts";
 import { chooserOf, comesFirst, designRulesOf } from "./design-rules.ts";
+import { pairsOf } from "./fidelity.ts";
 import { MessageRef, PageMade, type PageRead, ReadArgs, SearchArgs, SearchPage } from "./history-contract.ts";
 import { isClosed, type Role, roleOf, ticketOf } from "./instructions.ts";
 import { queuedIn } from "./queue.ts";
@@ -271,7 +272,16 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 						"reviewer read, each null when it has none. Take them from that reading, never from a new one just for this call: " +
 						"it is refused once a newer report took its place, also for the same commit. Then read the new one, judge it, and " +
 						"call again with its `revision`. `pass: true` ships it by the project's rule, or shows it to the " +
-						`person first where the rule is \`ask\`. It is refused while a required check has not passed. After \`pass: false\`, call ${named("return-for-fixes")}. ${TICKET}`,
+						`person first where the rule is \`ask\`. It is refused while a required check has not passed. After \`pass: false\`, call ${named("return-for-fixes")}. ` +
+						"`designs`, for a ticket with an approved design: for each approved `round` what the comparison came to for its " +
+						"`sizes`, `states` and `interactions`, each with a `result` and a `note` on what was compared, what differs or " +
+						"what no view shows. `matches`: you or your reviewer saw both sides, and nothing material differs. `differs`. " +
+						"`missing`: the design has it and no view shows it. `none`: the design has no such thing, never for `sizes`. " +
+						"`agreed`: it differs only in what the person agreed to for this very side of this round, with `answers`: the " +
+						"`id`s of those of the ticket's `answers` that have it as `agreed`. No other answer counts, whatever it says. " +
+						"`matches` and `agreed` are refused, also with `pass: false`, where the report has no view beside that design, or " +
+						"for interactions none with `steps`: say `missing`. A pass is refused without a verdict on each round, and with " +
+						`one that \`differs\` or is \`missing\`. ${TICKET}`,
 					parameters: ReviewTask,
 					act: (board, args, ctx) => board.review(args, ctx),
 				}),
@@ -357,14 +367,21 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 									"check that failed or was skipped counts until a rerun passes, also if later reports leave it out. One that passed on an earlier commit counts for " +
 									"the new one only if you run it again, or name it in `stillApplies` with `why` the changes since don't touch it. One reported without a commit has to run again. `needs_decision`: also `question`, `options` (each `label` once), " +
 									"`recommendedOption` (an option's `label`), `reason` and `holdsUp`, and `approval: true` where you need a yes to a " +
-									"destructive, costly or risky step, which only the person may give. For a design with a prototype, leave out " +
+									"destructive, costly or risky step, which only the person may give. To build something else than an approved design shows, give " +
+									"`designChange` in place of `options`: the `side` (`sizes`, `states` or `interactions`), in `differs` the one exact " +
+									"difference in words the person understands, and the `round` where several are approved. Pi asks the person to agree to it or to keep the design. For a design with a prototype, leave out " +
 									`\`recommendedOption\` and \`reason\`, and give its widget as \`prototype\`, from ${agentTool(OrchestrationKind.name, "make-prototype")}: the person ` +
 									"opens it from the ticket, or Chief where the design rules say so, and chooses. Each option's `label` is a direction's name. Where the design comes first, `done` is refused until then. `blocked` or `failed`: say in " +
 									`\`outcome\` what you tried and what you need. \`briefing\` is for the person, at most ${BRIEFING_MAX} ` +
 									"characters: what the whole ticket changed for them, in plain words. It stands alone: no commits, " +
 									`files, commands or test counts, and nothing about an earlier report. \`visuals\`, up to ${VISUALS_MAX}: ` +
 									"each a `caption`, the `path` of a PNG, JPEG, GIF, WebP, AVIF (10 MB), MP4 or WebM (25 MB) that shows " +
-									"the work as it is now, and in `before` the path of the same view before it. Paths start from your " +
+									"the work as it is now, and in `before` the path of the same view before it. Where a design is " +
+									"approved, other entries have `design` in place of `before`: the `path` of the same view of that design, " +
+									"the `width` and `height` of the window of both, the `state` both show, for an interaction the `steps` " +
+									"pressed in both, and the `round` where several are approved. A PNG or GIF whose pixels don't have the size of the other one is refused (Pi reads no " +
+									"other format's size), and " +
+									"without such a view the work can't pass review. Paths start from your " +
 									"folder. The files are copied, 60 MB at most in one report. Each report replaces the last one whole, " +
 									"so give both again.",
 								parameters: ReportTask,
@@ -805,7 +822,7 @@ function saveProof(here: Here) {
 		name: "save-proof",
 		description:
 			"Saves a copy of a picture or video from a ticket's latest report on your machine, and answers its `path`. Look at " +
-			`a picture with \`read\`, and at a video by its frames. ${TICKET} \`file\`: the \`id\` of a \`file\` or \`before\` in its ` +
+			`a picture with \`read\`, and at a video by its frames. ${TICKET} \`file\`: the \`id\` of a \`file\`, a \`before\` or a \`design\` in its ` +
 			"`latestReport.visuals`.",
 		parameters: obj({ taskId: str(), file: str() }),
 		structuredOutputSchema: obj({ path: str(), mime: str() }),
@@ -844,7 +861,9 @@ function saveDesign(here: Here) {
 			"that was said of it, the last one without `takenBack` counts, and its `choice` is empty where another round was asked for. Also `approved` (the rounds whose choice counts now), `page` and `pictures`. Try " +
 			`\`page\` with ${agentTool(OrchestrationKind.name, "try-prototype")} and this \`direction\`, the place of the chosen one in it, and look at ` +
 			"`pictures` with `read`. No `direction` for a round with a choice: its page has none of that name, so what it opens on " +
-			"is not what was chosen. The approved round is the reference to build and to review by. Never change it to fit the work.",
+			"is not what was chosen. `compared`: the views of the latest report beside this round, each with the full paths of the `design` and of " +
+			"what was `built`, and how both were taken. Empty: nothing shows how the work compares. The thread took both pictures, so check its " +
+			"`design` against the `page`. The approved round is the reference to build and to review by. Never change it to fit the work.",
 		parameters: obj({ taskId: str(), round: opt(str()) }),
 		structuredOutputSchema: obj({
 			round: DesignRound,
@@ -852,10 +871,21 @@ function saveDesign(here: Here) {
 			page: opt(described(str(), "Left out: the round is older than the copies")),
 			direction: opt(int()),
 			pictures: arr(obj({ caption: str(), path: str(), before: opt(str()) })),
+			compared: arr(
+				obj({
+					caption: str(),
+					design: str(),
+					built: str(),
+					width: int(),
+					height: int(),
+					state: str(),
+					steps: opt(str()),
+				}),
+			),
 		}),
 		execute: async ({ taskId, round: id }, { env }, context) => {
 			if (env === undefined) throw invalid("args", "chief: your conversation works on no machine");
-			const { round, approved, files } = await chord(async (ctx) => {
+			const { round, approved, pairs, files } = await chord(async (ctx) => {
 				const board = await opened(here, "read", "any", ctx);
 				const ticket = board.project.value.tasks[taskId];
 				if (ticket === undefined) throw invalid("args", "chief: there is no such ticket on this board");
@@ -868,10 +898,12 @@ function saveDesign(here: Here) {
 							? "chief: no design is approved on this ticket; name a `round` to see one of the others"
 							: "chief: the ticket has no such design round",
 					);
-				const ids = [...filesOf(round.visuals).map((file) => file.id), ...(round.page ? [round.page.id] : [])];
+				const pairs = pairsOf(ticket, round.id);
+				const shown = [...filesOf(round.visuals), ...filesOf(pairs)];
+				const ids = [...shown.map((file) => file.id), ...(round.page ? [round.page.id] : [])];
 				const files = new Map<string, Awaited<ReturnType<typeof board.proofFile>>>();
 				for (const file of ids) files.set(file, await board.proofFile({ taskId, file }, ctx));
-				return { round, approved: approved.map((each) => each.id), files };
+				return { round, approved: approved.map((each) => each.id), pairs, files };
 			}, context);
 			const save = async (file: string) => (await savedFile(env, files.get(file)!, context)).path;
 			const pictures: { caption: string; path: string; before?: string }[] = [];
@@ -881,12 +913,18 @@ function saveDesign(here: Here) {
 					path: await save(file.id),
 					...(before === undefined ? {} : { before: await save(before.id) }),
 				});
+			const compared = [];
+			for (const { caption, file, design } of pairs) {
+				const { file: drawn, round: _round, ...view } = design;
+				compared.push({ caption, design: await save(drawn.id), built: await save(file.id), ...view });
+			}
 			const page = round.page && (await save(round.page.id));
 			const direction = placeOf(round);
 			return answered({
 				round,
 				approved,
 				pictures,
+				compared,
 				...(page === undefined ? {} : { page }),
 				...(direction === undefined ? {} : { direction }),
 			});

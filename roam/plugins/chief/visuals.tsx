@@ -12,8 +12,8 @@ import {
 import { CommandScopeProvider, useOverlayCommandScope } from "@earendil-works/pi-roam/v1/web/kit";
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import chief from "./chief.module.css";
-import type { ProofFile, ReportVisual, Ticket } from "./contract.ts";
-import { mediaOf } from "./design-rounds.ts";
+import type { DesignRound, ProofFile, ReportVisual, Ticket } from "./contract.ts";
+import { answerOf, approvedRounds, mediaOf } from "./design-rounds.ts";
 import { messages } from "./messages.ts";
 import type { HeldChief } from "./page-state.ts";
 import styles from "./visuals.module.css";
@@ -161,7 +161,39 @@ function Loaded({ file, proof, video, label, around, src }: MediaProps & { reado
 	);
 }
 
-const OPEN_WORDS = { before: "openBefore", after: "openAfter" } as const;
+/** What stands beside the work, and what the two are called: it before the work, or the design it was built by. */
+const besideOf = ({ before, design }: ReportVisual) =>
+	design === undefined
+		? ({
+				other: before,
+				words: { before: "before", after: "after" },
+				opens: { before: "openBefore", after: "openAfter" },
+			} as const)
+		: ({
+				other: design.file,
+				words: { before: "theDesign", after: "built" },
+				opens: { before: "openDesign", after: "openBuilt" },
+			} as const);
+
+/** How both sides of a comparison with the design were taken. */
+function View({ design, designs }: Pick<ReportVisual, "design"> & Pick<GalleryProps, "designs">) {
+	const { t } = useMessages(messages);
+	if (design === undefined) return null;
+	const view = t("viewOf", design.width, design.height, design.state);
+	const of = designs?.get(design.round);
+	return (
+		<>
+			{of === undefined ? null : (
+				<span className={styles.view} data-chief-view-of={design.round}>
+					{t("besideDesignOf", answerOf(of)!.choice, of.question)}
+				</span>
+			)}
+			<span className={styles.view} data-chief-view="">
+				{design.steps === undefined ? view : t("viewAfter", view, design.steps)}
+			</span>
+		</>
+	);
+}
 
 type VisualsProps = {
 	readonly held: HeldChief;
@@ -176,17 +208,21 @@ export function Visuals(props: VisualsProps) {
 	return visuals === undefined || visuals.length === 0 ? null : <WithProof {...props} visuals={visuals} />;
 }
 
-const WithProof = ({ held, ticket, ...shown }: VisualsProps & Pick<GalleryProps, "visuals">) => (
-	<Gallery {...shown} proof={useProof(held, ticket)} />
-);
+function WithProof({ held, ticket, ...shown }: VisualsProps & Pick<GalleryProps, "visuals">) {
+	const approved = approvedRounds(ticket);
+	const designs = approved.length > 1 ? new Map(approved.map((round) => [round.id, round])) : undefined;
+	return <Gallery {...shown} designs={designs} proof={useProof(held, ticket)} />;
+}
 
 type GalleryProps = {
 	readonly visuals: readonly ReportVisual[];
+	/** The approved designs by their rounds, where a view has to say which of several it stands beside. */
+	readonly designs?: ReadonlyMap<string, DesignRound> | undefined;
 	readonly proof: Proof;
 	readonly inPopup?: boolean;
 };
 
-export function Gallery({ visuals, proof, inPopup = false }: GalleryProps) {
+export function Gallery({ visuals, designs, proof, inPopup = false }: GalleryProps) {
 	const { t } = useMessages(messages);
 	const [viewing, setViewing] = useViewer(VIEWER, inPopup);
 	const narrow = useNarrowViewport();
@@ -200,13 +236,19 @@ export function Gallery({ visuals, proof, inPopup = false }: GalleryProps) {
 		setViewing(true);
 	};
 	const shown = visuals.slice(0, ON_CARD);
-	const oneSingle = shown.filter(({ before }) => before === undefined).length === 1;
-	const frame = (index: number, file: ProofFile, caption: string, side: Side | undefined) => (
+	const oneSingle = shown.filter((visual) => besideOf(visual).other === undefined).length === 1;
+	const frame = (
+		index: number,
+		file: ProofFile,
+		caption: string,
+		side?: Side,
+		opens = besideOf(shown[index]!).opens,
+	) => (
 		<div className={styles.frame} data-chief-frame={side ?? "only"}>
 			<Media
 				around={(media) => (
 					<button
-						aria-label={t(side === undefined ? "openVisual" : OPEN_WORDS[side], caption)}
+						aria-label={t(side === undefined ? "openVisual" : opens[side], caption)}
 						className={styles.open}
 						onClick={(event) => open(index, event.currentTarget, side)}
 						type="button"
@@ -224,30 +266,38 @@ export function Gallery({ visuals, proof, inPopup = false }: GalleryProps) {
 	return (
 		<div className={styles.visuals} data-chief-visuals="">
 			<div className={styles.grid}>
-				{shown.map(({ caption, file, before }, index) => (
-					<figure
-						className={styles.figure}
-						data-chief-visual={before === undefined ? "single" : "pair"}
-						data-wide={before !== undefined || oneSingle ? "" : undefined}
-						key={file.id}
-					>
-						{before === undefined ? (
-							frame(index, file, caption, undefined)
-						) : (
-							<div className={styles.sides}>
-								<div className={styles.side}>
-									<span className={styles.tag}>{t("before")}</span>
-									{frame(index, before, caption, "before")}
+				{shown.map((visual, index) => {
+					const { caption, file, design } = visual;
+					const { other, words } = besideOf(visual);
+					return (
+						<figure
+							className={styles.figure}
+							data-chief-beside={design === undefined ? undefined : "design"}
+							data-chief-visual={other === undefined ? "single" : "pair"}
+							data-wide={other !== undefined || oneSingle ? "" : undefined}
+							key={file.id}
+						>
+							{other === undefined ? (
+								frame(index, file, caption)
+							) : (
+								<div className={styles.sides}>
+									<div className={styles.side}>
+										<span className={styles.tag}>{t(words.before)}</span>
+										{frame(index, other, caption, "before")}
+									</div>
+									<div className={styles.side}>
+										<span className={styles.tag}>{t(words.after)}</span>
+										{frame(index, file, caption, "after")}
+									</div>
 								</div>
-								<div className={styles.side}>
-									<span className={styles.tag}>{t("after")}</span>
-									{frame(index, file, caption, "after")}
-								</div>
-							</div>
-						)}
-						<figcaption data-selectable="">{caption}</figcaption>
-					</figure>
-				))}
+							)}
+							<figcaption data-selectable="">
+								{caption}
+								<View design={design} designs={designs} />
+							</figcaption>
+						</figure>
+					);
+				})}
 			</div>
 			{visuals.length > ON_CARD ? (
 				<button
@@ -266,6 +316,7 @@ export function Gallery({ visuals, proof, inPopup = false }: GalleryProps) {
 					<Modal.Viewport className={styles.viewport}>
 						<Viewer
 							at={Math.min(at, visuals.length - 1)}
+							designs={designs}
 							onAt={setAt}
 							onSides={setSides}
 							opener={opener}
@@ -289,13 +340,14 @@ const PlaySign = () => (
 
 function Viewer({
 	visuals,
+	designs,
 	proof,
 	at,
 	sides,
 	onAt,
 	onSides,
 	opener,
-}: {
+}: Pick<GalleryProps, "designs"> & {
 	readonly visuals: readonly ReportVisual[];
 	readonly proof: Proof;
 	readonly at: number;
@@ -310,7 +362,9 @@ function Viewer({
 	const stage = useRef<HTMLDivElement>(null);
 	/** The picture at its own pixel size, by the file that is in sight. */
 	const [full, setFull] = useState<string>();
-	const { caption, file, before } = visuals[at]!;
+	const visual = visuals[at]!;
+	const { caption, file, design } = visual;
+	const { other: before, words } = besideOf(visual);
 	const own = full === file.id;
 	const step = (by: 1 | -1) => onAt((at + by + visuals.length) % visuals.length);
 	const panes: readonly (readonly [Side, ProofFile])[] =
@@ -351,6 +405,7 @@ function Viewer({
 				<header className={styles.bar} ref={start} tabIndex={-1}>
 					<Modal.Title className={styles.caption} data-selectable="">
 						{caption}
+						<View design={design} designs={designs} />
 					</Modal.Title>
 					{before === undefined ? null : (
 						<SegmentedControl.Root<Sides>
@@ -363,10 +418,10 @@ function Viewer({
 							value={[sides]}
 						>
 							<SegmentedControl.Item data-chief-sides="before" value="before">
-								{t("before")}
+								{t(words.before)}
 							</SegmentedControl.Item>
 							<SegmentedControl.Item data-chief-sides="after" value="after">
-								{t("after")}
+								{t(words.after)}
 							</SegmentedControl.Item>
 							<SegmentedControl.Item data-chief-sides="both" value="both">
 								{t("bothSides")}
@@ -389,7 +444,7 @@ function Viewer({
 							data-off={seen !== "both" && seen !== side ? "" : undefined}
 							key={side}
 						>
-							{seen === "both" ? <span className={styles.tag}>{t(side)}</span> : null}
+							{seen === "both" ? <span className={styles.tag}>{t(words[side])}</span> : null}
 							<div
 								className={own ? styles.scroll : styles.fit}
 								onScroll={(event) => {
@@ -415,7 +470,7 @@ function Viewer({
 										)
 									}
 									file={shown}
-									label={before === undefined ? caption : `${t(side)}: ${caption}`}
+									label={before === undefined ? caption : `${t(words[side])}: ${caption}`}
 									proof={proof}
 									video={before === undefined ? "play" : "controls"}
 								/>

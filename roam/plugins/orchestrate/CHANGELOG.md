@@ -4,7 +4,8 @@
 
 - An open design gets three working directions by default, in one widget with a picker. A designer whose name begins with
   `designer-prototyping` is told how, in every mode, and works outside the project. New agent tools: `make_prototype`,
-  and `try_prototype`, which shows it a page in a browser without a window.
+  and `try_prototype`, which shows it a page in a browser without a window. With `alone` its picture has only the
+  direction, to compare built work with.
   A team and a relay start this one designer also for a single small piece. Settled designs go straight to work.
 
 - Three modes instead of a switch: **Solo**, **Team** and **Relay**, which hands stuck or long work to a fresh agent.

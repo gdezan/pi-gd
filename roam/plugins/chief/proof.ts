@@ -74,6 +74,16 @@ export function typeOf(head: Uint8Array): Pick<ProofFile, "kind" | "mime"> | und
 	return undefined;
 }
 
+type Pixels = { readonly width: number; readonly height: number };
+/** Of the formats that browsers take pictures in; of another, nothing is known. */
+function pixelsOf(head: Uint8Array, mime: string): Pixels | undefined {
+	const at = new DataView(head.buffer, head.byteOffset, head.byteLength);
+	if (mime === "image/png" && head.length >= 24) return { width: at.getUint32(16), height: at.getUint32(20) };
+	if (mime === "image/gif" && head.length >= 10)
+		return { width: at.getUint16(6, true), height: at.getUint16(8, true) };
+	return undefined;
+}
+
 const Files = chiefPlugin.table("proof-files", {
 	version: 1,
 	columns: { thing: str<ThingId>(), file: str(), mime: str(), size: int() },
@@ -284,7 +294,7 @@ export function serveProof(host: FacetHost<PiRoamPrincipal>): void {
 			path: string,
 			left: number,
 			ctx: Ctx,
-		): Promise<ProofFile> => {
+		): Promise<{ readonly file: ProofFile; readonly pixels: Pixels | undefined }> => {
 			const full = resolvedPath(folder, path);
 			const info = full === undefined ? undefined : await at.env.fileInfo(full, ctx);
 			// Only a file is opened: a pipe would wait for ever.
@@ -315,7 +325,7 @@ export function serveProof(host: FacetHost<PiRoamPrincipal>): void {
 					return data;
 				};
 				const id = await store(thing, upload, { mime: type.mime, size }, copied, ctx);
-				return { id, ...type, size };
+				return { file: { id, ...type, size }, pixels: pixelsOf(head, type.mime) };
 			} finally {
 				await reader.close(BACKGROUND_CONTEXT);
 			}
@@ -332,17 +342,27 @@ export function serveProof(host: FacetHost<PiRoamPrincipal>): void {
 				if (at === undefined) throw cannotKeep("the thread's machine can't be reached");
 				let left = REPORT_MAX;
 				const next = async (path: string) => {
-					const file = await copy(thing, upload, at, folder, path, left, ctx);
-					left -= file.size;
-					return file;
+					const copied = await copy(thing, upload, at, folder, path, left, ctx);
+					left -= copied.file.size;
+					return copied;
 				};
 				const visuals: ReportVisual[] = [];
-				for (const { caption, path, before } of asked)
-					visuals.push({
-						caption,
-						file: await next(path),
-						...(before === undefined ? {} : { before: await next(before) }),
-					});
+				for (const { caption, path, before, design } of asked) {
+					const { file, pixels: own } = await next(path);
+					const visual: ReportVisual = { caption, file };
+					if (before !== undefined) visual.before = (await next(before)).file;
+					if (design !== undefined) {
+						const { path: drawn, round, ...view } = design;
+						const { file, pixels } = await next(drawn);
+						if (own && pixels && (own.width !== pixels.width || own.height !== pixels.height))
+							throw cannotKeep(
+								`${path} is ${own.width} × ${own.height} and ${drawn} ${pixels.width} × ${pixels.height}: take both at one size`,
+							);
+						// The board named the round before it had the files copied.
+						visual.design = { file, round: round!, ...view };
+					}
+					visuals.push(visual);
+				}
 				return visuals;
 			},
 			keepPage: async ({ thing, upload, html }, ctx) => {

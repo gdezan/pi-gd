@@ -4,6 +4,8 @@ import { epochNow, invalid, until } from "@earendil-works/pi-roam/v1";
 import type { ShipResult } from "../gd-git/contract.ts";
 import { heldUpBy } from "./checks.ts";
 import type { ReviewTask, Ticket } from "./contract.ts";
+import { approvedRounds } from "./design-rounds.ts";
+import { unfounded, unlikeDesign } from "./fidelity.ts";
 import { locationIn, worktreesAt } from "./launch.ts";
 import { messages } from "./messages.ts";
 import {
@@ -26,10 +28,10 @@ export function inReview({ workState }: Ticket): void {
 	if (workState !== "ready") throw refused("the ticket has nothing to review", "errorNotReady");
 }
 
-/** Refuses a verdict on anything but the latest report and its commit, and a pass that a required check doesn't support. */
+/** Refuses a verdict on anything but the latest report and its commit, and a pass that a required check or its design doesn't support. */
 export function checkVerdict(
 	ticket: Ticket,
-	{ revision, commit, pass }: Pick<ReviewTask, "revision" | "commit" | "pass">,
+	{ revision, commit, pass, designs = [] }: Omit<ReviewTask, "taskId" | "note">,
 ): void {
 	inReview(ticket);
 	const { revision: latest = null, commit: reported = null } = ticket.latestReport!;
@@ -40,10 +42,23 @@ export function checkVerdict(
 		);
 	if (commit !== reported)
 		throw refused(`the thread reported ${reported ?? "no commit"}, so review that`, "errorOtherCommit");
+	const rounds = designs.map(({ round }) => round);
+	const approved = approvedRounds(ticket).map(({ id }) => id);
+	if (new Set(rounds).size < rounds.length || rounds.some((id) => !approved.includes(id)))
+		throw refused("`designs` has one verdict for each approved round, and none for another", "errorDesignRound");
+	const claims = unfounded(ticket, designs);
+	if (claims !== undefined)
+		throw refused(`\`designs\` claims what nothing shows; say \`missing\` there: ${claims}`, "errorUnfounded");
 	if (!pass) return;
 	const why = heldUpBy(ticket);
 	if (why !== undefined)
 		throw refused(`work passes once each required check passed, and this is open: ${why}; return it`, "errorChecks");
+	const unlike = unlikeDesign(ticket, designs);
+	if (unlike !== undefined)
+		throw refused(
+			`work passes once it is what its approved design shows, and this is open: ${unlike}`,
+			"errorUnlike",
+		);
 }
 
 /** Refuses to close work as having no commit while its worktree holds some: the thread's word is no proof. */
@@ -65,6 +80,10 @@ export function shipIfCleared(ticket: Ticket): void {
 
 /** From here the reconciler ships it, also after a restart. */
 export function ship(ticket: Ticket): void {
+	// The review passed before the design was compared, or the design is another one since.
+	const unlike = unlikeDesign(ticket, ticket.review?.designs);
+	if (unlike !== undefined)
+		throw refused(`work ships once it is what its approved design shows, and this is open: ${unlike}`, "errorUnlike");
 	delete ticket.shipProblem;
 	ticket.workState = "shipping";
 }

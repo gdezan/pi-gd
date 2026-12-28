@@ -1,6 +1,6 @@
 // A prototype's page in a browser without a window, for a designer that has no shell: what it looks like, what its
 // console says, and what a script finds in it.
-import { arr, described, int, invalid, obj, opt, str } from "@earendil-works/pi-roam/v1";
+import { arr, bool, described, int, invalid, obj, opt, str } from "@earendil-works/pi-roam/v1";
 import { answered, defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 
 const TIMEOUT_S = 60;
@@ -18,6 +18,9 @@ const runner = (code: string) => `<script>addEventListener("load", async () => {
 	} catch (error) { console.error(String(error)); }
 });</script>`;
 
+/** The name, the trade-offs and the picker give up their room too. */
+const ALONE = "<style>#prototype-chrome{display:none!important}</style>";
+
 /** A window can't be as narrow as a phone, so the page stands in a frame of the size asked for. */
 const framed = (page: string, width: number, height: number) =>
 	`<!doctype html><style>body{margin:0}iframe{border:0;display:block;width:${width}px;height:${height}px}</style><iframe src="${page}"></iframe>`;
@@ -28,7 +31,9 @@ export const tryPrototype = () =>
 		description:
 			"Opens a page of make-prototype (its `path`) in a browser without a window, and answers `screenshot`, a PNG to " +
 			"look at with `read`, and `console`, what it wrote there. `direction`: which one is open, 1 when left out. " +
-			"`width` and `height`: 1440 by 900 when left out; a phone is 390 by 844. `script`, the body of an async " +
+			"`width` and `height`: 1440 by 900 when left out; a phone is 390 by 844, and the picture has that size. " +
+			"`alone: true` leaves out the picker and the lines above the direction, so that it fills the whole frame as in " +
+			"the product: for a picture to compare built work with. `script`, the body of an async " +
 			"function, runs in the page before the picture is taken, and `answer` is the JSON of what it returns: press " +
 			"controls and keys in it, as in `document.querySelector('#prototype-root button').click()`.",
 		parameters: obj({
@@ -36,10 +41,11 @@ export const tryPrototype = () =>
 			direction: opt(int({ min: 1, max: 5 })),
 			width: opt(int({ min: 320, max: 2560 })),
 			height: opt(int({ min: 320, max: 2560 })),
+			alone: opt(bool()),
 			script: opt(str()),
 		}),
 		structuredOutputSchema: obj({ screenshot: str(), console: arr(str()), answer: opt(str()) }),
-		execute: async ({ path, direction = 1, width = 1440, height = 900, script }, { env }, context) => {
+		execute: async ({ path, direction = 1, width = 1440, height = 900, alone = false, script }, { env }, context) => {
 			if (env === undefined) throw invalid("args", "orchestrate: your conversation works on no machine");
 			const html = await env.readTextFile(path, context);
 			if (!html.ok) throw html.error;
@@ -70,7 +76,7 @@ export const tryPrototype = () =>
 			if (!folder.ok) throw folder.error;
 			const at = (name: string) => `${folder.value}/${name}`;
 			const files = {
-				"page.html": script === undefined ? html.value : html.value + runner(script),
+				"page.html": html.value + (alone ? ALONE : "") + (script === undefined ? "" : runner(script)),
 				"frame.html": framed(`page.html?v=${direction}`, width, height),
 			};
 			for (const [name, text] of Object.entries(files)) {
@@ -85,7 +91,7 @@ export const tryPrototype = () =>
 				"--enable-logging=stderr",
 				"--virtual-time-budget=10000",
 				`--user-data-dir=${at("profile")}`,
-				`--window-size=${Math.max(width, 500)},${height}`,
+				`--window-size=${width},${height}`,
 				`--screenshot=${at("page.png")}`,
 				`file://${at("frame.html")}`,
 			]);

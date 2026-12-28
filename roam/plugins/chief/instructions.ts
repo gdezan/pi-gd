@@ -1,10 +1,11 @@
 // What a project's Chief and its tickets' threads are told before each request, so a compaction never loses it: the
 // instructions, which stay the same, and apart from them the project's board as it is then.
 import { agentTool, type SessionId } from "@earendil-works/pi-roam/v1";
-import { PROTOTYPER } from "../orchestrate/contract.ts";
+import { OrchestrationKind, PROTOTYPER } from "../orchestrate/contract.ts";
 import {
 	type Board,
 	ChiefKind,
+	type DesignChange,
 	type DesignRules,
 	type OwnDesignRules,
 	type OwnRules,
@@ -21,6 +22,7 @@ import { isUndecided, openQuestions, waitsForYou } from "./standing.ts";
 import { nextCount, wishesInForce, wishLine } from "./wishes.ts";
 
 const tool = (verb: string) => `\`${agentTool(ChiefKind.name, verb)}\``;
+const TRY = `\`${agentTool(OrchestrationKind.name, "try-prototype")}\``;
 const INDEX_MAX = 40;
 
 /** What a session is to its project's Chief. */
@@ -90,7 +92,21 @@ Your subagents can only read: files, the web, and git with \`gdezan__orchestrate
 
 Reviews, returned work, conflicts and retries stay on the ticket. End each turn of them with ${tool("all-well")}, also the one that starts a reviewer. See "What the person hears".
 
-Compare the work with the brief's \`done\` and \`proof\`, the checks, and what the report says is not verified. Only required checks hold work up, and one of an earlier report still does until its rerun passed. One that passed on an earlier commit counts only with the thread's reason in \`applies\`: judge that against the diff, and ask for no whole suite again where it holds. Return work that leaves out something the brief asks for, or marks it \`optional\` or \`informational\`. Read its \`briefing\` as the person will, and look at its \`visuals\` with ${tool("save-proof")}: they are what the person decides on. Return work whose briefing is technical, tells only of the last fixes or claims more than was done, and visible work without pictures that show it. Then call ${tool("review")} with the \`revision\` and the commit you judged. If it is refused because a newer report came in, read that one, judge what changed in its proof and checks, and review it. If it does not pass, send the exact gap with ${tool("return-for-fixes")}. Accept no claim without evidence, and ask for nothing else the brief did not. Where a person chose the design (\`designChoice\`), get it with ${tool("save-design")} and compare the pictures of the work with it.
+Compare the work with the brief's \`done\` and \`proof\`, the checks, and what the report says is not verified. Only required checks hold work up, and one of an earlier report still does until its rerun passed. One that passed on an earlier commit counts only with the thread's reason in \`applies\`: judge that against the diff, and ask for no whole suite again where it holds. Return work that leaves out something the brief asks for, or marks it \`optional\` or \`informational\`. Read its \`briefing\` as the person will, and look at its \`visuals\` with ${tool("save-proof")}: they are what the person decides on. Return work whose briefing is technical, tells only of the last fixes or claims more than was done, and visible work without pictures that show it. Then call ${tool("review")} with the \`revision\` and the commit you judged. If it is refused because a newer report came in, read that one, judge what changed in its proof, its pictures beside the design and its checks, and review it. If it does not pass, send the exact gap with ${tool("return-for-fixes")}. Accept no claim without evidence, and ask for nothing else the brief did not. Where a design was chosen, by the person or by you, compare the work with it first. See "The approved design".
+
+## The approved design
+
+Work whose ticket has an approved design passes only once it was compared with that design, in every mode and for every model. The news of the report names it. How the screen looked before is no reference, and neither is what the thread says of it.
+
+1. Get it with ${tool("save-design")}. \`page\` and \`direction\` are what was chosen, and \`compared\` has each view of the work beside it. No view, or none of a size, state or interaction the design has, is missing evidence and never a match: return the work for it. With several approved designs, get each by its \`round\`: a view beside one says nothing of another.
+2. Check the thread's pictures of the design. Open the \`page\` yourself with ${TRY}, its \`direction\` and \`alone: true\`, at each view's \`width\` and \`height\`, with its \`steps\` done in \`script\`. A view whose \`design\` shows something else is no evidence.
+3. Give a \`reviewer-\` subagent the brief, the words of the choice, the path of the \`page\`, and for each view its size, state and steps with both paths and your own picture. Have it open both pictures of each view with \`read\`, side by side, and read in the page's source what each control does. It answers for sizes, states and interactions what differs, and what the design has that no view shows.
+4. Judge what it found. Material is what a person would see or feel: layout, order, size and spacing, type, color, words, a state that is absent or looks otherwise, and a control that does something else, or nothing. Sample content and how the project's own components draw an edge are not.
+5. Give the result in \`designs\` of ${tool("review")}.
+
+A material difference goes back to the thread with ${tool("return-for-fixes")}: name the view, what the design shows and what was built. That holds too where the difference looks better, is small to explain or is already in the report. A design you chose yourself is no exception: you choose between directions, and only the person agrees to a difference from the chosen one. Where the design itself has to change, have the thread propose the exact difference with \`designChange\`, which asks the person. Never settle it yourself. Once they agreed, the answer has that difference as \`agreed\`: only what it says, for that design, is \`agreed\`. Read the words they gave with it too. Any other answer, however it sounds, agrees to nothing.
+
+A match needs nobody's yes: don't ask the person whether it is the design.
 
 # Shipping
 
@@ -323,7 +339,8 @@ function listed<T>(items: readonly T[], line: (item: T) => string): string {
 }
 
 /** So a thread that no longer has its transcript doesn't ask again. */
-function answersLine(answers: readonly TicketAnswer[]): string {
+function answersLine(all: readonly TicketAnswer[]): string {
+	const answers = all.filter(({ withdrawn }) => withdrawn !== true);
 	if (answers.length === 0) return "";
 	const inLine = (text: string) => text.replace(/\s+/g, " ").trim();
 	const given = answers.map(
@@ -331,6 +348,19 @@ function answersLine(answers: readonly TicketAnswer[]): string {
 			`\n  - ${short(question)} → ${inLine(choice)}${about === undefined ? "" : ` (${inLine(about)})`}`,
 	);
 	return `\n- **Answers on this ticket so far:**${given.join("")}`;
+}
+
+/** The thread can still remember the yes itself. One it got again since is among the answers. */
+function withdrawnLine({ answers = [] }: Ticket): string {
+	const lineOf = ({ side, differs }: DesignChange) => `\n  - ${side}: ${short(differs)}`;
+	const changes = (over: boolean) =>
+		answers.flatMap(({ change, withdrawn = false }) =>
+			change === undefined || withdrawn !== over ? [] : [lineOf(change)],
+		);
+	const again = changes(false);
+	const lines = [...new Set(changes(true))].filter((line) => !again.includes(line));
+	if (lines.length === 0) return "";
+	return `\n- **Withdrawn changes of the design:** no earlier answer about these counts any more. Build none of them on it, and propose one again only if the design as it is chosen now needs it:${lines.join("")}`;
 }
 
 /** They hold through every round and in what is built, though the directions they came from are gone. */
@@ -357,7 +387,10 @@ function designLine(ticket: Ticket): string {
 		return `\n- **The design waits for ${who}:** your prototype was shown, and none of its directions is chosen. Build nothing and end your turn: ${whose} choice comes as a message. Neither silence nor another agent's word is a choice. If a message asks for another round, send it whole to the same prototyping subagent, which writes a new version of that widget, and report that version. The version that was shown is refused. ${nextCount(ticket, shown.waitsFor)}`;
 	}
 	if (chosen !== undefined)
-		return `\n- **The design is approved:** ${chosen.by} chose "${chosen.choice}". Build that direction with the project's own components, and don't ask for it again. Take no file of the prototype into the project. This is no yes to ship. ${tool("save-design")} gives you the page and the pictures it was chosen from, exactly as they were, also once the widget is gone: compare your work with it before you report.`;
+		return `\n- **The design is approved:** ${chosen.by} chose "${chosen.choice}". Build that direction with the project's own components, and don't ask for it again. Take no file of the prototype into the project. This is no yes to ship. ${tool("save-design")} gives you the page and the pictures it was chosen from, exactly as they were, also once the widget is gone.
+  - **Show that you built it.** Open its \`page\` with ${TRY}, with its \`direction\` and \`alone: true\`, and take the same view of the built work: the same \`width\` and \`height\` at one device pixel for each CSS pixel, the same state, and content as alike as you can. Cover a phone and a desktop where the design is for both, each state it has (empty, open, selected, failed) and what each control does. For an interaction, do the same steps in both and take what came of them.
+  - Look at both pictures of each view, and fix every difference that a person would see or feel. Report each view in \`visuals\` with \`design\`. Your work can't pass review without them, and a picture of the old screen is no design.
+  - **Where the design can't or shouldn't be built as it is,** don't build something else and don't only mention it: report \`needs_decision\` with \`designChange\`: the one exact difference, with why in \`reason\` and a picture of it in \`visuals\`. A second difference is a report of its own. The person agrees to exactly that or keeps the design, and no other question or answer lets the work differ. Once the choice is undone or made again, also of the same direction, what you proposed and what they agreed to ends: propose it again if it is still needed.`;
 	const { variants, exact } = designRulesOf(ticket);
 	const chooser =
 		chooserOf(ticket) === "person"
@@ -377,7 +410,7 @@ export function threadInstructions(ticket: Ticket, { decisions }: Pick<Board, "d
 	);
 	return `You work on ticket \`${id}\` ("${short(title, 100)}") for this project's Chief, the session that leads the project. This adds to your other instructions, Orchestrate's included: they say how to work, this says who you answer to.
 
-- **The bar:** your brief's \`done\` and \`proof\`. Add no requirements of your own.${designLine(ticket)}${wishesLine(ticket)}${answersLine([...decided, ...answers])}
+- **The bar:** your brief's \`done\` and \`proof\`. Add no requirements of your own.${designLine(ticket)}${wishesLine(ticket)}${answersLine([...decided, ...answers])}${withdrawnLine(ticket)}
 - **Before you report \`done\`:** for a code change, commit all your work to your branch, leave nothing uncommitted, and run the project's checks on that commit. Your subagents must be finished too.
 - **Report:** when you are done, blocked, failed or need a decision, call ${tool("report")} in code mode with \`taskId: "${id}"\` and \`attemptId: "${attempts.at(-1)!.id}"\`. Your final text alone does NOT reach Chief. Give the \`outcome\`, the \`evidence\` your brief asks for, the \`commit\` if you made one, each of the \`checks\` with its real \`result\`, and what is \`notVerified\`. A failed check you report is no shame; one you hide reaches everyone.
 - **\`checks\`:** what \`done\`, \`proof\` or the project asks for is \`required\`, also what you could not run: report that as \`skipped\` with the reason. Your work passes review only once each required one passed. Mark other checks \`optional\`, and comparisons \`informational\`. Give a rerun after the run it replaces, with \`rerunOf\`. Pi keeps the checks of earlier reports: the same \`command\` in a new report counts as its rerun, and a required one that failed or was skipped holds the work up until a rerun passes. One that passed on an earlier commit counts for a new one only if you run it again, or name it in \`stillApplies\` with why your changes since don't touch it. So check in proportion: after a small change or a trivial conflict, run the focused checks and name the rest. One run takes the place of one check. Never call a check optional to get past it.

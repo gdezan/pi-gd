@@ -26,24 +26,25 @@ import {
 	type Reference,
 	type SessionId,
 	sleep,
-	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { callAnswer, callsAnswer, ids, person as newPerson } from "@earendil-works/pi-roam/v1/testing";
 import { directionsIn, prototypePage } from "../../orchestrate/prototype-page.ts";
 import { ASK_TOOL } from "../../questions/contract.ts";
 import { linkChecks } from "../checks.ts";
-import {
-	ChiefKindV19,
-	type DesignWish,
-	type NewTicket,
-	type ReportedCheck,
-	type ReportTask,
-	type StillApplies,
-	type Ticket,
+import type {
+	DesignVerdict,
+	DesignWish,
+	NewTicket,
+	ReportedCheck,
+	ReportTask,
+	ReviewTask,
+	StillApplies,
+	Ticket,
 } from "../contract.ts";
 import { PAGE_FRAME } from "../design-page.ts";
 import { answerOf, approvedRounds, placeOf } from "../design-rounds.ts";
+import { CHANGE_OPTIONS, unfounded } from "../fidelity.ts";
 import { threadContext, threadInstructions } from "../instructions.ts";
 import { EMPTY_OLD_BOARD, type OldChief, type OldTask } from "../migrate.ts";
 import { ProofStore } from "../proof.ts";
@@ -64,6 +65,28 @@ const refusal = (key: string) => (error: unknown) =>
 	isChordError(error, "invalid") && JSON.stringify(error).includes(key);
 const PASSED: readonly ReportedCheck[] = [{ command: "npm test", result: "passed" }];
 
+/** A picture of `width` by `height`, as far as its first bytes say. `of`: what is in it. */
+function png(width: number, height: number, of: string): Buffer {
+	const head = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+	const size = Buffer.alloc(8);
+	size.writeUInt32BE(width, 0);
+	size.writeUInt32BE(height, 4);
+	return Buffer.concat([head, size, Buffer.from(of)]);
+}
+/** A view of the work beside its design, taken in the thread's folder. */
+function beside(folder: string, steps?: string) {
+	writeFileSync(join(folder, "../design.png"), png(390, 844, "design"));
+	writeFileSync(join(folder, "../built.png"), png(390, 844, "built"));
+	const how = { width: 390, height: 844, state: "Closed", ...(steps === undefined ? {} : { steps }) };
+	return { caption: "The list on a phone", path: "../built.png", design: { path: "../design.png", ...how } };
+}
+const alike = (round: string): DesignVerdict => ({
+	round,
+	sizes: { result: "matches", note: "390 × 844" },
+	states: { result: "matches", note: "Closed and open" },
+	interactions: { result: "matches", note: "Press a row" },
+});
+
 /** A ticket with a thread at work on it. */
 async function started(asked: Partial<NewTicket> = {}): Promise<Ticket> {
 	const ticket = { title: "Water the plants", goal: "Say how often.", ...asked };
@@ -77,8 +100,9 @@ async function reported(
 	checks = PASSED,
 	stillApplies: readonly StillApplies[] = [],
 ): Promise<string> {
-	const { childSession, worktreePath, attempts } = await w.ticket(id, isAtWork);
+	const { childSession, worktreePath, attempts, designChoice } = await w.ticket(id, isAtWork);
 	const commit = w.save(worktreePath!, "care.txt", text);
+	const visuals = designChoice === undefined ? [] : [beside(worktreePath!, "Press a row")];
 	const report = {
 		taskId: id,
 		attemptId: attempts.at(-1)!.id,
@@ -87,17 +111,22 @@ async function reported(
 		commit,
 		checks: checks.map((each) => ({ ...each })),
 		stillApplies: stillApplies.map((each) => ({ ...each })),
+		visuals,
 	} as const;
 	await w.agent(childSession!, (board, ctx) => board.report(report, ctx));
 	return commit;
 }
 const revisionNow = async (id: string) => (await w.ticket(id, () => true)).latestReport?.revision ?? null;
 /** Chief's verdict on the latest report. */
-const judged = async (taskId: string, commit: string | null, pass = true) => {
-	const verdict = { taskId, revision: await revisionNow(taskId), commit, pass };
-	return w.asChief((board, ctx) => board.review(verdict, ctx));
+const verdictOf = async (verdict: Omit<ReviewTask, "revision">) => {
+	const revision = await revisionNow(verdict.taskId);
+	return w.asChief((board, ctx) => board.review({ ...verdict, revision }, ctx));
 };
-const passed = ({ id }: Ticket, commit: string | null) => judged(id, commit);
+/** Chief passes it, also as what its approved designs show. */
+const passed = async ({ id }: Ticket, commit: string | null) => {
+	const designs = approvedRounds(await w.ticket(id, () => true)).map((round) => alike(round.id));
+	return verdictOf({ taskId: id, commit, pass: true, designs });
+};
 const onRemote = (...args: string[]) => w.git(w.remote, ...args);
 
 /** What the plugin before one Chief per project stored. */
@@ -260,7 +289,7 @@ it("ships only what Chief reviewed, and takes it back from the remote", async ()
 	const { id: taskId } = ticket;
 	const own = ticket.childSession!;
 	const from = onRemote("rev-parse", "main");
-	const review = (commit: string | null) => judged(taskId, commit);
+	const review = (commit: string | null) => verdictOf({ taskId, commit, pass: true });
 	await w.person((board, ctx) => board.open({}, ctx));
 
 	const unchecked = await reported(ticket, "water\nsun daily\nsoil\n", [{ command: "npm test", result: "failed" }]);
@@ -341,12 +370,8 @@ for (const withCommit of [true, false])
 		const b = await read();
 		assert.deepEqual([a.commit, b.commit], [commit, commit]);
 		for (const pass of [true, false]) await assert.rejects(review(a, pass), refusal("errorOtherReport"));
-		const [session, thing] = [await w.chief(), await w.boardThing()];
-		const older = w.as({ kind: "worker", session }, async (ctx) => {
-			const board = withTicks(await ctx.get(ChiefKindV19.contract, { workspace: session, thing }), "edit")!;
-			return board.review({ taskId, commit, pass: true }, ctx);
-		});
-		await assert.rejects(older, refusal("errorOtherReport"), "a caller from before a verdict named its report");
+		const none = { revision: null, commit } as never;
+		await assert.rejects(review(none), refusal("errorOtherReport"), "a verdict that names no report");
 		await isUntouched("B");
 
 		// The next report comes in while the verdict on B is under way.
@@ -734,7 +759,7 @@ it("holds a design ticket until a person chooses, gives its place to another, an
 
 	const main = onRemote("rev-parse", "main");
 	const commit = w.save(worktreePath!, "care.txt", "columns\n");
-	await report({ ...done, commit, checks: PASSED });
+	await report({ ...done, commit, checks: PASSED, visuals: [beside(worktreePath!, "Press a row")] });
 	await passed(ticket, commit);
 	const reviewed = await w.ticket(taskId, ({ review }) => review?.pass === true);
 	assert.deepEqual([reviewed.workState, reviewed.approval], ["ready", undefined]);
@@ -798,8 +823,43 @@ it("lets Chief choose a design where the rules say so, never one the person is t
 	// The choice of a design is no yes to ship, whoever made it.
 	const main = onRemote("rev-parse", "main");
 	const commit = w.save(one.ticket.worktreePath!, "care.txt", "columns\n");
-	await w.agent(one.own, (board, ctx) => board.report({ ...done, commit, checks: [...PASSED] }, ctx));
-	await passed(one.ticket, commit);
+	const reports = (more: object) =>
+		w.agent(one.own, (board, ctx) => board.report({ ...done, commit, checks: [...PASSED], ...more } as never, ctx));
+	await reports({});
+	await assert.rejects(passed(one.ticket, commit), refusal("errorUnfounded"), "Chief's design is compared too");
+
+	// Chief chooses between directions, and only the person agrees to something else than the chosen one.
+	const attempted = await w.asChief((board, ctx) =>
+		board.returnForFixes({ taskId: one.ticket.id, note: "Show it" }, ctx),
+	);
+	const designChange = { side: "sizes", differs: "Lower rows" };
+	const attemptId = attempted.attempts.at(-1)!.id;
+	const proposes = async () =>
+		(
+			await reports({ attemptId, status: "needs_decision", checks: undefined, commit: undefined, designChange })
+		).questions.at(-1)!;
+	const agree = CHANGE_OPTIONS.agree.label;
+	const first = await proposes();
+	assert.equal(first.waitsFor, "person");
+	const byChief = (id: string) =>
+		w.asChief((board, ctx) => board.answerDecision({ taskId: one.ticket.id, questionId: id, choice: agree }, ctx));
+	await assert.rejects(byChief(first.id), refusal("errorPersons"));
+	const { decisionId: chosenBy } = round!.feedback[0]!;
+	await w.asChief((board, ctx) => board.undoDecision({ ...one.at, decisionId: chosenBy }, ctx));
+	const again = await w.asChief((board, ctx) => board.answerDecision({ ...one.at, choice: "Columns" }, ctx));
+	assert.equal(
+		again.questions.some(({ id }) => id === first.id),
+		false,
+		"it was about the choice Chief took back",
+	);
+	const proposal = await proposes();
+	const agreed = await w.person((board, ctx) =>
+		board.answerDecision({ taskId: one.ticket.id, questionId: proposal.id, choice: agree }, ctx),
+	);
+	await reports({ attemptId, visuals: [beside(one.ticket.worktreePath!, "Press a row")] });
+	const sizes = { result: "agreed" as const, note: "Lower", answers: [agreed.answers!.at(-1)!.id] };
+	const designs = [{ ...alike(one.asked.id), sizes }];
+	await verdictOf({ taskId: one.ticket.id, commit, pass: true, designs });
 	const reviewed = await w.ticket(one.ticket.id, ({ review }) => review?.pass === true);
 	assert.deepEqual([reviewed.workState, reviewed.shipAs, reviewed.approval], ["ready", "ask", undefined]);
 	await assert.rejects(
@@ -980,6 +1040,382 @@ it("asks with as many directions as were set, unless the person wants another ro
 		approved.questions.map(({ options, waitsFor }) => [options!.length, waitsFor]),
 		[[2, "person"]],
 	);
+	assert.deepEqual(w.errors(), []);
+});
+
+it("ships work with an approved design only once each side of it was compared, and asks nobody about a match", async () => {
+	const ticket = await started({
+		title: "Redesign the list",
+		design: { first: true, why: "Tabs or columns" },
+		ship: "merge",
+	});
+	const { id: taskId, childSession, worktreePath } = ticket;
+	const [own, folder] = [childSession!, worktreePath!];
+	const attemptId = ticket.attempts.at(-1)!.id;
+	const prototype = await w.widget(own);
+	const report = (said: object) =>
+		w.agent(own, (board, ctx) => board.report({ taskId, attemptId, outcome: "It works.", ...said } as never, ctx));
+	const chooses = (questionId: string, choice: string) =>
+		w.person((board, ctx) => board.answerDecision({ taskId, questionId, choice }, ctx));
+	const open = beside(folder, "Press a row");
+	const ask = { status: "needs_decision", options: [{ label: "Tabs" }, { label: "Columns" }] };
+	await assert.rejects(report({ ...ask, prototype, visuals: [open] }), /no design is approved/);
+	const round = (await report({ ...ask, prototype })).questions.at(-1)!.id;
+	await chooses(round, "Tabs");
+	await w.ticket(taskId, isAtWork);
+
+	const commit = w.save(folder, "care.txt", "tabs\n");
+	const done = (...visuals: object[]) => report({ status: "done", commit, checks: PASSED, visuals });
+	const judged = (designs?: readonly DesignVerdict[], pass = true) =>
+		verdictOf({ taskId, commit, pass, ...(designs === undefined ? {} : { designs: [...designs] }) });
+	const held = (words: RegExp) => (error: unknown) => refusal("errorUnlike")(error) && words.test(String(error));
+	const match = alike(round);
+
+	// Without a view beside the design, no word makes it a match. Neither does the old screen.
+	const { path, caption, design } = open;
+	await done({ caption, path, before: "../design.png" });
+	await assert.rejects(judged([match]), refusal("errorUnfounded"));
+	await assert.rejects(judged(), held(/the report has no view beside the approved design "Tabs"/));
+	await w.heard(await w.chief(), "Keeps it from passing review: the report has no view beside the approved design");
+	const refused: readonly (readonly [object, RegExp])[] = [
+		[{ ...open, before: "../design.png" }, /has `before` or `design`/],
+		[{ ...open, design: { ...design, round: "another" } }, /is one of the approved ones/],
+		[{ ...open, path: "../wide.png" }, /1440 × 900 and .* 390 × 844: take both at one size/],
+	];
+	writeFileSync(join(folder, "../wide.png"), png(1440, 900, "built"));
+	for (const [visual, why] of refused) await assert.rejects(done(visual), why);
+
+	// A side that nobody judged, that differs or that nothing shows holds the work up.
+	await done(beside(folder));
+	await assert.rejects(judged(), held(/no verdict on the approved design "Tabs"/));
+	await assert.rejects(judged([match]), /interactions: no view of the report has `steps`/);
+	const { latestReport } = await done(open);
+	assert.partialDeepStrictEqual(latestReport!.visuals, [{ design: { round, width: 390, steps: "Press a row" } }]);
+	// The refused reports and the replaced ones left nothing behind, and cleanup knows both sides of a view as proof.
+	const thing = await w.boardThing();
+	const files = await w.asServer(async (ctx) => (await ctx.get(ProofStore, {})).idle({ thing }, ctx));
+	const { file: work, design: drawn } = latestReport!.visuals![0]!;
+	const { page } = (await w.ticket(taskId, () => true)).designRounds![0]!;
+	assert.deepEqual(new Set(files), new Set([work.id, drawn!.file.id, page!.id]));
+	const data = async (file: string) => (await w.person((board, ctx) => board.proofFile({ taskId, file }, ctx))).data;
+	assert.deepEqual(Buffer.from(await data(drawn!.file.id)), png(390, 844, "design"));
+	const looks = { ...match, sizes: { result: "differs", note: "Rows are 28 px high, not 44" } } as const;
+	const broken = { ...match, interactions: { result: "differs", note: "Pressing a row opens nothing" } } as const;
+	const unseen = { ...match, states: { result: "missing", note: "The empty list" } } as const;
+	const unsized = { ...match, sizes: { result: "none", note: "No size" } } as const;
+	await assert.rejects(judged([looks]), held(/sizes differs: Rows are 28 px high/));
+	await assert.rejects(judged([broken]), held(/interactions differs: Pressing a row opens nothing/));
+	await assert.rejects(judged([unseen]), held(/states missing: The empty list/));
+	await assert.rejects(judged([unsized]), /every design has one/);
+	for (const wrong of [[alike("another")], [match, broken]])
+		await assert.rejects(judged(wrong), refusal("errorDesignRound"));
+	assert.deepEqual((await judged([broken], false)).review!.designs, [broken]);
+	await w.asChief((board, ctx) => board.returnForFixes({ taskId, note: broken.interactions.note }, ctx));
+
+	// A failed review claims nothing that is not shown either, and what it found goes with the work's return.
+	const back = await w.ticket(taskId, isAtWork);
+	assert.match(
+		back.reviewNote!,
+		/approved design "Tabs" \(round .*interactions differs: Pressing a row opens nothing/s,
+	);
+	await w.heard(own, "Chief compared the work with the approved design");
+	await done({ caption, path });
+	const unshown = refusal("errorUnfounded");
+	await assert.rejects(judged([match], false), unshown);
+	await assert.rejects(judged([{ ...match, sizes: looks.sizes }], false), unshown);
+	const nothing = { result: "missing", note: "No view" } as const;
+	await judged([{ round, sizes: nothing, states: nothing, interactions: nothing }], false);
+	await done(open);
+
+	await judged([match]);
+	const shipped = await w.ticket(taskId, ({ workState }) => workState === "resolved");
+	assert.deepEqual([shipped.shipped!.how, shipped.approval], ["merge", undefined], "nobody is asked about a match");
+	assert.deepEqual(shipped.review!.designs, [match]);
+	assert.deepEqual(w.errors(), []);
+});
+
+it("lets work differ from its approved design only as the person agreed, for that design and that change", async () => {
+	const ticket = await started({ title: "Redesign the list", design: { first: true, why: "Open" }, ship: "ask" });
+	const { id: taskId, childSession, worktreePath } = ticket;
+	const own = childSession!;
+	const attemptId = ticket.attempts.at(-1)!.id;
+	const now = () => w.ticket(taskId, () => true);
+	const report = (said: object) =>
+		w.agent(own, (board, ctx) => board.report({ taskId, attemptId, outcome: "It works.", ...said } as never, ctx));
+	const asks = async (said: object) => (await report({ status: "needs_decision", ...said })).questions.at(-1)!;
+	const answer = async (questionId: string, choice: string, customText?: string) => {
+		const given = { taskId, questionId, choice, ...(customText === undefined ? {} : { customText }) };
+		return (await w.person((board, ctx) => board.answerDecision(given, ctx))).answers!.at(-1)!.id;
+	};
+	const { agree, keep } = CHANGE_OPTIONS;
+	const chosen = async (question: string) => {
+		const options = [{ label: "Tabs" }, { label: "Columns" }];
+		const { id } = await asks({ question, options, prototype: await w.widget(own) });
+		await answer(id, "Tabs");
+		return id;
+	};
+	const [list, menu] = [await chosen("Which list?"), await chosen("Which menu?")];
+	const change = (round: string, differs = "A row opens a page") => ({
+		question: "Open rows in a page?",
+		designChange: { round, side: "interactions", differs },
+	});
+
+	// What is proposed says which design, and Pi writes the answers.
+	const refusals: readonly (readonly [object, RegExp])[] = [
+		[{ ...change(list), options: [{ label: "Yes" }] }, /Pi asks the person to agree/],
+		[change("another"), /is one of the approved ones/],
+		[{ ...change(list), designChange: { side: "sizes", differs: "Lower" } }, /is one of the approved ones/],
+	];
+	for (const [said, why] of refusals) await assert.rejects(asks(said), why);
+	const proposal = await asks(change(list));
+	assert.partialDeepStrictEqual(proposal, { waitsFor: "person", options: [agree, keep] });
+	assert.match(
+		proposal.questionDetail!,
+		/"Tabs", for "Which list\?"\. What would differ in its interactions: A row opens a page/,
+	);
+	await assert.rejects(
+		w.asChief((board, ctx) => board.answerDecision({ taskId, questionId: proposal.id, choice: agree.label }, ctx)),
+		refusal("errorPersons"),
+	);
+
+	const negative = await answer(proposal.id, keep.label);
+	const worded = await answer((await asks(change(list, "In words"))).id, "", "Yes, but maybe not");
+	const otherRound = await answer((await asks(change(menu))).id, agree.label);
+	const reversed = await answer((await asks(change(list, "Asked twice"))).id, agree.label);
+	await answer((await asks(change(list, "Asked twice"))).id, keep.label);
+	const undone = await asks(change(list, "Undone"));
+	const taken = await answer(undone.id, agree.label);
+	await w.person((board, ctx) => board.undoDecision({ taskId, questionId: undone.id, decisionId: taken }, ctx));
+	await answer(undone.id, keep.label);
+	const approval = await asks({
+		question: "Keep the original?",
+		approval: true,
+		options: [{ label: "No, keep the original" }],
+	});
+	const unrelated = await answer(approval.id, "No, keep the original");
+	// One that reads like the yes, and is about nothing.
+	const alikeYes = await answer((await asks({ question: "Ok?", approval: true, options: [agree] })).id, agree.label);
+	const right = await answer((await asks(change(list))).id, agree.label);
+	const { answers: all } = await now();
+	const isWithdrawn = (id: string) => all!.find((each) => each.id === id)!.withdrawn === true;
+	assert.deepEqual([negative, worded, otherRound, reversed, right].map(isWithdrawn), [
+		true,
+		false,
+		false,
+		true,
+		false,
+	]);
+	await w.heard(own, "agrees to that one difference");
+
+	const commit = w.save(worktreePath!, "care.txt", "tabs\n");
+	const view = beside(worktreePath!, "Press a row");
+	const visuals = [list, menu].map((round) => ({ ...view, design: { ...view.design, round } }));
+	await report({ status: "done", commit, checks: PASSED, visuals });
+	const judged = (answers: string[], side: "states" | "interactions" = "interactions", pass = true) => {
+		const verdict = { ...alike(list), [side]: { result: "agreed", note: "A page", answers } } as DesignVerdict;
+		return verdictOf({ taskId, commit, pass, designs: [verdict, alike(menu)] });
+	};
+	const no = refusal("errorUnfounded");
+	for (const wrong of [negative, worded, otherRound, reversed, taken, unrelated, alikeYes, "none"]) {
+		await assert.rejects(judged([wrong]), no);
+		await assert.rejects(judged([right, wrong], "interactions", false), no);
+	}
+	await assert.rejects(judged([]), no);
+	await assert.rejects(judged([right], "states"), no);
+	await judged([right]);
+	const passed = await now();
+	assert.deepEqual([passed.review!.pass, passed.workState], [true, "ready"]);
+	assert.deepEqual(passed.answers!.find(({ id }) => id === right)!.agreed, {
+		round: list,
+		decisionId: passed.designRounds!.find(({ id }) => id === list)!.feedback.at(-1)!.decisionId,
+		side: "interactions",
+		differs: "A row opens a page",
+	});
+	await w.person((board, ctx) => board.accept({ taskId }, ctx));
+	await w.ticket(taskId, ({ workState }) => workState === "resolved");
+	assert.deepEqual(w.errors(), []);
+});
+
+it("ends a proposed or agreed change of a design once the choice it is about is undone or made again", async () => {
+	const ticket = await started({ title: "Redesign the list", design: { first: true, why: "Open" }, ship: "ask" });
+	const { id: taskId, childSession, worktreePath } = ticket;
+	const own = childSession!;
+	const attemptId = ticket.attempts.at(-1)!.id;
+	const now = () => w.ticket(taskId, () => true);
+	const report = (said: object) =>
+		w.agent(own, (board, ctx) => board.report({ taskId, attemptId, outcome: "It works.", ...said } as never, ctx));
+	const answer = async (questionId: string, choice: string) =>
+		(await w.person((board, ctx) => board.answerDecision({ taskId, questionId, choice }, ctx))).answers!.at(-1)!.id;
+	const undo = (questionId: string, decisionId: string) =>
+		w.person((board, ctx) => board.undoDecision({ taskId, questionId, decisionId }, ctx));
+	const differs = "A row opens a page";
+	const proposes = async () => {
+		const designChange = { side: "interactions", differs };
+		const { questions } = await report({ status: "needs_decision", question: "Open rows in a page?", designChange });
+		return questions.at(-1)!;
+	};
+	const agree = CHANGE_OPTIONS.agree.label;
+	const prototype = await w.widget(own);
+	const options = [{ label: "Tabs" }, { label: "Columns" }];
+	const shown = await report({ status: "needs_decision", question: "Which list?", options, prototype });
+	const round = shown.questions.at(-1)!.id;
+
+	// Open while its design is undone: it goes, and a page that still shows it can't answer it, also after a new choice.
+	const tabs = await answer(round, "Tabs");
+	const open = await proposes();
+	assert.partialDeepStrictEqual(open.change, { round, decisionId: tabs, differs });
+	const undone = await undo(round, tabs);
+	assert.deepEqual([undone.workState, undone.questions.map(({ id }) => id)], ["needs_you", [round]]);
+	const stale = refusal("errorNotWaiting");
+	await assert.rejects(answer(open.id, agree), stale);
+	const columns = await answer(round, "Columns");
+	await assert.rejects(answer(open.id, agree), stale);
+	assert.equal(
+		(await now()).questions.some(({ id }) => id === open.id),
+		false,
+	);
+
+	// Agreed to for a choice that is undone after that, also where the same direction is chosen again.
+	const asked = await proposes();
+	assert.equal(asked.change!.decisionId, columns);
+	const before = await answer(asked.id, agree);
+	assert.partialDeepStrictEqual((await now()).answers!.at(-1), { id: before, agreed: { decisionId: columns } });
+	await w.heard(own, "agrees to that one difference");
+	const inForce = `Open rows in a page? → ${agree}`;
+	const WITHDRAWN = /Withdrawn changes of the design:.*\n {2}- interactions: A row opens a page\n/;
+	await toldNow(taskId, ["Which list? → Columns", inForce]);
+	assert.doesNotMatch(await promptOf(taskId), WITHDRAWN);
+	await undo(round, columns);
+	await w.heard(own, "Propose the change again if the new one needs it");
+	assert.equal(
+		(await now()).answers!.some(({ agreed }) => agreed !== undefined),
+		false,
+	);
+	await assert.rejects(undo(asked.id, before), refusal("errorNoUndo"));
+	const again = await answer(round, "Columns");
+	await toldNow(taskId, ["Which list? → Columns"]);
+	assert.match(await promptOf(taskId), WITHDRAWN);
+	assert.partialDeepStrictEqual(
+		(await now()).answers!.find(({ id }) => id === before),
+		{ choice: agree, change: { decisionId: columns, differs }, withdrawn: true },
+		"it stays to be read",
+	);
+	const anew = await proposes();
+	assert.equal(anew.change!.decisionId, again);
+	const right = await answer(anew.id, agree);
+	await toldNow(taskId, ["Which list? → Columns", inForce]);
+	assert.doesNotMatch(await promptOf(taskId), WITHDRAWN, "what was agreed to again is not withdrawn");
+
+	const commit = w.save(worktreePath!, "care.txt", "columns\n");
+	await report({ status: "done", commit, checks: PASSED, visuals: [beside(worktreePath!, "Press a row")] });
+	const judged = (named: string) => {
+		const interactions = { result: "agreed" as const, note: "A page", answers: [named] };
+		const designs = [{ ...alike(round), interactions }];
+		return verdictOf({ taskId, commit, pass: true, designs });
+	};
+	await assert.rejects(judged(before), refusal("errorUnfounded"));
+	const kept = await now();
+	// By itself a yes counts for no other choice either, whatever became of its question.
+	const moved = {
+		...kept,
+		answers: kept.answers!.map((each) =>
+			each.id === right ? { ...each, agreed: { ...each.agreed!, decisionId: tabs } } : each,
+		),
+	};
+	const verdict = {
+		...alike(round),
+		interactions: { result: "agreed", note: "A page", answers: [right] },
+	} as DesignVerdict;
+	assert.match(unfounded(moved, [verdict])!, /no person agreed/);
+	assert.equal(unfounded(kept, [verdict]), undefined);
+	await judged(right);
+
+	// Opened again, or refined into a new round: nothing of it is left to answer or to count.
+	await w.person((board, ctx) => board.returnForFixes({ taskId, note: "One more" }, ctx));
+	const last = await proposes();
+	await w.person((board, ctx) =>
+		board.refineDesign(
+			{ taskId, questionId: round, how: "adjust", directions: [], words: "Wider", decisionId: again },
+			ctx,
+		),
+	);
+	await assert.rejects(answer(last.id, agree), stale);
+	const refined = await now();
+	assert.equal(refined.workState, "working");
+	assert.deepEqual(
+		refined.questions.map(({ id, answer }) => [id, answer!.choice, answer!.customText]),
+		[[round, "", "Wider"]],
+	);
+	assert.equal(
+		refined.answers!.some(({ agreed }) => agreed !== undefined),
+		false,
+	);
+	assert.deepEqual(w.errors(), []);
+});
+
+it("refuses a proposed change whose design is chosen anew while its pictures are on their way", async () => {
+	const ticket = await started({ title: "Redesign the list", design: { first: true, why: "Open" } });
+	const { id: taskId, childSession, worktreePath } = ticket;
+	const attemptId = ticket.attempts.at(-1)!.id;
+	const report = (said: object) => {
+		const all = { taskId, attemptId, status: "needs_decision", outcome: "It works.", ...said };
+		return w.agent(childSession!, (board, ctx) => board.report(all as never, ctx));
+	};
+	const prototype = await w.widget(childSession!);
+	const options = [{ label: "Tabs" }, { label: "Columns" }];
+	const questionId = (await report({ question: "Which list?", options, prototype })).questions.at(-1)!.id;
+	const choose = async (choice: string) =>
+		(await w.person((board, ctx) => board.answerDecision({ taskId, questionId, choice }, ctx)))
+			.designRounds!.at(-1)!
+			.feedback.at(-1)!.decisionId;
+	/** Proposes a change, and has its picture wait on the way. */
+	const slowly = async (name: string) => {
+		writeFileSync(join(worktreePath!, name), Buffer.from("89504e470d0a1a0a", "hex"));
+		const held = w.holdUpload(name);
+		const designChange = { side: "interactions", differs: "A row opens a page" };
+		const sent = report({ question: "Open rows?", designChange, visuals: [{ caption: "It", path: name }] });
+		const ended = Promise.allSettled([sent]);
+		await held.begun();
+		return async () => {
+			held.goOn();
+			await ended;
+			return sent;
+		};
+	};
+
+	let chosen = await choose("Tabs");
+	for (const next of ["Columns", "Columns"]) {
+		const arrives = await slowly(`${chosen}.png`);
+		await w.person((board, ctx) => board.undoDecision({ taskId, questionId, decisionId: chosen }, ctx));
+		chosen = await choose(next);
+		await assert.rejects(arrives(), refusal("errorChangeEnded"));
+		const { questions, workState, latestReport } = await w.ticket(taskId, () => true);
+		assert.deepEqual([questions.some(({ change }) => change !== undefined), workState], [false, "working"]);
+		assert.equal(latestReport!.question, "Which list?");
+	}
+	const arrives = await slowly("still.png");
+	const proposed = (await arrives()).questions.at(-1)!;
+	assert.partialDeepStrictEqual(proposed.change, { round: questionId, decisionId: chosen });
+	assert.deepEqual(w.errors(), []);
+});
+
+it("puts a thread back to its design when a person opens it again under a proposed change", async () => {
+	const ticket = await started({ title: "Redesign the list", design: { first: true, why: "Open" } });
+	const { id: taskId, childSession } = ticket;
+	const attemptId = ticket.attempts.at(-1)!.id;
+	const report = (said: object) => {
+		const all = { taskId, attemptId, status: "needs_decision", outcome: "It works.", question: "Which?", ...said };
+		return w.agent(childSession!, (board, ctx) => board.report(all as never, ctx));
+	};
+	const { questions } = await report({ options: [{ label: "Tabs" }], prototype: await w.widget(childSession!) });
+	await w.person((board, ctx) => board.answerDecision({ taskId, questionId: questions[0]!.id, choice: "Tabs" }, ctx));
+	const design = (first: boolean) =>
+		w.person((board, ctx) => board.setTicket({ taskId, design: { first, why: "They said so" } }, ctx));
+	await design(false);
+	const proposed = await report({ designChange: { side: "sizes", differs: "Lower" } });
+	assert.equal(proposed.workState, "needs_you");
+	const opened = await design(true);
+	assert.deepEqual([opened.workState, opened.questions], ["working", []]);
 	assert.deepEqual(w.errors(), []);
 });
 
@@ -2448,7 +2884,8 @@ it("keeps both rounds of a design and the approved one when all they came from i
 	const commit = w.save(worktreePath!, "care.txt", "columns\n");
 	const done = { ...base, status: "done", briefing: "Columns.", commit } as const;
 	for (const name of ["work.png", "fixed.png"]) {
-		await w.agent(own, (board, ctx) => board.report({ ...done, checks: [...PASSED], visuals: picture(name) }, ctx));
+		const visuals = [...picture(name), beside(worktreePath!, "Press a row")];
+		await w.agent(own, (board, ctx) => board.report({ ...done, checks: [...PASSED], visuals }, ctx));
 		rmSync(join(worktreePath!, name));
 	}
 	await passed(ticket, commit);

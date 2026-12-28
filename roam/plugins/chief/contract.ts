@@ -62,6 +62,17 @@ export const ProofFile = obj({
 });
 export type ProofFile = Static<typeof ProofFile>;
 
+/** How a view of the work and the same view of the approved design were taken, both alike. */
+const DESIGN_VIEW = {
+	/** Of the window, in CSS pixels. */
+	width: int({ min: 1 }),
+	height: int({ min: 1 }),
+	/** What both show, as in "Unread, menu open". */
+	state: str({ min: 1, max: 140 }),
+	/** What was pressed or typed in both to get there. Only a view with steps shows an interaction. */
+	steps: opt(str({ min: 1, max: 280 })),
+};
+
 /** One thing a person can see of the work. */
 export const ReportVisual = obj({
 	caption: str(),
@@ -69,6 +80,8 @@ export const ReportVisual = obj({
 	file: ProofFile,
 	/** The same view before the work. */
 	before: opt(ProofFile),
+	/** The same view of the design that `round` approved. */
+	design: opt(obj({ file: ProofFile, round: str(), ...DESIGN_VIEW })),
 });
 export type ReportVisual = Static<typeof ReportVisual>;
 
@@ -82,8 +95,22 @@ export const VisualAsked = obj({
 	caption: str({ min: 1, max: CAPTION_MAX }),
 	path: str({ min: 1 }),
 	before: opt(str({ min: 1 })),
+	/** `round` left out: the one design that is approved. */
+	design: opt(obj({ path: str({ min: 1 }), round: opt(str()), ...DESIGN_VIEW })),
 });
 export type VisualAsked = Static<typeof VisualAsked>;
+
+/** What of a design is compared. */
+export const DesignSide = oneOf("sizes", "states", "interactions");
+export type DesignSide = Static<typeof DesignSide>;
+
+/**
+ * One way in which the work is to differ from the design that was chosen in `round` with the answer `decisionId`. It
+ * ends with that answer: the round can get another one, for another direction.
+ */
+const DESIGN_CHANGE = { side: DesignSide, differs: str({ min: 1, max: 280 }) };
+export const DesignChange = obj({ round: str(), decisionId: str(), ...DESIGN_CHANGE });
+export type DesignChange = Static<typeof DesignChange>;
 
 const REPORT = {
 	/** The attempt it reports on, so a late report of an earlier one is told apart. */
@@ -192,6 +219,8 @@ export const TicketQuestion = obj({
 	prototype: opt(WidgetId),
 	/** The prototype's version they were asked about; left out: from a board that did not keep it. */
 	version: opt(WidgetVersion),
+	/** The change of an approved design it asks a person to agree to, with `CHANGE_OPTIONS`. */
+	change: opt(DesignChange),
 	/** The call that asked, with its conversation; left out: a report asked. */
 	call: opt(str()),
 	/** The conversation that asked; left out: the main one. */
@@ -419,6 +448,12 @@ export const TicketAnswer = obj({
 	/** The prototype whose direction it picked. The next round of that prototype drops it. `designWishes` has the wishes. */
 	prototype: opt(WidgetId),
 	by: str(),
+	/** The change of an approved design that a person agreed to with it. Nothing else lets built work differ. */
+	agreed: opt(DesignChange),
+	/** The proposed change it answers, whatever it says. */
+	change: opt(DesignChange),
+	/** It counts no more: the design was chosen anew, or a newer answer to the same `change` took its place. */
+	withdrawn: opt(bool()),
 	at: EpochMs,
 });
 export type TicketAnswer = Static<typeof TicketAnswer>;
@@ -542,12 +577,36 @@ export const TicketReport = obj({
 });
 export type TicketReport = Static<typeof TicketReport>;
 
+/**
+ * How the work compares with one side of its approved design. `agreed`: it differs as a person agreed to on the ticket.
+ * `missing`: nothing shows it. `none`: the design has nothing of it.
+ */
+export const DesignCompared = obj({
+	result: oneOf("matches", "differs", "agreed", "missing", "none"),
+	/** What was compared, or what differs or is missing. */
+	note: str({ min: 1 }),
+	/** For `agreed`: the `id`s of the `answers` that agreed to each of these changes. */
+	answers: opt(arr(str())),
+});
+export type DesignCompared = Static<typeof DesignCompared>;
+
+/** The work beside the design that `round` approved. */
+export const DesignVerdict = obj({
+	round: str(),
+	sizes: DesignCompared,
+	states: DesignCompared,
+	interactions: DesignCompared,
+});
+export type DesignVerdict = Static<typeof DesignVerdict>;
+
 /** Chief's verdict on the latest report; the next report drops it. */
 export const TicketReview = obj({
 	/** The commit it read; `null` for work without commits. */
 	commit: union([str(), nul()]),
 	pass: bool(),
 	note: opt(str()),
+	/** One for each approved design, where the work was compared with it. */
+	designs: opt(arr(DesignVerdict)),
 	at: EpochMs,
 });
 export type TicketReview = Static<typeof TicketReview>;
@@ -560,6 +619,8 @@ export const ReviewTask = obj({
 	commit: union([str(), nul()]),
 	pass: bool(),
 	note: opt(str()),
+	/** One for each approved design of the ticket. */
+	designs: opt(arr(DesignVerdict)),
 });
 export type ReviewTask = Static<typeof ReviewTask>;
 
@@ -837,6 +898,8 @@ export const ReportTask = obj({
 	stillApplies: opt(arr(StillApplies)),
 	/** The question asks for a yes that only the person may give. */
 	approval: opt(bool()),
+	/** The question asks the person to agree to this change of an approved design. `round` left out: the one there is. */
+	designChange: opt(obj({ ...DESIGN_CHANGE, round: opt(str()) })),
 	briefing: opt(str({ min: 1, max: BRIEFING_MAX })),
 	visuals: opt(arr(VisualAsked, { max: VISUALS_MAX })),
 });
@@ -845,12 +908,9 @@ export type ReportTask = Static<typeof ReportTask>;
 const Task = obj({ taskId: str() });
 const Question = obj({ taskId: str(), questionId: str() });
 
-/**
- * Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them.
- * In this version `review` did not say which report it judged.
- */
-export const ChiefKindV19 = chiefPlugin.thing("board", {
-	version: 19,
+/** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
+export const ChiefKind = chiefPlugin.thing("board", {
+	version: 21,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -885,10 +945,11 @@ export const ChiefKindV19 = chiefPlugin.thing("board", {
 		/**
 		 * Chief's verdict on the reported `commit`; `null`: the work has none. A `pass` is refused while a required
 		 * check failed, was skipped or passed only on another commit, also in an earlier report, for a commit without one, and
-		 * for work with no commit while its worktree has some. It then ships by itself, unless a person has to
+		 * for work with no commit while its worktree has some. So is one of work with an approved design, unless `designs`
+		 * finds each to match and the report has pictures beside it. It then ships by itself, unless a person has to
 		 * accept it first.
 		 */
-		review: method(obj({ taskId: str(), commit: union([str(), nul()]), pass: bool(), note: opt(str()) }), Ticket),
+		review: method(ReviewTask, Ticket),
 		/** Ships again after `shipProblem`, or in the other way. */
 		shipAs: method(obj({ taskId: str(), how: ShipHow }), Ticket),
 		/** Reverts a merge. Where Chief merged nothing, the ticket goes back to review; a pull request is refused. */
@@ -1075,8 +1136,6 @@ export const ChiefKindV19 = chiefPlugin.thing("board", {
 	},
 	seed: { name: "Chief", input: {} },
 });
-/** An edit of this, unlike a new `version`, keeps the calls under way when Pi loads a new Chief: see `accepts`. */
-export const ChiefKind = ChiefKindV19.evolve((e) => e.args("review", ReviewTask));
 
 /** Who the board's own messages are from, to Chief and to the threads. */
 export const BOARD_NAME = "Chief";

@@ -149,8 +149,8 @@ export async function world({ workers = false, from }: { readonly workers?: bool
 	changeCopy(
 		plugins[0]!,
 		"server.ts",
-		"askInReport(ticket, { approval, wasPersons }, at, version)",
-		`askInReport(ticket, { approval, wasPersons }, at, ${unsaid})`,
+		"askInReport(ticket, { approval, wasPersons }, at, { version, change })",
+		`askInReport(ticket, { approval, wasPersons }, at, { version: ${unsaid}, change })`,
 	);
 	if (workers) {
 		changeCopy(plugins[0]!, "worker.ts", "import ", 'import { existsSync } from "node:fs";\nimport ');

@@ -44,6 +44,12 @@
 	overflow-wrap: anywhere;
 }
 
+.view {
+	display: block;
+	color: var(--quiet);
+	font-weight: 400;
+}
+
 .sides {
 	display: grid;
 	grid-auto-columns: minmax(0, 1fr);

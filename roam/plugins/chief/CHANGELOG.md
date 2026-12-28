@@ -7,7 +7,13 @@
   ticket in the sentence under its brief, which shows what applies. **As the project does** takes a ticket's own value
   back. Whoever chooses, the choice ships nothing. Agent tools: `designRules` in `rules`, `queue` and `set_ticket`, and
   `designs` in `overview`.
-
+- Work with an approved design ships only once it was compared with that design. Its proof shows **Approved design** and
+  **Built** side by side, at one size and in the same state, and the card says whether it matches. What differs or was not
+  shown goes back to the thread, and only your **Agree to this change** on one exact difference lets the work differ in it.
+  A match asks nothing more of you. A design that Chief chose is compared too, and still only you agree to a difference.
+  With several approved designs, each view names its own. Open work that passed review before this goes back to Chief.
+  Agent tools: a visual in `report` takes `design`, `report` takes `designChange`, `review` takes `designs`, and
+  `save_design` gives `compared`.
 - Tell Chief what you think of a prototype's directions, and the same ticket shows another round: riff on one, combine
   some, change anything, or start over. What you asked before still holds until you start over, and the ticket lists it. None
   of it chooses a direction, so nothing is built until you press one. A wish or a choice about directions that a newer round

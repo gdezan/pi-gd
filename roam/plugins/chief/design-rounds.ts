@@ -1,9 +1,17 @@
 // The rounds of a ticket's design: what a person was shown each time, what they said and what they chose. They stay when
 // a later report, the thread's widget or its folder goes. Pure, for the server, the page and the agents' tools.
-import type { DesignFeedback, DesignRound, ProofFile, ReportVisual, Ticket, TicketQuestion } from "./contract.ts";
+import type {
+	DesignChange,
+	DesignFeedback,
+	DesignRound,
+	ProofFile,
+	ReportVisual,
+	Ticket,
+	TicketQuestion,
+} from "./contract.ts";
 
 export const filesOf = (visuals: readonly ReportVisual[] = []): readonly ProofFile[] =>
-	visuals.flatMap(({ file, before }) => (before === undefined ? [file] : [before, file]));
+	visuals.flatMap(({ file, before, design }) => [before, design?.file, file].filter((each) => each !== undefined));
 
 type Files = Pick<Ticket, "latestReport" | "designRounds">;
 
@@ -51,6 +59,12 @@ export function isApproved(
 /** The rounds whose choice counts, the oldest first. */
 export const approvedRounds = (ticket: Ticket): DesignRound[] =>
 	(ticket.designRounds ?? []).filter((round) => isApproved(ticket, round));
+
+/** Whether the choice that `change` is about still counts. */
+export const isCurrent = (ticket: Ticket, change: DesignChange): boolean =>
+	approvedRounds(ticket).some(
+		(round) => round.id === change.round && answerOf(round)!.decisionId === change.decisionId,
+	);
 
 /** The place, from 1, of the direction they chose in the round's own page. None: the page has no such direction. */
 export function placeOf(round: Pick<DesignRound, "page" | "feedback">): number | undefined {

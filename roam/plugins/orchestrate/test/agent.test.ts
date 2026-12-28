@@ -500,6 +500,12 @@ it("has the instructions in a new session's first request, and takes the choice 
 	assert.equal(instructed(), false, "a session under way leaves the next one's choice alone");
 });
 
+/** The pixels of a PNG. */
+function sizeOf(path: string) {
+	const picture = readFileSync(path);
+	return { width: picture.readUInt32BE(16), height: picture.readUInt32BE(20) };
+}
+
 it("puts directions from outside the project in one widget, and tells a prototyping designer how, also while it works solo", async () => {
 	const folder = mkdtempSync(join(tmpdir(), "directions-"));
 	const { output } = await script('return tools.bash({ command: "pwd" });');
@@ -536,7 +542,12 @@ it("puts directions from outside the project in one widget, and tells a prototyp
 		if (tried.screenshot === undefined) assert.match(JSON.stringify(tried), /no Chrome or Chromium/);
 		else {
 			assert.deepEqual([tried.answer, tried.console], ['[390,"Drawer","Tabs"]', ["</script>"]]);
-			assert.ok(readFileSync(String(tried.screenshot)).length > 0);
+			const { width, height } = sizeOf(String(tried.screenshot));
+			assert.deepEqual([width, height], [390, 844], "the picture is as large as the frame, also a phone's");
+			const alone = await script(`${MINE}
+				return mine.try_prototype({ path: ${JSON.stringify(first!.path)}, direction: 2, width: 390, height: 844, alone: true,
+					script: "return [document.querySelector('#prototype-root').offsetHeight, document.querySelector('#prototype-chrome').offsetHeight, document.querySelector('#prototype-root p').textContent];" });`);
+			assert.equal(alone.answer, '[844,0,"Tabs"]', "the direction has the whole frame");
 		}
 		assert.match(String(made.twice), /a name of its own/);
 		assert.match(String(made.loads), /not inline/);

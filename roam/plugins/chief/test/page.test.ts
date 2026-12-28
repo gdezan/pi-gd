@@ -42,7 +42,9 @@ import { assertButtonsReached, tap, tapInGear } from "../../../test/pointer.ts";
 import { GAPS, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
 import { GdUiKind, type LookChange } from "../../gd-ui/contract.ts";
 import { prototypePage } from "../../orchestrate/prototype-page.ts";
-import { type Board, ChiefKind, type Ticket } from "../contract.ts";
+import { type Board, ChiefKind, type DesignVerdict, type Ticket } from "../contract.ts";
+import { approvedRounds } from "../design-rounds.ts";
+import { CHANGE_OPTIONS } from "../fidelity.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
 const PLUGINS = [
@@ -213,7 +215,7 @@ const takePictures = (folder: string) => {
 
 type Said = Omit<Parameters<typeof report>[1], "status" | "outcome">;
 
-/** Commits as the ticket's thread, reports that, and passes it as Chief. */
+/** Commits as the ticket's thread, reports that, and passes it as Chief, also as what its approved design shows. */
 async function finish({ id }: Ticket, outcome: string, said: Said = {}): Promise<void> {
 	const { tasks, chief } = await boardWhen((now) => now.tasks[id]!.workState === "working");
 	const folder = tasks[id]!.worktreePath!;
@@ -234,8 +236,29 @@ async function finish({ id }: Ticket, outcome: string, said: Said = {}): Promise
 	await says(rowOf(tasks[id]!), "Chief reviews it");
 	const { revision = null } = (await boardWhen((now) => now.tasks[id]!.workState === "ready")).tasks[id]!
 		.latestReport!;
-	await asAgent(chief.session!, (held, ctx) => held.review({ taskId: id, revision, commit, pass: true }, ctx));
+	const designs = approvedRounds(tasks[id]!).map((round) => ({ round: round.id, ...COLUMNS_ALIKE }));
+	await asAgent(chief.session!, (held, ctx) =>
+		held.review({ taskId: id, revision, commit, pass: true, designs }, ctx),
+	);
 }
+
+/** A view of the list in columns beside its design, with one of them pressed. */
+const COLUMNS_VIEW = {
+	caption: "The list says which decisions it shows",
+	path: "columns-built-pressed.png",
+	design: {
+		path: "columns-design-pressed.png",
+		width: 390,
+		height: 480,
+		state: "Replaced is shown",
+		steps: "Press Replaced",
+	},
+};
+const COLUMNS_ALIKE = {
+	sizes: { result: "matches", note: "390 × 480" },
+	states: { result: "matches", note: "Nothing chosen, and Replaced" },
+	interactions: { result: "matches", note: "Press Replaced" },
+} as const;
 
 /** A Chief with a ticket that asks, one ready for review and two in the queue. */
 async function withTickets(viewport: Viewport): Promise<{ readonly asks: Ticket; readonly does: Ticket }> {
@@ -1963,6 +1986,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 		git(git(shop.folder, "remote", "get-url", "origin"), "config", "receive.denyCurrentBranch", "ignore");
 		if (touch) await turnTickets();
 		await finish(ticket, "The list shows its columns side by side.", {
+			visuals: [COLUMNS_VIEW],
 			briefing: "You see all decisions side by side, in columns.",
 		});
 		const { tasks } = await boardWhen((now) => now.tasks[ticket.id]!.review?.pass === true);
@@ -2383,8 +2407,10 @@ for (const viewport of [DESKTOP, PHONE]) {
 			await ask(prototype, ["Tabs", "Columns"], "after.png");
 			await answer("Columns", "Keep the filter on top.");
 			await remove(prototype);
+			const round = (await now()).designRounds!.at(-1)!.id;
 			await finish(await now(), "The list shows its columns side by side.", {
 				briefing: "You see all decisions side by side, in columns.",
+				visuals: [COLUMNS_VIEW],
 			});
 			await shop.page.open(await browser.evaluate<string>("location.pathname + location.search"));
 			const card = `${TALK} [data-chief-ask="${taskId}"]`;
@@ -2392,6 +2418,56 @@ for (const viewport of [DESKTOP, PHONE]) {
 			await middle(card);
 			await rests(card);
 			await shot(`design-kept-${device}-dark`);
+			await says(`${card} [data-chief-compared="matches"]`, "and it matches.");
+			const view = `${card} [data-chief-beside="design"]`;
+			await says(view, "Approved design");
+			await says(view, "Built");
+			await says(`${view} [data-chief-view]`, "390 × 480 · Replaced is shown · Press Replaced");
+			await loaded(card);
+			await middle(view);
+			await rests(view);
+			await bothThemes(`design-compared-${device}`);
+			await assertButtonsReached(browser, view, ["[data-chief-frame] button"]);
+			const built = `${view} [data-chief-frame="after"] button`;
+			await press(built);
+			await says(`[data-chief-viewer] [data-chief-sides="before"]`, "Approved design");
+			if (touch) await press(`[data-chief-viewer] [data-chief-sides="both"]`);
+			await waits(
+				`[...document.querySelectorAll("[data-chief-viewer] img")].filter((each) => each.naturalWidth > 0).length === 2`,
+			);
+			await shot(`design-compared-viewer-${device}-dark`);
+			if (touch) await browser.evaluate("history.back()");
+			else await press(`[data-chief-viewer] button[aria-label="Close"]`);
+			await gone("[data-chief-viewer]");
+			// Work that differs is the thread's again, so only the open ticket says what.
+			if (!touch) {
+				const { chief } = await boardWhen(() => true);
+				const { commit, revision } = (await now()).latestReport!;
+				const verdict = (pass: boolean, interactions: DesignVerdict["interactions"]) =>
+					asAgent(chief.session!, (held, ctx) =>
+						held.review(
+							{
+								taskId,
+								revision: revision!,
+								commit: commit!,
+								pass,
+								designs: [{ round, ...COLUMNS_ALIKE, interactions }],
+							},
+							ctx,
+						),
+					);
+				await verdict(false, { result: "differs", note: "Pressing Replaced changes nothing." });
+				const row = `${SIDE} [data-chief-ticket="${taskId}"]`;
+				await press(`${row} [data-chief-unfold]`);
+				const unlike = `${row} [data-chief-compared="unlike"]`;
+				await says(unlike, "it doesn't match yet:");
+				await says(`${unlike} li`, "Pressing Replaced changes nothing.");
+				await rests(unlike);
+				await shot(`design-unlike-${device}-dark`);
+				await press(`${row} [data-chief-unfold]`);
+				await verdict(true, COLUMNS_ALIKE.interactions);
+				await shows(card);
+			}
 			const opener = `${card} [data-chief-design-chosen] [data-chief-saved-prototype]`;
 			await opened(opener, "Columns", "columns", `design-kept-columns-${device}`);
 
@@ -2427,6 +2503,72 @@ for (const viewport of [DESKTOP, PHONE]) {
 			await press(`[data-chief-popup] [data-chief-design-chosen] [data-chief-saved-prototype]`);
 			await shows(`${PROTOTYPE_VIEWER} iframe`);
 			await (await widgetFrame()).until(`document.querySelector('[data-direction="columns"]') !== null`);
+			assertNoErrors();
+		},
+	);
+
+	it(
+		`asks for one change of a design and says which of two designs each view stands beside, on ${device}`,
+		{ skip: BROWSER_SKIP },
+		async () => {
+			const { taskId, now, make, ask, answer, press, touch } = await designing(viewport);
+			const { browser } = shop.page;
+			const names = ["Tabs", "Columns"];
+			await ask(await make(...names), names, "before.png");
+			await answer("Columns", "");
+			await ask(await make(...names), names, "after.png", "Which menu should a row open?");
+			await answer("Columns", "");
+			const [list, menu] = (await now()).designRounds!.map(({ id }) => id) as [string, string];
+			const differs = "A press on Replaced opens a page of its own, not the column.";
+			await report(await now(), {
+				status: "needs_decision",
+				outcome: "The column is too narrow.",
+				question: "Open replaced decisions on their own page?",
+				reason: "Their text is long.",
+				designChange: { round: list, side: "interactions", differs },
+			});
+			await shop.page.open(await browser.evaluate<string>("location.pathname + location.search"));
+			const card = `${TALK} [data-chief-ask="${taskId}"]`;
+			await says(card, 'Approved design: "Columns", for "Which direction should the list take?"');
+			await says(card, differs);
+			await says(card, CHANGE_OPTIONS.keep.label);
+			await middle(card);
+			await rests(card);
+			await bothThemes(`design-change-${device}`);
+			await answer(CHANGE_OPTIONS.agree.label, "");
+			const agreed = (await now()).answers!.at(-1)!;
+			assert.partialDeepStrictEqual(agreed.agreed, { round: list, side: "interactions", differs });
+
+			const visuals = [list, menu].map((round) => ({ ...COLUMNS_VIEW, design: { ...COLUMNS_VIEW.design, round } }));
+			await finish(await now(), "Replaced decisions have a page.", { visuals });
+			const { latestReport } = await now();
+			const { chief } = await boardWhen(() => true);
+			const interactions = { result: "agreed" as const, note: "Chief's own words", answers: [agreed.id] };
+			const designs = [
+				{ round: list, ...COLUMNS_ALIKE, interactions },
+				{ round: menu, ...COLUMNS_ALIKE },
+			];
+			const { revision, commit } = latestReport!;
+			const verdict = { taskId, revision: revision!, commit: commit!, pass: true, designs };
+			await asAgent(chief.session!, (held, ctx) => held.review(verdict, ctx));
+			await says(`${card} [data-chief-compared="agreed"]`, differs);
+			const text = await browser.evaluate<string>(`document.querySelector(${js(card)}).textContent`);
+			assert.ok(!text.includes("Chief's own words"), "the card shows what the person agreed to");
+			const views = `${card} [data-chief-view-of`;
+			await says(`${views}="${list}"]`, "Which direction should the list take?");
+			await says(`${views}="${menu}"]`, "Which menu should a row open?");
+			await loaded(card);
+			await middle(`${views}="${menu}"]`);
+			await rests(card);
+			await bothThemes(`design-two-${device}`);
+			await middle(`${card} [data-chief-compared="agreed"]`);
+			await shot(`design-agreed-${device}-dark`);
+			await press(`${card} [data-chief-beside="design"] [data-chief-frame="after"] button`);
+			await says(`[data-chief-viewer] [data-chief-view-of="${list}"]`, "Which direction should the list take?");
+			await shot(`design-two-viewer-${device}-dark`);
+			if (touch) await browser.evaluate("history.back()");
+			else await press(`[data-chief-viewer] button[aria-label="Close"]`);
+			await gone("[data-chief-viewer]");
 			assertNoErrors();
 		},
 	);

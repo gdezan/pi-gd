@@ -17,6 +17,7 @@ import {
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { type OldRoles, slotsOf } from "../orchestrate/migrate.ts";
 import type { Board, OwnRules, Ticket } from "./contract.ts";
+import { unlikeDesign } from "./fidelity.ts";
 
 // Pi Roam reads a stored value only with the schema it was written with. So nothing below ever changes, and it takes
 // no schema from `contract.ts` or from Pi Roam's own contracts, which do.
@@ -247,6 +248,29 @@ export const withResults = <B extends Pick<Board, "tasks">>({ tasks, ...kept }: 
 	...kept,
 	tasks: Object.fromEntries(Object.entries(tasks).map(([id, ticket]) => [id, withResult(ticket)])),
 });
+
+/**
+ * A board from while work passed review without a word on its approved design. Such a pass ships nothing any more: open
+ * work goes back to Chief, who is told of it. What was accepted stays accepted, and what shipped stays shipped. Of one
+ * that was on its way the merge may be there; then the same commit, once compared, is found to be merged.
+ */
+export function withComparisons<B extends Pick<Board, "chief" | "tasks">>({ chief, tasks, ...kept }: B) {
+	const again = Object.values(tasks).filter(
+		(ticket) =>
+			["ready", "shipping"].includes(ticket.workState) &&
+			ticket.review?.pass === true &&
+			unlikeDesign(ticket, ticket.review.designs) !== undefined,
+	);
+	const back = again.map(({ review: _review, shipProblem: _problem, ...ticket }) => [
+		ticket.id,
+		{ ...ticket, workState: "ready" as const },
+	]);
+	return {
+		...kept,
+		chief: { ...chief, heldTaskIds: [...new Set([...chief.heldTaskIds, ...again.map(({ id }) => id)])] },
+		tasks: { ...tasks, ...(Object.fromEntries(back) as Board["tasks"]) },
+	};
+}
 
 type PassedCheck = { readonly command: string; readonly passed: boolean; readonly detail?: string };
 

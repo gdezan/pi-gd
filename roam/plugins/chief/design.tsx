@@ -5,6 +5,7 @@ import { useState } from "react";
 import styles from "./chief.module.css";
 import type { DesignFeedback, DesignRound, Ticket } from "./contract.ts";
 import { answerOf, approvedRounds, isApproved, placeOf } from "./design-rounds.ts";
+import { agreedIn, SIDES } from "./fidelity.ts";
 import { messages } from "./messages.ts";
 import type { HeldChief } from "./page-state.ts";
 import { SavedPrototype } from "./prototype.tsx";
@@ -31,11 +32,50 @@ export function DesignChosen({ ticket, held, inPopup }: DesignProps) {
 	return approved.map((round) => (
 		<div className={styles.chosenDesign} data-chief-design-chosen={round.id} key={round.id}>
 			<span className={styles.fact} data-selectable="">
-				{t("designChosen", answerOf(round)!.choice, answerOf(round)!.by)}
+				{approved.length === 1
+					? t("designChosen", answerOf(round)!.choice, answerOf(round)!.by)
+					: t("designChosenFor", answerOf(round)!.choice, answerOf(round)!.by, round.question)}
 			</span>
 			<SavedRound held={held} inPopup={inPopup} label={t("openChosenDesign")} round={round} ticket={ticket} />
+			<Compared round={round} ticket={ticket} />
 		</div>
 	));
+}
+
+const SIDE_WORDS = { sizes: "designSizes", states: "designStates", interactions: "designInteractions" } as const;
+
+/** What Chief found of the work beside its design. Only what differs, or is not shown, is said in full. */
+function Compared({ ticket, round }: { readonly ticket: Ticket; readonly round: DesignRound }) {
+	const { t } = useMessages(messages);
+	const verdict = ticket.review?.designs?.find((each) => each.round === round.id);
+	if (verdict === undefined) return null;
+	const told = SIDES.filter((side) => !["matches", "none"].includes(verdict[side].result));
+	const isUnlike = told.some((side) => verdict[side].result !== "agreed");
+	return (
+		<div
+			className={styles.compared}
+			data-chief-compared={isUnlike ? "unlike" : told.length > 0 ? "agreed" : "matches"}
+			data-selectable=""
+		>
+			<p className={styles.fact}>
+				{t(isUnlike ? "designUnlike" : told.length > 0 ? "designAgreed" : "designMatches")}
+			</p>
+			{told.length === 0 ? null : (
+				<ul>
+					{told.map((side) => (
+						<li key={side}>
+							<strong>{t(SIDE_WORDS[side])}</strong>{" "}
+							{verdict[side].result === "agreed"
+								? agreedIn(ticket, round, side, verdict[side])
+										.map(({ differs }) => differs)
+										.join(" ")
+								: verdict[side].note}
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
+	);
 }
 
 type SavedRoundProps = DesignProps & {

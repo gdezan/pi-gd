@@ -54,6 +54,7 @@ import {
 	fromLevels,
 	fromOld,
 	type LeveledBoard,
+	withComparisons,
 	withDesigns,
 	withQuestions,
 	withResults,
@@ -78,7 +79,7 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 14,
+	version: 15,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -88,19 +89,25 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// nothing tells which of them were meant to last. Until version 10 a check only passed or failed.
 	// Version 10 lacks only a ticket's optional `designWishes`, version 11 its optional `designRounds`, version 12 the
 	// optional `revision` of a report and `reportRevision` of its ticket, and version 13 the optional design rules, of a
-	// place and of a ticket, and a design's optional `major`.
-	migrate: (old, from) =>
-		old === null || from >= 10
-			? (old as Static<typeof ProjectValue>)
-			: (withResults(
-					from >= 8
-						? (old as Board)
-						: withDesigns(
-								from >= 7
-									? (old as Board)
-									: withQuestions(from >= 3 ? (old as AnsweredBoard) : fromLevels(old as LeveledBoard)),
-							),
-				) as Static<typeof ProjectValue>),
+	// place and of a ticket, and a design's optional `major`. Version 14 lacks only the optional `design` of a visual,
+	// `designs` of a review, `change` of a question, and `agreed`, `change` and `withdrawn` of an answer. Until version 15 work passed review without
+	// a word on its design.
+	migrate: (old, from) => {
+		if (old === null) return null;
+		const now =
+			from >= 10
+				? (old as Board)
+				: withResults(
+						from >= 8
+							? (old as Board)
+							: withDesigns(
+									from >= 7
+										? (old as Board)
+										: withQuestions(from >= 3 ? (old as AnsweredBoard) : fromLevels(old as LeveledBoard)),
+								),
+					);
+		return (from >= 15 ? now : withComparisons(now)) as Static<typeof ProjectValue>;
+	},
 });
 
 const { rules: _rules, revision: _revision, ...NOTHING_KEPT } = fromOld(EMPTY_OLD_BOARD);

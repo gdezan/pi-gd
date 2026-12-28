@@ -37,6 +37,7 @@ import {
 	type Board,
 	CHIEF,
 	ChiefKind,
+	type DesignChange,
 	type DesignRound,
 	type Live,
 	ProjectChiefThings,
@@ -45,9 +46,11 @@ import {
 	type Ticket,
 	type TicketEvent,
 	type TicketState,
+	type VisualAsked,
 } from "./contract.ts";
-import { pageOf } from "./design-rounds.ts";
+import { answerOf, approvedRounds, isCurrent, pageOf } from "./design-rounds.ts";
 import { changeDesignRules, comesFirst, designRulesOf } from "./design-rules.ts";
+import { mismatches } from "./fidelity.ts";
 import { PageStore, pageFor, readConversation, searchHistory, servePages, sourcesFor } from "./history.ts";
 import { conversationOf, startFresh } from "./home.ts";
 import { addTicket, branchOf, checkRevision, checkWaitsOn, isNotStarted, take, takeReady } from "./launch.ts";
@@ -83,6 +86,7 @@ import {
 	callState,
 	checkDirections,
 	checkRound,
+	endChanges,
 	guardDesign,
 	inCall,
 	keepAsked,
@@ -112,8 +116,6 @@ import {
 export default defineFacet((host) => {
 	thingServer(host, ChiefKind, {
 		values: [OldValue, BoardValue],
-		// A verdict that names no report is none on a counted one.
-		accepts: { 19: { methods: { review: { args: (old) => ({ ...old, revision: null }) } } } },
 		implement: ({ thing, workspace, caller, self }) => boardMembers(self, thing, workspace, caller),
 		deleted: async (thing, ctx) => {
 			await (await ctx.get(ProofStore, {})).clear({ thing }, ctx);
@@ -389,16 +391,16 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				}
 			});
 		},
-		review: async ({ taskId, note, ...verdict }, ctx) => {
+		review: async ({ taskId, revision, ...verdict }, ctx) => {
 			if (!isChief()) throw forbidden("chief: only the project's Chief reviews");
 			const reported = ticketIn(board.value.value, taskId);
-			const { commit, pass } = verdict;
-			checkVerdict(reported, verdict);
+			const { commit, pass, note } = verdict;
+			checkVerdict(reported, { revision, ...verdict });
 			if (pass && commit === null)
 				await host.root((root) => checkNothingLeft(side, reported, root), within(SEND_WITHIN, ctx));
 			return direct(taskId, ctx, (ticket) => {
-				checkVerdict(ticket, verdict);
-				ticket.review = plain({ commit, pass, note, at: epochNow() });
+				checkVerdict(ticket, { revision, ...verdict });
+				ticket.review = plain({ ...verdict, at: epochNow() });
 				log(ticket, pass ? "passed" : "notPassed", note);
 				delete ticket.shipProblem;
 				shipIfCleared(ticket);
@@ -528,7 +530,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			}, ctx);
 		},
 		report: async (
-			{ taskId, visuals: asked = [], checks: ran, stillApplies = [], approval = false, ...report },
+			{ taskId, visuals: asked = [], checks: ran, stillApplies = [], approval = false, designChange, ...report },
 			ctx,
 		) => {
 			/** Whether its attempt ended, so that it changes nothing. */
@@ -550,7 +552,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			if (wrong !== undefined) throw invalid("args", wrong);
 			if (asked.length > 0 && caller.kind !== "agent")
 				throw forbidden("chief: only the ticket's thread attaches files of its machine");
+			const views = asked.map((visual) => besideDesign(now, visual));
 			checkDesign(now, report);
+			const change = changeIn(now, report, designChange);
 			// Before anything is waited for: of two reports at once, the one sent last stays, however long its files take.
 			// Not a change of the ticket itself, so its `updatedAt` stays.
 			const { at, revision } = await board.change((draft) => {
@@ -579,7 +583,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 						: await host.root(
 								async (root) =>
 									(await root.get(ProofStore, {})).keep(
-										{ thing, upload, session: threadOf(now), caller, visuals: asked },
+										{ thing, upload, session: threadOf(now), caller, visuals: views },
 										root,
 									),
 								within(COPY_WITHIN, ctx),
@@ -589,6 +593,12 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					const ticket = ticketIn(draft, taskId);
 					if (isObsolete(ticket) || (ticket.latestReport?.revision ?? 0) > revision) return ticket;
 					checkDesign(ticket, report);
+					// Its thread proposed it for the choice that counted then, also where the same round has another one now.
+					if (change !== undefined && !isCurrent(ticket, change))
+						throw refused(
+							"the design was chosen anew while this report came in; propose the change again if the new choice needs it",
+							"errorChangeEnded",
+						);
 					if (prototype !== undefined) {
 						checkRound(ticket, prototype, version!);
 						checkDirections(ticket, { prototype, version }, labels, page?.directions.length);
@@ -602,10 +612,13 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					ticket.latestReport = plain({ ...report, checks, visuals, revision, at });
 					const wasPersons = keepAsked(ticket, prototype && plain({ prototype, version }));
 					if (REPORTED[status] === "needs_you") {
-						const question = askInReport(ticket, { approval, wasPersons }, at, version);
+						const question = askInReport(ticket, { approval, wasPersons }, at, { version, change });
 						keepRound(ticket, question, { page, visuals });
 					}
-					if (prototype !== undefined) holdDesign(ticket, "helpers");
+					if (prototype !== undefined) {
+						holdDesign(ticket, "helpers");
+						endChanges(ticket);
+					}
 					ticket.workState = openQuestions(ticket).length > 0 ? "needs_you" : REPORTED[status];
 					ticket.stalledNudges = 0;
 					delete ticket.review;
@@ -704,7 +717,8 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				shipIfCleared(ticket);
 			});
 		},
-		returnForFixes: async ({ taskId, note }, ctx) => {
+		returnForFixes: async ({ taskId, note: said }, ctx) => {
+			let note = said;
 			const author = await authorOf(ctx);
 			let before: Partial<Ticket> = {};
 			const returned = await direct(taskId, ctx, (ticket) => {
@@ -712,6 +726,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				threadOf(ticket);
 				const { reviewNote, review, approval, shipProblem, history } = ticket;
 				before = plain({ reviewNote, review, approval, shipProblem, history: history ?? [] });
+				// The verdict goes with the work's return, and what it found has to stay.
+				const found = review?.pass === false ? mismatches(ticket, review.designs) : undefined;
+				note = found === undefined ? said : `${said}\n\nChief compared the work with ${found}`;
 				putToWork(ticket);
 				ticket.reviewNote = note;
 				log(ticket, "returned", note, author.name);
@@ -831,6 +848,51 @@ function setDesignRules(ticket: Ticket, change: Parameters<typeof changeDesignRu
 	const own = changeDesignRules(ticket.designRules, change);
 	if (own === undefined) delete ticket.designRules;
 	else ticket.designRules = own;
+}
+
+/** `visual` with the round whose design it shows beside the work. */
+function besideDesign(ticket: Ticket, visual: VisualAsked): VisualAsked {
+	const { design, before } = visual;
+	if (design === undefined) return visual;
+	if (before !== undefined)
+		throw invalid("args", "chief: a visual has `before` or `design`: show the two comparisons as two visuals");
+	return { ...visual, design: { ...design, round: approvedRound(ticket, design.round) } };
+}
+
+/** The approved round that `asked` names; left out: the only one. */
+function approvedRound(ticket: Ticket, asked: string | undefined): string {
+	const approved = approvedRounds(ticket).map(({ id }) => id);
+	const round = asked ?? (approved.length === 1 ? approved[0] : undefined);
+	if (round === undefined || !approved.includes(round))
+		throw invalid(
+			"args",
+			approved.length === 0
+				? "chief: no design is approved on this ticket, so nothing is compared with one or changes it"
+				: `chief: \`round\` is one of the approved ones: ${approved.join(", ")}`,
+		);
+	return round;
+}
+
+/** The change of an approved design that a report asks the person to agree to. The two answers to it are Pi's own. */
+function changeIn(
+	ticket: Ticket,
+	{ status, prototype, options, recommendedOption }: Partial<ReportTask>,
+	asked: ReportTask["designChange"],
+): DesignChange | undefined {
+	if (asked === undefined) return undefined;
+	if (
+		status !== "needs_decision" ||
+		prototype !== undefined ||
+		options !== undefined ||
+		recommendedOption !== undefined
+	)
+		throw invalid(
+			"args",
+			"chief: a `designChange` needs `needs_decision`, and has no `prototype`, `options` or `recommendedOption`: Pi asks the person to agree or to keep the design",
+		);
+	const id = approvedRound(ticket, asked.round);
+	const round = ticket.designRounds!.find((each) => each.id === id)!;
+	return { ...asked, round: id, decisionId: answerOf(round)!.decisionId };
 }
 
 /** The ticket waits on its last report again. */

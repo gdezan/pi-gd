@@ -29,6 +29,7 @@ import { checksOf, heldUpBy, saidOf } from "./checks.ts";
 import { type Board, CHECK_NAME, ChiefKind, Live, type Shipped, type Ticket, type TicketQuestion } from "./contract.ts";
 import { answerOf, approvedRounds } from "./design-rounds.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
+import { nameOf, unpaired } from "./fidelity.ts";
 import { tellChief } from "./home.ts";
 import { dropWorktree, isLeftBehind, labelled, pullReady, start } from "./launch.ts";
 import { DEFER_MS, ProviderLimits } from "./limits.ts";
@@ -703,6 +704,10 @@ function newsOf(task: Ticket): string {
 			"\n",
 		);
 	if (!isReport) return `Needs a decision: ${named}${asked}`;
+	const besideOf = (id: string) => {
+		const round = approvedRounds(task).find((each) => each.id === id);
+		return round === undefined ? `the design of round ${id}` : nameOf(round);
+	};
 	const heads = { done: "Ready for review", blocked: "Blocked", needs_decision: "Needs a decision", failed: "Failed" };
 	return labelled(
 		[
@@ -720,8 +725,8 @@ function newsOf(task: Ticket): string {
 				"Visual proof",
 				report?.visuals
 					?.map(
-						({ caption, file, before }) =>
-							`${caption} (${file.kind}${before === undefined ? "" : ", with before"})`,
+						({ caption, file, before, design }) =>
+							`${caption} (${file.kind}${before === undefined ? "" : ", with before"}${design === undefined ? "" : `, beside ${besideOf(design.round)}`})`,
 					)
 					.join("; "),
 			],
@@ -729,7 +734,12 @@ function newsOf(task: Ticket): string {
 			["Commit", report?.commit],
 			["Report revision", report?.revision?.toString()],
 			["Checks", report ? checksSaid(task) : undefined],
-			["Keeps it from passing review", report?.status === "done" ? heldUpBy(task) : undefined],
+			[
+				"Keeps it from passing review",
+				report?.status === "done"
+					? [heldUpBy(task), ...unpaired(task)].filter(Boolean).join("; ") || undefined
+					: undefined,
+			],
 			["Evidence", report?.evidence],
 			["Not verified", report?.notVerified],
 			["Follow-ups", report?.followUps?.join("; ")],

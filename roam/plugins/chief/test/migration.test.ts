@@ -30,14 +30,18 @@ import {
 	BOARD,
 	type Board,
 	ChiefKind,
+	DesignRound,
 	ProjectDecision,
+	ReportVisual,
 	Ship,
 	Ticket,
+	TicketAnswer,
 	type TicketCheck,
 	TicketDesign,
 	type TicketEvent,
 	TicketQuestion,
 	TicketReport,
+	TicketReview,
 } from "../contract.ts";
 import { keptFiles } from "../design-rounds.ts";
 import { chooserOf, comesFirst } from "../design-rules.ts";
@@ -57,7 +61,7 @@ import { BoardValue, type ChiefThingId, nextRevision, ProjectValue } from "../pr
 import { refineDesign } from "../questions.ts";
 import { modelOf, rulesOf } from "../rules.ts";
 import server from "../server.ts";
-import { checkVerdict } from "../shipping.ts";
+import { checkVerdict, ship, shipIfCleared } from "../shipping.ts";
 
 const at = ids.epochMs(123);
 const note = { topic: "Dates", text: "All dates are UTC." };
@@ -237,10 +241,21 @@ const without = (
 		...(needed.length === 0 ? {} : { required: needed }),
 	} as unknown as Schema;
 };
+/** Until version 15: pictures with no design beside them, a review that compared none, and no change of a design to agree to. */
+const unpaired = { visuals: opt(arr(without(ReportVisual, ["design"], {}))) };
+const OldReport = without(TicketReport, ["visuals"], unpaired);
+const OldQuestion = without(TicketQuestion, ["change"], {});
+const OldTicket = without(Ticket, ["latestReport", "review", "answers", "questions", "designRounds"], {
+	latestReport: union([OldReport, nul()]),
+	review: opt(without(TicketReview, ["designs"], {})),
+	answers: opt(arr(without(TicketAnswer, ["agreed", "change", "withdrawn"], {}))),
+	questions: arr(OldQuestion),
+	designRounds: opt(arr(without(DesignRound, ["visuals"], unpaired))),
+});
 /** Until version 10: a report whose checks only passed or failed. */
 const reportWithout = (...gone: readonly string[]) => ({
 	latestReport: union([
-		without(TicketReport, [...gone, "revision", "checks"], {
+		without(OldReport, [...gone, "revision", "checks"], {
 			checks: opt(arr(obj({ command: str(), passed: bool(), detail: opt(str()) }))),
 		}),
 		nul(),
@@ -261,7 +276,7 @@ const ACTIVITY = ["history", "untold"] as const;
 const DESIGN_WAIT = ["designChoice", "halt"] as const;
 /** Until version 13: a ticket that did not count its reports. */
 const COUNTED = ["reportRevision"] as const;
-const unnumbered = { latestReport: union([without(TicketReport, ["revision"], {}), nul()]) };
+const unnumbered = { latestReport: union([without(OldReport, ["revision"], {}), nul()]) };
 /** Until version 10: also without the checks of its earlier reports. */
 const CHECKS = ["earlierChecks", ...COUNTED] as const;
 /** Until version 12: a ticket without its design's rounds. */
@@ -273,7 +288,7 @@ const ANSWERS = ["answers"] as const;
 /** Until version 7: a ticket's one question was its report's. */
 const answered = { decisionAnswer: union([Answer, nul()]) };
 const leveledTicket = without(
-	Ticket,
+	OldTicket,
 	[
 		"slot",
 		"slotWhy",
@@ -483,7 +498,7 @@ const slottedWith = (gone: readonly string[], report: object) =>
 			...(gone.some((name) => name === "history") ? BEFORE_HISTORY : BEFORE_ABOUT),
 			tasks: map(
 				without(
-					Ticket,
+					OldTicket,
 					[
 						...gone,
 						...DESIGN_WAIT,
@@ -576,12 +591,12 @@ const seventhProject = union([
 		...UNRULED,
 		tasks: map(
 			without(
-				Ticket,
+				OldTicket,
 				[...DESIGN_WAIT, ...CHECKS, ...WISHES, ...ANSWERS, ...DESIGN_RULES, "latestReport", "questions", "design"],
 				{
 					...unruledDesign,
 					...reportWithout(),
-					questions: arr(without(TicketQuestion, ["version"], {})),
+					questions: arr(without(OldQuestion, ["version"], {})),
 				},
 			),
 		),
@@ -661,7 +676,7 @@ const eighthProject = union([
 	obj({
 		...UNRULED,
 		tasks: map(
-			without(Ticket, [...CHECKS, ...WISHES, ...ANSWERS, ...DESIGN_RULES, "latestReport", "design"], {
+			without(OldTicket, [...CHECKS, ...WISHES, ...ANSWERS, ...DESIGN_RULES, "latestReport", "design"], {
 				...unruledDesign,
 				...reportWithout(),
 			}),
@@ -753,7 +768,7 @@ const ninthProject = union([
 	obj({
 		...UNRULED,
 		tasks: map(
-			without(Ticket, [...CHECKS, ...WISHES, ...DESIGN_RULES, "latestReport", "design"], {
+			without(OldTicket, [...CHECKS, ...WISHES, ...DESIGN_RULES, "latestReport", "design"], {
 				...unruledDesign,
 				...reportWithout(),
 			}),
@@ -808,16 +823,18 @@ it("opens a version 9 board with each check as a required one, and leaves its an
 			const now = (await ctx.get(Inspection, { thing })).project.value!;
 			const { failing: failed, passing, open } = now.tasks;
 			const of = { purpose: "required", attemptId: "a", commit: "87d29b9", at };
+			const PASS = { revision: null, commit: "87d29b9", pass: true };
 			const checks = [
 				{ id: `${at}:0`, command: "npm test", result: "passed", detail: "38 tests", ...of },
 				{ id: `${at}:1`, command: "live check", result: "failed", detail: "Not run", ...of },
 			];
 			assert.deepEqual(failed, { ...stored.tasks.failing, latestReport: { ...said, checks } });
 			assert.deepEqual(open, stored.tasks.open);
-			const verdict = { revision: null, commit: "87d29b9", pass: true };
-			assert.throws(() => checkVerdict(failed!, verdict), /live check failed/);
-			assert.throws(() => checkVerdict(open!, verdict), /no required check/);
-			checkVerdict(passing!, verdict);
+			assert.throws(() => checkVerdict(failed!, PASS), /live check failed/);
+			assert.throws(() => checkVerdict(open!, PASS), /no required check/);
+			assert.throws(() => checkVerdict(passing!, PASS), /no copy was kept of the approved design "Tabs"/);
+			const { designChoice: _chosen, ...undesigned } = passing!;
+			checkVerdict(undesigned, PASS);
 		}, context);
 	} finally {
 		await k.close();
@@ -825,7 +842,7 @@ it("opens a version 9 board with each check as a required one, and leaves its an
 });
 
 /** Until version 14: a ticket without its design rules. */
-const unruledTicket = without(Ticket, [...DESIGN_RULES, "design"], unruledDesign);
+const unruledTicket = without(OldTicket, [...DESIGN_RULES, "design"], unruledDesign);
 
 /** The board of version 10, where a wish for other directions was an answer of its round. */
 const tenthProject = union([
@@ -1141,3 +1158,108 @@ it("opens a version 13 board with its design rounds, their files, wishes and cho
 		await k.close();
 	}
 });
+
+/** The board of version 14, whose work was never held beside its design. */
+const fourteenthProject = union([
+	obj({
+		...BOARD,
+		tasks: map(OldTicket),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<Board | null>;
+const fourteenth = chiefOf(14, fourteenthProject);
+
+for (const [version, before] of [
+	[13, thirteenth],
+	[14, fourteenth],
+] as const)
+	it(`sends open work of a version ${version} board that passed review unseen back to Chief, and leaves all else as it was`, async () => {
+		assert.equal(schemaFingerprint(fourteenthProject, "project"), "ef4cb347b43b5432", "as it shipped");
+		const base = fromOld(board);
+		const chosen = { choice: "Tabs", by: "Ann", at };
+		const picture = { caption: "Tabs", file: { id: "p", kind: "picture", mime: "image/png", size: 9 } } as const;
+		const review = { commit: null, pass: true, at };
+		const { shipped: _shipped, approval: _approval, ...open } = base.tasks.t!;
+		const task: Ticket = {
+			...open,
+			workState: "ready",
+			design,
+			shipAs: "ask",
+			reportRevision: 2,
+			// Version 14 has rules, by which Chief can choose.
+			...(version === 13
+				? {}
+				: { designRules: { approver: "chief" }, designAs: { when: "ui", variants: 3, approver: "chief" } }),
+			answers: [{ id: "d", question: "Which one?", choice: "Tabs", prototype, by: "Ann", at }],
+			designChoice: { ...chosen, questionId: "q", prototype, version: 1 },
+			designRounds: [
+				{
+					id: "q",
+					at,
+					question: "Which one?",
+					prototype,
+					version: 1,
+					visuals: [picture],
+					feedback: [{ ...chosen, decisionId: "d", byPerson: version === 13 }],
+				},
+			],
+			latestReport: { ...report, visuals: [picture], revision: 2 },
+		};
+		const { designChoice: _choice, designRounds: _rounds, answers: _answers, ...undesigned } = task;
+		const approval = { by: "Ann", at };
+		const shipProblem = { reason: "dirty", said: "care.txt" } as const;
+		const shipped = { how: "merge", commit: "87d29b9", base: "main", at } as const;
+		const tasks: Record<string, Ticket> = {
+			waits: { ...task, review },
+			stuck: { ...task, review, approval, shipProblem },
+			sent: { ...task, review, approval, workState: "shipping" },
+			failed: { ...task, review: { ...review, pass: false } },
+			shipped: { ...task, review, approval, shipped, workState: "resolved" },
+			plain: { ...undesigned, review },
+		};
+		for (const [id, each] of Object.entries(tasks)) each.id = id;
+		const stored = JSON.parse(JSON.stringify({ ...base, tasks })) as Board;
+		const back = ["waits", "stuck", "sent"];
+		const expected = structuredClone(stored);
+		expected.chief.heldTaskIds = [...new Set([...stored.chief.heldTaskIds, ...back])];
+		for (const id of back) {
+			const { review: _review, shipProblem: _problem, ...kept } = expected.tasks[id]!;
+			expected.tasks[id] = { ...kept, workState: "ready" };
+		}
+		const k = await kindServer(
+			{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
+			ChiefKind,
+			context,
+		);
+		try {
+			const project = await k.workspace(ids.session("project"));
+			const person = await k.person("Ann", project);
+			const thing = await k.thingIn(project);
+			await k.host.root((ctx) => before.value.start(thing, stored, ctx), context);
+			await k.world.reload(chiefPlugin.name, context, inspectable);
+			const now = () => k.host.root(async (ctx) => (await ctx.get(Inspection, { thing })).project.value!, context);
+			assert.deepEqual(await now(), expected);
+			await k.holding(person, project, thing, async (ref, ctx) => {
+				const held = withTicks(ref, "use")!;
+				const accepted = await held.accept({ taskId: "waits" }, ctx);
+				assert.deepEqual([accepted.workState, accepted.shipped], ["ready", undefined], "a yes alone ships nothing");
+				await assert.rejects(held.shipAs({ taskId: "stuck", how: "merge" }, ctx), /no shipping problem/);
+			});
+			await k.world.reload(chiefPlugin.name, context, inspectable);
+			const { waits, ...rest } = (await now()).tasks;
+			const { waits: _waits, ...others } = expected.tasks;
+			assert.deepEqual(rest, others, "the next write keeps it");
+			assert.ok(waits!.approval !== undefined && waits!.review === undefined);
+		} finally {
+			await k.close();
+		}
+		const unseen = /no view beside the approved design "Tabs"/;
+		assert.throws(
+			() => checkVerdict(task, { revision: task.latestReport!.revision ?? null, commit: null, pass: true }),
+			unseen,
+		);
+		for (const id of ["waits", "stuck"])
+			assert.throws(() => ship(structuredClone(tasks[id]!)), unseen, "nor any other way");
+		assert.throws(() => shipIfCleared({ ...task, review, approval }), unseen);
+	});

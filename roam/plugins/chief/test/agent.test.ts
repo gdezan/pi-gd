@@ -1,7 +1,7 @@
 // What Chief gives agents, called as they do: the scripts of the project's Chief, of the threads it starts and of any
 // other session, each a real session on a model that follows a script.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
@@ -14,7 +14,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { callAnswer, within } from "@earendil-works/pi-roam/v1/testing";
+import { BROWSER_SKIP, callAnswer, SHOTS, within } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { GH } from "../../gd-git/test/fake-gh.ts";
 import { standInGh } from "../../gd-git/test/world.ts";
@@ -22,6 +22,7 @@ import { type Chosen, OrchestrationKind, SessionOrchestration } from "../../orch
 import { prototypePage } from "../../orchestrate/prototype-page.ts";
 import type { DesignRules, NewTicket, ProjectDecision, Rules, ThreadSnapshot, Ticket } from "../contract.ts";
 import { ChiefCheckpoint, ChiefDigest, ChiefDispatch } from "../entry.ts";
+import { CHANGE_OPTIONS } from "../fidelity.ts";
 import { chiefContext } from "../instructions.ts";
 import { agentOf, presenceOf } from "../thread.ts";
 import { BOARD, type World, world } from "./world.ts";
@@ -1416,6 +1417,156 @@ it("gives any session the approved design exactly as it was, also once its widge
 	assert.match(wrong, /no such design round/);
 	assert.match((await w.heard(childSession!)).sections["chief-thread"] ?? "", /save_design/);
 });
+
+it(
+	"holds built work beside its approved design in a browser, and passes only what looks and works the same",
+	{
+		skip: BROWSER_SKIP,
+	},
+	async () => {
+		await w.lead();
+		const design = readFileSync(join(import.meta.dirname, "media/directions/columns.html"), "utf8");
+		const script = design
+			.replaceAll("root.", "document.")
+			.replace("{ signal }", "{}")
+			// A prototype takes no focus as it opens.
+			.replace(/document\.querySelector\("input"\)\.focus\(\);/, "");
+		const works = `<!doctype html><style>body { margin: 0; }</style>${script}`;
+		const BUILDS = {
+			small: works.replace("min-height: 44px", "min-height: 24px"),
+			dead: works.replace('"click"', '"never"'),
+			same: works,
+		};
+		const PRESS = 'document.querySelectorAll("nav button")[1].click();';
+		const VIEWS = [
+			{ state: "Nothing chosen" },
+			{ state: "Replaced is shown", steps: "Press Replaced", script: PRESS },
+		];
+		const directions = ["Tabs", "Columns"].map((name) => ({ name, axis: "Layout", wins: "Quick", costs: "Room" }));
+		const asks = runs(`const { ticket: { taskId, attemptId } } = await board.status({});
+		const { tickets: [{ childSession }] } = await board.overview({ taskId });
+		const directions = ${js(directions)};
+		for (const each of directions) {
+			each.file = ${js(join(tmpdir(), "prototype-"))} + childSession + "/" + each.name + ".html";
+			await tools.write({ path: each.file, content: ${js(design)} });
+		}
+		const { widget: prototype } = await tools.gdezan__orchestrate__mode__make_prototype({ title: "List", directions });
+		return (await board.report({ taskId, attemptId, status: "needs_decision", outcome: "Two.", question: "Which one?",
+			options: [{ label: "Tabs" }, { label: "Columns" }], prototype })).workState;`);
+		// Both pictures of each view, as the thread's instructions say.
+		const builds = (html: string) =>
+			runs(`const { ticket: { taskId, attemptId } } = await board.status({});
+			const { page, direction } = await board.save_design({ taskId });
+			const path = ${js(join(w.base, "built.html"))};
+			await tools.write({ path, content: ${js(html)} });
+			const visuals = [];
+			for (const { script, ...view } of ${js(VIEWS)}) {
+				const at = { width: 390, height: 480, alone: true, ...(script && { script }) };
+				const take = async (more) => (await tools.gdezan__orchestrate__mode__try_prototype({ ...at, ...more })).screenshot;
+				visuals.push({ caption: view.state, path: await take({ path }),
+					design: { path: await take({ path: page, direction }), width: 390, height: 480, ...view } });
+			}
+			await board.report({ taskId, attemptId, ...${js(DONE)}, checks: [{ command: "npm test", result: "passed" }], visuals });
+			return "reported";`);
+		const unseen = reports({ ...DONE, checks: [{ command: "npm test", result: "passed" }] });
+		const DIFFERS = "Replaced can't be pressed yet";
+		const proposes = reports({
+			status: "needs_decision",
+			outcome: "The server has no replaced decisions.",
+			question: "Leave Replaced out for now?",
+			reason: "Nothing would come of it.",
+			designChange: { side: "interactions", differs: DIFFERS },
+		});
+		const model = await w.model("Doer", [
+			...[asks, "Asked.", unseen, "Reported."],
+			...[BUILDS.small, BUILDS.dead].flatMap((html) => [builds(html), "Reported."]),
+			...[proposes, "Proposed.", builds(BUILDS.dead), "Reported.", builds(BUILDS.same), "Reported."],
+		]);
+		const [{ id } = { id: "" }] = await w.script<Ticket[]>(
+			`return ${adding({ title: "Redesign the list", model, design: { first: true, why: "Open" } })};`,
+		);
+		const asked = await w.ticket(id, ({ workState }) => workState === "needs_you");
+		const questionId = asked.questions.at(-1)!.id;
+		await w.person((board, ctx) => board.answerDecision({ taskId: id, questionId, choice: "Columns" }, ctx));
+
+		mkdirSync(SHOTS, { recursive: true });
+		type Compared = { state: string; steps?: string; design: string; built: string };
+		const reviewed = async (revision: number, claims: object, note?: string) => {
+			await w.ticket(
+				id,
+				({ workState, latestReport }) => workState === "ready" && latestReport?.revision === revision,
+			);
+			const all = { sizes: "matches", states: "matches", interactions: "matches", ...claims };
+			const sides = Object.entries(all).map(([side, result]) => [side, { result, note: note ?? "The same" }]);
+			const seen = await w.script<{ compared: Compared[]; pass: Ticket | string }>(`
+			const taskId = ${js(id)};
+			const { compared, round } = await board.save_design({ taskId });
+			const designs = [{ round: round.id, ...${js(Object.fromEntries(sides))} }];
+			let pass;
+			try { pass = await board.review({ taskId, revision: ${revision}, commit: null, pass: true, designs }); } catch (error) { pass = String(error); }
+			${
+				note === undefined
+					? ""
+					: `await board.review({ taskId, revision: ${revision}, commit: null, pass: false, note: ${js(note)}${revision === 2 ? "" : ", designs"} });
+			await board.return_for_fixes({ taskId, note: ${js(note)} });`
+			}
+			return { compared, pass };`);
+			for (const [at, { design, built }] of seen.compared.entries())
+				for (const [side, path] of Object.entries({ design, built })) {
+					copyFileSync(path, join(SHOTS, `chief-fidelity-${revision}-${at}-${side}.png`));
+				}
+			return seen;
+		};
+		/** Whether both pictures of each view are the same, to the pixel. */
+		const same = (compared: readonly Compared[]) =>
+			compared.map(({ design, built }) => readFileSync(design).equals(readFileSync(built)));
+
+		const none = await reviewed(2, {}, "Show it beside the design.");
+		assert.deepEqual(none.compared, []);
+		assert.match(String(none.pass), /approved design "Columns".*no view beside the design/);
+
+		const small = await reviewed(3, { sizes: "differs" }, "The buttons are 24 px high, not 44.");
+		assert.deepEqual(same(small.compared), [false, false]);
+		assert.match(String(small.pass), /sizes differs: The buttons are 24 px high/);
+
+		const dead = await reviewed(4, { interactions: "differs" }, "Pressing Replaced changes nothing.");
+		assert.deepEqual(same(dead.compared), [true, false], "it looks the same until it is pressed");
+		assert.match(String(dead.pass), /interactions differs: Pressing Replaced changes nothing/);
+		await heardOnce(asked.childSession!, ({ inputs }) =>
+			inputs.some((text) => text.includes("Pressing Replaced changes nothing.")),
+		);
+
+		// The person agrees to that one difference, and Chief names the answer that says so.
+		const proposal = await w.ticket(id, ({ workState }) => workState === "needs_you");
+		const { id: changeId, waitsFor, change } = proposal.questions.at(-1)!;
+		assert.deepEqual([waitsFor, change?.differs], ["person", DIFFERS]);
+		const agree = { taskId: id, questionId: changeId, choice: CHANGE_OPTIONS.agree.label };
+		await w.person((board, ctx) => board.answerDecision(agree, ctx));
+		await w.ticket(id, ({ workState, latestReport }) => workState === "ready" && latestReport?.status === "done");
+		const agreed = await w.script<{ round: string; differs: string; refused: string }>(`
+		const taskId = ${js(id)};
+		const { tickets: [{ answers, latestReport }] } = await board.overview({ taskId });
+		const [{ agreed, id: given }] = answers.filter((each) => each.agreed);
+		const [{ id: other }] = answers.filter((each) => !each.agreed);
+		const alike = { result: "matches", note: "The same" };
+		const verdict = (answers) => ({ taskId, revision: latestReport.revision, commit: null, pass: false, note: "Build Replaced after all.",
+			designs: [{ round: agreed.round, sizes: alike, states: alike, interactions: { result: "agreed", note: "As agreed", answers } }] });
+		let refused;
+		try { await board.review(verdict([other])); } catch (error) { refused = String(error); }
+		await board.review(verdict([given]));
+		await board.return_for_fixes({ taskId, note: "Build Replaced after all." });
+		return { ...agreed, refused };`);
+		assert.partialDeepStrictEqual(agreed, { round: questionId, differs: DIFFERS });
+		assert.match(agreed.refused, /no person agreed to a change of this side/);
+
+		const match = await reviewed(7, {});
+		assert.deepEqual(same(match.compared), [true, true]);
+		assert.partialDeepStrictEqual(match.compared, [{ state: "Nothing chosen" }, { steps: "Press Replaced" }]);
+		const { history, review } = await w.ticket(id, () => true);
+		assert.partialDeepStrictEqual(review, { pass: true, designs: [{ sizes: { result: "matches" } }] });
+		assert.equal(history!.filter(({ kind }) => kind === "asked").length, 2, "nobody was asked about the match");
+	},
+);
 
 it("keeps a review, a conflict and its retry on the ticket, and tells the person once what came of it", async () => {
 	const other = join(w.base, "other");

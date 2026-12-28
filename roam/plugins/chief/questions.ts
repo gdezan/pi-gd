@@ -8,13 +8,16 @@ import type {
 	Board,
 	CallState,
 	DecisionAnswer,
+	DesignChange,
 	DesignFeedback,
 	DesignRound,
 	DesignWish,
 	Ticket,
 	TicketQuestion,
 } from "./contract.ts";
+import { answerOf, isCurrent } from "./design-rounds.ts";
 import { chooserOf, designRulesOf } from "./design-rules.ts";
+import { CHANGE_OPTIONS } from "./fidelity.ts";
 import { holdDesign, latestAttempt, log, plain, putToWork, refused, tellOf } from "./project-board.ts";
 import { isOpen, isUndecided, openQuestions } from "./standing.ts";
 import { NEXT_ROUND, nextCount, wishesInForce, wishLine } from "./wishes.ts";
@@ -57,6 +60,11 @@ const DESIGN_STILL_OPEN =
 	"This approves that design. Another design of this ticket is still open, so build nothing yet. If another round of it was asked for, make that round and report it. Otherwise wait for its choice.";
 const NO_DESIGN_YET =
 	"This chooses no direction, so nothing is built yet. Show another round, and ask for the choice again.";
+const CHANGE_AGREED =
+	"This agrees to that one difference from the approved design and to nothing else. Build it, and show the view beside the design.";
+const CHANGE_REFUSED = "This agrees to no difference: build what the approved design shows.";
+const CHANGE_ENDED =
+	"wait for the design's new choice: the one it was about counts no more. Propose the change again if the new one needs it";
 const ROUND =
 	"Send all of this to the subagent that made the prototype, and have it write a new version of the same widget, which keeps the earlier versions to read. " +
 	"Then report the widget again as `prototype`, with the new directions as `options`.";
@@ -75,6 +83,7 @@ function answerText(ticket: Ticket, asked: TicketQuestion): string {
 		byPerson
 			? `Decided by ${by}, a person.`
 			: `Decided by ${by}, an agent. No person gave this answer, so it approves no destructive, costly or risky step.`,
+		...(asked.change === undefined ? [] : [choice === CHANGE_OPTIONS.agree.label ? CHANGE_AGREED : CHANGE_REFUSED]),
 		...(asked.prototype === undefined
 			? []
 			: [
@@ -195,34 +204,44 @@ export function keepAsked(ticket: Ticket, round?: Pick<TicketQuestion, "prototyp
 	return wasPersons;
 }
 
+/** What a person agrees to, or not, in full: which design, and what of it would be otherwise. */
+function proposed({ designRounds = [] }: Ticket, { round: id, side, differs }: DesignChange): string {
+	const round = designRounds.find((each) => each.id === id)!;
+	return `Approved design: "${answerOf(round)!.choice}", for "${round.question}". What would differ in its ${side}: ${differs}`;
+}
+
 /**
  * The question of the ticket's new report. One the person has already is not asked twice, and it is the same one only
  * if all they read is the same. An approval has the report's outcome and commit too: they say what the yes is for.
  * Between a prototype's directions whoever the design rules name chooses, and nothing recommends one. An approval is
- * the person's whatever those rules say, also of a question that waited for Chief, and it never goes back.
+ * the person's whatever those rules say, also of a question that waited for Chief, and it never goes back. So is a change
+ * of an approved design, also of one that Chief chose.
  */
 export function askInReport(
 	ticket: Ticket,
 	{ approval, wasPersons }: Readonly<{ approval: boolean; wasPersons: boolean }>,
 	at: EpochMs,
-	version?: number,
+	{ version, change }: { readonly version?: number | undefined; readonly change?: DesignChange | undefined } = {},
 ): TicketQuestion {
 	const { question, outcome, options, recommendedOption, reason, holdsUp, commit, prototype, ...report } =
 		ticket.latestReport!;
 	const about = [
 		report.questionDetail,
 		...(approval ? [question === undefined ? undefined : outcome, commit && `Commit: ${commit}`] : []),
+		...(change === undefined ? [] : [proposed(ticket, change)]),
 	].filter(Boolean);
 	const questionDetail = about.length === 0 ? undefined : about.join("\n\n");
 	const asked = plain({
 		question: question ?? outcome,
 		questionDetail,
 		holdsUp,
-		...(prototype === undefined
-			? { options, recommendedOption, reason }
-			: { prototype, version, options: options?.map(({ recommended: _recommended, ...option }) => option) }),
+		...(change !== undefined
+			? { change, reason, options: Object.values(CHANGE_OPTIONS) }
+			: prototype === undefined
+				? { options, recommendedOption, reason }
+				: { prototype, version, options: options?.map(({ recommended: _recommended, ...option }) => option) }),
 	});
-	const isPersons = approval || (prototype !== undefined && wasPersons);
+	const isPersons = approval || change !== undefined || (prototype !== undefined && wasPersons);
 	const open = openQuestions(ticket).filter(({ call }) => call === undefined);
 	const same =
 		open.find(({ id: _id, waitsFor: _waitsFor, at: _at, ...each }) => isDeepStrictEqual(plain(each), asked)) ??
@@ -369,6 +388,9 @@ export function answer(
 	goOn(ticket);
 	const about = aboutOf(asked);
 	ticket.answers ??= [];
+	const { change } = asked;
+	const agreed = change !== undefined && given.byPerson && given.choice === CHANGE_OPTIONS.agree.label;
+	if (change !== undefined) endAnswers(ticket, (earlier) => isDeepStrictEqual(earlier, change));
 	ticket.answers.push({
 		id: decisionId,
 		question: asked.question,
@@ -376,6 +398,8 @@ export function answer(
 		...(about.length === 0 ? {} : { about: about.join("\n") }),
 		...(prototype === undefined ? {} : { prototype }),
 		by: given.by,
+		...(agreed ? { agreed: change } : {}),
+		...(change === undefined ? {} : { change }),
 		at,
 	});
 }
@@ -463,10 +487,13 @@ export function refineDesign(
 		forgetAnswer(board, ticket, before);
 		markTakenBack(ticket, before.decisionId);
 		holdDesign(ticket, "all");
+		endChanges(ticket);
 	}
+	// `endChanges` replaces the list, and what was read from the old one is no part of the ticket any more.
+	const again = ticket.questions.find((each) => each.id === id)!;
 	// These are the person's words, whoever passes them on.
-	asked.waitsFor = "person";
-	wish(ticket, asked, { ...given, directions });
+	again.waitsFor = "person";
+	wish(ticket, again, { ...given, directions });
 }
 
 /** Refuses a round that can't have what was asked of the one before: its version was shown, or the wish is not told yet. */
@@ -551,6 +578,25 @@ function retireChosen(ticket: Ticket, of?: TicketQuestion["prototype"], instead?
 	});
 }
 
+/** Ends each proposal and agreement about a choice of a design that counts no more, so that no later yes can be for another. */
+export function endChanges(ticket: Ticket): void {
+	ticket.questions = ticket.questions.filter((asked) => {
+		if (asked.change === undefined || isCurrent(ticket, asked.change)) return true;
+		if (asked.answer !== undefined) withdraw(ticket, asked, asked.answer, CHANGE_ENDED);
+		return false;
+	});
+	endAnswers(ticket, (change) => !isCurrent(ticket, change));
+}
+
+/** The answers stay to be read, and none of them counts or reaches the thread's instructions as one that does. */
+function endAnswers({ answers = [] }: Ticket, isOver: (change: DesignChange) => boolean): void {
+	for (const answer of answers) {
+		if (answer.change === undefined || !isOver(answer.change)) continue;
+		delete answer.agreed;
+		answer.withdrawn = true;
+	}
+}
+
 function forgetAnswer(board: Board, ticket: Ticket, { decisionId }: DecisionAnswer): void {
 	ticket.answers = ticket.answers?.filter(({ id }) => id !== decisionId) ?? [];
 	board.decisions = board.decisions.filter(({ id }) => id !== decisionId);
@@ -599,6 +645,7 @@ export function takeBackAnswer(
 	if (byPerson) asked.waitsFor = "person";
 	guardDesign(ticket);
 	forgetAnswer(board, ticket, before);
+	endChanges(ticket);
 	ticket.workState = "needs_you";
 	if (asked.call === undefined) Object.assign(latestAttempt(ticket), { status: "reported", endedAt: epochNow() });
 }
@@ -630,7 +677,9 @@ export function reopenDesign(ticket: Ticket): void {
 	delete ticket.designWishes;
 	retireChosen(ticket);
 	holdDesign(ticket, "all");
+	endChanges(ticket);
 	if (ticket.workState === "ready") putToWork(ticket);
+	else if (ticket.workState === "needs_you" && openQuestions(ticket).length === 0) putToWork(ticket);
 	tell(ticket, DESIGN_OPEN);
 }
 

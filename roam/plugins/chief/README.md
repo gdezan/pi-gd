@@ -232,6 +232,39 @@ Later reports, the end of the thread, its widget and its files, and a restart ch
 - A round that still waits is listed too, so its page and pictures stay at hand after a later report, **Undo**, or when the
   widget is gone. You still choose only from the live prototype.
 - The thread builds by the approved round and its reviewer compares the work with it. Both get it with `save_design`.
+  See "Compared with the design".
+
+### Compared with the design
+
+Work with an approved design ships only once Chief compared it with that design. It is compared with the copy that Pi kept,
+not with how the screen looked before.
+
+- **The proof** shows views side by side as **Approved design** and **Built**. Below them are the size of the window, the
+  state both show and, for an interaction, what was pressed in both. The thread takes both pictures.
+- Chief and its reviewer compare **sizes**, **states** and **interactions**. The card and the ticket say under the design
+  what came of it: it matches, what differs, or what nothing shows.
+- What differs goes back to the thread. So does a side that no view shows: missing proof is never a match. The server
+  refuses to pass work without a view beside each approved design, without a verdict on each side, or where a control was
+  judged and no view shows it pressed. Also in a review that fails the work, it refuses the word that a side matches or is
+  as agreed where nothing shows it.
+- What a failed review found stays on the ticket under **What to fix**, and the thread gets it too.
+- With several approved designs, each view and each result says which design it is about.
+- Where the design itself has to change, the thread proposes one exact difference: for which design, which side of it, and
+  what would be otherwise. You press **Agree to this change** or **Keep the approved design**. Only that yes lets the work
+  differ, and only in that. Your words without the yes, any other answer, one of Chief, one for another design and one
+  that was undone let nothing differ. Only you agree, also where the design rules let Chief choose the
+  design. Undoing the choice of the design, or asking for another round, ends the
+  proposal and the yes, also where you then choose the same direction again, and also a proposal whose pictures are still
+  on their way. The ticket keeps such an answer as withdrawn, and its thread is told not to build on it. The card shows
+  what you agreed to and still holds.
+- Work that passed review before Pi compared designs goes back to Chief once, unless it shipped already. An **Accept** you
+  gave stays.
+- Both pictures of a view must have the same size in pixels. Pi checks that only between two PNG or GIF pictures. Of
+  other formats, and of the size the thread writes below them, Chief's reviewer has to look.
+- A match asks nothing more of you.
+- The server can't see what is in a picture. That a verdict is right, and that the work differs only as you agreed, is up to
+  Chief and its reviewer.
+- For a design that was chosen before Pi kept copies, the thread shows you its prototype again.
 
 ### While a design waits
 
@@ -314,7 +347,8 @@ A finished ticket shows its report in this order:
 1. **The briefing**: what the whole ticket changed for you, in a few plain sentences. A thread must write one for every
    finished report, also after fixes, and it never needs an earlier report to make sense.
 2. **The proof**: screenshots, before and after pairs, GIFs and videos. Press one to see it large. Left and Right step
-   through them, and a pair shows **Before**, **After** or **Both**.
+   through them, and a pair shows **Before**, **After** or **Both**. Work with an approved
+   design is shown beside it: see "Compared with the design".
 3. **Technical details**: closed at first. It has the outcome in the thread's words, the evidence, each check, the commit,
    what was not verified and the follow-ups. The closed line still says when a check failed or not everything was checked.
 
@@ -324,7 +358,7 @@ The thread attaches files of its machine by path, and Pi keeps a copy of its own
 when the worktree or a temporary folder goes. The next report of the ticket replaces it. What a design round showed stays: see
 "Design rounds".
 
-- Up to 12 entries, each with a caption and maybe the same view before the work.
+- Up to 12 entries, each with a caption and maybe the same view before the work or in the approved design.
 - PNG, JPEG, GIF, WebP and AVIF up to 10 MB, MP4 and WebM up to 25 MB, and 60 MB in one report. Pi goes by what the file
   is, not by its name. SVG and HTML are refused, as they can hold code.
 - Only the ticket's own thread can attach files, and only from a machine it may use. A link to a file is refused.
@@ -477,8 +511,9 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   shown before version 8 is not known, so its question is asked anew. Of an earlier choice only a person's own pick of a
   direction still counts, not the words of a decision nor an answer from before version 7: such a design is asked for again.
   Version 9 added a ticket's own answers, version 10 the result, the purpose and the reruns of checks, version 11 what you
-  asked of its design, version 12 the rounds of a design, version 13 the number of a report, and version 14 the design rules.
-  A report from before version 13 has none until the next one comes. A round from before version 12 is not known. One whose
+  asked of its design, version 12 the rounds of a design, version 13 the number of a report, version 14 the design rules,
+  and version 15 the views and the verdict of work beside its design. A report from before
+  version 13 has none until the next one comes. A round from before version 12 is not known. One whose
   directions were still there then becomes a round once you answer it or ask for another one.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report, and of the pictures and pages of its design rounds.
@@ -535,6 +570,7 @@ that directs its own ticket.
 | The briefing, the captions of the proof and all of **Technical details** | `overview`, in `latestReport` | All |
 | A picture or video of the proof | `save_proof` puts a copy on the agent's machine | All |
 | **Design rounds**, **Approved**, **Open the chosen design**, **Open the prototype** | `overview`, in `designRounds`. `save_design` answers a round, which ones are approved, and puts copies of its page and pictures on the agent's machine. `gdezan__orchestrate__mode__try_prototype` shows the page, on the `direction` that `save_design` answers. None: the page doesn't have the one that was chosen | All |
+| **Approved design** and **Built**, the size, state and steps of a view, and what the comparison came to | `overview`, in `latestReport` and `review.designs`. `save_design` puts both pictures of each view on the agent's machine, in `compared` | All |
 | **Try the directions** | `pi__things__workspace__open` with the question's `prototype` in `questions` of `overview`. `pi__html_widgets__widget__read` has its source, with the names and trade-offs | With access to the thread |
 | Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | All |
 | Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | All |
@@ -552,6 +588,7 @@ that directs its own ticket.
 | **Start now**, **Start again** and dragging to **At work** | `start_queued` | All |
 | **Delete ticket** | `delete_queued` | All |
 | A ticket's questions, their answers and whom each waits for | `overview`, in `questions`. `answers` has all that are in force | All |
+| **Agree to this change**, **Keep the approved design** | `overview`, in `change` of a question, and `change`, `agreed` and `withdrawn` of `answers`. Only you answer it | All |
 | A choice, or **Answer in words** | `answer_decision`, for a question that waits for Chief. One that is yours only you answer | Chief |
 | **Ask for other directions** | `refine_design`, from what you say. It never chooses a direction | Chief |
 | **Asked for so far** | `overview`, in `designWishes` | All |
@@ -580,11 +617,11 @@ These have no control on the page:
 | `cite` | Shows the person messages as **Sources**, each a link to the original | All, with access to that session |
 | `queue` | Adds tickets. A person asks Chief for them | All |
 | `resolve` | Closes a ticket that needs no more work, with a reason | All |
-| `review` with `revision` and `commit` | Chief's verdict on the report with that revision | Chief |
+| `review` with `revision`, `commit` and `designs` | Chief's verdict on the report with that revision, and what each approved design came to | Chief |
 | `check_in`, `all_well` | See "Check-ins" | Chief |
 | `inspect_thread` | What a thread and its subagents do now. A person opens the thread | Chief |
 | `hold_updates` with `minutes` | Collects finished tickets into one message. A question or a failure still comes at once | Chief |
-| `report` | A thread reports on its own ticket, with a `briefing` for the person, `visuals` and, for a design, its `prototype` | A ticket's thread |
+| `report` | A thread reports on its own ticket, with a `briefing` for the person, `visuals`, also beside the approved `design`, and, for a design, its `prototype` or a `designChange` to agree to | A ticket's thread |
 
 The ticket column's width and visibility, the tabs, the drawers, **Back**, **Show more** and an open ticket are the
 person's own view, so they have no tool.
