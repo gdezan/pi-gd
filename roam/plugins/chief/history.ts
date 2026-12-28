@@ -109,6 +109,7 @@ async function reachOf(
 /** All that the board shows of a ticket in words, its title apart. What its thread was not told yet is left out. */
 function textsOf(ticket: Ticket): readonly string[] {
 	const { goal, context, constraints, done, proof, latestReport: report, review, questions, resolvedReason } = ticket;
+	const { designWishes = [] } = ticket;
 	return [
 		goal,
 		context,
@@ -128,6 +129,7 @@ function textsOf(ticket: Ticket): readonly string[] {
 			answer?.choice,
 			answer?.customText,
 		]),
+		...designWishes.map(({ words }) => words),
 		review?.note,
 		resolvedReason,
 	].filter((text) => text !== undefined && text.trim() !== "") as string[];

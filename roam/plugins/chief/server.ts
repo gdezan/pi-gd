@@ -75,9 +75,11 @@ import {
 	answer,
 	askInReport,
 	callState,
+	checkRound,
 	inCall,
 	keepAsked,
 	leaveToPerson,
+	refineDesign,
 	reopenDesign,
 	settleDesign,
 	takeBackAnswer,
@@ -126,6 +128,16 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		if (caller.kind !== "agent" || isChief()) return CHIEF;
 		const { session } = caller;
 		return { kind: "agent", session, name: (await host.root((root) => infoOf(session, root), ctx)).name };
+	};
+	/** The version that the prototype of a question has now, where the ticket's thread is still here. */
+	const newestOf = (ticket: Ticket, questionId: string, ctx: Call) => {
+		const session = threadOf(ticket);
+		const prototype = ticket.questions.find(({ id }) => id === questionId)?.prototype;
+		return host.root(async (root) => {
+			if (await isArchived(session, root))
+				throw invalid("args", "chief: the ticket's thread is archived or removed");
+			return prototype && versionOf(session, prototype, root);
+		}, ctx);
 	};
 	/** Changes a ticket for whoever directs it, which its own thread never does. */
 	const direct = (taskId: string, ctx: Call, edit: (ticket: Ticket, board: Board) => void) =>
@@ -444,6 +456,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			const version = prototype && (await host.root((root) => versionOf(threadOf(now), prototype, root), ctx));
 			if (prototype !== undefined && version === undefined)
 				throw invalid("args", "chief: `prototype` is no widget in the thread's session");
+			if (prototype !== undefined) checkRound(now, prototype, version!);
 			const [rules, branch] = await Promise.all([
 				host.root((root) => rulesAt(side, root), ctx),
 				host
@@ -467,6 +480,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					const ticket = ticketIn(draft, taskId);
 					if (isLate(ticket)) return { ticket, replaced: idsOf(visuals) };
 					checkDesign(ticket, report);
+					if (prototype !== undefined) checkRound(ticket, prototype, version!);
 					const replaced = idsOf(ticket.latestReport?.visuals);
 					const { status } = report;
 					const { attemptId, commit } = report;
@@ -535,15 +549,22 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			if (choice === "" && words === undefined) throw refused("the answer is empty", "errorNoAnswer");
 			const by = (await authorOf(ctx)).name;
 			const asked = ticketIn(board.value.value, taskId);
-			const session = threadOf(asked);
-			const prototype = asked.questions.find(({ id }) => id === questionId)?.prototype;
-			const newest = await host.root(async (root) => {
-				if (await isArchived(session, root))
-					throw invalid("args", "chief: the ticket's thread is archived or removed");
-				return prototype && versionOf(session, prototype, root);
-			}, ctx);
+			const newest = await newestOf(asked, questionId, ctx);
 			const given = { choice, customText: words, by, byPerson: caller.kind === "person" };
 			return direct(taskId, ctx, (ticket) => answer(ticket, questionId, given, newest));
+		},
+		refineDesign: async ({ taskId, questionId, words, ...wished }, ctx) => {
+			checkSteers();
+			if (words.trim() === "") throw refused("the wish is empty", "errorNoAnswer");
+			const by = (await authorOf(ctx)).name;
+			const now = ticketIn(board.value.value, taskId);
+			checkOpen(now);
+			const newest = await newestOf(now, questionId, ctx);
+			const given = { ...wished, words, by, byPerson: caller.kind === "person" };
+			return direct(taskId, ctx, (ticket, draft) => {
+				checkOpen(ticket);
+				refineDesign(draft, ticket, questionId, given, newest);
+			});
 		},
 		mayBuild: async () => {
 			if (caller.kind !== "agent") throw forbidden("chief: only a session's own agents ask this");

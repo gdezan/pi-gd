@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Tell Chief what you think of a prototype's directions, and the same ticket shows another round: riff on one, combine
+  some, change anything, or start over. What you asked before still holds until you start over, and the ticket lists it. None
+  of it chooses a direction, so nothing is built until you press one. A wish or a choice about directions that a newer round
+  replaced is refused. Agent tools: `refine_design`, and `overview` gives `designWishes`.
+
 - A ticket's checks say whether each passed, failed or was skipped, and whether it is required, optional or informational.
   Only required ones decide whether work passes review, and leaving out one that failed doesn't settle it. A rerun shows the
   run it replaced below it, also from an earlier report. Agent tools: a check in `report` takes `result` in place of

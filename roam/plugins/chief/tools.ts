@@ -57,6 +57,7 @@ import {
 	CHECK_MAX,
 	ChiefKind,
 	DesignChoice,
+	DesignWish,
 	ExecutionState,
 	Live,
 	NewTicket,
@@ -64,6 +65,7 @@ import {
 	ProjectDecision,
 	ProjectDocLink,
 	QueuedTicket,
+	Refining,
 	ReportTask,
 	Rules,
 	RulesChange,
@@ -122,6 +124,12 @@ const NOW = {
 	mode: Mode,
 	design: opt(TicketDesign),
 	designChoice: opt(described(DesignChoice, "The design a person chose. It is no yes to ship")),
+	designWishes: opt(
+		described(
+			arr(DesignWish),
+			"What the person asked of the design, round by round. A `restart` ends those before it",
+		),
+	),
 	updatedAt: EpochMs,
 	childSession: described(union([SessionId, nul()]), "Its thread"),
 	branch: union([str(), nul()]),
@@ -261,6 +269,29 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 						`for a question that is the person's: only their own answer on its card counts. ${QUESTION}`,
 					parameters: obj({ taskId: str(), questionId: str(), choice: str(), customText: opt(str()) }),
 					act: (board, args, ctx) => board.answerDecision(args, ctx),
+				}),
+				ticketTool(here, {
+					name: "refine-design",
+					description:
+						"Has the thread show another round of a design, from what the person says of the directions they were shown. It " +
+						"stays the same ticket and approves nothing: nothing is built until the person chooses on the ticket. `how`: " +
+						"`riff` for variations of one direction, `combine` to join two or more, `adjust` for any other change, `restart` " +
+						"for new directions from scratch, which drops what they asked before. `directions`: the `label`s it is about, as " +
+						"the question's `options` have them; left out for `restart`. `words`: what they said, in their words, and no more. " +
+						"Earlier wishes hold by themselves, so don't repeat them. Refused once a newer round took the question's place: read " +
+						"it again, and ask the person where their words don't fit it. Names are also refused once the prototype itself " +
+						"changed. Where they chose a direction already and want it " +
+						"changed, give that `answer`'s `decisionId`: the choice is taken back and the work stops. " +
+						`${QUESTION}`,
+					parameters: obj({
+						taskId: str(),
+						questionId: str(),
+						how: Refining,
+						directions: opt(arr(str())),
+						words: str({ min: 1 }),
+						decisionId: opt(str()),
+					}),
+					act: (board, { directions = [], ...args }, ctx) => board.refineDesign({ ...args, directions }, ctx),
 				}),
 				ticketTool(here, {
 					name: "undo-decision",

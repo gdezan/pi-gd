@@ -1886,6 +1886,204 @@ for (const viewport of [DESKTOP, PHONE]) {
 	});
 }
 
+/** A direction of how a list marks what is unread, as a designer makes one. */
+const mark = (name: string, css: string, note = "") => ({
+	name,
+	axis: `The mark: ${name.toLowerCase()}`,
+	wins: "Seeing it at a glance",
+	costs: "A little room",
+	html: `<style>:root{color-scheme:light dark}main{padding:24px;font:15px/22px system-ui;max-width:420px}li{position:relative;list-style:none;margin:0 0 8px;padding:12px 16px;border:1px solid #8885;border-radius:10px;overflow:hidden}ul{padding:0}small{display:none;color:#888}${css}</style><main data-mark="${name}"><h1>Threads</h1><ul>${["Import the readings", "Draw the station map", "Keep readings offline"].map((title, at) => `<li${at === 1 ? "" : " class=unread"}><b>${title}</b><small>${note}</small></li>`).join("")}</ul></main>`,
+});
+const DOT =
+	".unread::after{content:'';position:absolute;right:14px;top:18px;width:10px;height:10px;border-radius:9px;background:#3b82f6}";
+const CORNER =
+	".unread::after{content:'';position:absolute;right:0;top:0;border:12px solid #3b82f6;border-left-color:#0000;border-bottom-color:#0000}";
+const SUBTITLE = ".unread small,.read small{display:block}";
+const ROUNDS = [
+	[mark("Dot", DOT), mark("Corner", CORNER), mark("Subtitle", "small{display:block}", "2 new messages")],
+	[
+		mark("Calm dot", DOT.replace("#3b82f6", "#3b82f688")),
+		mark("Corner", CORNER),
+		mark("Subtitle", "small{display:block}", "2 new messages"),
+	],
+	[
+		mark("Corner line", CORNER + SUBTITLE, "2 new messages"),
+		mark("Tinted line", `${CORNER}${SUBTITLE}.unread small{color:#3b82f6}`, "2 new messages"),
+	],
+	[
+		mark("Bold", ".unread b{font-weight:800}b{font-weight:400}"),
+		mark("Side bar", ".unread{border-left:4px solid #3b82f6}"),
+	],
+];
+
+for (const viewport of [DESKTOP, PHONE]) {
+	const device = viewport === DESKTOP ? "desktop" : "phone";
+	it(`refines a design from the conversation, round after round, on ${device}`, { skip: BROWSER_SKIP }, async () => {
+		const title = "Mark unread threads";
+		const wants = (how: string, directions: readonly string[], words: string, answer: string) => [
+			callAnswer("codemode", {
+				code: `const board = tools.gdezan.chief.board;
+					const { tickets: [{ id: taskId, questions }] } = await board.overview({ workStates: ["needs_you", "working"] });
+					return board.refine_design({ taskId, questionId: questions.at(-1).id, how: ${js(how)}, directions: ${js(directions)}, words: ${js(words)} });`,
+			}),
+			answer,
+		];
+		const WANTS = {
+			riff: "Riff on Dot, but make it calmer.",
+			combine: "Combine Corner with Subtitle.",
+			adjust: "Show Subtitle only while unread.",
+			restart: "None of these. Start over, without colour.",
+		};
+		const news = (round: number) => `Round ${round} of the marks is on the ticket.`;
+		await openFirst(viewport, {
+			chiefs: [
+				PLAN,
+				news(1),
+				...wants("riff", ["Dot"], WANTS.riff, "A calmer dot is being drawn."),
+				news(2),
+				...wants("combine", ["Corner", "Subtitle"], WANTS.combine, "The corner gets the subtitle."),
+				...wants("adjust", [], WANTS.adjust, "The subtitle will show only while unread."),
+				news(3),
+				...wants("restart", [], WANTS.restart, "New directions are on their way."),
+				news(4),
+				"Noted.",
+			],
+		});
+		const { browser } = shop.page;
+		const go = join(shop.folder, "..", "round-");
+		const round = (at: number) => [
+			callAnswer("codemode", {
+				code: `
+					const { ticket: { taskId, attemptId } } = await tools.gdezan.chief.board.status({});
+					const { tickets: [{ childSession }] } = await tools.gdezan.chief.board.overview({ taskId });
+					while (await tools.read({ path: ${js(`${go}${at}`)} }).then(() => false, () => true)) await tools.read({ path: "package.json" }).catch(() => {});
+					const directions = [];
+					for (const { html, ...each } of ${js(ROUNDS[at])}) {
+						const file = ${js(join(tmpdir(), "prototype-"))} + childSession + "/" + each.name + ".html";
+						await tools.write({ path: file, content: html });
+						directions.push({ ...each, file });
+					}
+					const known = (await tools.pi__things__workspace__things({})).find(({ kind }) => kind === "pi__html_widgets__widget")?.thing;
+					const { widget } = await tools.gdezan.orchestrate.mode.make_prototype({ title: ${js(title)}, directions, ...(known === undefined ? {} : { widget: known }) });
+					return tools.gdezan.chief.board.report({ taskId, attemptId, status: "needs_decision", outcome: "They work.", question: "How should unread threads stand out?",
+						options: directions.map(({ name, wins, costs }) => ({ label: name, detail: "Best for: " + wins + ". Cost: " + costs + "." })), prototype: widget });`,
+			}),
+			"Asked.",
+		];
+		const letGo = (at: number) => writeFileSync(`${go}${at}`, "");
+		const doer = await modelFor("Doer", [...ROUNDS.flatMap((_round, at) => round(at)), "Building it."]);
+		await sendFirst();
+		const state = () => [
+			git(shop.folder, "rev-parse", "HEAD"),
+			git(shop.folder, "status", "--porcelain"),
+			git(shop.folder, "diff"),
+		];
+		const before = state();
+		letGo(0);
+		await asOwner((chief, ctx) =>
+			chief.add(
+				{ tickets: [{ title, goal: title, design: { first: true, why: "A dot or a line." }, model: doer }] },
+				ctx,
+			),
+		);
+		const shownRound = (at: number) =>
+			boardWhen((now) => {
+				const { workState, questions = [] } = titled(now, title) ?? {};
+				return workState === "needs_you" && questions.at(-1)?.options?.[0]?.label === ROUNDS[at]![0]!.name;
+			});
+		const ticket = titled(await shownRound(0), title)!;
+		const talk = `${TALK} [data-composer-field] [role=textbox]`;
+		const send = async (words: string, answer: string) => {
+			await browser.type(talk, words);
+			await click(`${TALK} [data-composer-send]`);
+			await says(TALK, answer);
+		};
+		const open = `[data-chief-ask="${ticket.id}"]`;
+		const wishes = `[data-chief-ticket="${ticket.id}"] [data-chief-design-wishes]`;
+		const press = viewport === PHONE ? (selector: string) => tap(browser, selector) : click;
+		/** A finger's page shows the tickets or the conversation. */
+		const turn = async () => {
+			if (viewport === PHONE) await turnTickets();
+		};
+		const untouched = async () => {
+			const { tasks } = await boardWhen(() => true);
+			assert.deepEqual(Object.keys(tasks), [ticket.id], "it stays the same ticket");
+			assert.equal(tasks[ticket.id]!.designChoice, undefined);
+			assert.equal(git(ticket.worktreePath!, "status", "--porcelain"), "");
+			assert.equal(git(ticket.worktreePath!, "rev-parse", "HEAD"), git(shop.folder, "rev-parse", "origin/HEAD"));
+			assert.deepEqual(state(), before);
+		};
+
+		await says(TALK, news(1));
+		await says(open, "Subtitle");
+		await gone(`${open} [data-chief-design-wishes]`);
+		await middle(open);
+		await shot(`refine-1-${device}-dark`);
+		await send(WANTS.riff, "A calmer dot is being drawn.");
+		await untouched();
+		letGo(1);
+		await shownRound(1);
+		await says(TALK, news(2));
+		await send(WANTS.combine, "The corner gets the subtitle.");
+		await send(WANTS.adjust, "The subtitle will show only while unread.");
+		await untouched();
+		await turn();
+		if ((await browser.evaluate(`document.querySelector(${js(wishes)}) === null`)) === true)
+			await press(`${rowOf(ticket)} [data-chief-unfold]`);
+		await says(wishes, WANTS.adjust);
+		await says(`${rowOf(ticket)} [data-chief-next-round]`, "Nothing is built until you choose.");
+		await rests(wishes);
+		await shot(`refine-2-${device}-dark`);
+		await turn();
+		letGo(2);
+		await shownRound(2);
+		await says(`${open} [data-chief-design-wishes]`, WANTS.combine);
+		await middle(`${open} [data-chief-option="1"]`);
+		await assertButtonsReached(browser, open, [
+			"[data-chief-prototype]",
+			"[data-chief-option]",
+			"[data-chief-in-words]",
+		]);
+		await browser.evaluate(
+			`document.querySelector(${js(open)}).scrollIntoView({ block: "start", behavior: "instant" })`,
+		);
+		await shot(`refine-3-${device}-dark`);
+		await browser.colorScheme("light");
+		await shot(`refine-3-${device}-light`);
+		await browser.colorScheme("dark");
+		await press(`${open} [data-chief-prototype]`);
+		await shows("[data-chief-prototype-viewer] iframe");
+		await (await widgetFrame()).until(`document.querySelector('[data-mark="Corner line"]') !== null`);
+		await sleep(400, context);
+		await shot(`refine-3-tried-${device}`);
+		await press('[data-chief-prototype-viewer] button[aria-label="Close"]');
+		await gone("[data-chief-prototype-viewer]");
+		await untouched();
+		await says(TALK, news(3));
+		await send(WANTS.restart, "New directions are on their way.");
+		letGo(3);
+		await shownRound(3);
+		await untouched();
+		await says(TALK, news(4));
+		await says(`${open} [data-chief-design-wishes]`, WANTS.restart);
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector(${js(`${open} [data-chief-design-wishes]`)}).querySelectorAll("li").length`,
+			),
+			1,
+			"a restart sets the earlier wishes aside",
+		);
+		await shot(`refine-4-${device}-dark`);
+		await middle(`${open} [data-chief-option="2"]`);
+		await press(`${open} [data-chief-option="2"]`);
+		const { decisions, tasks } = await boardWhen(({ tasks }) => tasks[ticket.id]!.designChoice !== undefined);
+		assert.equal(tasks[ticket.id]!.designChoice?.choice, "Side bar");
+		assert.deepEqual(decisions, [], "the choice stays on its ticket");
+		assert.equal(tasks[ticket.id]!.attempts.length, 1);
+		assertNoErrors();
+	});
+}
+
 for (const viewport of [DESKTOP, PHONE]) {
 	const device = viewport === DESKTOP ? "desktop" : "phone";
 	it(`shows Chief's own subagents on ${device}`, { skip: BROWSER_SKIP }, async () => {

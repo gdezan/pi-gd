@@ -20,6 +20,7 @@ import { standInGh } from "../../gd-git/test/world.ts";
 import { type Chosen, OrchestrationKind, SessionOrchestration } from "../../orchestrate/contract.ts";
 import type { NewTicket, ProjectDecision, Rules, ThreadSnapshot, Ticket } from "../contract.ts";
 import { ChiefCheckpoint, ChiefDigest, ChiefDispatch } from "../entry.ts";
+import { chiefContext } from "../instructions.ts";
 import { agentOf, presenceOf } from "../thread.ts";
 import { BOARD, type World, world } from "./world.ts";
 
@@ -717,6 +718,59 @@ it("keeps an answer on its ticket, and shares only a decision that was recorded"
 		["UTC everywhere"],
 	);
 	assert.deepEqual(tasks[id]!.answers, []);
+});
+
+it("lets Chief refine a design by the names on its board, and tells the thread all that still holds", async () => {
+	const shows = (...labels: string[]) =>
+		runs(`const { ticket: { taskId, attemptId } } = await board.status({});
+			const things = await tools.pi__things__workspace__things({});
+			const known = things.find(({ kind }) => kind === "pi__html_widgets__widget")?.thing;
+			const widgets = tools.pi__html_widgets__widget;
+			if (known !== undefined) await widgets.write({ widget: known, html: "<p>Again</p>" });
+			const prototype = known ?? (await widgets.make({ name: "Unread", html: "<p>Dot</p>" })).widget;
+			await board.report({ taskId, attemptId, status: "needs_decision", outcome: "They work.", question: "Which mark?",
+				options: ${js(labels.map((label) => ({ label })))}, prototype });`);
+	const model = await w.model("Designer", [
+		shows("Dot", "Corner", "Subtitle"),
+		"Asked.",
+		shows("Joined", "Stacked"),
+		"Asked.",
+	]);
+	await w.lead();
+	const design = { first: true, why: "A dot, a corner or a line" };
+	const [{ id } = { id: "" }] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Mark what is unread", design, model })};`,
+	);
+	const asked = (label: string) =>
+		w.ticket(id, ({ questions, workState }) =>
+			Boolean(workState === "needs_you" && questions.at(-1)?.options?.some((each) => each.label === label)),
+		);
+	const first = await asked("Dot");
+	const questionId = first.questions[0]!.id;
+	const at = { taskId: id, questionId };
+	const words = "Corner, with that subtitle";
+	const { missing, now } = await w.script<{ missing: string; now: Ticket }>(`
+		const at = ${js(at)};
+		const missing = await failed(board.refine_design({ ...at, how: "riff", directions: ["Badge"], words: "Riff on the badge" }));
+		return { missing, now: await board.refine_design({ ...at, how: "combine", directions: ["Corner", "Subtitle"], words: ${js(words)} }) };`);
+	assert.match(missing, /no direction "Badge", only "Dot", "Corner", "Subtitle"/);
+	assert.partialDeepStrictEqual(now, { id, workState: "working", childSession: first.childSession });
+	assert.partialDeepStrictEqual(now.designWishes, [{ how: "combine", words, byPerson: false, version: 1 }]);
+
+	const second = await asked("Joined");
+	assert.deepEqual([second.questions.length, second.questions[0]!.version], [1, 2]);
+	const { stale, count } = await w.script<{ stale: string; count: number }>(`
+		const stale = await failed(board.refine_design({ ...${js(at)}, how: "adjust", words: "Only while unread" }));
+		return { stale, count: (await board.overview({})).tickets.length };`);
+	assert.match(stale, /not the directions of the newest round/);
+	assert.equal(count, 1);
+	const line = `directions shown in question \`${second.questions[0]!.id}\`: Joined, Stacked`;
+	assert.ok(chiefContext(await w.board(), {}).includes(line));
+	const thread = (await w.heard(first.childSession!)).sections["chief-thread"]!;
+	assert.match(
+		thread,
+		/None of it is a choice:\n {2}- Combine "Corner" with "Subtitle" \[version 1\]: Corner, with that/,
+	);
 });
 
 it("tells a thread what the project knows, and takes a request sent twice once", async () => {

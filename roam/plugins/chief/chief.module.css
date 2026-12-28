@@ -1310,6 +1310,11 @@
 	color: var(--quiet);
 }
 
+.wishes > ul {
+	padding-inline-start: var(--gd-space-4, var(--semantic-dimension-space-padding-x-large));
+	list-style: disc;
+}
+
 .unsaved {
 	display: grid;
 	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));

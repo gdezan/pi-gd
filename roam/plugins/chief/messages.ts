@@ -252,6 +252,8 @@ export const messages = chiefPlugin.messages({
 		otherDirections: "Ask for other directions",
 		whatElse: "What should be different?",
 		designChosen: (choice: string, who: string) => `Design: ${choice}, chosen by ${who}`,
+		wishesSoFar: "Asked for so far",
+		nextRound: "Another round of directions is being made. Nothing is built until you choose.",
 		chiefsPick: "Chief's pick",
 		chiefsReason: (reason: string) => `Chief's reason: ${reason}`,
 		holdsUp: (what: string) => `Holds up ${what}`,
@@ -351,6 +353,12 @@ export const messages = chiefPlugin.messages({
 		errorPrototypeChanged:
 			"The prototype changed after you were asked. Ask for other directions, so that you are asked about the new one.",
 		errorNoDirection: "The prototype has no such direction. Choose one of those it shows.",
+		errorOldRound: "These directions are no longer the ones shown. Look at the newest round first.",
+		errorChosenSince: "A person chose a direction since. Look at the ticket again before you change its design.",
+		errorRefine:
+			"Name the shown directions this is about: one or more to riff on, two or more to combine, none to start over.",
+		errorSameRound: "These are the directions the person wants changed. Report a new version of the prototype.",
+		errorWishWaits: "The person asked for more, and the message is on its way. Wait for it, then show the round.",
 		errorShipping: "This ticket is being shipped now.",
 		errorOnPull: "This ticket builds on a pull request, so it goes out as a pull request too.",
 		errorNoWords: "Give the words with which the person accepted it.",

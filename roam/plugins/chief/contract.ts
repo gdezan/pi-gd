@@ -216,6 +216,28 @@ export const DesignChoice = obj({
 });
 export type DesignChoice = Static<typeof DesignChoice>;
 
+/** How the next round of an open design comes from the one that was shown. */
+export const Refining = oneOf("riff", "combine", "adjust", "restart");
+export type Refining = Static<typeof Refining>;
+
+/** What a person wants of the next round of directions. It chooses none, so nothing is built of it. */
+export const DesignWish = obj({
+	/** The `decisionId` of the answer it was given as. */
+	id: str(),
+	how: Refining,
+	/** The shown directions it is about, as they were then. */
+	directions: arr(obj({ label: str(), detail: opt(str()) })),
+	words: str(),
+	by: str(),
+	byPerson: bool(),
+	at: EpochMs,
+	/** The question that showed them. */
+	questionId: str(),
+	prototype: WidgetId,
+	version: opt(WidgetVersion),
+});
+export type DesignWish = Static<typeof DesignWish>;
+
 /** What a call of a thread asks: its questions are answered together. */
 const ASKED = {
 	call: str(),
@@ -352,7 +374,7 @@ export const TicketAnswer = obj({
 	choice: str(),
 	/** What the question was about, and what the choice stood for. */
 	about: opt(str()),
-	/** The prototype it is about: it picked a direction, or asked for others. The next round of that prototype drops it. */
+	/** The prototype whose direction it picked. The next round of that prototype drops it. `designWishes` has the wishes. */
 	prototype: opt(WidgetId),
 	by: str(),
 	at: EpochMs,
@@ -551,6 +573,8 @@ export const Ticket = obj({
 	mail: arr(Letter),
 	/** It lets the thread build that direction, and is no `approval` to ship. A newer prototype drops it. */
 	designChoice: opt(DesignChoice),
+	/** What was asked of its prototypes in every round, the oldest first. `wishesInForce` says which still hold. */
+	designWishes: opt(arr(DesignWish)),
 	/** Work that is still to be stopped because the design waits. `helpers`: also a call of the main agent that hangs. */
 	halt: opt(obj({ id: str(), who: oneOf("helpers", "all") })),
 	review: opt(TicketReview),
@@ -715,7 +739,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 15,
+	version: 16,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -819,6 +843,23 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		 * `designChoice`, and words alone ask for another round. Refused where the prototype has a newer version by now.
 		 */
 		answerDecision: method(obj({ taskId: str(), questionId: str(), choice: str(), customText: opt(str()) }), Ticket),
+		/**
+		 * Asks for another round of the `prototype` that `questionId` showed, in the person's `words`. `directions` are the
+		 * names it showed: one or more for `riff`, two or more for `combine`, none for `restart`. It chooses nothing. Where a
+		 * person chose a direction already, it takes that choice back and stops the work, and needs its `decisionId`, so that
+		 * no newer choice is lost. Refused once a newer round took the question's place. Of the agents only Chief may.
+		 */
+		refineDesign: method(
+			obj({
+				taskId: str(),
+				questionId: str(),
+				how: Refining,
+				directions: arr(str()),
+				words: str({ min: 1 }),
+				decisionId: opt(str()),
+			}),
+			Ticket,
+		),
 		/** Takes back the answer `decisionId`, which the caller saw. Refused where the question has a newer one by then. */
 		undoDecision: method(obj({ taskId: str(), questionId: str(), decisionId: str() }), Ticket),
 		/** Lets a reported ticket ship, now or as soon as it passes review. An agent gives the person's `words`. */
@@ -897,6 +938,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 				"askPerson",
 				"askInCall",
 				"answerDecision",
+				"refineDesign",
 				"undoDecision",
 				"accept",
 				"returnForFixes",

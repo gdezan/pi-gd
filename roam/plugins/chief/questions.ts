@@ -2,9 +2,11 @@
 // so an answer never reaches another one. Edits of the board only; `reconcile.ts` sends the `mail`.
 import { isDeepStrictEqual } from "node:util";
 import { type EpochMs, epochNow, uuidv7 } from "@earendil-works/pi-roam/v1";
-import type { AskedInCall, Board, CallState, DecisionAnswer, Ticket, TicketQuestion } from "./contract.ts";
+import type { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
+import type { AskedInCall, Board, CallState, DecisionAnswer, DesignWish, Ticket, TicketQuestion } from "./contract.ts";
 import { holdDesign, latestAttempt, log, plain, putToWork, refused, tellOf } from "./project-board.ts";
 import { isOpen, isUndecided, openQuestions } from "./standing.ts";
+import { NEXT_ROUND, wishesInForce, wishLine } from "./wishes.ts";
 
 const answerMail = ({ id }: TicketQuestion, { at }: DecisionAnswer) => `chief-answer:${id}:${at}`;
 
@@ -41,9 +43,12 @@ const namesOf = ({ id, answer }: TicketQuestion) => [
 const DESIGN_CHOSEN =
 	"This approves the design, so build it now. It is no yes to ship: report the finished work as your instructions say.";
 const DESIGN_STILL_OPEN =
-	"This approves that design. Another design of this ticket still waits for its choice, so build nothing yet.";
+	"This approves that design. Another design of this ticket is still open, so build nothing yet. If another round of it was asked for, make that round and report it. Otherwise wait for its choice.";
 const NO_DESIGN_YET =
 	"This chooses no direction, so nothing is built yet. Show another round, and ask for the choice again.";
+const ROUND =
+	"Send all of this to the subagent that made the prototype, and have it write a new version of the same widget, which keeps the earlier versions to read. " +
+	"Two directions are enough where a third would only repeat one. Then report the widget again as `prototype`, with the new directions as `options`.";
 
 const wordsOf = ({ choice, customText }: DecisionAnswer) => [choice, customText].filter(Boolean).join(": ");
 
@@ -61,13 +66,39 @@ function answerText(ticket: Ticket, asked: TicketQuestion): string {
 			: `Decided by ${by}, an agent. No person gave this answer, so it approves no destructive, costly or risky step.`,
 		...(asked.prototype === undefined
 			? []
-			: [choice === "" ? NO_DESIGN_YET : ticket.questions.some(isUndecided) ? DESIGN_STILL_OPEN : DESIGN_CHOSEN]),
+			: [
+					ticket.questions.some(isUndecided) ? DESIGN_STILL_OPEN : DESIGN_CHOSEN,
+					...wishesText(ticket, asked.prototype),
+				]),
 	].join("\n");
 }
 
-const takenBackText = (asked: TicketQuestion) =>
+const wishesText = (ticket: Ticket, prototype: TicketQuestion["prototype"]) => {
+	const wishes = wishesInForce(ticket, prototype);
+	return wishes.length === 0
+		? []
+		: [
+				"What was asked of the design so far, the oldest first. Each holds, unless a later one says otherwise or it is about a direction left behind:",
+				...wishes.map((wish) => `- ${wishLine(wish)}`),
+			];
+};
+
+/** What the thread hears of a wish: all that still hold, so that a round never loses what was settled before it. */
+const wishText = (ticket: Ticket, asked: TicketQuestion, { how, by, byPerson, version, words }: DesignWish) =>
 	[
-		`The answer "${wordsOf(asked.answer!)}" to "${asked.question}" was taken back. Do not act on it, and wait for a new answer. This is about that question only:`,
+		`Question: ${asked.question}`,
+		`In their words: ${words}`,
+		`Prototype: ${asked.prototype}${version === undefined ? "" : `, version ${version}`}`,
+		...(asked.options === undefined ? [] : [`It showed: ${asked.options.map(({ label }) => label).join(", ")}`]),
+		...wishesText(ticket, asked.prototype),
+		...namesOf(asked),
+		byPerson ? `Asked by ${by}, a person.` : `Passed on by ${by}, an agent, from what the person said.`,
+		`${NO_DESIGN_YET} ${NEXT_ROUND[how]} ${ROUND}`,
+	].join("\n");
+
+const takenBackText = (asked: TicketQuestion, instead = "wait for a new answer") =>
+	[
+		`The answer "${wordsOf(asked.answer!)}" to "${asked.question}" was taken back. Do not act on it, and ${instead}. This is about that question only:`,
 		...aboutOf(asked),
 		...namesOf(asked),
 	].join("\n");
@@ -90,16 +121,19 @@ function forgetDirections(ticket: Ticket, of?: TicketQuestion["prototype"]): voi
 }
 
 /**
- * What stays when the thread reports again: what the person was shown, untold answers, what a call asked, and a design
- * nobody chose yet. A new round of directions is what they asked for, and takes the place of the same widget's last one.
+ * What stays when the thread reports again: what the person was shown, untold answers, what a call asked, and the newest
+ * directions of each prototype, chosen or not, which can still be refined. Only a new round of the same widget ends them.
  */
 export function keepAsked(ticket: Ticket, round?: Pick<TicketQuestion, "prototype" | "version">): void {
-	if (round?.prototype !== undefined) forgetDirections(ticket, round.prototype);
+	if (round?.prototype !== undefined) {
+		forgetDirections(ticket, round.prototype);
+		retireChosen(ticket, round.prototype, "wait for the choice from the newer round");
+	}
 	ticket.questions = ticket.questions.filter((asked) => {
 		const { call, answer, waitsFor, prototype, version } = asked;
-		if (round !== undefined && isUndecided(asked))
-			return answer === undefined && (prototype !== round.prototype || version === round.version);
-		if (isUndecided(asked)) return true;
+		if (isUndecided(asked))
+			return round?.prototype !== prototype || (answer === undefined && version === round?.version);
+		if (prototype !== undefined) return true;
 		return call !== undefined || (answer === undefined ? waitsFor === "person" : answer.told !== true);
 	});
 }
@@ -181,7 +215,12 @@ export function answer(
 	if (asked.waitsFor === "person" && !given.byPerson)
 		throw refused("only the person answers this question, on its card", "errorPersons");
 	const { prototype, version, options = [] } = asked;
-	const isDesign = prototype !== undefined && given.choice !== "";
+	if (prototype !== undefined && given.choice === "") {
+		const { customText: words = "", by, byPerson } = given;
+		wish(ticket, asked, { how: "adjust", directions: [], words, by, byPerson });
+		return;
+	}
+	const isDesign = prototype !== undefined;
 	if (isDesign && !options.some(({ label }) => label === given.choice))
 		throw refused("the prototype has no such direction", "errorNoDirection");
 	if (isDesign && (version === undefined || version !== newest))
@@ -211,6 +250,106 @@ export function answer(
 	});
 }
 
+type Asked = Pick<DesignWish, "how" | "directions" | "words" | "by" | "byPerson">;
+
+/**
+ * Asks for another round. `designWishes` keeps it, and `answers` do not: they are dropped with each round, and a wish
+ * holds through them all.
+ */
+function wish(ticket: Ticket, asked: TicketQuestion, given: Asked): void {
+	const { words, by, byPerson } = given;
+	// The time names the letter.
+	const at = Math.max(epochNow(), (asked.answer?.at ?? 0) + 1) as EpochMs;
+	const id = uuidv7();
+	asked.answer = { choice: "", customText: words, by, byPerson, at, decisionId: id };
+	const { id: questionId, prototype, version } = asked;
+	const wished: DesignWish = plain({ id, ...given, at, questionId, prototype: prototype!, version });
+	ticket.designWishes = [...(ticket.designWishes ?? []), wished];
+	ticket.mail.push({ id: answerMail(asked, asked.answer), text: wishText(ticket, asked, wished) });
+	log(ticket, "answered", words, by);
+	goOn(ticket);
+}
+
+/**
+ * Asks for another round from the directions that question `id` showed. A direction a person chose of them counts no
+ * more; `decisionId` is that choice as the caller saw it.
+ */
+export function refineDesign(
+	board: Board,
+	ticket: Ticket,
+	id: string,
+	{
+		directions: names,
+		decisionId,
+		...given
+	}: Omit<Asked, "directions"> & {
+		readonly directions: readonly string[];
+		readonly decisionId?: string | undefined;
+	},
+	/** The newest version of its prototype that the caller can open. */
+	newest: number | undefined,
+): void {
+	const asked = ticket.questions.find((each) => each.id === id);
+	if (asked?.prototype === undefined || asked.version === undefined)
+		throw refused(
+			"these are not the directions of the newest round; read the ticket's questions again",
+			"errorOldRound",
+		);
+	const { answer: before, options = [] } = asked;
+	if (before !== undefined && before.choice !== "" && before.decisionId !== decisionId)
+		throw refused(
+			"a person chose a direction of this round; give that answer's `decisionId` only if they want it changed",
+			"errorChosenSince",
+		);
+	const directions = [...new Set(names)].map((name) => {
+		const shown = options.find(({ label }) => label === name);
+		if (shown === undefined)
+			throw refused(
+				`this round has no direction "${name}", only ${options.map(({ label }) => `"${label}"`).join(", ")}`,
+				"errorNoDirection",
+			);
+		return plain({ label: shown.label, detail: shown.detail });
+	});
+	const { how } = given;
+	const fits =
+		how === "riff"
+			? directions.length > 0
+			: how === "combine"
+				? directions.length > 1
+				: how === "adjust" || names.length === 0;
+	if (!fits)
+		throw refused("`riff` names one direction or more, `combine` two or more, and `restart` none", "errorRefine");
+	if (directions.length > 0 && asked.version !== newest)
+		throw refused(
+			"the prototype changed since the person saw these directions; wait for its new round, and ask which of those they mean",
+			"errorPrototypeChanged",
+		);
+	if (before !== undefined && before.choice !== "") {
+		withdraw(ticket, asked, before);
+		forgetAnswer(board, ticket, before);
+		holdDesign(ticket, "all");
+	}
+	wish(ticket, asked, { ...given, directions });
+}
+
+/** Refuses a round that can't have what was asked of the one before: its version was shown, or the wish is not told yet. */
+export function checkRound({ questions, mail }: Ticket, prototype: WidgetId, version: number): void {
+	for (const asked of questions) {
+		if (asked.prototype !== prototype || !isUndecided(asked) || asked.answer === undefined) continue;
+		const letter = answerMail(asked, asked.answer);
+		if (mail.some(({ id, sending }) => id === letter && sending !== true))
+			throw refused(
+				"the person asked for more, and the message is on its way to you: end your turn",
+				"errorWishWaits",
+			);
+		if (asked.version === version)
+			throw refused(
+				`version ${version} is what the person wants changed; report the widget once it has a new version`,
+				"errorSameRound",
+			);
+	}
+}
+
 /** The open question about a prototype that does not say which version the person was shown. */
 export const unversioned = ({ questions }: Ticket): TicketQuestion | undefined =>
 	questions.find(
@@ -236,10 +375,50 @@ export function leaveToPerson(ticket: Ticket, id: string): void {
 }
 
 /**
+ * Keeps the thread from acting on answer `before`, and says whether it hears of that. One nothing sent yet is never
+ * sent. The word that takes back one on its way goes in its place, under its id, so whichever of the two arrives first
+ * keeps the other out; `deliver` says it once more only where that was the answer.
+ */
+function withdraw(ticket: Ticket, asked: TicketQuestion, before: DecisionAnswer, instead?: string): boolean {
+	const id = answerMail(asked, before);
+	const mail = ticket.mail.find((each) => each.id === id);
+	const text = takenBackText(asked, instead);
+	if (mail !== undefined && mail.sending !== true) ticket.mail = ticket.mail.filter((each) => each !== mail);
+	else if (mail !== undefined) Object.assign(mail, { insteadOf: mail.text, text });
+	else if (before.told === true) ticket.mail.push(plain({ id: undoId(id), conversation: asked.conversation, text }));
+	else return false;
+	return mail === undefined || mail.sending === true;
+}
+
+/**
+ * Ends the directions a person chose from, so that nothing can take that choice up again. A thread that has yet to hear
+ * of it is not told to build it. `of`: one prototype; left out: all of them.
+ */
+function retireChosen(ticket: Ticket, of?: TicketQuestion["prototype"], instead?: string): void {
+	ticket.questions = ticket.questions.filter((asked) => {
+		const { answer, prototype } = asked;
+		if (prototype === undefined || isUndecided(asked) || (of !== undefined && prototype !== of)) return true;
+		if (ticket.mail.some(({ id }) => id === answerMail(asked, answer!))) withdraw(ticket, asked, answer!, instead);
+		return false;
+	});
+}
+
+function forgetAnswer(board: Board, ticket: Ticket, { decisionId }: DecisionAnswer): void {
+	ticket.answers = ticket.answers?.filter(({ id }) => id !== decisionId) ?? [];
+	board.decisions = board.decisions.filter(({ id }) => id !== decisionId);
+}
+
+/** The answer that `wished` was, as it stands once a newer wish on the same round is taken back. */
+function answerAgain({ mail }: Ticket, asked: TicketQuestion, wished: DesignWish): DecisionAnswer {
+	const { id: decisionId, words: customText, by, byPerson, at } = wished;
+	const answer = { choice: "", customText, by, byPerson, at, decisionId };
+	const waits = mail.some(({ id, sending }) => id === answerMail(asked, answer) && sending !== true);
+	return waits ? answer : { ...answer, told: true };
+}
+
+/**
  * Takes the answer `decisionId` back, never a newer one, and the ticket forgets it, or the project's decisions where an
- * earlier version kept it. One nothing sent yet is never sent. The word that takes back one on its way goes in its
- * place, under its id, so whichever of the two arrives first keeps the other out; `deliver` says it once more only
- * where that was the answer.
+ * earlier version kept it. Of several wishes on one round only the last goes, and the thread works on by those before it.
  */
 export function takeBackAnswer(
 	board: Board,
@@ -253,19 +432,22 @@ export function takeBackAnswer(
 		throw refused("the answer can't be undone", "errorNoUndo");
 	if (before.decisionId !== decisionId) throw refused("a newer answer took its place", "errorNoUndo");
 	if (before.byPerson && !byPerson) throw refused("only a person takes back a person's answer", "errorPersons");
-	const mail = ticket.mail.find((each) => each.id === answerMail(asked, before));
-	if (mail !== undefined && mail.sending !== true) ticket.mail = ticket.mail.filter((each) => each !== mail);
-	else if (mail !== undefined) Object.assign(mail, { insteadOf: mail.text, text: takenBackText(asked) });
-	else if (before.told === true)
-		ticket.mail.push(
-			plain({ id: undoId(answerMail(asked, before)), conversation: asked.conversation, text: takenBackText(asked) }),
-		);
+	if (ticket.designWishes !== undefined)
+		ticket.designWishes = ticket.designWishes.filter((each) => each.id !== decisionId);
+	const earlier = ticket.designWishes?.findLast((each) => each.questionId === id);
 	log(ticket, "answerTakenBack", wordsOf(before));
+	if (earlier !== undefined) {
+		const still = `go on with what was asked before it: ${wishesInForce(ticket, asked.prototype).map(wishLine).join("; ")}`;
+		// What still works on it stops, and that letter starts the thread again.
+		if (withdraw(ticket, asked, before, still)) holdDesign(ticket, "all");
+		asked.answer = answerAgain(ticket, asked, earlier);
+		return;
+	}
+	withdraw(ticket, asked, before);
 	delete asked.answer;
 	if (asked.prototype !== undefined) holdDesign(ticket, "all");
 	if (byPerson) asked.waitsFor = "person";
-	ticket.answers = ticket.answers?.filter((each) => each.id !== before.decisionId) ?? [];
-	board.decisions = board.decisions.filter((each) => each.id !== before.decisionId);
+	forgetAnswer(board, ticket, before);
 	ticket.workState = "needs_you";
 	if (asked.call === undefined) Object.assign(latestAttempt(ticket), { status: "reported", endedAt: epochNow() });
 }
@@ -294,7 +476,8 @@ const tell = (ticket: Ticket, text: string) => void ticket.mail.push({ id: `chie
 /** What was chosen, built or accepted of the design before counts no more, and the thread goes back to its directions. */
 export function reopenDesign(ticket: Ticket): void {
 	forgetDirections(ticket);
-	ticket.questions = ticket.questions.filter((asked) => asked.prototype === undefined || isUndecided(asked));
+	delete ticket.designWishes;
+	retireChosen(ticket);
 	holdDesign(ticket, "all");
 	if (ticket.workState === "ready") putToWork(ticket);
 	tell(ticket, DESIGN_OPEN);
@@ -305,6 +488,7 @@ export function settleDesign(ticket: Ticket): void {
 	const wishes = new Set(ticket.questions.filter(isUndecided).map(({ answer }) => answer?.decisionId));
 	if (ticket.answers !== undefined) ticket.answers = ticket.answers.filter(({ id }) => !wishes.has(id));
 	ticket.questions = ticket.questions.filter((asked) => !isUndecided(asked));
+	delete ticket.designWishes;
 	if (ticket.workState === "needs_you") goOn(ticket);
 	tell(ticket, DESIGN_SETTLED);
 }

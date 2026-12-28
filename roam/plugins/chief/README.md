@@ -161,6 +161,30 @@ should be different.
 A designer subagent of the thread makes the prototype, in a widget of the thread's session. Its files stay in a temporary
 folder, so your project doesn't change until you choose. See [Orchestrate](../orchestrate/README.md), "Prototypes".
 
+### Another round
+
+Tell Chief in its conversation what you think of the directions, or press **Ask for other directions** on the ticket. The
+ticket and its thread stay the same, and the new round takes the question's place.
+
+| You say | What the next round shows |
+| --- | --- |
+| "Riff on Dot" | Variations of that direction |
+| "Combine Corner with Subtitle" | Directions that join them |
+| "Show Subtitle only while unread" | The directions with that change |
+| "None of these, start again" | New directions. What you asked before holds no more |
+
+- What you asked before still holds in each round and in what is built, until you start over. The ticket lists it under
+  **Asked for so far**.
+- None of this chooses a direction, also not "I like Dot best". Nothing is built until you press one on the ticket.
+- A wish about directions that a newer round replaced is refused, and Chief asks which of the new ones you mean. The
+  thread can't show you the same version again.
+- You can also ask for changes after you chose, until the work ships. That takes your choice back, and the thread stops
+  and makes another round. Some work that was finished before this version no longer has its list of directions. Tell
+  Chief to mark its design as settled and then open it again instead.
+- Where a ticket has several prototypes, another round of one leaves the others as they are. A wish holds the build until
+  you choose from the round it asked for.
+- **Undo** takes back the last wish. The one before it holds again.
+
 ### While a design waits
 
 - The ticket stands under **For you** with its directions, for as long as you like. A reload or a restart of Pi changes
@@ -397,7 +421,7 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   version of the prototype they saw. A question that was open before version 7 stays yours. The version of a prototype that was
   shown before version 8 is not known, so its question is asked anew. Of an earlier choice only a person's own pick of a
   direction still counts, not the words of a decision nor an answer from before version 7: such a design is asked for again.
-  Version 9 added a ticket's own answers.
+  Version 9 added a ticket's own answers, and version 11 what you asked of its design.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report. They go with the
   next report or with the project's Chief.
@@ -462,7 +486,8 @@ that directs its own ticket.
 | **Delete ticket** | `delete_queued` | All |
 | A ticket's questions, their answers and whom each waits for | `overview`, in `questions`. `answers` has all that are in force | All |
 | A choice, or **Answer in words** | `answer_decision`, for a question that waits for Chief. One that is yours only you answer | Chief |
-| **Ask for other directions** | None: it is an answer to a question that is yours only | |
+| **Ask for other directions** | `refine_design`, from what you say. It never chooses a direction | Chief |
+| **Asked for so far** | `overview`, in `designWishes` | All |
 | Which direction was chosen, and by whom | `overview`, in `designChoice` | All |
 | **Undo** | `undo_decision`, for an answer that an agent gave | Chief |
 | **Accept**, **Accept and merge** | `accept`, with the person's own words | All |

@@ -72,8 +72,9 @@ import {
 import { Prototype } from "./prototype.tsx";
 import { queuedIn, wouldCycle } from "./queue.ts";
 import { modelOf, namedModel } from "./rules.ts";
-import { openQuestions } from "./standing.ts";
+import { isUndecided, openQuestions } from "./standing.ts";
 import { Visuals } from "./visuals.tsx";
+import { wishesInForce } from "./wishes.ts";
 
 type TicketProps = { readonly ticket: Ticket; readonly held: HeldChief };
 
@@ -189,6 +190,7 @@ function Decision({
 					{t("designWaits")}
 				</p>
 			) : null}
+			{design ? <DesignWishes prototype={prototype} ticket={ticket} /> : null}
 			{prototype === undefined || session === null ? null : (
 				<Prototype session={session} title={ticket.title} version={question.version} widget={prototype} />
 			)}
@@ -287,6 +289,22 @@ function DesignChosen({ ticket: { designChoice } }: Pick<TicketProps, "ticket">)
 		<p className={styles.fact} data-chief-design-chosen="" data-selectable="">
 			{t("designChosen", designChoice.choice, designChoice.by)}
 		</p>
+	);
+}
+
+/** What the directions have to follow, and what is built of them too. */
+function DesignWishes({ ticket, prototype }: Pick<TicketProps, "ticket"> & Pick<TicketQuestion, "prototype">) {
+	const { t } = useMessages(messages);
+	const wishes = wishesInForce(ticket, prototype);
+	return wishes.length === 0 ? null : (
+		<div className={styles.wishes} data-chief-design-wishes="" data-selectable="">
+			<p className={styles.quiet}>{t("wishesSoFar")}</p>
+			<ul>
+				{wishes.map(({ id, words }) => (
+					<li key={id}>{words}</li>
+				))}
+			</ul>
+		</div>
 	);
 }
 
@@ -640,7 +658,13 @@ export function Work({ ticket, held, setup }: TicketProps & { readonly setup: Se
 				</p>
 			)}
 			<Settled setup={setup} ticket={ticket} />
+			{ticket.questions.some(isUndecided) ? (
+				<p className={styles.quiet} data-chief-next-round="">
+					{t("nextRound")}
+				</p>
+			) : null}
 			<DesignChosen ticket={ticket} />
+			<DesignWishes ticket={ticket} />
 			{ticket.branch === null ? null : <BranchChip branch={ticket.branch} />}
 			<Activity ticket={ticket} />
 			{use === undefined || ticket.childSession === null ? null : (
