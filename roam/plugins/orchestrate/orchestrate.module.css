@@ -84,7 +84,8 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 10px 14px;
+	padding: var(--gd-space-2, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	border-block-end: 1px solid var(--line);
 }
 
@@ -95,8 +96,8 @@
 
 .mode {
 	display: grid;
-	gap: 6px;
-	padding: 12px 14px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
+	padding: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	border-block-end: 1px solid var(--line);
 }
 
@@ -109,7 +110,7 @@
 .segments.segments {
 	display: flex;
 	gap: 0;
-	padding: 2px;
+	padding: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
 	border-radius: 8px;
 	background: var(--active);
 }
@@ -117,7 +118,7 @@
 .segments.segments [data-orchestrate-mode] {
 	min-block-size: max(24px, calc(24 * var(--u)));
 	flex: 1;
-	padding: 0 8px;
+	padding: 0 var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-radius: 6px;
 	background: none;
 	color: var(--quiet);
@@ -132,13 +133,15 @@
 
 .presets {
 	display: grid;
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	color: var(--text);
 	font: 400 calc(13 * var(--u)) / calc(20 * var(--u)) var(--ui);
 }
 
 .panel .presets {
-	padding: 12px 14px 4px;
+	padding: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large))
+		var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
 }
 
 .presets > fieldset,
@@ -146,7 +149,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-inline-size: 0;
 	margin: 0;
 	padding: 0;
@@ -170,7 +173,7 @@
 	place-items: center;
 	min-inline-size: 28px;
 	min-block-size: max(26px, calc(26 * var(--u)));
-	padding: 0 10px;
+	padding: 0 var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border: 0;
 	background: none;
 	color: inherit;
@@ -186,7 +189,7 @@
 }
 
 .preset > button + button {
-	padding: 0 6px;
+	padding: 0 var(--gd-pad-chip, var(--semantic-dimension-space-padding-x-small));
 	color: var(--quiet);
 }
 
@@ -199,7 +202,7 @@
 	flex: 1;
 	min-inline-size: 0;
 	block-size: max(28px, calc(28 * var(--u)));
-	padding-inline: 8px;
+	padding-inline: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border: 1px solid var(--line-strong);
 	border-radius: 7px;
 	background: none;
@@ -210,7 +213,7 @@
 .running {
 	display: flex;
 	flex-direction: column;
-	padding: 4px;
+	padding: var(--gd-pad-panel-shell, var(--semantic-dimension-space-padding-x-small));
 	border-block-end: 1px solid var(--line);
 }
 
@@ -221,9 +224,9 @@
 .agent {
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-block-size: calc(32 * var(--u));
-	padding-inline: 10px;
+	padding-inline: var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
 	border-radius: 8px;
 }
 
@@ -235,7 +238,10 @@
 
 .roles {
 	margin: 0;
-	padding: 6px 8px 6px 14px;
+	padding: var(--gd-pad-panel-shell, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-panel-shell, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	font: 400 calc(13 * var(--u)) / calc(20 * var(--u)) var(--ui);
 	list-style: none;
 }
@@ -244,8 +250,8 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px;
-	padding-block: 4px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	padding-block: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
 }
 
 .role > small {
@@ -258,13 +264,14 @@
 .foot {
 	display: flex;
 	justify-content: space-between;
-	padding: 8px;
+	padding: var(--gd-space-2, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-block-start: 1px solid var(--line);
 }
 
 .act {
 	block-size: max(28px, calc(28 * var(--u)));
-	padding-inline: 8px;
+	padding-inline: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-radius: 7px;
 }
 

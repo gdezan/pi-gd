@@ -41,6 +41,46 @@ When a color is missing here, add it to `ground.module.css` and to this table. P
 with what they are for (`--kind-color`): Elanor registers short names such as `--tint` with a type of its own, and drops
 any other value.
 
+## Spacing
+
+`gd-ui/ground.module.css` defines a 4-unit spacing scale (`0.25rem` = 4 px at the 16 px root) and semantic proximity
+tokens. Spacing stays in `rem` rather than `--gd-u`, so increasing text size does not bloat layout chrome. Use the
+semantic tokens so elements that belong together sit closer than distinct groups.
+
+Primitive scale: `--gd-space-0` (`0`), `--gd-space-half` (`0.125rem` / 2 px, only for fused title/subtitle lines,
+tight icon clusters, and stacked hover-filled rows), `--gd-space-1` (4 px), `--gd-space-2` (8 px), `--gd-space-3`
+(12 px), `--gd-space-4` (16 px), `--gd-space-5` (20 px), `--gd-space-6` (24 px), `--gd-space-8` (32 px),
+`--gd-space-12` (48 px), `--gd-space-16` (64 px), `--gd-space-24` (96 px).
+
+Another plugin reads each semantic token with Elanor's space token behind it:
+
+```css
+gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+padding-inline: var(--gd-pad-dialog, var(--semantic-dimension-space-padding-x-large));
+```
+
+| For | gd-ui | Value (touch) | Behind it: `--semantic-dimension-space-…` |
+| --- | --- | --- | --- |
+| Fused parts: title over subtitle, stacked hover rows, icon cluster | `--gd-gap-fused` | 2 px | `gap-xx-small` |
+| Atomic pair: icon + label in chip/button, heading + list, label + input | `--gd-gap-atomic` | 4 px | `gap-x-small` |
+| Related siblings in one row or control group, heading + card | `--gd-gap-related` | 8 px | `gap-small` |
+| Sub-groups inside a panel: stacked fields, footer status + actions | `--gd-gap-group` | 12 px | `padding-large` |
+| Independent sections: project-to-project, card-to-card | `--gd-gap-section` | 16 px | `gap-medium` |
+| Major layout regions: page sections, start screen blocks | `--gd-gap-region` | 24 px | `gap-large` |
+| Chips, tags, branch badges | `--gd-pad-chip` | 4 px | `padding-x-small` |
+| Compact buttons, tabs, pickers | `--gd-pad-control` | 8 px (12 px) | `padding-medium` |
+| List, menu, and navigation row inline inset | `--gd-pad-row` | 8 px (16 px) | `padding-medium` |
+| Outer shell of a list panel whose rows have their own padding | `--gd-pad-panel-shell` | 4 px | `padding-x-small` |
+| Popovers, notices, composer box, inset sub-cards | `--gd-pad-panel` | 12 px | `padding-large` |
+| Dialog header/footer inline edge, settings card rows | `--gd-pad-dialog` | 16 px | `padding-x-large` |
+| Settings page canvas and standalone views | `--gd-pad-page` | 24 px (16 px) | `padding-xx-large` |
+
+Nested spacing rules:
+- Keep inner gap <= container padding <= outer gap.
+- Give section headings at least 2x more space before them than after them (e.g., 16 px above, 4–8 px below).
+- Add panel shell + row inset cleanly (`4px + 8px = 12px` optical edge in list panels; `12px + 4px = 16px` in dialog bodies).
+- When a `1px` hairline already separates groups, use `4px` (`--gd-space-1`) block margin around the line rather than stacking section gaps.
+
 ## Parts
 
 - **Main button:** one per panel, an Elanor `Button` with `data-gd-solid`. It is neutral, light on dark, as Send is.

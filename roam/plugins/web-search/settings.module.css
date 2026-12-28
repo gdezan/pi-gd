@@ -3,7 +3,7 @@
 .choice,
 .numbers,
 .field {
-	padding-inline: var(--semantic-dimension-space-padding-small);
+	padding-inline: var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
 }
 
 .choice {
@@ -11,8 +11,9 @@
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 8px 16px;
-	padding-block: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small))
+		var(--gd-gap-section, var(--semantic-dimension-space-gap-medium));
+	padding-block: var(--gd-space-2, var(--semantic-dimension-space-padding-medium));
 	border-block-start: 1px solid var(--semantic-color-border-secondary);
 }
 
@@ -37,8 +38,10 @@
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
 	align-items: start;
-	gap: 12px 16px;
-	padding-block: 16px 8px;
+	gap: var(--gd-gap-group, var(--semantic-dimension-space-padding-large))
+		var(--gd-gap-section, var(--semantic-dimension-space-gap-medium));
+	padding-block: var(--gd-space-4, var(--semantic-dimension-space-padding-x-large))
+		var(--gd-space-2, var(--semantic-dimension-space-padding-medium));
 }
 
 /* In the grid, its padding already sets the fields on the text line. */

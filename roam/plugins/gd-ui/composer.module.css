@@ -17,14 +17,14 @@
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer] [data-composer-field] {
-	gap: 4px;
+	gap: var(--gd-gap-atomic);
 	padding-block-start: 0;
 	border: 0;
 	background: transparent;
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] > :has([data-message]) {
-	--composer-prompt-padding: 12px;
+	--composer-prompt-padding: var(--gd-pad-panel);
 	border: 1px solid var(--gd-line);
 	border-radius: 15px;
 	background: var(--gd-box);
@@ -47,8 +47,8 @@
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] > :has(> [data-composer-attach]) {
 	--semantic-dimension-size-medium: var(--gd-composer-button);
 	--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
-	gap: 4px;
-	padding: 0 3px 3px;
+	gap: var(--gd-gap-atomic);
+	padding: 0 var(--gd-pad-chip) var(--gd-pad-chip);
 }
 
 :root[data-gd-ui~="box"]
@@ -56,7 +56,7 @@
 	[data-composer-field]
 	> :has(> [data-composer-attach])
 	> :is([data-composer-attach], [data-composer-stop]) {
-	gap: 4px;
+	gap: var(--gd-gap-atomic);
 	border-radius: 7px;
 	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
@@ -64,7 +64,7 @@
 @container (inline-size >= 32rem) {
 	:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field]:has([data-gd-tray]) [data-composer-attach] {
 		inline-size: auto;
-		padding-inline: 6px;
+		padding-inline: var(--gd-pad-control);
 		color: var(--semantic-color-text-secondary);
 
 		&::before {
@@ -81,7 +81,7 @@
 	inline-size: auto;
 	max-inline-size: 34cqi;
 	min-inline-size: var(--gd-composer-button);
-	padding-inline: 6px;
+	padding-inline: var(--gd-pad-control);
 	color: var(--gd-text);
 
 	& svg {
@@ -109,7 +109,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		padding-inline: 4px;
+		padding-inline: var(--gd-pad-chip);
 		border: 1px solid var(--gd-line-strong);
 		border-radius: 5px;
 		color: var(--gd-text-quiet);
@@ -120,7 +120,7 @@
 
 @container (inline-size < 22rem) {
 	:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] > :has(> [data-composer-attach]) {
-		gap: 2px;
+		gap: var(--gd-gap-fused);
 		margin-inline: calc(-1 * var(--composer-padding));
 		padding-inline: 0;
 	}
@@ -170,7 +170,7 @@
 	display: flex;
 	flex: 1 1 0;
 	align-items: center;
-	gap: 2px;
+	gap: var(--gd-gap-fused);
 	min-inline-size: 0;
 }
 
@@ -193,7 +193,7 @@
 	display: flex;
 	flex: none;
 	order: 1;
-	margin-inline-start: 2px;
+	margin-inline-start: var(--gd-gap-fused);
 }
 
 .besideModel:empty {
@@ -202,14 +202,14 @@
 
 .details {
 	flex: none;
-	gap: 2px;
+	gap: var(--gd-gap-fused);
 	margin-inline-start: auto;
 }
 
 /* The model and its thinking level read as one: "Claude Opus 5.5 Medium ⌄". */
 :root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-picker] {
 	block-size: max(var(--gd-composer-button), calc(28 * var(--gd-u)));
-	padding-inline: 6px;
+	padding-inline: var(--gd-pad-control);
 	border-radius: 7px;
 	color: var(--semantic-color-text-secondary);
 	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
@@ -238,7 +238,7 @@
 	content: "";
 	inline-size: 14px;
 	block-size: 14px;
-	margin-inline-start: 4px;
+	margin-inline-start: var(--gd-gap-atomic);
 	background: currentcolor;
 	mask: url("./chevron.svg") center / contain no-repeat;
 }
@@ -278,7 +278,7 @@
 	justify-content: center;
 	min-inline-size: var(--gd-composer-button);
 	block-size: max(var(--gd-composer-button), calc(28 * var(--gd-u)));
-	padding-inline: 6px;
+	padding-inline: var(--gd-pad-control);
 	border-radius: 7px;
 }
 
@@ -309,7 +309,7 @@
 	@container (inline-size < 22rem) {
 		:root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-picker] {
 			min-inline-size: var(--gd-composer-button);
-			padding-inline: 3px;
+			padding-inline: var(--gd-pad-chip);
 
 			&[data-providers-thinking] > span::after {
 				content: none;
@@ -375,10 +375,10 @@
 		scale: none;
 
 		> :has([data-message]) {
-			--composer-prompt-padding: 10px;
+			--composer-prompt-padding: var(--gd-space-2);
 			box-sizing: border-box;
 			margin: 0;
-			padding: 2px 46px;
+			padding: var(--gd-gap-fused) 46px;
 			border: 1px solid var(--gd-line-strong);
 			border-radius: 24px;
 			box-shadow: none;
@@ -389,7 +389,7 @@
 		}
 
 		[data-message] {
-			padding-inline-start: 2px;
+			padding-inline-start: var(--gd-space-half);
 		}
 
 		[data-message]::before {
@@ -410,7 +410,7 @@
 			position: static;
 			block-size: var(--gd-line-height);
 			margin: 0;
-			padding: 0 4px;
+			padding: 0 var(--gd-pad-chip);
 			overflow-x: auto;
 			scrollbar-width: none;
 			color: var(--gd-text-quiet);
@@ -524,7 +524,7 @@
 	[data-coding-start-composer]
 	> :has(> [data-coding-start-places])
 	> :is(h1, h2, h3) {
-	margin-block: 18px 18px;
+	margin-block: var(--gd-space-4);
 	font-size: calc(21 * var(--gd-u));
 	line-height: calc(28 * var(--gd-u));
 }
@@ -534,7 +534,7 @@
 	[data-coding-start-composer]
 	[data-coding-start-places][data-coding-start-places] {
 	order: 1;
-	margin-block-start: -4px;
+	margin-block-start: calc(-1 * var(--gd-gap-atomic));
 	font-size: calc(13 * var(--gd-u));
 }
 

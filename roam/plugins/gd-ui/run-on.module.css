@@ -2,7 +2,7 @@
 .start {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-xx-small);
+	gap: var(--gd-gap-fused);
 	min-inline-size: 0;
 	color: var(--semantic-color-text-secondary);
 	white-space: nowrap;
@@ -11,10 +11,10 @@
 .word {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gd-gap-atomic);
 	min-inline-size: 0;
 	min-block-size: max(26px, calc(26 * var(--gd-u, 1px)));
-	padding-inline: 4px;
+	padding-inline: var(--gd-pad-chip);
 	border: 0;
 	border-radius: 6px;
 	background: none;
@@ -98,7 +98,7 @@
 }
 
 .title {
-	padding: 6px 10px 4px;
+	padding: var(--gd-space-2) var(--gd-pad-row) var(--gd-space-1);
 	overflow: hidden;
 	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
@@ -107,7 +107,7 @@
 }
 
 .menu [role="separator"] {
-	margin-block: 4px;
+	margin-block: var(--gd-space-1);
 }
 
 @media (width < 48rem) {
@@ -120,9 +120,9 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 16px;
+	gap: var(--gd-gap-section);
 	min-inline-size: 0;
-	padding-block: 3px;
+	padding-block: var(--gd-space-1);
 	font: 500 calc(13 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
@@ -162,7 +162,7 @@
 
 .nothing {
 	margin: 0;
-	padding: 6px 10px;
+	padding: var(--gd-gap-related) var(--gd-pad-row);
 	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
 }

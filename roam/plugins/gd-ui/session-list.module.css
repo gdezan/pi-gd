@@ -22,7 +22,7 @@
 }
 
 [data-coding-sidebar][data-coding-sidebar] [data-coding-section="gdezan.gd-ui.sessions"][data-coding-section] {
-	margin-block-start: 6px;
+	margin-block-start: var(--gd-gap-related);
 }
 
 .needYou {
@@ -31,7 +31,7 @@
 	justify-content: space-between;
 	inline-size: 100%;
 	block-size: 32px;
-	padding-inline: 10px;
+	padding-inline: var(--gd-pad-control);
 	border: 0;
 	border-radius: 8px;
 	background: none;
@@ -52,12 +52,12 @@
 
 .project + .project,
 .rows + .places {
-	margin-block-start: 16px;
+	margin-block-start: var(--gd-gap-section);
 }
 
 .nested {
-	margin-block-start: 8px;
-	padding-inline-start: 12px;
+	margin-block-start: var(--gd-gap-related);
+	padding-inline-start: var(--gd-space-3);
 }
 
 /* Who may see a place or a session is in its Share; its mark would stand under the buttons. */
@@ -66,13 +66,13 @@
 }
 
 .pinned {
-	margin-block-end: 16px;
+	margin-block-end: var(--gd-gap-section);
 }
 
 /* A project's line */
 .head {
 	position: relative;
-	margin-block-end: 2px;
+	margin-block-end: var(--gd-gap-atomic);
 }
 
 .list .head.head.head.head > div:first-child > a {
@@ -88,10 +88,10 @@
 .label {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gd-gap-atomic);
 	inline-size: 100%;
 	block-size: calc(26 * var(--gd-u));
-	padding-inline: 10px 12px;
+	padding-inline: var(--gd-pad-row) var(--gd-pad-panel);
 	border: 0;
 	border-radius: 8px;
 	background: none;
@@ -121,7 +121,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
-	gap: 2px;
+	gap: var(--gd-gap-fused);
 	pointer-events: none;
 }
 
@@ -136,7 +136,7 @@
 	inset-inline-end: 12px;
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-atomic);
 }
 
 .signs > svg {
@@ -197,15 +197,15 @@
 }
 
 .item + .item {
-	margin-block-start: 2px;
+	margin-block-start: var(--gd-gap-fused);
 }
 
 /* Both lines are one target: the fill Pi Roam gives its line is the item's. */
 .list .item.item.item > div:first-child {
 	grid-template-columns: minmax(0, 1fr) auto;
-	column-gap: 8px;
+	column-gap: var(--gd-gap-related);
 	min-block-size: calc(26 * var(--gd-u));
-	padding: 7px 10px 0 10px;
+	padding: var(--gd-space-2) var(--gd-pad-row) 0;
 	background: none;
 }
 
@@ -237,7 +237,7 @@
 	box-sizing: border-box;
 	min-inline-size: 0;
 	min-block-size: calc(16 * var(--gd-u) + 9.5px);
-	padding: 2px 10px 7.5px 10px;
+	padding: var(--gd-gap-fused) var(--gd-pad-row) var(--gd-space-2);
 	color: var(--gd-text-dim);
 	font: 400 calc(12 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--semantic-font-family-ui);
 	text-decoration: none;
@@ -262,7 +262,7 @@
 }
 
 :is(.fact, .branch) + :is(.fact, .branch)::before {
-	margin-inline: 5px;
+	margin-inline: var(--gd-gap-atomic);
 	opacity: 0.45;
 	font-family: var(--semantic-font-family-ui);
 	content: "·";
@@ -288,7 +288,7 @@
 .branch > svg {
 	inline-size: 12px;
 	block-size: 12px;
-	margin-inline-end: 3px;
+	margin-inline-end: var(--gd-gap-atomic);
 	opacity: 0.78;
 	vertical-align: -2px;
 }
@@ -300,7 +300,7 @@
 .corner {
 	display: inline-flex;
 	align-items: center;
-	gap: 5px;
+	gap: var(--gd-gap-atomic);
 	white-space: nowrap;
 	transition: opacity 140ms ease-out;
 }
@@ -327,7 +327,7 @@
 	/* Under the sidebar's sticky head, which the list scrolls beneath. */
 	z-index: 1;
 	display: flex;
-	gap: 1px;
+	gap: var(--gd-gap-fused);
 	opacity: 0;
 	pointer-events: none;
 }
@@ -366,8 +366,8 @@
 	inset: 0;
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	padding-inline: 16px;
+	gap: var(--gd-gap-related);
+	padding-inline: var(--gd-pad-dialog);
 	border-radius: inherit;
 	background: var(--gd-panel-active);
 	color: var(--gd-text-quiet);
@@ -505,7 +505,7 @@
 /* The quiet and the snoozed ones in one line */
 .shelf {
 	position: relative;
-	margin-block-start: 2px;
+	margin-block-start: var(--gd-gap-fused);
 	border-radius: 8px;
 	transition: background-color 120ms ease-out;
 }
@@ -513,10 +513,10 @@
 .shelfFold {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gd-gap-atomic);
 	inline-size: 100%;
 	block-size: calc(28 * var(--gd-u));
-	padding-inline: 10px 12px;
+	padding-inline: var(--gd-pad-row) var(--gd-pad-panel);
 	border: 0;
 	border-radius: inherit;
 	background: none;
@@ -664,7 +664,7 @@
 	.head > .signs {
 		position: static;
 		flex-wrap: wrap;
-		padding: 0 10px 4px;
+		padding: 0 var(--gd-pad-row) var(--gd-gap-atomic);
 	}
 
 	.head > .end {
@@ -677,7 +677,7 @@
 :where(:root[data-gd-touch]) {
 	.list {
 		/* Where the words of every row start and end, those of a lead's outline too. */
-		--gd-row-edge: 16px;
+		--gd-row-edge: var(--gd-pad-row);
 	}
 
 	:is(.project, .pinned):is(.project, .pinned),
@@ -693,7 +693,7 @@
 
 	.nested {
 		margin: 0;
-		padding-inline-start: 12px;
+		padding-inline-start: var(--gd-space-3);
 	}
 
 	/* What stands between the heading and the sessions. */
@@ -728,9 +728,9 @@
 
 	.list .item.item.item.item > div:first-child {
 		grid-template-columns: minmax(0, 1fr) auto;
-		column-gap: 8px;
+		column-gap: var(--gd-gap-related);
 		min-block-size: calc(22 * var(--gd-u) + 9px);
-		padding: 9px var(--gd-row-edge) 0;
+		padding: var(--gd-space-3) var(--gd-row-edge) 0;
 	}
 
 	.list .item.item.item.item > div:first-child > a {
@@ -746,7 +746,7 @@
 
 	.facts.facts {
 		min-block-size: calc(19 * var(--gd-u) + 12px);
-		padding: 1px var(--gd-row-edge) 11px;
+		padding: var(--gd-gap-fused) var(--gd-row-edge) var(--gd-space-3);
 		color: var(--gd-text-quiet);
 		font-size: calc(13.5 * var(--gd-u));
 		line-height: calc(19 * var(--gd-u));
@@ -810,9 +810,9 @@
 
 	.label,
 	.shelfFold {
-		gap: 4px;
+		gap: var(--gd-gap-atomic);
 		block-size: max(44px, calc(44 * var(--gd-u)));
-		padding-inline: calc(var(--gd-row-edge) - 2px);
+		padding-inline: calc(var(--gd-row-edge) - var(--gd-gap-fused));
 		border-radius: 0;
 		color: var(--gd-text-quiet);
 		font: 400 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
@@ -828,7 +828,7 @@
 	.label {
 		justify-content: space-between;
 		block-size: max(52px, calc(52 * var(--gd-u)));
-		padding-inline: var(--gd-row-edge) calc(var(--gd-row-edge) - 2px);
+		padding-inline: var(--gd-row-edge) calc(var(--gd-row-edge) - var(--gd-gap-fused));
 		background: var(--semantic-color-background-canvas);
 		color: var(--gd-text);
 		font-weight: 550;
@@ -892,7 +892,7 @@
 
 	/* Beside the chat the rows lie on the ground, and each is a button of its own. */
 	[data-coding-sidebar] .list {
-		--gd-row-edge: 10px;
+		--gd-row-edge: var(--gd-space-3);
 	}
 
 	[data-coding-sidebar] :is(.project, .pinned, .list > .rows):is(.project, .pinned, .rows) {
@@ -915,7 +915,7 @@
 	flex-wrap: wrap;
 	align-items: center;
 	min-block-size: calc(36 * var(--gd-u));
-	margin-block-end: 3px;
+	margin-block-end: var(--gd-gap-atomic);
 	border-radius: 9px;
 	transition: background-color 120ms ease-out;
 }
@@ -928,9 +928,9 @@
 	position: static;
 	flex: 1 1 0;
 	grid-template-columns: 16px minmax(0, 1fr);
-	column-gap: 8px;
+	column-gap: var(--gd-gap-related);
 	min-block-size: 0;
-	padding: 0 0 0 10px;
+	padding: 0 0 0 var(--gd-pad-row);
 	background: none;
 }
 
@@ -964,7 +964,7 @@
 .led > .signs {
 	position: relative;
 	inset: auto;
-	margin-inline-start: 6px;
+	margin-inline-start: var(--gd-gap-related);
 }
 
 .leadActs {
@@ -973,7 +973,7 @@
 	inset-inline-end: 30px;
 	display: flex;
 	align-items: center;
-	gap: 2px;
+	gap: var(--gd-gap-fused);
 	opacity: 0;
 	pointer-events: none;
 }
@@ -987,7 +987,7 @@
 }
 
 .project[data-gd-led] > ul {
-	padding-inline-start: 14px;
+	padding-inline-start: var(--gd-space-3);
 }
 
 .led:has(:focus-visible, [data-popup-open]) > .leadActs {
@@ -1033,8 +1033,8 @@
 
 /* The branches start below the project name and end at the last thread. */
 .list .project[data-gd-led] > .threads {
-	padding-inline-start: 48px;
-	margin-block-end: 4px;
+	padding-inline-start: var(--gd-space-12);
+	margin-block-end: var(--gd-gap-atomic);
 }
 
 .thread + .thread {
@@ -1081,13 +1081,13 @@
 
 :where(:root[data-gd-touch]) {
 	.list .item.thread {
-		margin-inline-start: calc(var(--gd-row-edge) + 25px);
+		margin-inline-start: calc(var(--gd-row-edge) + var(--gd-space-6));
 	}
 
 	.list .item.item.item.item.thread > div:first-child {
 		min-block-size: max(44px, calc(44 * var(--gd-u)));
 		padding-block: 0;
-		padding-inline-start: 6px;
+		padding-inline-start: var(--gd-space-1);
 	}
 }
 
@@ -1124,7 +1124,7 @@
 .waiting > span {
 	min-inline-size: 22px;
 	box-sizing: border-box;
-	padding-inline: 6px;
+	padding-inline: var(--gd-space-2);
 	border-radius: 11px;
 	background: color-mix(in oklab, var(--semantic-color-icon-information) 18%, transparent);
 	color: var(--semantic-color-icon-information);
@@ -1149,7 +1149,7 @@
 	display: flex;
 	flex: 1;
 	justify-content: space-between;
-	gap: 24px;
+	gap: var(--gd-space-6);
 }
 
 .preset > time {
@@ -1170,14 +1170,14 @@
 
 .pick {
 	display: flex;
-	gap: 8px;
+	gap: var(--gd-gap-related);
 }
 
 .pick > input {
 	flex: 1;
 	min-inline-size: 0;
 	block-size: calc(34 * var(--gd-u));
-	padding-inline: 10px;
+	padding-inline: var(--gd-pad-control);
 	border: 1px solid var(--gd-line-strong);
 	border-radius: 8px;
 	background: none;
@@ -1188,7 +1188,7 @@
 .act {
 	flex: none;
 	min-block-size: calc(28 * var(--gd-u));
-	padding-inline: 11px;
+	padding-inline: var(--gd-pad-control);
 	border: 0;
 	border-radius: 7px;
 	background: var(--gd-panel-active);
@@ -1204,14 +1204,14 @@
 
 .elsewhere {
 	display: grid;
-	gap: 4px;
+	gap: var(--gd-gap-atomic);
 }
 
 .go {
 	display: grid;
 	justify-items: start;
-	margin-inline: -8px;
-	padding: 5px 8px;
+	margin-inline: calc(-1 * var(--gd-space-2));
+	padding: var(--gd-space-1) var(--gd-space-2);
 	border: 0;
 	border-radius: 8px;
 	background: none;
@@ -1236,8 +1236,8 @@
 	margin-inline: calc(-1 * var(--transcript-composer-hang-inset, 0px));
 	align-items: center;
 	justify-content: space-between;
-	gap: 12px;
-	padding: 6px 6px 6px 14px;
+	gap: var(--gd-gap-related);
+	padding: var(--gd-space-2) var(--gd-space-2) var(--gd-space-2) var(--gd-pad-dialog);
 	border: 1px solid var(--gd-line-strong);
 	background: var(--gd-panel);
 	border-radius: 14px;
@@ -1260,9 +1260,9 @@
 /* What two copies both changed */
 .copies {
 	display: grid;
-	gap: 12px;
+	gap: var(--gd-gap-group);
 	inline-size: 300px;
-	padding: 12px 14px 14px;
+	padding: var(--gd-pad-panel) var(--gd-pad-dialog) var(--gd-pad-dialog);
 	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
@@ -1272,12 +1272,12 @@
 }
 
 .copy {
-	margin: 0 0 4px;
+	margin: 0 0 var(--gd-space-1);
 	font: 500 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .copy > .copyState {
-	margin-inline-start: 7px;
+	margin-inline-start: var(--gd-gap-related);
 }
 
 .files {
@@ -1308,8 +1308,8 @@
 	z-index: 3;
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	padding: 7px 7px 7px 12px;
+	gap: var(--gd-gap-related);
+	padding: var(--gd-space-2) var(--gd-space-2) var(--gd-space-2) var(--gd-gap-group);
 	border: 1px solid var(--gd-line-strong);
 	border-radius: 14px;
 	background: var(--gd-panel);
@@ -1416,7 +1416,7 @@
 }
 
 .list .item.item.item:has(.hosts) > div:first-child {
-	column-gap: 6px;
+	column-gap: var(--gd-gap-atomic);
 }
 
 .list .item:has(.hosts) span:has(> [data-coding-more]):not(:has([data-coding-status])) {
@@ -1434,7 +1434,7 @@
 }
 
 .list .head:not(.led) .hosts {
-	margin-inline-start: 5px;
+	margin-inline-start: var(--gd-gap-atomic);
 }
 
 .list .head:not(.led) > div:first-child:has(.hosts) [data-coding-more] {
@@ -1445,7 +1445,7 @@
 }
 
 .list .led.led.led.led > div:first-child:has(.hosts) {
-	column-gap: 6px;
+	column-gap: var(--gd-gap-atomic);
 }
 
 .list .led.led.led.led > div:first-child:has(.hosts) > a {
@@ -1454,7 +1454,7 @@
 
 :where(:root[data-gd-touch]) {
 	.head:has(.hosts) [data-coding-fold] {
-		margin-inline: 12px 84px;
+		margin-inline: var(--gd-space-3) 84px;
 	}
 
 	.head:has(.hosts):has([data-gd-shared]) [data-coding-fold] {
@@ -1483,7 +1483,7 @@
 	flex: none;
 	align-items: center;
 	justify-content: center;
-	gap: 3px;
+	gap: var(--gd-gap-atomic);
 	min-inline-size: 24px;
 	min-block-size: 24px;
 	padding: 0;
@@ -1500,7 +1500,7 @@
 
 .hosts > span,
 .hostNames > div > span {
-	padding-inline: 5px;
+	padding-inline: var(--gd-pad-chip);
 	border-radius: 5px;
 	background: var(--gd-panel-active);
 }
@@ -1519,19 +1519,19 @@
 
 .hostNames {
 	display: grid;
-	gap: 6px;
+	gap: var(--gd-gap-related);
 	max-inline-size: min(280px, 85vw);
 	max-block-size: 50vh;
 	overflow: auto;
 	overflow-wrap: anywhere;
-	padding: 10px 12px;
+	padding: var(--gd-pad-panel);
 	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 .hostNames > div {
 	display: flex;
 	align-items: baseline;
-	gap: 8px;
+	gap: var(--gd-gap-related);
 }
 
 .hostNames > div > span {
@@ -1548,7 +1548,7 @@
 :where(:root[data-gd-touch]) {
 	.hosts {
 		/* As high as a finger's least target, in a line of 22. */
-		margin-block: -1px;
+		margin-block: calc(-1 * var(--gd-space-half) / 2);
 		font-weight: 400;
 		font-size: calc(12 * var(--gd-u));
 		line-height: calc(18 * var(--gd-u));
@@ -1562,29 +1562,29 @@
 
 .list:has(> [data-gd-columns]) > :is(.pinned, .rows) {
 	overflow: clip;
-	margin: 0 12px 12px;
+	margin: 0 var(--gd-space-3) var(--gd-space-3);
 	border: 1px solid var(--gd-line);
 	border-radius: 16px;
 }
 
 .list:has(> [data-gd-columns]) > .pinned {
 	--semantic-color-background-canvas: var(--gd-sheet);
-	--gd-row-edge: 14px;
+	--gd-row-edge: var(--gd-space-3);
 }
 
 .places[data-gd-columns] {
-	--gd-row-edge: 14px;
+	--gd-row-edge: var(--gd-space-3);
 
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	align-items: start;
-	gap: 12px;
-	padding: 0 12px 12px;
+	gap: var(--gd-gap-group);
+	padding: 0 var(--gd-space-3) var(--gd-space-3);
 
 	& > ul {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		gap: 12px;
+		gap: var(--gd-gap-group);
 	}
 
 	& > ul > .project.project.project {

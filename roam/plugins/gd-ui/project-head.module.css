@@ -9,7 +9,7 @@
 	display: flex;
 	align-items: center;
 	min-block-size: max(52px, calc(52 * var(--gd-u)));
-	padding-inline-end: calc(var(--gd-row-edge) - 10px);
+	padding-inline-end: calc(var(--gd-row-edge) - var(--gd-gap-related));
 	background: var(--semantic-color-background-canvas);
 	touch-action: manipulation;
 	-webkit-tap-highlight-color: transparent;
@@ -25,7 +25,7 @@
 	grid-template-columns: 22px minmax(0, 1fr);
 	align-self: stretch;
 	align-content: center;
-	column-gap: 9px;
+	column-gap: var(--gd-gap-related);
 	min-inline-size: 0;
 	min-block-size: 0;
 	padding: 0 0 0 var(--gd-row-edge);
@@ -68,14 +68,14 @@
 
 .head > [data-gd-sign],
 .needs {
-	margin-inline-start: 8px;
+	margin-inline-start: var(--gd-gap-related);
 	pointer-events: none;
 }
 
 .needs {
 	box-sizing: border-box;
 	min-inline-size: 18px;
-	padding-inline: 5px;
+	padding-inline: var(--gd-pad-chip);
 	border-radius: 9px;
 	background: var(--semantic-color-icon-information);
 	color: var(--gd-ground);

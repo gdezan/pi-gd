@@ -18,7 +18,7 @@
 
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small));
 	min-inline-size: 0;
 	color: var(--semantic-color-text-primary);
 	font: 400 var(--row);
@@ -31,7 +31,7 @@
 
 .dock > * {
 	max-block-size: min(60svh, 40rem);
-	padding: 6px;
+	padding: var(--gd-pad-panel-shell, var(--semantic-dimension-space-padding-x-small));
 	border: 1px solid var(--line);
 	border-radius: 14px;
 	background: var(--gd-panel, var(--semantic-color-background-canvas)) padding-box;
@@ -66,14 +66,15 @@
 	display: flex;
 	flex: none;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-block-size: calc(28 * var(--u));
-	padding-inline: 6px 2px;
+	padding-inline: var(--gd-pad-row, var(--semantic-dimension-space-padding-medium))
+		var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
 }
 
 .tag {
 	flex: none;
-	padding-inline: 6px;
+	padding-inline: var(--gd-pad-chip, var(--semantic-dimension-space-padding-x-small));
 	border-radius: 5px;
 	background: var(--active);
 	color: var(--quiet);
@@ -94,7 +95,7 @@
 	display: flex;
 	flex: none;
 	align-items: center;
-	gap: 2px;
+	gap: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small));
 	color: var(--quiet);
 	font: 400 var(--small);
 	font-variant-numeric: tabular-nums;
@@ -131,7 +132,7 @@
 .card .link {
 	flex: none;
 	block-size: max(24px, calc(24 * var(--u)));
-	padding-inline: 8px;
+	padding-inline: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-radius: 6px;
 	font: 500 var(--small);
 }
@@ -158,7 +159,7 @@
 	display: flex;
 	flex: 0 1 auto;
 	flex-direction: column;
-	gap: 4px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	min-block-size: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
@@ -167,14 +168,16 @@
 .question {
 	flex: none;
 	margin: 0;
-	padding: 4px 6px 2px;
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-row, var(--semantic-dimension-space-padding-medium))
+		var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
 	font: 500 calc(14 * var(--u)) / calc(20 * var(--u)) var(--semantic-font-family-ui);
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
 
 .hint {
-	margin-inline-start: 8px;
+	margin-inline-start: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	color: var(--quiet);
 	font: 400 var(--small);
 	white-space: nowrap;
@@ -183,7 +186,7 @@
 .rows {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	min-inline-size: 0;
 }
 
@@ -203,13 +206,14 @@
 
 .option {
 	min-block-size: calc(36 * var(--u));
-	padding: 7px 10px 7px 7px;
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 }
 
 .line {
 	display: flex;
 	align-items: flex-start;
-	gap: 10px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-inline-size: 0;
 }
 
@@ -257,7 +261,7 @@
 	flex: 1 1 0;
 	flex-direction: column;
 	min-inline-size: 0;
-	padding-block-start: 1px;
+	padding-block-start: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
 	overflow-wrap: anywhere;
 }
 
@@ -271,7 +275,7 @@
 }
 
 .line > .tag {
-	margin-block-start: 2px;
+	margin-block-start: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
 }
 
 :is(.option, .tile)[aria-selected="true"] {
@@ -300,7 +304,7 @@
 .tiles {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 4px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 }
 
 .tiles[data-count="2"] {
@@ -314,13 +318,14 @@
 .tile {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-	padding: 5px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
 }
 
 .tile .line {
 	flex-wrap: wrap;
-	gap: 4px 8px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small))
+		var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 }
 
 /* A tag that doesn't fit beside the title goes under it; the title never breaks for it. */
@@ -340,7 +345,8 @@
 	min-inline-size: 0;
 	min-block-size: 96px;
 	margin: 0;
-	padding: 10px 12px;
+	padding: var(--gd-space-2, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	overflow: auto;
 	border: 1px solid var(--line);
 	border-radius: 8px;
@@ -361,7 +367,7 @@
 .beside {
 	display: grid;
 	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-block-size: 0;
 }
 
@@ -394,9 +400,9 @@
 	display: flex;
 	flex: none;
 	align-items: flex-start;
-	gap: 10px;
-	margin-block-start: 2px;
-	padding: 7px 10px 7px 7px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	margin-block-start: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
+	padding: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-radius: 8px;
 	cursor: text;
 	transition: background-color 120ms ease;
@@ -415,7 +421,7 @@
 	min-inline-size: 0;
 	max-block-size: 120px;
 	margin: 0;
-	padding: 1px 0;
+	padding: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small)) 0;
 	border: 0;
 	outline: none;
 	background: none;
@@ -425,8 +431,10 @@
 }
 
 .own[data-open] {
-	margin: 2px 4px;
-	padding: 8px 10px;
+	margin: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small))
+		var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
+	padding: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
 	box-shadow: inset 0 0 0 1px var(--line);
 }
 
@@ -460,14 +468,16 @@
 	flex: none;
 	align-items: center;
 	justify-content: flex-end;
-	gap: 6px;
-	padding: 4px 2px 2px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small))
+		var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
 }
 
 .card .go {
 	min-block-size: max(28px, calc(28 * var(--u)));
 	block-size: max(28px, calc(28 * var(--u)));
-	padding: 0 12px;
+	padding: 0 var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-radius: 7px;
 	font: 500 var(--row);
 }
@@ -475,7 +485,8 @@
 .failed {
 	flex: none;
 	margin: 0;
-	padding: 2px 6px;
+	padding: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small))
+		var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
 	color: var(--semantic-color-text-negative);
 	font: 400 var(--small);
 }
@@ -502,13 +513,13 @@
 .recap {
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
+	gap: var(--gd-gap-group, var(--semantic-dimension-space-padding-large));
 }
 
 .recap dl {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	margin: 0;
 	font: var(--semantic-typography-ui-secondary);
 }
@@ -598,7 +609,7 @@
 
 	.card .go {
 		block-size: max(36px, calc(36 * var(--u)));
-		padding-inline: 16px;
+		padding-inline: var(--gd-pad-dialog, var(--semantic-dimension-space-padding-x-large));
 	}
 
 	:is(.page, .link, .send)::after {

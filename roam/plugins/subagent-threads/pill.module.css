@@ -34,7 +34,7 @@
 	overflow: hidden;
 	max-inline-size: min(520px, 100%);
 	block-size: max(30px, calc(30 * var(--gd-u, 1px)));
-	padding: 0 12px;
+	padding: 0 var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border: 1px solid var(--rail);
 	border-radius: 999px;
 	background: var(--panel);
@@ -48,7 +48,7 @@
 .says {
 	display: flex;
 	align-items: center;
-	gap: 7px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	white-space: nowrap;
 	animation: fade 160ms ease;
 }
@@ -114,7 +114,7 @@
 .dots {
 	display: flex;
 	flex: none;
-	gap: 3px;
+	gap: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small));
 }
 
 .dots > i {
@@ -192,9 +192,10 @@
 	display: flex;
 	flex: none;
 	align-items: center;
-	gap: 9px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	block-size: max(38px, calc(38 * var(--gd-u, 1px)));
-	padding-inline: 14px 10px;
+	padding-inline: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large))
+		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-block-end: 1px solid var(--gd-line, var(--semantic-color-border-secondary));
 }
 
@@ -216,7 +217,7 @@
 	min-block-size: 0;
 	overflow-y: auto;
 	margin: 0;
-	padding: 5px;
+	padding: var(--gd-pad-panel-shell, var(--semantic-dimension-space-padding-x-small));
 	list-style: none;
 	overscroll-behavior: contain;
 }
@@ -231,10 +232,10 @@
 	display: flex;
 	flex: 1;
 	align-items: center;
-	gap: 9px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-inline-size: 0;
 	min-block-size: max(34px, calc(34 * var(--gd-u, 1px)));
-	padding-inline: 8px;
+	padding-inline: var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
 	border-radius: inherit;
 }
 
@@ -253,7 +254,7 @@
 .act {
 	flex: none;
 	min-block-size: max(28px, calc(28 * var(--gd-u, 1px)));
-	padding-inline: 9px;
+	padding-inline: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-radius: 7px;
 }
 
@@ -267,7 +268,7 @@
 	display: flex;
 	flex: none;
 	justify-content: space-between;
-	padding: 5px;
+	padding: var(--gd-pad-panel-shell, var(--semantic-dimension-space-padding-x-small));
 	border-block-start: 1px solid var(--gd-line, var(--semantic-color-border-secondary));
 }
 

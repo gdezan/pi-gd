@@ -11,7 +11,7 @@
 
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-inline-size: 0;
 	color: var(--ws-text);
 	font: 400 calc(13 * var(--ws-u)) / calc(20 * var(--ws-u)) var(--semantic-font-family-ui);
@@ -31,7 +31,8 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 8px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small))
+		var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 }
 
 .fact,
@@ -49,7 +50,7 @@
 .chip,
 .pill {
 	max-inline-size: 100%;
-	padding: 0 6px;
+	padding: 0 var(--gd-pad-chip, var(--semantic-dimension-space-padding-x-small));
 	border-radius: 5px;
 	background: var(--ws-active);
 	font-size: calc(12 * var(--ws-u));
@@ -61,7 +62,7 @@
 }
 
 .warning {
-	padding-inline-start: 8px;
+	padding-inline-start: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-inline-start: 2px solid var(--ws-warm);
 	font-size: calc(12 * var(--ws-u));
 }
@@ -74,7 +75,7 @@
 .section {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	min-inline-size: 0;
 }
 
@@ -83,7 +84,7 @@
 }
 
 .card .answer p + p {
-	margin-block-start: 8px;
+	margin-block-start: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 }
 
 /* The card's text, not Markdown's reading face. */
@@ -107,8 +108,9 @@
 .source {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
-	padding: 6px 8px;
+	gap: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small));
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
 	border-radius: 6px;
 	color: inherit;
 	text-decoration: none;
@@ -155,7 +157,8 @@ a.url:hover {
 .preview {
 	max-block-size: calc(260 * var(--ws-u));
 	overflow: auto;
-	padding: 8px 10px;
+	padding: var(--gd-space-2, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	border: 1px solid var(--ws-line);
 	border-radius: 8px;
 	font: 400 calc(12 * var(--ws-u)) / calc(18 * var(--ws-u)) var(--semantic-typography-code-secondary-font-family);
@@ -178,7 +181,7 @@ a.url:hover {
 	}
 
 	.source {
-		padding-block: 10px;
+		padding-block: var(--gd-space-3, var(--semantic-dimension-space-padding-large));
 	}
 
 	.url {

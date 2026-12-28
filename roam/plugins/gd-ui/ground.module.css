@@ -16,7 +16,32 @@
 	--gd-panel-active: light-dark(oklch(0% 0 0 / 0.065), oklch(100% 0 0 / 0.085));
 	--gd-panel-shadow: 0 16px 36px -14px light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.6));
 	--gd-warm: light-dark(oklch(60% 0.13 70), oklch(80% 0.12 80));
-	--gd-gap: 8px;
+	--gd-space-0: 0;
+	--gd-space-half: 0.125rem;
+	--gd-space-1: 0.25rem;
+	--gd-space-2: 0.5rem;
+	--gd-space-3: 0.75rem;
+	--gd-space-4: 1rem;
+	--gd-space-5: 1.25rem;
+	--gd-space-6: 1.5rem;
+	--gd-space-8: 2rem;
+	--gd-space-12: 3rem;
+	--gd-space-16: 4rem;
+	--gd-space-24: 6rem;
+	--gd-gap-fused: var(--gd-space-half);
+	--gd-gap-atomic: var(--gd-space-1);
+	--gd-gap-related: var(--gd-space-2);
+	--gd-gap-group: var(--gd-space-3);
+	--gd-gap-section: var(--gd-space-4);
+	--gd-gap-region: var(--gd-space-6);
+	--gd-pad-chip: var(--gd-space-1);
+	--gd-pad-control: var(--gd-space-2);
+	--gd-pad-row: var(--gd-space-2);
+	--gd-pad-panel-shell: var(--gd-space-1);
+	--gd-pad-panel: var(--gd-space-3);
+	--gd-pad-dialog: var(--gd-space-4);
+	--gd-pad-page: var(--gd-space-6);
+	--gd-gap: var(--gd-space-2);
 	--gd-head: 48px;
 }
 
@@ -29,6 +54,9 @@
 	--gd-ask-tint: color-mix(in oklab, var(--semantic-color-icon-information) 11%, transparent);
 	/* What the lists' rows lie on, also where the canvas is the ground. */
 	--gd-sheet: var(--semantic-color-background-canvas);
+	--gd-pad-control: var(--gd-space-3);
+	--gd-pad-row: var(--gd-space-4);
+	--gd-pad-page: var(--gd-space-4);
 }
 
 /* A panel's main button in any plugin, neutral as Send is (docs/look.md). */

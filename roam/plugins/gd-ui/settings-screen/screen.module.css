@@ -58,10 +58,10 @@
 .nav {
 	display: flex;
 	flex-direction: column;
-	gap: 1px;
+	gap: var(--gd-gap-fused);
 	min-block-size: 0;
 	overflow: auto;
-	padding: 0 10px 64px;
+	padding: 0 var(--gd-space-2) var(--gd-space-16);
 	border-inline-end: 1px solid var(--gd-line);
 }
 
@@ -83,16 +83,16 @@
 	position: sticky;
 	inset-block-start: 0;
 	z-index: 2;
-	padding-block: 14px 10px;
+	padding-block: var(--gd-space-3) var(--gd-space-2);
 	background: var(--semantic-color-background-canvas);
 }
 
 .title {
 	display: flex;
 	align-items: baseline;
-	gap: 8px;
+	gap: var(--gd-gap-related);
 	min-block-size: 28px;
-	padding-inline-start: 8px;
+	padding-inline-start: var(--gd-space-2);
 
 	& h2 {
 		margin: 0;
@@ -110,7 +110,7 @@
 
 .heading {
 	margin: 0;
-	padding: 14px 8px 4px;
+	padding: var(--gd-space-4) var(--gd-space-2) var(--gd-space-1);
 	overflow: hidden;
 	color: var(--gd-text-quiet);
 	font: inherit;
@@ -124,9 +124,9 @@
 	display: flex;
 	inline-size: 100%;
 	align-items: center;
-	gap: 10px;
+	gap: var(--gd-gap-related);
 	min-block-size: 32px;
-	padding: 4px 8px;
+	padding: var(--gd-space-1) var(--gd-space-2);
 	border: 0;
 	border-radius: 8px;
 	background: none;
@@ -207,11 +207,11 @@
 
 	& .item,
 	& .foldHead {
-		padding-inline-start: 36px;
+		padding-inline-start: var(--gd-space-8);
 	}
 
 	& .clip .item {
-		padding-inline-start: 52px;
+		padding-inline-start: var(--gd-space-12);
 	}
 }
 
@@ -219,7 +219,7 @@
 	min-block-size: 0;
 	min-inline-size: 0;
 	overflow: auto;
-	padding: 22px 28px 96px;
+	padding: var(--gd-pad-page) var(--gd-space-8) var(--gd-space-24);
 
 	& > * {
 		max-inline-size: 42rem;
@@ -227,7 +227,7 @@
 	}
 
 	& > h2 {
-		margin-block: 0 14px;
+		margin-block: 0 var(--gd-gap-related);
 		font: inherit;
 		font-weight: 600;
 	}
@@ -250,7 +250,7 @@
 .entry {
 	display: flex;
 	flex-direction: column;
-	gap: 14px;
+	gap: var(--gd-gap-group);
 }
 
 .entry[data-drawing] {
@@ -260,7 +260,7 @@
 .head {
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	gap: var(--gd-gap-group);
 }
 
 .headIcon {
@@ -289,8 +289,8 @@
 
 .rename {
 	inline-size: 100%;
-	padding: 2px 6px;
-	margin: -3px -7px;
+	padding: var(--gd-gap-fused) var(--gd-space-1);
+	margin: calc(-1 * var(--gd-gap-atomic)) calc(-1 * var(--gd-pad-control));
 	border: 1px solid var(--gd-line-strong);
 	border-radius: 6px;
 	background: var(--gd-panel);
@@ -308,7 +308,7 @@
 .part {
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
+	gap: var(--gd-gap-group);
 }
 
 .part:empty,
@@ -319,13 +319,13 @@
 .back,
 .up {
 	justify-self: start;
-	margin-block: -6px 6px;
+	margin-block: calc(-1 * var(--gd-gap-atomic)) var(--gd-gap-atomic);
 }
 
 .up {
 	display: inline-flex;
 	align-items: center;
-	gap: 2px;
+	gap: var(--gd-gap-fused);
 	min-block-size: 36px;
 	color: var(--gd-text-quiet);
 	text-decoration: none;
@@ -343,7 +343,7 @@
 
 .search {
 	position: relative;
-	margin-block-start: 8px;
+	margin-block-start: var(--gd-gap-related);
 }
 
 /* The key that reaches the box, while it is empty and elsewhere. Pi Roam's field has no place for it. */
@@ -353,7 +353,7 @@
 	inset-block-start: 50%;
 	inset-inline-end: 9px;
 	translate: 0 -50%;
-	padding: 0 6px;
+	padding: 0 var(--gd-pad-chip);
 	border-radius: 5px;
 	box-shadow: inset 0 0 0 1px var(--gd-line-strong);
 	color: var(--gd-text-quiet);
@@ -364,8 +364,8 @@
 .hits {
 	display: flex;
 	flex-direction: column;
-	gap: 1px;
-	margin-block-start: 8px;
+	gap: var(--gd-gap-fused);
+	margin-block-start: var(--gd-gap-related);
 }
 
 .hit {
@@ -374,7 +374,7 @@
 	inline-size: 100%;
 	min-block-size: 40px;
 	justify-content: center;
-	padding: 4px 8px;
+	padding: var(--gd-space-1) var(--gd-space-2);
 	border: 0;
 	border-radius: 8px;
 	background: none;
@@ -396,7 +396,7 @@
 
 .none {
 	margin: 0;
-	padding: 8px;
+	padding: var(--gd-space-2);
 	color: var(--gd-text-quiet);
 }
 
@@ -404,8 +404,8 @@
 	display: flex;
 	min-inline-size: 0;
 	align-items: center;
-	gap: 2px;
-	padding: 2px 4px;
+	gap: var(--gd-gap-fused);
+	padding: var(--gd-gap-fused) var(--gd-gap-atomic);
 	border: 0;
 	border-radius: 6px;
 	background: none;
@@ -435,7 +435,7 @@
 	overflow: auto;
 
 	& [data-below] {
-		padding-inline-start: 24px;
+		padding-inline-start: var(--gd-space-6);
 	}
 }
 
@@ -480,7 +480,7 @@
 	& li > :first-child,
 	& .foldHead {
 		min-block-size: 44px;
-		padding-inline: 14px;
+		padding-inline: var(--gd-pad-dialog);
 		border-radius: 0;
 	}
 
@@ -505,11 +505,11 @@
 }
 
 [data-coding-hosted] .screen[data-gd-settings-single] > .page {
-	padding-block-start: 12px;
+	padding-block-start: var(--gd-space-3);
 }
 
 .page > :is(.card, section, .needs) {
-	margin-block-end: 14px;
+	margin-block-end: var(--gd-gap-section);
 }
 
 .page > :is(.card, section, .needs) + :is(.card, section, .needs),
@@ -522,7 +522,7 @@
 	& ul {
 		flex-direction: row;
 		flex-wrap: wrap;
-		gap: 6px;
+		gap: var(--gd-gap-related);
 		border: 0;
 	}
 
@@ -534,8 +534,8 @@
 		display: flex;
 		inline-size: auto;
 		min-block-size: 28px;
-		gap: 6px;
-		padding-inline: 10px;
+		gap: var(--gd-gap-atomic);
+		padding-inline: var(--gd-pad-control);
 		border: 1px solid var(--gd-line);
 		border-radius: 8px;
 	}
@@ -550,8 +550,8 @@
 	display: flex;
 	inline-size: 100%;
 	align-items: center;
-	gap: 10px;
-	padding: 10px 14px;
+	gap: var(--gd-gap-related);
+	padding: var(--gd-pad-panel) var(--gd-pad-dialog);
 	border: 1px solid var(--gd-line-strong);
 	border-radius: 12px;
 	background: var(--gd-panel);
@@ -576,7 +576,7 @@
 .stepper {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gd-gap-related);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -585,15 +585,15 @@
 }
 
 .renameRow {
-	padding: 8px;
+	padding: var(--gd-space-2);
 }
 
 .from {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px 8px;
-	padding: 6px 6px 6px 12px;
+	gap: var(--gd-gap-atomic) var(--gd-gap-related);
+	padding: var(--gd-gap-atomic) var(--gd-gap-atomic) var(--gd-gap-atomic) var(--gd-pad-panel);
 	border-radius: 9px;
 	background: var(--gd-panel-hover);
 	color: var(--gd-text-quiet);
@@ -603,13 +603,13 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-atomic);
 	margin-inline-start: auto;
 	color: var(--gd-text);
 }
 
 .link {
-	padding: 4px 8px;
+	padding: var(--gd-space-1) var(--gd-space-2);
 	border-radius: 6px;
 	color: var(--gd-text-quiet);
 	text-decoration: none;
@@ -672,8 +672,8 @@
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
-	gap: 12px;
-	padding: 22px 28px;
+	gap: var(--gd-gap-group);
+	padding: var(--gd-pad-page) var(--gd-space-8);
 
 	& pre {
 		max-inline-size: 100%;
@@ -686,7 +686,7 @@
 
 .address {
 	display: flex;
-	gap: 8px;
+	gap: var(--gd-gap-related);
 
 	& > :first-child {
 		flex: 1;

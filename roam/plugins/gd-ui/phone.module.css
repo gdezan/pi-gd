@@ -17,7 +17,7 @@
 	flex: 1 1 0;
 	order: 1;
 	min-inline-size: 0;
-	margin-inline: 2px;
+	margin-inline: var(--gd-space-half);
 }
 
 /* Its em is a phone's 16px at the chosen text size, so what gives way follows how much text fits. */
@@ -26,7 +26,7 @@
 	display: flex;
 	flex: 1;
 	align-items: center;
-	gap: 2px;
+	gap: var(--gd-gap-fused);
 	min-inline-size: 0;
 	font-size: calc(16 * var(--gd-u));
 	user-select: none;
@@ -51,7 +51,7 @@
 	justify-items: start;
 	min-inline-size: 0;
 	min-block-size: 44px;
-	padding: 0 4px;
+	padding: 0 var(--gd-pad-chip);
 	border: 0;
 	border-radius: 10px;
 	background: none;
@@ -75,7 +75,7 @@
 .second {
 	display: flex;
 	align-items: center;
-	gap: 5px;
+	gap: var(--gd-gap-atomic);
 	min-inline-size: 0;
 	max-inline-size: 100%;
 }
@@ -123,9 +123,9 @@
 	display: flex;
 	flex: none;
 	align-items: center;
-	gap: 2px;
+	gap: var(--gd-gap-fused);
 	min-block-size: max(52px, calc(44 * var(--gd-u)));
-	padding-inline: 10px 6px;
+	padding-inline: var(--gd-space-2) var(--gd-space-1);
 }
 
 .mark {
@@ -168,9 +168,9 @@
 }
 
 :root[data-gd-touch] [data-coding-app="desktop"] [data-gd-band]:has([data-gd-title-lines]) {
-	gap: 2px;
+	gap: var(--gd-gap-fused);
 	min-block-size: max(52px, calc(44 * var(--gd-u)));
-	padding-inline: 10px 6px;
+	padding-inline: var(--gd-space-2) var(--gd-space-1);
 	border: 0;
 }
 
@@ -206,13 +206,13 @@
 		justify-content: flex-start;
 		min-inline-size: 36px;
 		block-size: 44px;
-		padding-block-start: 5px;
+		padding-block-start: var(--gd-space-1);
 		border-radius: 12px;
 	}
 
 	header[data-title-bar] [data-gd-waiting][data-gd-waiting] > span {
 		min-inline-size: calc(17 * var(--gd-u));
-		padding-inline: 4px;
+		padding-inline: var(--gd-pad-chip);
 		border-radius: 9px;
 		background: var(--semantic-color-icon-information);
 		color: var(--gd-ground);
@@ -236,13 +236,13 @@
 		min-block-size: 0;
 		margin-block-start: max(var(--titlebar-area-y, 0px), var(--gd-inset-top));
 		padding-right: max(
-			4px,
+			var(--gd-space-1),
 			100% -
 			var(--titlebar-area-x, 0px) -
 			var(--titlebar-area-width, 100%),
 			var(--gd-inset-right)
 		);
-		padding-left: max(6px, var(--titlebar-area-x, 0px), var(--gd-inset-left));
+		padding-left: max(var(--gd-space-2), var(--titlebar-area-x, 0px), var(--gd-inset-left));
 	}
 
 	:root[data-gd-ui~="header"]:has([data-coding-app="phone"])
@@ -302,7 +302,7 @@
 
 	:root[data-gd-ui~="sidebar"] [data-coding-drawer-kept] {
 		inline-size: 100%;
-		padding-block-end: max(6px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+		padding-block-end: max(var(--gd-space-2), var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
 		border: 0;
 		outline: none;
 	}
@@ -343,7 +343,7 @@
 	/* Under a shared bar Pi Roam places the drawer below the host's own controls. */
 	:root[data-gd-ui~="sidebar"]:has(header[data-standalone-phone-bar]) [data-coding-drawer-kept] {
 		padding-block-start: max(
-			var(--semantic-dimension-space-padding-medium),
+			var(--gd-space-2),
 			var(--gd-inset-top),
 			var(--titlebar-area-y, 0px) +
 			var(--titlebar-area-height, 0px)
@@ -392,7 +392,7 @@
 	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-item-of="place"]
 	> div:first-child {
-	padding-inline-end: 4px;
+	padding-inline-end: var(--gd-space-1);
 }
 
 :root[data-gd-touch][data-gd-ui~="sidebar"]
@@ -427,7 +427,7 @@
 }
 
 :root[data-gd-touch][data-gd-ui~="sidebar"] [data-coding-drawer-kept] [data-coding-rail]:has([data-gd-sessions]) {
-	padding-block-end: calc(24px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	padding-block-end: calc(var(--gd-space-6) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
 }
 
 :root[data-gd-touch][data-gd-ui~="sidebar"]

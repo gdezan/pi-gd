@@ -24,16 +24,16 @@
 }
 
 .joint > :not([data-gd-next]) ~ :not([data-gd-next]) {
-	margin-inline-start: 4px;
+	margin-inline-start: var(--gd-gap-atomic);
 }
 
 .work {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
-	gap: 7px;
+	gap: var(--gd-gap-related);
 	block-size: max(28px, calc(28 * var(--gd-u)));
-	padding-inline: 9px 6px;
+	padding-inline: var(--gd-pad-control);
 	border: 0;
 	border-radius: var(--card-radius, 8px);
 	background: none;
@@ -103,17 +103,17 @@
 .commits > span {
 	display: inline-flex;
 	align-items: center;
-	gap: 1px;
+	gap: var(--gd-gap-fused);
 }
 
 .commits {
-	gap: 5px;
+	gap: var(--gd-gap-atomic);
 }
 
 .counts + .commits::before {
 	inline-size: 1px;
 	block-size: calc(13 * var(--gd-u));
-	margin-inline: 8px 3px;
+	margin-inline: var(--gd-gap-related) var(--gd-gap-atomic);
 	background: var(--line);
 	content: "";
 }
@@ -230,7 +230,7 @@
 .counts {
 	display: inline-flex;
 	flex: none;
-	gap: 6px;
+	gap: var(--gd-gap-atomic);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -247,7 +247,7 @@
 	inline-size: 384px;
 	max-inline-size: calc(100vw - 16px);
 	max-block-size: var(--available-height);
-	padding: 5px;
+	padding: var(--gd-pad-panel-shell);
 	overflow-y: auto;
 	border: 1px solid var(--line);
 	border-radius: 14px;
@@ -261,7 +261,7 @@
 .group:has(.section) ~ .group:has(.section)::before {
 	display: block;
 	block-size: 1px;
-	margin: 4px 9px;
+	margin: var(--gd-space-1) var(--gd-pad-row);
 	background: var(--gd-line, var(--semantic-color-border-secondary));
 	content: "";
 }
@@ -270,9 +270,9 @@
 	position: relative;
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-related);
 	min-block-size: 40px;
-	padding-inline-end: 9px;
+	padding-inline-end: var(--gd-pad-row);
 	border-radius: 9px;
 }
 
@@ -280,11 +280,11 @@
 	display: flex;
 	flex: 1;
 	align-items: center;
-	gap: 9px;
+	gap: var(--gd-gap-related);
 	min-inline-size: 0;
 	margin: 0;
 	min-block-size: 40px;
-	padding: 0 0 0 9px;
+	padding: 0 0 0 var(--gd-pad-row);
 	border: 0;
 	background: none;
 	color: var(--text);
@@ -357,7 +357,7 @@ button.main:focus-visible::after {
 	flex: none;
 	align-items: center;
 	block-size: max(26px, calc(26 * var(--gd-u)));
-	padding-inline: 9px;
+	padding-inline: var(--gd-pad-control);
 	border: 0;
 	border-radius: 7px;
 	background: var(--panel);
@@ -421,7 +421,7 @@ button.main:focus-visible::after {
 
 .body > div::after {
 	display: block;
-	block-size: 6px;
+	block-size: var(--gd-space-2);
 	content: "";
 }
 
@@ -429,11 +429,11 @@ button.main:focus-visible::after {
 .item {
 	display: flex;
 	align-items: center;
-	gap: 9px;
+	gap: var(--gd-gap-related);
 	box-sizing: border-box;
 	inline-size: 100%;
 	min-block-size: 30px;
-	padding: 4px 11px 4px 9px;
+	padding: var(--gd-space-1) var(--gd-pad-row);
 	border: 0;
 	border-radius: 9px;
 	background: none;
@@ -470,8 +470,8 @@ button.main:focus-visible::after {
 
 .sub {
 	min-block-size: 28px;
-	padding-block: 2px;
-	padding-inline-start: 36px;
+	padding-block: var(--gd-gap-fused);
+	padding-inline-start: calc(var(--gd-pad-row) + var(--gd-space-6));
 	color: var(--second);
 	font-size: calc(13 * var(--gd-u));
 }
@@ -493,12 +493,12 @@ button.main:focus-visible::after {
 }
 
 .failed {
-	padding-inline-start: 25px;
+	padding-inline-start: calc(var(--gd-pad-row) + var(--gd-space-4));
 }
 
 .note {
 	margin: 0;
-	padding: 4px 11px 2px 36px;
+	padding: var(--gd-space-1) var(--gd-pad-row) var(--gd-gap-fused) calc(var(--gd-pad-row) + var(--gd-space-6));
 	color: var(--quiet);
 	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--ui);
 }
@@ -506,13 +506,13 @@ button.main:focus-visible::after {
 .links {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 2px;
-	padding-inline-start: 28px;
+	gap: var(--gd-gap-fused);
+	padding-inline-start: calc(var(--gd-pad-row) + var(--gd-space-4));
 }
 
 .link {
 	min-block-size: max(28px, calc(28 * var(--gd-u)));
-	padding-inline: 8px;
+	padding-inline: var(--gd-pad-control);
 	border: 0;
 	border-radius: 7px;
 	background: none;

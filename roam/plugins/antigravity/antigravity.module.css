@@ -11,7 +11,7 @@
 .approval {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-inline-size: 0;
 	color: var(--semantic-color-text-primary);
 	font: 400 calc(13 * var(--gd-u, 1px)) / calc(20 * var(--gd-u, 1px)) var(--semantic-font-family-ui);
@@ -19,21 +19,27 @@
 
 .question {
 	margin: 0;
-	padding: 4px 6px 0;
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-row, var(--semantic-dimension-space-padding-medium)) 0;
 	font-weight: 500;
 	overflow-wrap: anywhere;
 }
 
 .note {
 	margin: 0;
-	padding-inline: 6px;
+	padding-inline: var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
 	color: var(--quiet);
 	font: 400 calc(12 * var(--gd-u, 1px)) / calc(16 * var(--gd-u, 1px)) var(--semantic-font-family-ui);
 }
 
+/* The note under the approval's question belongs to it. */
+.question + .note {
+	margin-block-start: calc(-1 * var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small)));
+}
+
 .failed {
 	margin: 0;
-	padding-inline: 6px;
+	padding-inline: var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
 	color: var(--semantic-color-text-negative);
 }
 
@@ -56,7 +62,8 @@
 
 .command,
 .output {
-	padding: 8px 10px;
+	padding: var(--gd-space-2, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 }
 
 .patch {
@@ -67,7 +74,7 @@
 .changes {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	overflow: auto;
 	max-block-size: min(40svh, 24rem);
 }
@@ -78,20 +85,21 @@
 }
 
 .patch figcaption {
-	padding: 0 6px 4px;
+	padding: 0 var(--gd-pad-panel, var(--semantic-dimension-space-padding-large))
+		var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
 	color: var(--quiet);
 	font: 400 var(--code);
 	overflow-wrap: anywhere;
 }
 
 .patch pre {
-	padding-block: 6px;
+	padding-block: var(--gd-space-2, var(--semantic-dimension-space-padding-medium));
 }
 
 .patch span {
 	display: block;
 	min-block-size: 1lh;
-	padding-inline: 10px;
+	padding-inline: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 }
 
 .patch [data-line="added"] {
@@ -115,13 +123,13 @@
 .acts {
 	display: flex;
 	justify-content: flex-end;
-	gap: 6px;
-	padding-block-start: 2px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	padding-block-start: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
 }
 
 .approval .acts > button {
 	min-block-size: max(28px, calc(28 * var(--gd-u, 1px)));
-	padding: 0 12px;
+	padding: 0 var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-radius: 7px;
 	font: 500 calc(13 * var(--gd-u, 1px)) / calc(20 * var(--gd-u, 1px)) var(--semantic-font-family-ui);
 }

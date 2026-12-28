@@ -4,14 +4,14 @@
 
 .strip {
 	display: flex;
-	gap: 10px;
+	gap: var(--gd-gap-related);
 	overflow-x: auto;
 	scroll-snap-type: x proximity;
-	scroll-padding-inline: 3px;
+	scroll-padding-inline: var(--gd-space-1);
 	overscroll-behavior-x: contain;
 	scrollbar-width: thin;
-	padding: 3px 3px 6px;
-	margin: -3px;
+	padding: var(--gd-space-1) var(--gd-space-1) var(--gd-space-2);
+	margin: calc(-1 * var(--gd-space-1));
 	align-items: flex-start;
 }
 
@@ -20,7 +20,7 @@
 	min-inline-size: 0;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	gap: 4px;
+	gap: var(--gd-gap-atomic);
 	border: 0;
 	padding: 0;
 	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));

@@ -1,17 +1,17 @@
 /* Where the notices stand: over a session's message box, under the start screen's sentence. */
 .clones {
 	display: grid;
-	gap: 8px;
+	gap: var(--gd-gap-related);
 }
 
 [data-main-foot] > .clones {
-	margin-block-end: 8px;
+	margin-block-end: var(--gd-gap-related);
 }
 
 [data-coding-start-composer] > .clones {
 	order: 2;
 	align-self: stretch;
-	margin-block-start: 14px;
+	margin-block-start: var(--gd-gap-section);
 	text-align: start;
 }
 

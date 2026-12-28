@@ -29,7 +29,7 @@
 	--surface: color-mix(in oklab, var(--panel) 97%, var(--text));
 
 	position: relative;
-	margin-inline: 14px;
+	margin-inline: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	padding-block-end: var(--shelf-overlap);
 	border: 1px solid color-mix(in oklab, var(--warm) 28%, transparent);
 	border-block-end: 0;
@@ -102,19 +102,20 @@
 .row {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	min-block-size: 36px;
-	padding: 3px 6px;
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-panel-shell, var(--semantic-dimension-space-padding-x-small));
 }
 
 .disclosure {
 	display: flex;
 	flex: 1 1 0;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-inline-size: 0;
 	min-block-size: max(28px, calc(28 * var(--gd-u, 1px)));
-	padding: 0 6px;
+	padding: 0 var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border: 0;
 	border-radius: 7px;
 	background: transparent;
@@ -135,7 +136,7 @@
 	display: flex;
 	flex: 0 1 auto;
 	align-items: baseline;
-	gap: 6px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	min-inline-size: 0;
 	overflow: hidden;
 	white-space: nowrap;
@@ -190,7 +191,7 @@
 	flex: none;
 	align-items: center;
 	min-block-size: max(26px, calc(26 * var(--gd-u, 1px)));
-	padding: 0 9px;
+	padding: 0 var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border: 0;
 	border-radius: 6px;
 	font-weight: 500;
@@ -232,7 +233,8 @@
 }
 
 .error {
-	padding: 0 12px 6px;
+	padding: 0 var(--gd-pad-panel, var(--semantic-dimension-space-padding-large))
+		var(--gd-space-2, var(--semantic-dimension-space-padding-medium));
 }
 
 .drawer {
@@ -256,31 +258,31 @@
 .body {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	margin-inline: 12px;
-	padding-block: 10px 6px;
+	margin-inline: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
+	padding-block: var(--gd-space-2, var(--semantic-dimension-space-padding-medium));
 	border-block-start: 1px solid var(--line);
 }
 
 .column {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-inline-size: 0;
 }
 
 .column + .column {
-	padding-inline-start: 14px;
+	padding-inline-start: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	border-inline-start: 1px solid var(--line);
 }
 
 .column:first-child {
-	padding-inline-end: 14px;
+	padding-inline-end: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 }
 
 .head {
 	display: flex;
 	justify-content: space-between;
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	color: var(--quiet);
 	font-size: calc(12 * var(--gd-u, 1px));
 	font-variant-numeric: tabular-nums;
@@ -300,7 +302,7 @@
 
 	display: grid;
 	grid-template-columns: minmax(52px, max-content) 1fr calc(34 * var(--gd-u, 1px)) calc(54 * var(--gd-u, 1px));
-	column-gap: 8px;
+	column-gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	font-size: calc(12 * var(--gd-u, 1px));
 	font-variant-numeric: tabular-nums;
 }
@@ -323,7 +325,7 @@
 .switchAll {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	align-self: flex-start;
 	color: var(--quiet);
 	font-size: calc(12 * var(--gd-u, 1px));
@@ -362,17 +364,19 @@
 .models {
 	display: flex;
 	flex-direction: column;
-	gap: 1px;
-	margin: -2px -6px 0;
+	gap: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small));
+	margin: calc(-1 * var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small)))
+		calc(-1 * var(--gd-pad-control, var(--semantic-dimension-space-padding-medium))) 0;
 }
 
 .model {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	inline-size: 100%;
 	min-block-size: max(30px, calc(30 * var(--gd-u, 1px)));
-	padding: 3px 6px;
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border: 0;
 	border-radius: 7px;
 	background: transparent;
@@ -412,29 +416,31 @@
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 6px 12px;
-	margin-block-start: 8px;
-	padding-block-start: 6px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small))
+		var(--gd-gap-group, var(--semantic-dimension-space-padding-large));
+	margin-block-start: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
+	padding-block-start: var(--gd-space-2, var(--semantic-dimension-space-padding-medium));
 	border-block-start: 1px solid var(--line);
 }
 
 .auto {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 }
 
 .acts {
 	display: inline-flex;
-	gap: 2px;
+	gap: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small));
 	margin-inline-start: auto;
 }
 
 .raw {
 	grid-column: 1 / -1;
 	max-block-size: 10rem;
-	margin: 6px 0 0;
-	padding: 8px 10px;
+	margin: var(--gd-space-2, var(--semantic-dimension-space-padding-medium)) 0 0;
+	padding: var(--gd-space-2, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	overflow: auto;
 	border: 1px solid var(--line);
 	border-radius: 8px;
@@ -458,11 +464,12 @@
 	display: inline-flex;
 	flex-wrap: wrap;
 	align-items: center;
-	column-gap: 6px;
-	row-gap: 4px;
+	column-gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
+	row-gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	max-inline-size: 100%;
 	min-block-size: max(26px, calc(26 * var(--gd-u, 1px)));
-	padding: 3px 10px 3px 8px;
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border: 1px solid var(--line);
 	border-radius: 999px;
 	background: var(--panel);
@@ -517,7 +524,8 @@
 }
 
 [data-provider-usage-limit-notice] > :last-child > * {
-	padding: 3px 0 2px;
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small)) 0
+		var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
 	color: inherit;
 	font: inherit;
 }
@@ -545,7 +553,7 @@
 @container recovery (width < 620px) {
 	.body {
 		grid-template-columns: minmax(0, 1fr);
-		gap: 10px;
+		gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	}
 
 	.column:first-child {
@@ -553,7 +561,7 @@
 	}
 
 	.column + .column {
-		padding-block-start: 10px;
+		padding-block-start: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 		padding-inline-start: 0;
 		border-block-start: 1px solid var(--line);
 		border-inline-start: 0;
@@ -584,7 +592,7 @@
 
 @media (width < 48rem) {
 	.shelf {
-		margin-inline: 8px;
+		margin-inline: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	}
 
 	.row {

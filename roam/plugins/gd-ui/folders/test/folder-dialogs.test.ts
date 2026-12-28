@@ -189,6 +189,7 @@ it(
 		const review = await checkout(join(home, "code", "shop-review"));
 		const spare = await checkout(join(root!, "shop-spare"));
 		await open(`/w/${pi}/${shop}/${sessions[OUTAGES]}?app=pi.coding.app`);
+		await browser.wait("document.querySelector('[data-gd-need-you]') !== null");
 		await openFolders(shop);
 		// The default, the folder a session works in on the desk, and the copy the search found, not yet in the project.
 		await reads(`${DIALOG} section`, "Not in this project");

@@ -15,7 +15,7 @@
 	line-height: calc(20 * var(--gd-u));
 }
 .action.action {
-	padding: var(--semantic-dimension-space-control-padding-block-small) 2px;
+	padding: var(--gd-space-1) var(--gd-gap-fused);
 	border-radius: 9px;
 }
 .action svg,
@@ -25,7 +25,7 @@
 	flex: none;
 }
 .panel.panel {
-	padding: 12px;
+	padding: var(--gd-pad-panel);
 	border-radius: 14px;
 	inline-size: min(368px, 100vw - 24px);
 	max-block-size: min(75dvh, var(--available-height));
@@ -41,11 +41,11 @@
 .preview {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gd-gap-atomic);
 }
 .actions {
 	justify-content: flex-end;
-	margin-block-start: 10px;
+	margin-block-start: var(--gd-gap-group);
 	flex-wrap: wrap;
 }
 .hint,
@@ -72,15 +72,15 @@
 }
 .quote {
 	border-inline-start: 2px solid var(--gd-line-strong, var(--semantic-color-border-secondary));
-	padding-inline-start: 10px;
+	padding-inline-start: var(--gd-space-3);
 	max-height: 22dvh;
 	overflow: auto;
 }
 .panel > .quote {
-	margin-bottom: 10px;
+	margin-bottom: var(--gd-gap-group);
 }
 .comment {
-	margin-top: 10px;
+	margin-top: var(--gd-gap-group);
 }
 .chip {
 	display: inline-flex;
@@ -96,25 +96,25 @@
 	overflow: hidden;
 }
 .chip[data-cite-chip="transcript"] {
-	padding: 1px 6px;
-	gap: 5px;
+	padding: var(--gd-gap-fused) var(--gd-pad-chip);
+	gap: var(--gd-gap-atomic);
 }
 .chip button {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-atomic);
 	background: none;
 	border: none;
 	color: inherit;
 	font: inherit;
 	cursor: pointer;
-	padding: 1px 5px;
+	padding: var(--gd-gap-fused) var(--gd-pad-chip);
 	min-width: 0;
 	height: 23px;
 }
 .chip button + button {
 	flex: none;
-	padding-inline: 4px;
+	padding-inline: var(--gd-pad-chip);
 }
 .chip svg {
 	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
@@ -133,7 +133,7 @@
 	overflow: hidden;
 }
 .warning {
-	margin: 4px;
+	margin: var(--gd-gap-atomic);
 	font-size: calc(12 * var(--gd-u));
 	color: var(--gd-warm, var(--semantic-color-icon-warning));
 }
@@ -146,7 +146,7 @@
 		height: 28px;
 	}
 	.chip button + button {
-		padding-inline: 7px;
+		padding-inline: var(--gd-gap-related);
 	}
 }
 .action button,
@@ -155,7 +155,7 @@
 	line-height: calc(20 * var(--gd-u));
 	min-height: 27px;
 	border-radius: 7px;
-	padding-inline: 9px;
+	padding-inline: var(--gd-pad-control);
 }
 .action button,
 .actions [data-cite-cancel] {

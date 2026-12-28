@@ -15,7 +15,7 @@
 	position: relative;
 	display: grid;
 	grid-template-columns: 18px minmax(0, 1fr) auto;
-	column-gap: 10px;
+	column-gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	color: var(--text);
 	font: 400 13px / 20px var(--semantic-font-family-ui);
 }
@@ -148,7 +148,7 @@
 	place-items: center;
 	inline-size: 22px;
 	block-size: 18px;
-	margin-inline-start: 2px;
+	margin-inline-start: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
 	border-radius: 5px;
 	color: var(--quiet);
 	vertical-align: -4px;
@@ -180,10 +180,10 @@
 .others {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	min-block-size: 24px;
-	margin-inline-start: -4px;
-	padding-inline: 4px;
+	margin-inline-start: calc(-1 * var(--gd-space-1, var(--semantic-dimension-space-padding-x-small)));
+	padding-inline: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
 	border-radius: 6px;
 	color: var(--quiet);
 	font-size: 12px;
@@ -200,8 +200,8 @@
 
 .notes {
 	display: grid;
-	gap: 2px;
-	margin: 2px 0 0;
+	gap: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small));
+	margin: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small)) 0 0;
 	padding: 0;
 	color: var(--quiet);
 	font-size: 12.5px;
@@ -211,7 +211,7 @@
 
 .notes > li {
 	position: relative;
-	padding-inline-start: 18px;
+	padding-inline-start: var(--gd-space-4, var(--semantic-dimension-space-padding-x-large));
 }
 
 .notes > li::before {
@@ -233,8 +233,10 @@
 	--semantic-typography-prose-primary-line-height: 20px;
 	--semantic-typography-prose-secondary-font-family: var(--semantic-font-family-ui);
 
-	margin-block: 4px 2px;
-	padding: 8px 12px;
+	margin-block: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
+	padding: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	border-radius: 10px;
 	background: var(--hover);
 	animation: unfold 200ms var(--out);
@@ -304,11 +306,11 @@
 }
 
 [data-row-key]:has(+ [data-row-key] [data-subagent-line]):has([data-subagent-line]) {
-	padding-block-end: 2px;
+	padding-block-end: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
 }
 
 [data-row-key]:has([data-subagent-line]) + [data-row-key]:has([data-subagent-line]) {
-	padding-block-start: 2px;
+	padding-block-start: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
 }
 
 [data-row-key]:has(+ [data-row-key] [data-subagent-line]) .line::after {

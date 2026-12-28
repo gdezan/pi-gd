@@ -3,7 +3,7 @@
 [data-composer-field]:not(:has([data-composer-stop], [data-composer-chat-mode="on"]))
 	[data-message][data-empty][data-next-prompt]:not([data-composing], [data-disabled], [data-readonly]) {
 	display: grid;
-	padding-inline-end: 4rem;
+	padding-inline-end: var(--gd-space-16, 4rem);
 }
 
 [data-composer-field]:not(:has([data-composer-stop], [data-composer-chat-mode="on"]))
@@ -32,7 +32,7 @@
 	align-items: center;
 	block-size: 1.25rem;
 	margin: 0;
-	padding: 0 var(--semantic-dimension-space-padding-small);
+	padding: 0 var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-small);
 	background: var(--semantic-color-background-canvas);
@@ -59,7 +59,7 @@
 @media (pointer: coarse) {
 	.accept {
 		block-size: 1.75rem;
-		margin-block-start: -0.25rem;
+		margin-block-start: calc(-1 * var(--gd-space-1, var(--semantic-dimension-space-padding-x-small)));
 	}
 
 	.key {

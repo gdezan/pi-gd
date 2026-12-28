@@ -5,20 +5,20 @@
 	display: flex;
 	flex: none;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-related);
 	box-sizing: border-box;
 	/* What stands at the head's end gives way to its width, not the window's (card.module.css). */
 	container-type: inline-size;
 	min-block-size: var(--gd-head);
 	min-inline-size: 0;
-	padding-inline: 12px 10px;
+	padding-inline: var(--gd-pad-panel) var(--gd-pad-control);
 }
 
 /* In the window's top row the head keeps clear of what the host and the chrome lay there, and drags the window. */
 .band[data-top-band] {
 	--app-region: drag;
-	padding-left: max(12px, var(--band-clear-left, 0px));
-	padding-right: max(10px, var(--band-clear-right, 0px));
+	padding-left: max(var(--gd-pad-panel), var(--band-clear-left, 0px));
+	padding-right: max(var(--gd-pad-control), var(--band-clear-right, 0px));
 }
 
 .tabs {
@@ -42,7 +42,7 @@
 .list {
 	flex: none;
 	flex-wrap: nowrap;
-	gap: 2px;
+	gap: var(--gd-gap-fused);
 	max-inline-size: 100%;
 	border: 0;
 }
@@ -89,10 +89,10 @@
 	display: flex;
 	align-items: center;
 	align-self: stretch;
-	gap: 7px;
+	gap: var(--gd-gap-atomic);
 	min-inline-size: 0;
 	margin: 0;
-	padding: 0 10px;
+	padding: 0 var(--gd-pad-control);
 	outline: none;
 	color: inherit;
 	cursor: pointer;
@@ -104,7 +104,7 @@
 }
 
 .tabButton:not(:last-child) {
-	padding-inline-end: 4px;
+	padding-inline-end: var(--gd-pad-chip);
 }
 
 .icon {
@@ -128,11 +128,11 @@
 .crumb {
 	display: inline-flex;
 	align-items: center;
-	gap: 2px;
+	gap: var(--gd-gap-fused);
 	flex: 0 1 auto;
 	min-inline-size: 0;
 	block-size: max(28px, calc(28 * var(--gd-u)));
-	padding: 0 8px;
+	padding: 0 var(--gd-pad-control);
 	border: 0;
 	border-radius: 7px;
 	background: none;
@@ -205,7 +205,7 @@
 .facts {
 	display: grid;
 	justify-items: start;
-	gap: 6px;
+	gap: var(--gd-gap-related);
 	min-inline-size: 12rem;
 	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
@@ -222,7 +222,7 @@
 .branch {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-atomic);
 	color: var(--semantic-color-text-secondary);
 }
 
@@ -264,7 +264,7 @@
 	display: grid;
 	flex: none;
 	place-items: center;
-	margin-inline-end: 4px;
+	margin-inline-end: var(--gd-gap-atomic);
 }
 
 .trail > * {
@@ -272,7 +272,7 @@
 }
 
 .trail:not(:has(.close)) {
-	margin-inline-end: 10px;
+	margin-inline-end: var(--gd-pad-control);
 }
 
 .unseen {
@@ -307,7 +307,7 @@
 	display: flex;
 	flex: none;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gd-gap-atomic);
 }
 
 .tools > :not([data-gd-joint]) svg {

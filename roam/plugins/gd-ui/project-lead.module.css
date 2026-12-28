@@ -5,11 +5,11 @@
 	display: inline-flex;
 	flex: none;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-atomic);
 	box-sizing: border-box;
 	max-inline-size: 40%;
 	block-size: max(28px, calc(28 * var(--gd-u)));
-	padding: 0 8px;
+	padding: 0 var(--gd-pad-control);
 	border-radius: 7px;
 	color: var(--gd-text-quiet);
 	font: 400 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
@@ -34,7 +34,7 @@
 	flex: none;
 	box-sizing: border-box;
 	min-inline-size: 16px;
-	padding-inline: 4px;
+	padding-inline: var(--gd-pad-chip);
 	border-radius: 8px;
 	background: color-mix(in oklab, var(--gd-warm) 14%, transparent);
 	color: var(--gd-warm);
@@ -83,9 +83,9 @@
 
 .button {
 	position: relative;
-	gap: 5px;
+	gap: var(--gd-gap-atomic);
 	min-inline-size: 40px;
-	padding: 0 9px;
+	padding: 0 var(--gd-pad-control);
 	border: 0;
 	background: none;
 	font: 600 calc(12 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);

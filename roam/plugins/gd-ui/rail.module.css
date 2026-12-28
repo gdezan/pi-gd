@@ -17,7 +17,7 @@
 :root[data-gd-ui~="sidebar"]
 	[data-coding-app="desktop"]
 	[data-coding-sidebar][data-coding-sidebar][data-coding-sidebar][data-collapsed] {
-	padding-block-start: 14px;
+	padding-block-start: var(--gd-space-3);
 }
 
 :root[data-gd-ui~="sidebar"]
@@ -36,7 +36,7 @@
 	inset-block-start: -4px;
 	z-index: 3;
 	background: var(--semantic-color-background-canvas);
-	padding-block-end: 6px;
+	padding-block-end: var(--gd-space-2);
 }
 
 .head {
@@ -46,9 +46,9 @@
 .top {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-related);
 	block-size: 52px;
-	padding-inline: 8px 2px;
+	padding-inline: var(--gd-space-2) var(--gd-space-half);
 }
 
 .gap {
@@ -84,9 +84,9 @@
 .new {
 	display: flex;
 	align-items: center;
-	gap: 9px;
+	gap: var(--gd-gap-atomic);
 	block-size: calc(34 * var(--gd-u));
-	padding-inline: 10px;
+	padding-inline: var(--gd-pad-control);
 	border-radius: 9px;
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 	color: var(--gd-text);
@@ -108,9 +108,9 @@
 	container-type: inline-size;
 	display: flex;
 	align-items: center;
-	gap: 2px;
+	gap: var(--gd-gap-fused);
 	block-size: max(52px, calc(52 * var(--gd-u)));
-	padding-inline: 16px 6px;
+	padding-inline: var(--gd-space-4) var(--gd-space-1);
 }
 
 .title {
@@ -127,7 +127,7 @@
 .needYou {
 	flex: none;
 	min-block-size: max(40px, calc(36 * var(--gd-u)));
-	padding-inline: 12px;
+	padding-inline: var(--gd-pad-control);
 	border: 0;
 	border-radius: 1000px;
 	background: var(--gd-ask-tint);
@@ -173,7 +173,7 @@
 
 /* The sidebar's own inset comes first. */
 [data-coding-sidebar] .line {
-	padding-inline: 8px 0;
+	padding-inline: var(--gd-pad-row) 0;
 }
 
 :root[data-gd-ui~="newMenu"] .line {
@@ -185,7 +185,7 @@
 	display: grid;
 	min-inline-size: 220px;
 	margin: 0;
-	padding: 4px;
+	padding: var(--gd-pad-panel-shell);
 	list-style: none;
 }
 
@@ -209,7 +209,7 @@
 	justify-content: flex-start;
 	inline-size: 100%;
 	block-size: 100%;
-	padding-inline: 12px;
+	padding-inline: var(--gd-pad-row);
 	border-radius: 8px;
 	background: none;
 }
@@ -227,14 +227,14 @@
 
 .menu > li > span {
 	position: relative;
-	padding-inline: 44px 12px;
+	padding-inline: 44px var(--gd-pad-row);
 	color: var(--gd-text);
 	font: 400 calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
 	pointer-events: none;
 }
 
 .menu .account {
-	gap: 12px;
+	gap: var(--gd-gap-group);
 	color: var(--gd-text);
 	font-size: calc(15 * var(--gd-u));
 }
@@ -290,7 +290,7 @@
 }
 
 :root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-section] {
-	margin-block-start: 14px;
+	margin-block-start: var(--gd-gap-section);
 }
 
 :root[data-gd-ui~="sidebar"]
@@ -299,13 +299,13 @@
 	> div:first-child {
 	min-block-size: calc(32 * var(--gd-u));
 	padding-inline: calc(
-			10px +
+			var(--gd-pad-row) +
 			min(1, var(--rail-depth, 0)) *
-			12px +
+			var(--gd-space-3) +
 			max(0, var(--rail-depth, 0) - 1) *
 			var(--rail-step, 0px)
 		)
-		10px;
+		var(--gd-pad-row);
 }
 
 :root[data-gd-ui~="sidebar"]
@@ -335,7 +335,7 @@
 	> nav
 	> ul
 	> [data-coding-item-of="place"]:not(:first-child) {
-	margin-block-start: 14px;
+	margin-block-start: var(--gd-gap-section);
 }
 
 :root[data-gd-ui~="sidebar"]
@@ -434,7 +434,7 @@
 :root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-rail-scroll] {
 	display: flex;
 	flex-direction: column;
-	scroll-padding-block-start: calc(52px + 34 * var(--gd-u) + 8px);
+	scroll-padding-block-start: calc(52px + 34 * var(--gd-u) + var(--gd-gap-related));
 }
 
 :root[data-gd-ui~="sidebar"]
@@ -460,7 +460,7 @@
 	flex-direction: column;
 	max-block-size: 50vh;
 	margin-block-start: auto;
-	padding-block: 6px 4px;
+	padding-block: var(--gd-space-2) var(--gd-space-1);
 	background: var(--semantic-color-background-canvas);
 }
 
@@ -486,7 +486,7 @@
 	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-archive]
 	[data-coding-archive-fold] {
-	padding-inline-start: 10px;
+	padding-inline-start: var(--gd-pad-row);
 	color: var(--gd-text-quiet);
 	font: 400 var(--row-font);
 }
@@ -495,9 +495,9 @@
 	position: relative;
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-related);
 	min-block-size: 44px;
-	padding-inline: 18px 12px;
+	padding-inline: var(--gd-pad-dialog) var(--gd-pad-panel);
 }
 
 .collapse[aria-expanded="false"]:not(:hover, :active) {
@@ -506,10 +506,10 @@
 
 .foot[data-compact] {
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-small);
+	gap: var(--gd-gap-related);
 	inline-size: 48px;
 	padding-inline: 0;
-	padding-block-end: 14px;
+	padding-block-end: var(--gd-space-3);
 }
 
 .foot[data-compact] > .gap {
@@ -525,7 +525,7 @@
 .account {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gd-gap-related);
 	min-inline-size: 0;
 	min-block-size: var(--semantic-dimension-size-medium);
 	border-radius: 6px;

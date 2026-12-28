@@ -22,7 +22,7 @@
 	box-sizing: border-box;
 	min-inline-size: calc(17 * var(--gd-u));
 	block-size: calc(17 * var(--gd-u));
-	padding-inline: 4px;
+	padding-inline: var(--gd-pad-chip);
 	border-radius: 9px;
 	background: var(--semantic-color-icon-information);
 	color: var(--gd-ground);
@@ -53,8 +53,8 @@
 
 .actions:not(:empty) {
 	display: grid;
-	gap: 4px;
-	margin-block-end: 8px;
+	gap: var(--gd-gap-atomic);
+	margin-block-end: var(--gd-gap-related);
 }
 
 .actions > :is(button, a) {
@@ -75,7 +75,7 @@
 .view {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gd-gap-atomic);
 	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 }
 
@@ -87,10 +87,10 @@
 	display: flex;
 	flex: 1;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-medium);
+	gap: var(--gd-gap-related);
 	min-inline-size: 0;
 	min-block-size: var(--semantic-dimension-size-x-large);
-	padding: 0 var(--semantic-dimension-space-padding-small);
+	padding: 0 var(--gd-pad-row);
 	border: 0;
 	background: none;
 	color: var(--semantic-color-text-primary);
@@ -140,7 +140,7 @@
 .keep {
 	flex: none;
 	min-block-size: 40px;
-	padding-inline: 10px;
+	padding-inline: var(--gd-pad-control);
 	border: 0;
 	background: none;
 	color: var(--semantic-color-text-secondary);

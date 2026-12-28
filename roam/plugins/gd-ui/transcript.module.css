@@ -15,7 +15,7 @@
 }
 
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-user] > div:first-child {
-	padding: 9px 14px;
+	padding: var(--gd-space-2) var(--gd-pad-panel);
 	border-radius: 14px;
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 	color: var(--gd-text);
@@ -37,7 +37,7 @@
 	[data-transcript-user]
 	> div:first-child:not(:has(> [data-transcript-drawn])) {
 	max-inline-size: none;
-	padding: 10px 14px;
+	padding: var(--gd-gap-group) var(--gd-pad-panel);
 	border-radius: 18px;
 	border-end-end-radius: 6px;
 	background: var(--gd-panel-active);
@@ -47,7 +47,7 @@
 /* Pi Roam's container of the conversation, whose name its module hashes. */
 @container (inline-size <= 42rem) {
 	:root[data-gd-touch][data-gd-ui~="chat"] [data-coding-app] [data-transcript-scroller] > [data-selectable] {
-		--transcript-column-padding: 1rem;
+		--transcript-column-padding: var(--gd-space-4);
 	}
 }
 
@@ -79,7 +79,7 @@
 }
 
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-activity] {
-	margin-block: -6px;
+	margin-block: calc(-1 * var(--gd-space-1));
 	color: var(--semantic-color-text-secondary);
 	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
@@ -91,7 +91,7 @@
 /* Keep the completed run's own counts in front of its duration. */
 :root[data-gd-ui~="worked"] [data-coding-app] [data-transcript-activity][data-value="done"] {
 	justify-content: flex-start;
-	gap: 8px;
+	gap: var(--gd-gap-related);
 }
 
 :root[data-gd-ui~="worked"] [data-coding-app] [data-transcript-activity][data-value="done"]::before {
@@ -186,8 +186,8 @@
 .steps [data-transcript-steps] {
 	--semantic-typography-ui-primary-font-size: calc(13 * var(--gd-u));
 	--semantic-typography-ui-secondary-font-size: calc(13 * var(--gd-u));
-	margin-block: 2px 6px;
-	padding: 0 0 0 10px;
+	margin-block: var(--gd-gap-fused) var(--gd-space-2);
+	padding: 0 0 0 var(--gd-space-3);
 	border-inline-start: 1px solid var(--gd-line-strong);
 }
 
@@ -202,7 +202,7 @@
 .steps [data-step] > :first-child button > :first-child {
 	flex-direction: row;
 	align-items: baseline;
-	gap: 8px;
+	gap: var(--gd-gap-related);
 }
 
 .steps [data-step] > :first-child button > :first-child > :first-child {

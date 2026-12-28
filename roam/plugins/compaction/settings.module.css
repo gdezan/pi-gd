@@ -1,5 +1,5 @@
 /* On the rows' text line. */
 .limit {
-	padding-inline: var(--semantic-dimension-space-padding-small);
+	padding-inline: var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
 	max-width: 20rem;
 }

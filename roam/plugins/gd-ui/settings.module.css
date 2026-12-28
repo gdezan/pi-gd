@@ -8,9 +8,9 @@
 	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	gap: 20px;
-	padding-block: 4px 16px;
-	padding-inline: var(--semantic-dimension-space-padding-small);
+	gap: var(--gd-gap-section);
+	padding-block: var(--gd-space-1) var(--gd-space-4);
+	padding-inline: var(--gd-space-1);
 	color: var(--gd-text, var(--semantic-color-text-primary));
 	font: var(--semantic-typography-ui-primary);
 }
@@ -29,7 +29,7 @@
 /* At the end, so that the introduction keeps its width. Its room is kept while nothing is changed. */
 .resetAll.resetAll {
 	justify-self: start;
-	margin-block-start: -12px;
+	margin-block-start: calc(-1 * var(--gd-gap-group));
 	color: var(--quiet);
 }
 
@@ -38,7 +38,7 @@
 }
 
 .heading {
-	margin-block-end: 8px;
+	margin-block-end: var(--gd-gap-related);
 	color: var(--quiet);
 	font: var(--semantic-typography-ui-secondary);
 	font-weight: var(--semantic-font-weight-ui-selected);
@@ -57,10 +57,10 @@
 .head {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gd-gap-related);
 	inline-size: 100%;
 	min-block-size: 44px;
-	padding-inline: 14px 10px;
+	padding-inline: var(--gd-pad-dialog);
 	border: 0;
 	border-radius: 11px;
 	background: none;
@@ -125,7 +125,7 @@
 }
 
 .rows {
-	padding: 0 14px 8px;
+	padding: 0 var(--gd-pad-dialog) var(--gd-space-2);
 	list-style: none;
 }
 
@@ -133,13 +133,13 @@
 	position: relative;
 	display: flex;
 	align-items: center;
-	gap: 16px;
+	gap: var(--gd-gap-section);
 	min-block-size: 44px;
-	padding-block: 6px;
+	padding-block: var(--gd-space-2);
 }
 
 .row[data-part] {
-	padding-inline-start: 16px;
+	padding-inline-start: var(--gd-pad-dialog);
 }
 
 .words {
@@ -155,7 +155,7 @@
 .name {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-atomic);
 }
 
 .line {
@@ -193,8 +193,8 @@
 	block-size: 24px;
 	min-inline-size: 0;
 	min-block-size: 0;
-	margin-block: -4px;
-	padding: 2px;
+	margin-block: calc(-1 * var(--gd-gap-atomic));
+	padding: var(--gd-gap-fused);
 	color: var(--quiet);
 }
 

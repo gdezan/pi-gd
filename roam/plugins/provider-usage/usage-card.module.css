@@ -5,7 +5,8 @@
 	display: grid;
 	/* One width for every row's label, as long as the longest: the bars line up. */
 	grid-template-columns: minmax(58px, max-content) 1fr calc(34 * var(--gd-u, 1px)) calc(54 * var(--gd-u, 1px));
-	gap: 12px 10px;
+	gap: var(--gd-gap-group, var(--semantic-dimension-space-padding-large))
+		var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	inline-size: min(316px, calc(100vw - 48px));
 	color: var(--semantic-color-text-primary);
 	font: 400 calc(12 * var(--gd-u, 1px)) / calc(20 * var(--gd-u, 1px)) var(--semantic-font-family-ui);
@@ -34,9 +35,10 @@
 
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-	margin-block-end: 2px;
-	padding: 8px 10px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	margin-block-end: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
+	padding: var(--gd-space-2, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	border: 1px solid var(--line);
 	border-radius: 10px;
 	background: color-mix(in oklab, var(--panel) 96%, var(--text));
@@ -52,11 +54,11 @@
 .pausedGroup {
 	display: flex;
 	flex-direction: column;
-	gap: 5px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 }
 
 .pausedGroup + .pausedGroup {
-	padding-block-start: 7px;
+	padding-block-start: var(--gd-space-2, var(--semantic-dimension-space-padding-medium));
 	border-block-start: 1px solid var(--line);
 }
 
@@ -64,7 +66,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
-	gap: 0 5px;
+	gap: 0 var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	margin: 0;
 	color: var(--quiet);
 	line-height: calc(17 * var(--gd-u, 1px));
@@ -92,12 +94,12 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 }
 
 .pausedButton.pausedButton {
 	min-block-size: max(26px, calc(26 * var(--gd-u, 1px)));
-	padding-inline: 8px;
+	padding-inline: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-radius: 6px;
 	color: var(--text);
 	font-size: calc(12 * var(--gd-u, 1px));
@@ -124,8 +126,8 @@
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 6px;
-	padding-block-start: 7px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	padding-block-start: var(--gd-space-2, var(--semantic-dimension-space-padding-medium));
 	border-block-start: 1px solid var(--line);
 	color: var(--quiet);
 	font-size: calc(12 * var(--gd-u, 1px));
@@ -153,7 +155,7 @@
 
 @media (width < 48rem) {
 	.pausedActs {
-		gap: 6px;
+		gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	}
 
 	.pausedButton.pausedButton {
@@ -165,8 +167,8 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	column-gap: 8px;
-	margin-block-end: 3px;
+	column-gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	margin-block-end: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
 	font-size: calc(13 * var(--gd-u, 1px));
 }
 
@@ -180,7 +182,7 @@
 /* The plan or a short note stands beside the name; a long note wraps under it, indented as the other notes are. */
 .head > span:last-child {
 	margin-inline-start: auto;
-	padding-inline-start: 24px;
+	padding-inline-start: var(--gd-space-6, var(--semantic-dimension-space-padding-xx-large));
 	color: var(--quiet);
 	font-size: calc(12 * var(--gd-u, 1px));
 	line-height: calc(17 * var(--gd-u, 1px));
@@ -191,7 +193,7 @@
 	grid-template-columns: subgrid;
 	align-items: center;
 	min-block-size: 24px;
-	padding-inline-start: 24px;
+	padding-inline-start: var(--gd-space-6, var(--semantic-dimension-space-padding-xx-large));
 }
 
 .row > :first-child {
@@ -251,7 +253,7 @@
 
 .card .stale,
 .note {
-	padding-inline-start: 24px;
+	padding-inline-start: var(--gd-space-6, var(--semantic-dimension-space-padding-xx-large));
 }
 
 .note {
@@ -269,9 +271,9 @@
 .foot {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	margin-block-end: -4px;
-	padding-block-start: 6px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	margin-block-end: calc(-1 * var(--gd-space-1, var(--semantic-dimension-space-padding-x-small)));
+	padding-block-start: var(--gd-space-2, var(--semantic-dimension-space-padding-medium));
 	border-block-start: 1px solid var(--gd-line, var(--semantic-color-border-secondary));
 	color: var(--quiet);
 }
@@ -279,7 +281,7 @@
 .key {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 }
 
 .key::before {
@@ -291,7 +293,7 @@
 }
 
 .foot > .refresh {
-	margin-inline-end: -6px;
+	margin-inline-end: calc(-1 * var(--gd-space-2, var(--semantic-dimension-space-padding-medium)));
 }
 
 .foot > :nth-child(2) {

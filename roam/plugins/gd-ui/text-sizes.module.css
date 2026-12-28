@@ -18,12 +18,12 @@
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) var(--column) var(--column);
 	align-items: center;
-	padding: 8px 8px 8px 14px;
+	padding: var(--gd-pad-row) var(--gd-pad-row) var(--gd-pad-row) var(--gd-pad-dialog);
 	border-block-end: 1px solid var(--line);
 }
 
 thead .sizes {
-	padding-block: 8px 0;
+	padding-block: var(--gd-space-2) 0;
 	border-block-end: 0;
 }
 
@@ -34,7 +34,7 @@ thead .sizes {
 
 .words {
 	display: grid;
-	padding-inline-end: 8px;
+	padding-inline-end: var(--gd-gap-related);
 	font-weight: inherit;
 	text-align: start;
 }
@@ -49,7 +49,7 @@ th.device {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: center;
-	column-gap: 6px;
+	column-gap: var(--gd-gap-atomic);
 	padding-inline-start: var(--reset);
 	color: var(--quiet);
 	font: var(--semantic-typography-ui-secondary);
@@ -100,10 +100,10 @@ th.device {
 
 .preview {
 	display: grid;
-	gap: 8px;
+	gap: var(--gd-gap-related);
 	min-inline-size: 0;
 	margin: 0;
-	padding: 12px 14px;
+	padding: var(--gd-pad-panel) var(--gd-pad-dialog);
 	line-height: 1.5;
 }
 
@@ -114,7 +114,7 @@ th.device {
 
 .preview > .session {
 	overflow: hidden;
-	padding: 0.4em 10px;
+	padding: var(--gd-space-1) var(--gd-pad-control);
 	border-radius: 8px;
 	background: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
 	text-overflow: ellipsis;
@@ -123,14 +123,14 @@ th.device {
 
 .preview > pre {
 	overflow-x: auto;
-	padding: 8px 10px;
+	padding: var(--gd-space-2) var(--gd-space-3);
 	border: 1px solid var(--line);
 	border-radius: 8px;
 	font-family: var(--semantic-font-family-code);
 }
 
 .foot {
-	padding-block-start: 8px;
+	padding-block-start: var(--gd-gap-related);
 	color: var(--quiet);
 	font: var(--semantic-typography-ui-secondary);
 }
@@ -138,8 +138,8 @@ th.device {
 @container (width < 32rem) {
 	.sizes {
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		row-gap: 4px;
-		padding-inline: 4px;
+		row-gap: var(--gd-gap-atomic);
+		padding-inline: var(--gd-space-1);
 	}
 
 	thead td {
@@ -148,7 +148,7 @@ th.device {
 
 	th.words {
 		grid-column: 1 / -1;
-		padding-inline: 10px;
+		padding-inline: var(--gd-gap-related);
 	}
 }
 

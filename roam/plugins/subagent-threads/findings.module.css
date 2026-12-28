@@ -21,7 +21,7 @@
 .findings {
 	display: grid;
 	margin: 0;
-	padding: 4px 0;
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small)) 0;
 	list-style: none;
 }
 
@@ -29,16 +29,16 @@
 .finding {
 	display: grid;
 	grid-template-columns: 68px minmax(0, 1fr) auto;
-	column-gap: 10px;
-	padding-block: 4px;
+	column-gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	padding-block: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
 	overflow-wrap: anywhere;
 }
 
 .badge {
 	justify-self: start;
 	block-size: 18px;
-	margin-block-start: 1px;
-	padding-inline: 6px;
+	margin-block-start: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small));
+	padding-inline: var(--gd-pad-chip, var(--semantic-dimension-space-padding-x-small));
 	border-radius: 5px;
 	background: color-mix(in oklab, var(--level) 14%, transparent);
 	font-weight: 500;
@@ -91,11 +91,11 @@ button.file {
 	--semantic-typography-prose-primary-line-height: 20px;
 	--semantic-color-text-primary: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 
-	margin-block-start: 2px;
+	margin-block-start: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small));
 }
 
 .rest {
-	padding-block-end: 6px;
+	padding-block-end: var(--gd-space-2, var(--semantic-dimension-space-padding-medium));
 }
 
 @container (inline-size <= 36rem) {

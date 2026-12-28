@@ -12,7 +12,7 @@
 	padding: 0;
 	flex: 0 1 auto;
 	align-items: center;
-	gap: var(--semantic-dimension-space-gap-x-small);
+	gap: var(--gd-gap-atomic);
 	min-inline-size: 0;
 	max-inline-size: 100%;
 }
@@ -44,7 +44,7 @@
  * Elanor's composer example sets its footer's figures, so the footer's edge and its gaps between texts hold for it too.
  */
 .ghost.text {
-	padding-inline: var(--semantic-dimension-space-control-padding-inline-small);
+	padding-inline: var(--gd-pad-control);
 }
 
 /* The model's name and its provider in brackets after it. */
@@ -53,7 +53,7 @@
 	display: flex;
 	align-items: center;
 	min-inline-size: 0;
-	column-gap: var(--semantic-dimension-space-gap-x-small);
+	column-gap: var(--gd-gap-atomic);
 }
 
 .modelName {
@@ -127,8 +127,8 @@
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
-	gap: var(--semantic-dimension-space-gap-small);
-	padding: var(--semantic-dimension-space-padding-medium);
+	gap: var(--gd-gap-related);
+	padding: var(--gd-pad-control);
 }
 
 /*
@@ -183,11 +183,8 @@
 	justify-content: space-between;
 	inline-size: 100%;
 	min-block-size: var(--semantic-dimension-size-large);
-	/* This button is outside the list. Include both the list's inset and the option's padding. */
-	padding-inline: calc(
-		var(--semantic-dimension-space-padding-x-small) +
-		var(--semantic-dimension-space-control-padding-inline-small)
-	);
+	/* This button is outside the list. Include both the list's inset and Elanor's fixed 8px option padding. */
+	padding-inline: calc(var(--gd-pad-panel-shell) + var(--gd-space-2));
 	border: 0;
 	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 	background: none;
@@ -224,11 +221,11 @@
 	align-items: center;
 	align-self: stretch;
 	justify-content: center;
-	margin-block: calc(-1 * var(--semantic-dimension-space-control-padding-block-small));
-	margin-inline: calc(-1 * var(--semantic-dimension-space-control-padding-inline-small));
+	margin-block: calc(-1 * var(--gd-gap-atomic));
+	margin-inline: calc(-1 * var(--gd-space-2));
 	border: 0;
 	padding-block: 0;
-	padding-inline: var(--semantic-dimension-space-control-padding-inline-small);
+	padding-inline: var(--gd-space-2);
 	background: none;
 	color: var(--semantic-color-text-secondary);
 	cursor: pointer;

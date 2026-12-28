@@ -28,12 +28,12 @@
 	display: grid;
 	place-items: center;
 	inline-size: 16px;
-	margin-inline-start: 10px;
+	margin-inline-start: var(--gd-gap-related);
 }
 
 .end {
 	justify-self: end;
-	margin-inline-end: 12px;
+	margin-inline-end: var(--gd-gap-group);
 	color: var(--gd-text-quiet);
 	font: 400 calc(12 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--semantic-font-family-ui);
 	font-variant-numeric: tabular-nums;
@@ -45,7 +45,7 @@
 
 .nothing {
 	margin: 0;
-	padding: 18px 10px;
+	padding: var(--gd-space-4) var(--gd-pad-row);
 	color: var(--gd-text-quiet);
 }
 
@@ -66,9 +66,9 @@
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) form {
 	position: relative;
-	gap: 10px;
+	gap: var(--gd-gap-related);
 	min-block-size: calc(46 * var(--gd-u));
-	padding: 0 16px;
+	padding: 0 var(--gd-pad-dialog);
 	border-color: var(--gd-line);
 }
 
@@ -105,7 +105,7 @@
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [role="listbox"] {
 	gap: 0;
-	padding: 6px;
+	padding: var(--gd-pad-panel-shell);
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-group] {
@@ -116,21 +116,21 @@
 	[data-command-menu]:not([data-swipe-direction])
 	[data-command-group]
 	> :first-child:not([data-command-row]) {
-	padding: 10px 10px 4px;
+	padding: var(--gd-space-3) var(--gd-pad-row) var(--gd-space-1);
 	color: var(--gd-text-quiet);
 	font: 400 calc(12 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [role="option"] {
 	min-block-size: calc(34 * var(--gd-u));
-	padding: 7px 10px;
+	padding: var(--gd-space-2) var(--gd-pad-row);
 	border-radius: 8px;
 	color: var(--gd-text);
 	font: 400 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-row] {
-	gap: 10px;
+	gap: var(--gd-gap-related);
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-row] svg {
@@ -181,6 +181,6 @@
 		[data-command-menu]:not([data-swipe-direction])
 		[data-command-group]
 		> :first-child:not([data-command-row]) {
-		padding-block: 4px 2px;
+		padding-block: var(--gd-space-1) var(--gd-gap-fused);
 	}
 }

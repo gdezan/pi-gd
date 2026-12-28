@@ -27,9 +27,12 @@
 .bar {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-block-size: 44px;
-	padding: 6px 8px 6px 14px;
+	padding: var(--gd-space-1, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium))
+		var(--gd-space-1, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	outline: none;
 }
 
@@ -57,21 +60,23 @@
 
 .strip {
 	display: flex;
-	gap: 10px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	margin: 0;
-	padding: 2px 14px 14px;
+	padding: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 	overflow-x: auto;
 	list-style: none;
 	overscroll-behavior-x: contain;
 	scroll-snap-type: x proximity;
-	scroll-padding-inline: 14px;
+	scroll-padding-inline: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 }
 
 .tile {
 	display: flex;
 	flex: 1 0 152px;
 	flex-direction: column;
-	gap: 2px;
+	gap: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small));
 	min-inline-size: 0;
 	max-inline-size: 260px;
 	scroll-snap-align: start;
@@ -85,7 +90,7 @@
 
 .outlined.outlined {
 	min-block-size: 28px;
-	padding-inline: 10px;
+	padding-inline: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-radius: 7px;
 	border: 1px solid var(--seq-edge);
 	background: none;
@@ -118,7 +123,7 @@
 
 .thumb {
 	aspect-ratio: 16 / 10;
-	margin-block-end: 6px;
+	margin-block-end: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	padding: 0;
 	overflow: hidden;
 	border: 1px solid var(--seq-line);
@@ -149,7 +154,7 @@
 }
 
 .number {
-	margin-inline-end: 6px;
+	margin-inline-end: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	color: var(--seq-quiet);
 	font-weight: 400;
 	font-variant-numeric: tabular-nums;
@@ -159,14 +164,14 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 0 10px;
+	gap: 0 var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 	min-inline-size: 0;
 	color: var(--seq-quiet);
 	font-size: calc(12 * var(--seq-u));
 }
 
 .link {
-	padding: 2px 0;
+	padding: var(--gd-space-half, var(--semantic-dimension-space-padding-xx-small)) 0;
 	color: var(--seq-quiet);
 	text-align: start;
 	text-decoration: underline;
@@ -196,7 +201,7 @@
 }
 
 .viewport.viewport {
-	padding: 16px;
+	padding: var(--gd-pad-dialog, var(--semantic-dimension-space-padding-x-large));
 }
 
 .review.review {
@@ -241,14 +246,17 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 2px 12px;
+	gap: var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small))
+		var(--gd-gap-group, var(--semantic-dimension-space-padding-large));
 	min-block-size: 40px;
-	padding: 6px 14px;
+	padding: var(--gd-pad-chip, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 }
 
 .pick {
-	margin-inline-start: -8px;
-	padding: 3px 8px;
+	margin-inline-start: calc(-1 * var(--gd-pad-control, var(--semantic-dimension-space-padding-medium)));
+	padding: var(--gd-pad-chip, var(--semantic-dimension-space-padding-x-small))
+		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	border-radius: 6px;
 	font-weight: 500;
 	text-align: start;
@@ -270,7 +278,7 @@
 .fit {
 	display: grid;
 	place-items: center;
-	padding: 12px;
+	padding: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 }
 
 .fit img {
@@ -298,8 +306,8 @@
 	flex-direction: column;
 	align-items: center;
 	justify-content: center;
-	gap: 6px;
-	padding: 24px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	padding: var(--gd-pad-page, var(--semantic-dimension-space-padding-xx-large));
 	color: var(--seq-quiet);
 	text-align: center;
 }
@@ -313,16 +321,16 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	gap: 8px;
-	padding: 8px;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	padding: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 }
 
 .film {
 	display: flex;
-	gap: 6px;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
 	min-inline-size: 0;
 	margin: 0;
-	padding: 3px;
+	padding: var(--gd-pad-chip, var(--semantic-dimension-space-padding-x-small));
 	overflow-x: auto;
 	list-style: none;
 }
@@ -417,6 +425,6 @@
 
 @media (pointer: coarse) {
 	.link {
-		padding-block: 6px;
+		padding-block: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	}
 }
