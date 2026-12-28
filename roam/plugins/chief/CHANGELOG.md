@@ -10,6 +10,11 @@
   it. **Open the chosen design** opens the approved one, also after later reports, on closed tickets, and when the thread and
   its files are gone. Threads build by it, and reviewers compare the work with it. Agent tools: `overview` gives
   `designRounds`, and `save_design` gets a round with its page and pictures.
+
+- When a thread sends two reports at once, the one sent last always stays, with its pictures, also when the first one's
+  files take longer to copy or both come in the same millisecond. A report whose files can't be kept leaves the last one
+  as it was. Agent tools: `overview` gives each report's number as `latestReport.revision`.
+
 - A ticket's checks say whether each passed, failed or was skipped, and whether it is required, optional or informational.
   Only required ones decide whether work passes review, and leaving out one that failed doesn't settle it. A rerun shows the
   run it replaced below it, also from an earlier report. Agent tools: a check in `report` takes `result` in place of

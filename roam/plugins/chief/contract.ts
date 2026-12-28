@@ -495,6 +495,8 @@ export const TicketReport = obj({
 	/** For the person: what the whole ticket changed for them, in plain words that need no earlier report. */
 	briefing: opt(str()),
 	visuals: opt(arr(ReportVisual)),
+	/** Its number on the ticket, in the order reports were sent. It never changes. Left out: from before they were counted. */
+	revision: opt(int()),
 	at: EpochMs,
 });
 export type TicketReport = Static<typeof TicketReport>;
@@ -605,6 +607,8 @@ export const Ticket = obj({
 	worktreePath: union([str(), nul()]),
 	attempts: arr(AttemptRecord),
 	latestReport: union([TicketReport, nul()]),
+	/** The last `revision` given out, over all attempts, also to a report that never came through. */
+	reportRevision: opt(int()),
 	/** The checks of the reports before it, the oldest first. */
 	earlierChecks: opt(arr(TicketCheck)),
 	/** The ticket is `needs_you` while one is open. */
@@ -783,7 +787,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 17,
+	version: 18,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -867,7 +871,10 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		),
 		/** Chief gave the person an answer with this news before it, so its outcomes are told. */
 		outcomesTold: method(obj({ batchIds: arr(str()) })),
-		/** Copies the files of `visuals` from the thread's machine first; refused whole if one can't be kept. */
+		/**
+		 * Copies the files of `visuals` from the thread's machine first; refused whole if one can't be kept. Of several at
+		 * once the one sent last stays, and an earlier one changes nothing.
+		 */
 		report: method(ReportTask, Ticket),
 		/**
 		 * Where the browser of the person who asks loads each file of a ticket's report and of its design's rounds for a

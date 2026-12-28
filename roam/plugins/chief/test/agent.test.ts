@@ -1230,6 +1230,7 @@ it("keeps the pictures a thread shows its work with, and gives any session a cop
 		for (const each of [before, file]) saved.push(await board.save_proof({ taskId: ${js(id)}, file: each.id }));
 		return { shown: latestReport, saved, wrong: await failed(board.save_proof({ taskId: ${js(id)}, file: "none" })) };`);
 	assert.equal(shown!.briefing, DONE.briefing);
+	assert.equal(shown!.revision, 2, "the refused report had the number before");
 	assert.equal(js(shown).includes("after.png"), false, "nobody is given a path of the thread's machine");
 	assert.deepEqual(
 		saved.map(({ path, mime }) => [mime, readFileSync(path).length]),
@@ -1240,7 +1241,9 @@ it("keeps the pictures a thread shows its work with, and gives any session a cop
 	);
 	for (const { path } of saved) rmSync(path);
 	assert.match(wrong, /there is no such proof/);
-	assert.match((await told(1)).join("\n"), /Visual proof: The export button \(picture, with before\)/);
+	const news = (await told(1)).join("\n");
+	assert.match(news, /Visual proof: The export button \(picture, with before\)/);
+	assert.match(news, /Report revision: 2/);
 });
 
 it("gives any session the approved design exactly as it was, also once its widget is gone", async () => {

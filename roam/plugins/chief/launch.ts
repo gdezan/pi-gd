@@ -28,6 +28,7 @@ import {
 	isUnderWay,
 	latestAttempt,
 	log,
+	nextRevision,
 	plain,
 	projectOf,
 	putToWork,
@@ -166,7 +167,7 @@ export async function start(side: BoardSide, id: string, root: Call): Promise<vo
 			const attempt = latestAttempt(ticket);
 			Object.assign(attempt, { status: "failed", endedAt: at });
 			Object.assign(ticket, { workState: "failed", execution: "failed" });
-			ticket.latestReport = { attemptId: attempt.id, status: "failed", outcome, at };
+			ticket.latestReport = { attemptId: attempt.id, status: "failed", outcome, revision: nextRevision(ticket), at };
 			log(ticket, "failed", outcome);
 			touch(ticket);
 			tellOf(board, ticket);

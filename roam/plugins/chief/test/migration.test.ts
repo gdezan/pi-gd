@@ -50,7 +50,7 @@ import {
 	Report,
 } from "../migrate.ts";
 import { chiefPlugin } from "../plugin.ts";
-import { BoardValue, type ChiefThingId, ProjectValue } from "../project-board.ts";
+import { BoardValue, type ChiefThingId, nextRevision, ProjectValue } from "../project-board.ts";
 import { refineDesign } from "../questions.ts";
 import { modelOf, rulesOf } from "../rules.ts";
 import server from "../server.ts";
@@ -236,7 +236,7 @@ const without = (
 /** Until version 10: a report whose checks only passed or failed. */
 const reportWithout = (...gone: readonly string[]) => ({
 	latestReport: union([
-		without(TicketReport, [...gone, "checks"], {
+		without(TicketReport, [...gone, "revision", "checks"], {
 			checks: opt(arr(obj({ command: str(), passed: bool(), detail: opt(str()) }))),
 		}),
 		nul(),
@@ -251,10 +251,13 @@ const BEFORE_HISTORY = { ...BEFORE_ABOUT, chief: without(BOARD.chief, ["sending"
 const ACTIVITY = ["history", "untold"] as const;
 /** Until version 8: a ticket without its design's choice, and a question without its prototype's version. */
 const DESIGN_WAIT = ["designChoice", "halt"] as const;
+/** Until version 13: a ticket that did not count its reports. */
+const COUNTED = ["reportRevision"] as const;
+const unnumbered = { latestReport: union([without(TicketReport, ["revision"], {}), nul()]) };
+/** Until version 10: also without the checks of its earlier reports. */
+const CHECKS = ["earlierChecks", ...COUNTED] as const;
 /** Until version 12: a ticket without its design's rounds. */
 const ROUNDS = ["designRounds"] as const;
-/** Until version 10: a ticket without the checks of its earlier reports. */
-const CHECKS = ["earlierChecks"] as const;
 /** Until version 11: a ticket without what was asked of its design. */
 const WISHES = ["designWishes", ...ROUNDS] as const;
 /** Until version 9: a ticket without the answers it got. */
@@ -788,7 +791,7 @@ it("opens a version 9 board with each check as a required one, and leaves its an
 const tenthProject = union([
 	obj({
 		...BOARD,
-		tasks: map(without(Ticket, WISHES, {})),
+		tasks: map(without(Ticket, [...WISHES, ...COUNTED, "latestReport"], unnumbered)),
 		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
 	}),
 	nul(),
@@ -856,7 +859,7 @@ it("keeps the checks, answers and design choice of a version 10 board, and refin
 const eleventhProject = union([
 	obj({
 		...BOARD,
-		tasks: map(without(Ticket, ROUNDS, {})),
+		tasks: map(without(Ticket, [...ROUNDS, ...COUNTED, "latestReport"], unnumbered)),
 		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
 	}),
 	nul(),
@@ -926,4 +929,78 @@ it("opens a version 11 board as it was, and makes a round of directions that are
 			],
 		],
 	);
+});
+
+/** The board of version 12, whose reports had no number. */
+const twelfthProject = union([
+	obj({
+		...BOARD,
+		tasks: map(without(Ticket, [...COUNTED, "latestReport"], unnumbered)),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<Board | null>;
+
+it("keeps the rounds, wishes, choice, approval and checks of a version 12 board, and counts reports from then on", async () => {
+	assert.equal(schemaFingerprint(twelfthProject, "project"), "02726a98d3d15e71", "as it shipped");
+	const before = chiefOf(12, twelfthProject);
+	const base = fromOld(board);
+	const from = { purpose: "required", attemptId: "a", at } as const;
+	const by = { by: "Ann", at };
+	const options = [{ label: "Tabs", detail: "A quick look" }, { label: "Columns" }];
+	const shown = { prototype, version: 1 };
+	const wish = {
+		id: "w",
+		how: "combine",
+		directions: options,
+		words: "Calmer",
+		byPerson: true,
+		questionId: "q1",
+	} as const;
+	const picture = { caption: "Tabs", file: { id: "picture", kind: "picture", mime: "image/png", size: 9 } } as const;
+	const task: Ticket = {
+		...base.tasks.t!,
+		workState: "ready",
+		design,
+		designWishes: [{ ...wish, ...by, ...shown }],
+		designChoice: { ...by, choice: "Tabs", questionId: "q2", prototype, version: 2 },
+		designRounds: [
+			{
+				...shown,
+				id: "q1",
+				at,
+				question: "Which one?",
+				options,
+				page: { id: "page", size: 11, directions: ["Tabs", "Columns"] },
+				visuals: [picture],
+				feedback: [{ ...by, decisionId: "w", choice: "", customText: "Calmer", how: "combine", byPerson: true }],
+			},
+		],
+		approval: { ...by, words: "Ship it" },
+		latestReport: { ...report, checks: [{ id: "one", command: "npm test", result: "passed", ...from }] },
+		earlierChecks: [{ id: "zero", command: "npm test", result: "failed", ...from, supersededBy: "one" }],
+	};
+	const stored = JSON.parse(JSON.stringify({ ...base, tasks: { t: task } })) as Board;
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const project = await k.workspace(ids.session("project"));
+		const person = await k.person("Ann", project);
+		const thing = await k.thingIn(project);
+		await k.host.root((ctx) => before.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		const now = () => k.host.root(async (ctx) => (await ctx.get(Inspection, { thing })).project.value!, context);
+		assert.deepEqual(await now(), stored, "it opens as it was");
+		await k.holding(person, project, thing, (ref, ctx) =>
+			withTicks(ref, "use")!.attachDoc({ thingId: "next", title: "Next" }, ctx),
+		);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		assert.deepEqual((await now()).tasks, stored.tasks, "the next write keeps it");
+	} finally {
+		await k.close();
+	}
+	assert.deepEqual([nextRevision(task), nextRevision(task)], [1, 2]);
 });

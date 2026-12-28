@@ -458,6 +458,7 @@ function overview(here: Here) {
 			"and the project's decisions and linked documents. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
 			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
+			"`latestReport.revision` is that report's number on the ticket: a higher one was sent later, so read it again before you judge what you read of an earlier one. " +
 			"A check with `supersededBy` was replaced by that later run, and `earlierChecks` has those of earlier reports. `applies` says for which later commits an earlier pass still counts, and why. " +
 			`\`designRounds\` keeps what the person was shown of a design each time and what they said, which ${named("save-design")} gets. ` +
 			"`closed: false` leaves out resolved and cancelled " +

@@ -103,7 +103,25 @@ export async function world({ workers = false }: { readonly workers?: boolean } 
 	changeCopy(plugins[0]!, "reconcile.ts", tells, `${stopsAt("before")}\n${tells}\n${stopsAt("after")}`);
 	const anew = "const version = await versionOf(childSession!, prototype!, root);";
 	changeCopy(plugins[0]!, "reconcile.ts", anew, `${stopsAt("show")}\n${anew}`);
-	changeCopy(plugins[0]!, "server.ts", "import ", 'import { existsSync } from "node:fs";\nimport ');
+	changeCopy(plugins[0]!, "server.ts", "import ", 'import { existsSync, readFileSync } from "node:fs";\nimport ');
+	const clock = join(base, "report-clock");
+	const reads = `existsSync(${JSON.stringify(clock)}) ? (Number(readFileSync(${JSON.stringify(clock)}, "utf8")) as typeof now.updatedAt) : epochNow()`;
+	changeCopy(plugins[0]!, "server.ts", "const at = epochNow();", `const at = ${reads};`);
+	const upload = (path: string, now: "held" | "begun") => join(base, `upload-${now}-${path}`);
+	const copies = "const full = resolvedPath(folder, path);";
+	/** Code that waits at the place `name`, an expression, while `holdUpload` of its value says so. */
+	const pause = (name: string) => {
+		const [held, begun] = (["held", "begun"] as const).map((now) => `${JSON.stringify(upload("", now))} + ${name}`);
+		return `if (existsSync(${held})) writeFileSync(${begun}, "");\nwhile (existsSync(${held})) await pauseFor(20, ctx);`;
+	};
+	const imports =
+		'import { existsSync, writeFileSync } from "node:fs";\nimport { sleep as pauseFor } from "@earendil-works/pi-roam/v1";';
+	changeCopy(plugins[0]!, "proof.ts", "import ", `${imports}\nimport `);
+	const paged = "const added = unused;";
+	const more = imports.replace("existsSync, ", "");
+	changeCopy(plugins[0]!, "server.ts", "import ", `${more}\nimport `);
+	changeCopy(plugins[0]!, "server.ts", paged, `${paged}\n${pause('"page-" + report.outcome')}`);
+	changeCopy(plugins[0]!, "proof.ts", copies, `${pause("path")}\n${copies}`);
 	const unsaid = `existsSync(${JSON.stringify(cut("show"))}) ? undefined : version`;
 	changeCopy(
 		plugins[0]!,
@@ -247,6 +265,18 @@ export async function world({ workers = false }: { readonly workers?: boolean } 
 		/** Has Pi hang at `at` of the next letter to a thread, until the next restart or `goOn`. */
 		cutMail: (at: Cut) => writeFileSync(cut(at), ""),
 		goOn: (at: Cut) => rmSync(cut(at)),
+		/** Has every report from now on come in at the same millisecond. */
+		stopReportClock: () => writeFileSync(clock, `${Date.now()}`),
+		/** Has the upload of `path`, named from the thread's folder, wait; `page-` and a report's outcome: that report, once its files are copied. `begun`: once it does. */
+		holdUpload: (path: string) => {
+			writeFileSync(upload(path, "held"), "");
+			return {
+				begun: async () => {
+					for (const waits = within(path, context); !existsSync(upload(path, "begun")); ) await sleep(20, waits);
+				},
+				goOn: () => rmSync(upload(path, "held")),
+			};
+		},
 		restart: async () => {
 			rmSync(sent, { force: true });
 			for (const at of ["unsent", "before", "after", "told", "show"] as const) rmSync(cut(at), { force: true });

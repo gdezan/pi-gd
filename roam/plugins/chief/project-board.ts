@@ -77,7 +77,7 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 12,
+	version: 13,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -85,7 +85,8 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// Until version 7 a ticket had one question, in its report, and until version 8 it did not keep its design's choice.
 	// Version 8 lacks only a ticket's optional `answers`: the ones it has stay among the project's decisions, since
 	// nothing tells which of them were meant to last. Until version 10 a check only passed or failed.
-	// Version 10 lacks only a ticket's optional `designWishes`, and version 11 its optional `designRounds`.
+	// Version 10 lacks only a ticket's optional `designWishes`, version 11 its optional `designRounds`, and version 12 the
+	// optional `revision` of a report and `reportRevision` of its ticket.
 	migrate: (old, from) =>
 		old === null || from >= 10
 			? (old as Static<typeof ProjectValue>)
@@ -178,6 +179,12 @@ export function ticketIn(board: Pick<Board, "tasks">, id: string): Ticket {
 /** A ticket's `updatedAt` doubles as its revision, even for two changes in the same millisecond. */
 export function touch(ticket: Ticket): void {
 	ticket.updatedAt = Math.max(epochNow(), ticket.updatedAt + 1) as EpochMs;
+}
+
+/** The number of the ticket's next report. A time can't order them: two can come in the same millisecond. */
+export function nextRevision(ticket: Ticket): number {
+	ticket.reportRevision = (ticket.reportRevision ?? 0) + 1;
+	return ticket.reportRevision;
 }
 
 /** Keeps a step of a ticket's work on the ticket. */

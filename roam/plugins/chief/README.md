@@ -298,7 +298,10 @@ when the worktree or a temporary folder goes. The next report of the ticket repl
 - PNG, JPEG, GIF, WebP and AVIF up to 10 MB, MP4 and WebM up to 25 MB, and 60 MB in one report. Pi goes by what the file
   is, not by its name. SVG and HTML are refused, as they can hold code.
 - Only the ticket's own thread can attach files, and only from a machine it may use. A link to a file is refused.
-- If one file can't be kept, the whole report is refused and says why.
+- If one file can't be kept, the whole report is refused and says why. The report before it stays, with its files.
+- Each report gets the ticket's next number as it is sent. If a newer one is there once its files are copied, or the
+  ticket started again, it changes nothing. A number is never used twice, also not after a new start or a refused report.
+  Agents read it as `latestReport.revision` in `overview`, and Chief hears it with the news of a report.
 - Whoever may read the board sees the proof. Its address works for one person and a day, and it says nothing of the machine.
 
 ### Checks
@@ -443,7 +446,8 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   shown before version 8 is not known, so its question is asked anew. Of an earlier choice only a person's own pick of a
   direction still counts, not the words of a decision nor an answer from before version 7: such a design is asked for again.
   Version 9 added a ticket's own answers, version 10 the result, the purpose and the reruns of checks, version 11 what you
-  asked of its design, and version 12 the rounds of a design. A round from before version 12 is not known. One whose
+  asked of its design, version 12 the rounds of a design, and version 13 the number of a report. A report from before
+  version 13 has none until the next one comes. A round from before version 12 is not known. One whose
   directions were still there then becomes a round once you answer it or ask for another one.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report, and of the pictures and pages of its design rounds.

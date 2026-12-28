@@ -314,7 +314,7 @@ export function Reported({ ticket, held, inPopup }: TicketProps & { readonly inP
 					className={styles.briefing}
 					data-chief-briefing=""
 					data-fallback={briefing === undefined ? "" : undefined}
-					key={report?.at}
+					key={report?.revision ?? report?.at}
 					ref={briefing === undefined ? measure : undefined}
 				>
 					{words}

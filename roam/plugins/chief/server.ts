@@ -65,6 +65,7 @@ import {
 	isUnderWay,
 	latestAttempt,
 	log,
+	nextRevision,
 	plain,
 	projectOf,
 	putToWork,
@@ -485,20 +486,18 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			{ taskId, visuals: asked = [], checks: ran, stillApplies = [], approval = false, ...report },
 			ctx,
 		) => {
-			// Before the copy: of two reports at once, the one sent last stays, however long its files take.
-			const at = epochNow();
-			/** Whether a later report or attempt took its place, so that it changes nothing. */
-			const isLate = (ticket: Ticket) => {
+			/** Whether its attempt ended, so that it changes nothing. */
+			const isObsolete = (ticket: Ticket) => {
 				if (caller.kind === "agent" && caller.session !== ticket.childSession)
 					throw forbidden("chief: a thread reports on its own ticket only");
 				checkOpen(ticket);
 				threadOf(ticket);
-				if (report.attemptId === latestAttempt(ticket).id) return (ticket.latestReport?.at ?? 0) > at;
+				if (report.attemptId === latestAttempt(ticket).id) return false;
 				if (ticket.attempts.some(({ id }) => id === report.attemptId)) return true;
 				throw invalid("args", "chief: the ticket has no such attempt");
 			};
 			const now = ticketIn(board.value.value, taskId);
-			if (isLate(now)) return now;
+			if (isObsolete(now)) return now;
 			// An answer names its option by the label alone.
 			const { question = report.outcome, options = [] } = report;
 			const wrong = refusal({ questions: [{ question, options }] });
@@ -506,6 +505,12 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			if (asked.length > 0 && caller.kind !== "agent")
 				throw forbidden("chief: only the ticket's thread attaches files of its machine");
 			checkDesign(now, report);
+			// Before anything is waited for: of two reports at once, the one sent last stays, however long its files take.
+			// Not a change of the ticket itself, so its `updatedAt` stays.
+			const { at, revision } = await board.change((draft) => {
+				const at = epochNow();
+				return { at, revision: nextRevision(ticketIn(draft, taskId)) };
+			}, ctx);
 			const { prototype } = report;
 			const version = prototype && (await host.root((root) => versionOf(threadOf(now), prototype, root), ctx));
 			if (prototype !== undefined && version === undefined)
@@ -535,7 +540,8 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				const added = unused;
 				const { ticket, replaced } = await board.change((draft) => {
 					const ticket = ticketIn(draft, taskId);
-					if (isLate(ticket)) return { ticket, replaced: added };
+					if (isObsolete(ticket) || (ticket.latestReport?.revision ?? 0) > revision)
+						return { ticket, replaced: added };
 					checkDesign(ticket, report);
 					if (prototype !== undefined) checkRound(ticket, prototype, version!);
 					const before = keptFiles(ticket);
@@ -545,7 +551,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					const checks = ran && linkChecks(earlier, ran, { attemptId, commit, at });
 					applyChecks(earlier, stillApplies, { attemptId, commit, at });
 					if (earlier.length > 0) ticket.earlierChecks = earlier;
-					ticket.latestReport = plain({ ...report, checks, visuals, at });
+					ticket.latestReport = plain({ ...report, checks, visuals, revision, at });
 					keepAsked(ticket, prototype && plain({ prototype, version }));
 					if (REPORTED[status] === "needs_you") {
 						const question = askInReport(ticket, approval, at, version);

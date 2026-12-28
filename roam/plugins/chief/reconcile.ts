@@ -696,6 +696,7 @@ function newsOf(task: Ticket): string {
 			],
 			["Outcome", report?.outcome],
 			["Commit", report?.commit],
+			["Report revision", report?.revision?.toString()],
 			["Checks", report ? checksSaid(task) : undefined],
 			["Keeps it from passing review", report?.status === "done" ? heldUpBy(task) : undefined],
 			["Evidence", report?.evidence],

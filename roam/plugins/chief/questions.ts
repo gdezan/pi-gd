@@ -194,7 +194,10 @@ export function keepRound(ticket: Ticket, asked: TicketQuestion, shown: Pick<Des
 	if (prototype === undefined) return;
 	ticket.designRounds ??= [];
 	const known = ticket.designRounds.find((round) => round.id === id);
-	if (known !== undefined) return void Object.assign(known, plain(shown));
+	if (known !== undefined) {
+		// The copy it has stays: a report on its way can already name it, and another one is of the same version.
+		return void Object.assign(known, plain({ ...shown, page: known.page ?? shown.page }));
+	}
 	const feedback = feedbackSoFar(ticket, asked);
 	ticket.designRounds.push(
 		plain({ id, at, question, questionDetail, options, prototype, version, ...shown, feedback }),

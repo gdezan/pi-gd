@@ -2211,6 +2211,204 @@ it("keeps both rounds of a design and the approved one when all they came from i
 	assert.deepEqual(w.errors(), []);
 });
 
+describe("reports sent in the same millisecond", () => {
+	const PNG = Buffer.from("89504e470d0a1a0a", "hex");
+	const noFile = (error: unknown) => isChordError(error, "invalid") && /is no file/.test(error.message);
+
+	async function reporting() {
+		const { id: taskId, childSession } = await started({ useWorktree: false });
+		w.stopReportClock();
+		const file = (name: string) => join(w.repo, `${name}.png`);
+		/** Reports `name` with a picture that holds the name. */
+		const send = async (name: string, more: { status?: "done" | "failed"; attemptId?: string } = {}) => {
+			const { attempts } = await w.ticket(taskId, () => true);
+			const visuals = [{ caption: name, path: `${name}.png` }];
+			const report = {
+				taskId,
+				attemptId: attempts.at(-1)!.id,
+				status: "done",
+				outcome: name,
+				visuals,
+				...more,
+			} as const;
+			return w.agent(childSession!, (board, ctx) => board.report(report, ctx));
+		};
+		return {
+			taskId,
+			draw: (...names: string[]) => {
+				for (const name of names) writeFileSync(file(name), Buffer.concat([PNG, Buffer.from(name)]));
+			},
+			erase: (name: string) => rmSync(file(name)),
+			send,
+			/** Sends `name`, whose upload waits for `finish`. */
+			sendSlowly: async (name: string) => {
+				const upload = w.holdUpload(`${name}.png`);
+				const sent = Promise.allSettled([send(name)]);
+				await upload.begun();
+				return async () => {
+					upload.goOn();
+					const [result] = await sent;
+					return result!;
+				};
+			},
+			/** `name` is the ticket's report, with its number and its picture. */
+			shows: async (name: string, revision: number) => {
+				const { latestReport } = await w.ticket(taskId, () => true);
+				assert.deepEqual([latestReport?.outcome, latestReport?.revision], [name, revision]);
+				const { id } = latestReport!.visuals![0]!.file;
+				const { data } = await w.person((board, ctx) => board.proofFile({ taskId, file: id }, ctx));
+				assert.equal(Buffer.from(data).subarray(PNG.length).toString(), name);
+			},
+		};
+	}
+
+	it("keeps the one sent last, though the first one's upload ends last", async () => {
+		const { draw, send, sendSlowly, shows } = await reporting();
+		draw("first", "second", "third");
+		const finish = await sendSlowly("first");
+		await send("second");
+		await shows("second", 2);
+		assert.equal((await finish()).status, "fulfilled");
+		await shows("second", 2);
+		await send("third");
+		await shows("third", 3);
+	});
+
+	it("keeps the last one that came through where an upload fails", async () => {
+		const { draw, erase, send, sendSlowly, shows } = await reporting();
+		draw("first", "second", "third", "slow");
+		await send("first");
+		await assert.rejects(send("missing"), noFile);
+		await shows("first", 1);
+
+		const failLate = await sendSlowly("second");
+		await send("third");
+		erase("second");
+		const failed = await failLate();
+		assert.ok(failed.status === "rejected" && noFile(failed.reason));
+		await shows("third", 4);
+
+		const finish = await sendSlowly("slow");
+		await assert.rejects(send("missing"), noFile);
+		assert.equal((await finish()).status, "fulfilled");
+		await shows("slow", 5);
+	});
+
+	it("takes nothing from an attempt that ended, and counts on in the next one", async () => {
+		const { taskId, draw, erase, send, sendSlowly, shows } = await reporting();
+		draw("before", "between", "erased", "stopped", "after");
+		const [finishBefore, finishBetween, failLate] = [
+			await sendSlowly("before"),
+			await sendSlowly("between"),
+			await sendSlowly("erased"),
+		];
+		const { attempts } = await send("stopped", { status: "failed" });
+		await shows("stopped", 4);
+		await w.person((board, ctx) => board.startQueued({ taskId }, ctx));
+		await w.ticket(taskId, isAtWork);
+		assert.equal((await finishBefore()).status, "fulfilled");
+		assert.equal((await w.ticket(taskId, () => true)).latestReport, null, "the new attempt reported nothing yet");
+
+		await send("after");
+		await shows("after", 5);
+		assert.equal((await finishBetween()).status, "fulfilled");
+		erase("erased");
+		assert.equal((await failLate()).status, "rejected");
+		await send("before", { attemptId: attempts[0]!.id });
+		await shows("after", 5);
+	});
+});
+
+it("keeps the page and pictures of every design round while reports race and replace each other", async () => {
+	const ticket = await started({ design: { first: true, why: "Open" } });
+	const { id: taskId, childSession, worktreePath, attempts } = ticket;
+	const own = childSession!;
+	w.stopReportClock();
+	const prototype = await w.widget(own, "<p>v1</p>");
+	const PNG = Buffer.from("89504e470d0a1a0a", "hex");
+	const now = () => w.ticket(taskId, () => true);
+	const ASKS = {
+		status: "needs_decision",
+		question: "Which one?",
+		options: [{ label: "Tabs" }, { label: "Columns" }],
+		prototype,
+	} as const;
+	const send = (name: string, more: object = ASKS) => {
+		writeFileSync(join(worktreePath!, `${name}.png`), Buffer.concat([PNG, Buffer.from(name)]));
+		const visuals = [{ caption: name, path: `${name}.png` }];
+		const report = {
+			taskId,
+			attemptId: attempts.at(-1)!.id,
+			status: "blocked",
+			outcome: name,
+			visuals,
+			...more,
+		} as const;
+		return w.agent(own, (board, ctx) => board.report(report, ctx));
+	};
+	/** Sends `name` and has it wait at `place`. Answers what lets it end. */
+	const slowly = async (place: string, name: string, more?: object) => {
+		const held = w.holdUpload(place);
+		const sent = Promise.allSettled([send(name, more)]);
+		await held.begun();
+		return async () => {
+			held.goOn();
+			assert.equal((await sent)[0]!.status, "fulfilled");
+		};
+	};
+	const paged = (name: string) => slowly(`page-${name}`, name);
+	const read = async (file: string) =>
+		Buffer.from((await w.person((board, ctx) => board.proofFile({ taskId, file }, ctx))).data);
+	/** The latest report, and the page and picture that each round still has. */
+	const shows = async (latest: string, ...rounds: [page: string, picture: string][]) => {
+		const { latestReport, designRounds } = await now();
+		assert.equal(latestReport!.outcome, latest);
+		assert.equal((await read(latestReport!.visuals![0]!.file.id)).subarray(PNG.length).toString(), latest);
+		const kept = [];
+		for (const { page, visuals } of designRounds!)
+			kept.push([
+				(await read(page!.id)).toString(),
+				(await read(visuals![0]!.file.id)).subarray(PNG.length).toString(),
+			]);
+		assert.deepEqual(kept, rounds);
+	};
+
+	await send("one");
+	const late = await slowly("late.png", "late");
+	await send("two");
+	await late();
+	await shows("two", ["<p>v1</p>", "two"]);
+
+	// Each copies the page itself, and the third builds on the copy of the first.
+	await w.rewrite(own, prototype, "<p>v2</p>");
+	const [first, second] = [await paged("first"), await paged("second")];
+	await first();
+	const third = await paged("third");
+	await second();
+	await third();
+	await shows("third", ["<p>v1</p>", "two"], ["<p>v2</p>", "third"]);
+
+	await w.rewrite(own, prototype, "<p>v3</p>");
+	const loses = await paged("loses");
+	await send("wins");
+	await loses();
+	const three = [
+		["<p>v1</p>", "two"],
+		["<p>v2</p>", "third"],
+		["<p>v3</p>", "wins"],
+	] as [string, string][];
+	await shows("wins", ...three);
+
+	const asksLate = await slowly("asks-late.png", "asks-late");
+	await send("blocked", {});
+	await asksLate();
+	await shows("blocked", ...three);
+	await assert.rejects(send("missing", { visuals: [{ caption: "None", path: "none.png" }] }));
+	await send("last", {});
+	await shows("last", ...three);
+	assert.deepEqual(w.errors(), []);
+});
+
 it("sends an outcome once where Pi stops before it noted that, also with newer news", async () => {
 	const [plants, trees] = [await started({ ship: "merge" }), await started({ title: "Plant trees", ship: "merge" })];
 	const ship = async (ticket: Ticket, text: string) => {
