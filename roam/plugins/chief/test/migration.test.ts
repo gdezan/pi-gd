@@ -25,6 +25,8 @@ import type { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { ids, kindServer } from "@earendil-works/pi-roam/v1/testing";
 import { BaseTold } from "../../gd-git/contract.ts";
+import { serveMachines } from "../../orchestrate/machines.server.ts";
+import { orchestratePlugin } from "../../orchestrate/plugin.ts";
 import { STARTING_MODELS } from "../../orchestrate/presets.ts";
 import { OldValue, StoredBoard } from "../board-store.ts";
 import {
@@ -35,7 +37,8 @@ import {
 	ProjectDecision,
 	ReportVisual,
 	Ship,
-	Ticket,
+	StoredTicket,
+	type Ticket,
 	TicketAnswer,
 	type TicketCheck,
 	TicketDesign,
@@ -70,6 +73,10 @@ import { modelOf, rulesOf } from "../rules.ts";
 import server from "../server.ts";
 import { checkVerdict, ship, shipIfCleared } from "../shipping.ts";
 import { awaitsMergeCheck } from "../standing.ts";
+import { boardAsKept } from "./copied.ts";
+
+/** Chief reads the machines that Orchestrate's server part tries. */
+const BESIDE = [{ name: orchestratePlugin.name, facet: defineFacet((host) => serveMachines(host)) }];
 
 const at = ids.epochMs(123);
 const note = { topic: "Dates", text: "All dates are UTC." };
@@ -184,6 +191,7 @@ it("opens a version 3 board, keeping archived reports, decisions and docs throug
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: oldServer },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -250,7 +258,7 @@ const without = (
 	} as unknown as Schema;
 };
 /** Until version 20: a ticket that claimed nothing. */
-const unclaimedTicket = without(Ticket, ["claims", "resumes", "questions"], {
+const unclaimedTicket = without(StoredTicket, ["claims", "resumes", "questions"], {
 	questions: arr(without(TicketQuestion, ["claim"], {})),
 });
 /** Until version 19: a ticket that did not say which worktree was being made for it. */
@@ -444,6 +452,7 @@ it("opens a board whose reports have only text, and keeps every word of it throu
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: first.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -495,6 +504,7 @@ it("moves levels and helper roles to the three models, and keeps what two of the
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: second.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -605,6 +615,7 @@ for (const [version, gone, less, fingerprint, chosen, tried] of [
 			{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
 			ChiefKind,
 			context,
+			BESIDE,
 		);
 		try {
 			const project = await k.workspace(ids.session("project"));
@@ -685,6 +696,7 @@ it("opens a version 7 board with its questions, letters, activity and news, and 
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: seventh.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -784,6 +796,7 @@ it("keeps every decision and design choice of a version 8 board, and undoes an a
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -793,7 +806,7 @@ it("keeps every decision and design choice of a version 8 board, and undoes an a
 		await k.world.reload(chiefPlugin.name, context, server);
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			const held = withTicks(ref, "use")!;
-			assert.deepEqual(await until(held.project, () => true, ctx), old, "it opens as it was");
+			assert.deepEqual(boardAsKept(await until(held.project, () => true, ctx)), old, "it opens as it was");
 			const back = await held.undoDecision(
 				{ taskId: "branch", questionId: "branch-asks", decisionId: "branch-decision" },
 				ctx,
@@ -862,6 +875,7 @@ it("opens a version 9 board with each check as a required one, and leaves its an
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: ninth.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -935,6 +949,7 @@ it("keeps the checks, answers and design choice of a version 10 board, and refin
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -943,7 +958,11 @@ it("keeps the checks, answers and design choice of a version 10 board, and refin
 		await k.host.root((ctx) => before.value.start(thing, old, ctx), context);
 		await k.world.reload(chiefPlugin.name, context, server);
 		await k.holding(person, project, thing, async (ref, ctx) => {
-			assert.deepEqual(await until(withTicks(ref, "use")!.project, () => true, ctx), old, "it opens as it was");
+			assert.deepEqual(
+				boardAsKept(await until(withTicks(ref, "use")!.project, () => true, ctx)),
+				old,
+				"it opens as it was",
+			);
 		});
 	} finally {
 		await k.close();
@@ -1003,6 +1022,7 @@ it("opens a version 11 board as it was, and makes a round of directions that are
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -1011,7 +1031,11 @@ it("opens a version 11 board as it was, and makes a round of directions that are
 		await k.host.root((ctx) => before.value.start(thing, old, ctx), context);
 		await k.world.reload(chiefPlugin.name, context, server);
 		await k.holding(person, project, thing, async (ref, ctx) => {
-			assert.deepEqual(await until(withTicks(ref, "use")!.project, () => true, ctx), old, "it opens as it was");
+			assert.deepEqual(
+				boardAsKept(await until(withTicks(ref, "use")!.project, () => true, ctx)),
+				old,
+				"it opens as it was",
+			);
 		});
 	} finally {
 		await k.close();
@@ -1091,6 +1115,7 @@ it("keeps the rounds, wishes, choice, approval and checks of a version 12 board,
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -1188,6 +1213,7 @@ it("opens a version 13 board with its design rounds, their files, wishes and cho
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: thirteenth.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -1280,6 +1306,7 @@ for (const [version, before] of [
 			{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
 			ChiefKind,
 			context,
+			BESIDE,
 		);
 		try {
 			const project = await k.workspace(ids.session("project"));
@@ -1344,6 +1371,7 @@ it("opens a version 15 board, and leaves its reviewed work, design rules and act
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: fifteenth.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const thing = await k.thingIn(await k.workspace(ids.session("project")));
@@ -1391,6 +1419,7 @@ it("opens a version 16 board as it was, and has only the work that waits for its
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: sixteenth.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const project = await k.workspace(ids.session("project"));
@@ -1449,6 +1478,7 @@ it("keeps what each ticket of a version 17 board waits on, also a cancelled one,
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: seventeenth.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const thing = await k.thingIn(await k.workspace(ids.session("project")));
@@ -1498,6 +1528,7 @@ it("keeps a version 18 board as it is, also the list of what a ticket waits on",
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: eighteenth.server },
 		ChiefKind,
 		context,
+		BESIDE,
 	);
 	try {
 		const thing = await k.thingIn(await k.workspace(ids.session("project")));

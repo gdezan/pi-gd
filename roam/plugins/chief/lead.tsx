@@ -31,13 +31,14 @@ import type {
 	ProjectLeadHooks as GdUiLeadHooks,
 	ProjectLead,
 } from "../gd-ui/contract.web.ts";
+import { isHeldUp } from "./condition.ts";
 import { ChiefKind, type Lead } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import styles from "./note.module.css";
 import { Outline } from "./outline.tsx";
 import { usePi, useProjectName } from "./page-state.ts";
-import { usePausedSessions } from "./parts.tsx";
+import { useConditionWords, usePausedSessions } from "./parts.tsx";
 
 type Words = typeof messages extends Messages<infer Name, infer All> ? Translator<Name, All> : never;
 
@@ -136,6 +137,7 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 	const chief = useChiefAt(project);
 	const name = useProjectName(project);
 	const bySession = usePausedSessions();
+	const reason = useConditionWords();
 	const [, setNote] = useNoteFor();
 	// A phone raises its keyboard only for a field that takes the focus within the press.
 	const openNote = useCallback(() => flushSync(() => setNote(project)), [setNote, project]);
@@ -161,10 +163,12 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 			working: now.live === "busy" || now.working > 0,
 			hidden: new Set<SessionId>(now.session === null ? now.past : [now.session, ...now.past]),
 			threads: new Map(
-				now.threads.map(({ session, workState, line, waits }) => [
+				now.threads.map(({ session, workState, line, condition, waits }) => [
 					session,
 					<span className={waits ? styles.waits : undefined} key={session}>
-						{line ?? t(THREAD_WORDS[workState])}
+						{!waits && condition !== undefined && isHeldUp(condition)
+							? reason(condition)
+							: (line ?? t(THREAD_WORDS[workState]))}
 					</span>,
 				]),
 			),
@@ -172,7 +176,7 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 			noteTitle: t("tellChiefShort"),
 			Outline: now.used ? Outline : undefined,
 		};
-	}, [bySession, told, unreadAt, thing, selected, name, project, openNote, t]);
+	}, [bySession, told, unreadAt, thing, selected, name, project, openNote, reason, t]);
 	if (pi === undefined || chief === null) return null;
 	return project === pi ? undefined : lead;
 }

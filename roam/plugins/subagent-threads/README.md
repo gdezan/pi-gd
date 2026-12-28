@@ -48,7 +48,8 @@ In a session's scripts, under `gdezan__subagent_threads__lines__`:
 | `check_in` | Nothing: a person looks when they like. Wakes the main agent in some minutes if a subagent still works then |
 | `all_well` | Nothing: only the agent has checkpoints. Ends a checkpoint's turn with nothing in the transcript |
 
-The main agent alone has them. `activity` also has all the pill says. Pi Roam's own tools, under `pi__subagents__tools__`,
+The main agent alone has them. `activity` also has all the pill says, besides what holds up a subagent that
+waits: Orchestrate finds that, and its `status` gives it as `conditions`. Pi Roam's own tools, under `pi__subagents__tools__`,
 cover the rest: `answer` for a whole answer, and `stop` for the pill's Stop, with `archive: true` for its Clear.
 
 ## Waiting

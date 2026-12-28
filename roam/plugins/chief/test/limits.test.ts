@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
 import { STARTING_MODELS } from "../../orchestrate/presets.ts";
+import { ResourcesKind } from "../../orchestrate/resources-contract.ts";
 import { ProviderUsageKind } from "../../orchestrate/usage-contract.ts";
 import { ProviderUsageKind as ServedUsageKind } from "../../provider-usage/contract.ts";
+import { ResourcesKind as ServedResourcesKind } from "../../resources/contract.ts";
+import { conditionOf, isUnexplained } from "../condition.ts";
 import { chiefContext } from "../instructions.ts";
 import { addTicket, takeReady } from "../launch.ts";
 import { EMPTY_OLD_BOARD, fromOld } from "../migrate.ts";
@@ -26,8 +29,8 @@ it("does not treat a failed thread waiting for a limit reset as stalled", () => 
 	task.updatedAt = 0 as EpochMs;
 	const thread: Thread = { asks: false, execution: "failed", subagentCount: 0, line: undefined, lastActivityAt: 0 };
 	const later = (10 * 60_000) as EpochMs;
-	assert.equal(nextStep(task, thread, later, true), undefined, "waiting for a reset is not a stall");
-	assert.deepEqual(nextStep(task, thread, later, false), { kind: "tell" }, "a failure without a reset is reported");
+	assert.equal(nextStep(task, thread, later, undefined), undefined, "waiting for a reset is not a stall");
+	assert.deepEqual(nextStep(task, thread, later, 0), { kind: "tell" }, "a failure without a reset is reported");
 });
 
 it("defers auto-pull while the provider of the next task is in cooldown", () => {
@@ -41,6 +44,37 @@ it("defers auto-pull while the provider of the next task is in cooldown", () => 
 	const next = addTicket(board, { title: "Read it", goal: "Read it.", model });
 	takeReady(board, rules, {});
 	assert.equal(next.workState, "launching", "no cooldown does not defer");
+});
+
+it("names what keeps a thread whose turn came from going on, as the start of threads decides it", () => {
+	const board = empty();
+	const task = addTicket(board, { title: "Write the export", goal: "Write it.", model });
+	Object.assign(task, { workState: "working", execution: "idle", childSession: "s", resumes: 1 as EpochMs });
+	task.attempts = [{ id: "a", status: "completed", startedAt: 1, endedAt: 1 } as never];
+	const thread: Thread = { asks: false, execution: "idle", subagentCount: 0, line: undefined, lastActivityAt: 0 };
+	const now = Date.now();
+	const until = (now + 60_000) as EpochMs;
+	const rules = { ...rulesOf(STARTING_MODELS, {}), threads: 1 };
+	const reasonAt = (at: number, providers: Record<string, EpochMs>) =>
+		conditionOf(board, task, {
+			...{ now: at, rules, providers, providerNames: { [model.provider]: "Work" }, thread, limited: false },
+			session: { main: null, workers: [] },
+		});
+	const cooling = { [model.provider]: until };
+	assert.deepEqual(reasonAt(now, cooling), { kind: "waiting", on: "provider", name: "Work", until });
+	takeReady(board, rules, cooling);
+	assert.notEqual(task.resumes, undefined, "a free place does not let it go on");
+	assert.deepEqual(reasonAt(until, cooling), { kind: "queued", for: "place" }, "the limit has reset");
+
+	const other = addTicket(board, { title: "Read it", goal: "Read it.", model });
+	Object.assign(other, { workState: "working", execution: "busy" });
+	takeReady(board, rules, {});
+	assert.notEqual(task.resumes, undefined, "its place is taken");
+	assert.deepEqual(reasonAt(now, {}), { kind: "queued", for: "place" });
+	other.workState = "resolved";
+	takeReady(board, rules, {});
+	assert.equal(task.resumes, undefined);
+	assert.equal(isUnexplained(reasonAt(now, {})), true, "nothing holds it up any more");
 });
 
 it("tells a Chief which provider limits are in effect", () => {
@@ -95,7 +129,9 @@ it("collects active provider limits from cooldowns and armed waits", () => {
 	assert.deepEqual(activeLimits(undefined, 1_000), []);
 });
 
-it("keeps the chief copy of the provider usage contract at the served fingerprint", () => {
+it("keeps the copies of other plugins' contracts at the served fingerprints", () => {
 	assert.equal(ProviderUsageKind.name, ServedUsageKind.name);
 	assert.equal(ProviderUsageKind.contract.fingerprint, ServedUsageKind.contract.fingerprint);
+	assert.equal(ResourcesKind.name, ServedResourcesKind.name);
+	assert.equal(ResourcesKind.contract.fingerprint, ServedResourcesKind.contract.fingerprint);
 });

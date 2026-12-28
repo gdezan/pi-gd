@@ -16,6 +16,7 @@ import {
 	str,
 	union,
 	until,
+	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { ModelProvider, SessionModels } from "@earendil-works/pi-roam/v1/providers";
@@ -28,6 +29,7 @@ import {
 	ROLE_FIX,
 	type SessionObjects,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { CONDITION_SAYS, SessionConditions, SessionNow } from "./condition.ts";
 import {
 	MODES,
 	Mode,
@@ -48,6 +50,8 @@ import { tryPrototype } from "./try-prototype.ts";
 import { integrateWriter } from "./writers.ts";
 
 type Here = SessionObjects["here"];
+/** The server may first have to try a machine, and how the session works is known without it. */
+const CONDITIONS_WITHIN = 5_000;
 type Scope = Ctx<PiRoamPrincipal>;
 
 const Status = obj({
@@ -63,6 +67,13 @@ const Status = obj({
 		arr(Paused),
 		"The subagents that wait for their provider's usage limit and go on by themselves. `resetAt`: when it resets, in " +
 			"milliseconds since 1970; `null`: it has, and the subagent waits for one at work to end",
+	),
+	conditions: opt(
+		described(
+			union([SessionNow, nul()]),
+			`Why your session (\`main\`) and each subagent that is not done goes on or doesn't. ${CONDITION_SAYS}. \`null\`: ` +
+				"not known now. Only `status` gives it",
+		),
 	),
 });
 
@@ -90,11 +101,17 @@ function status(here: Here) {
 	return defineTool({
 		name: "status",
 		description:
-			"Reads your session's mode, its three models, the default ones, the presets and the paused subagents.",
+			"Reads your session's mode, its three models, the default ones, the presets, the paused subagents, and what holds up each agent.",
 		parameters: obj({}),
 		structuredOutputSchema: Status,
 		replay: "safe",
-		execute: async (_args, _api, context) => answered(await chord((ctx) => read(here, ctx), context)),
+		execute: async (_args, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const [now, conditions] = await Promise.all([read(here, ctx), conditionsNow(here, ctx)]);
+					return { ...now, conditions };
+				}, context),
+			),
 	});
 }
 
@@ -225,6 +242,17 @@ export async function presetNamed(here: Here, name: string, ctx: Scope): Promise
 			`orchestrate: there is no preset ${name}; there are ${all.map((preset) => preset.name).join(", ")}`,
 		);
 	return found;
+}
+
+/** `null`: not known now. */
+async function conditionsNow(here: Here, ctx: Scope): Promise<SessionNow | null> {
+	const { now } = await ctx.get(SessionConditions, { session: sessionOf(here.info.value.workspace) });
+	try {
+		return await until(now, (each) => each !== null, withAbortSignal(AbortSignal.timeout(CONDITIONS_WITHIN), ctx));
+	} catch {
+		ctx.abortSignal?.throwIfAborted();
+		return null;
+	}
 }
 
 async function read(here: Here, ctx: Scope) {

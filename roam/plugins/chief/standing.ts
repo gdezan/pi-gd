@@ -81,11 +81,15 @@ export function leadOf(
 		waiting: tickets.filter(waits).length + (now === "asks" ? 1 : 0),
 		working: tickets.filter((ticket) => AT_WORK.has(ticket.workState) && !waits(ticket)).length,
 		threads: tickets.flatMap((ticket) => {
-			const { id: taskId, childSession, workState, execution, activityLine } = ticket;
+			const { id: taskId, childSession, workState, execution, activityLine, condition } = ticket;
 			if (childSession === null || execution === "archived") return [];
 			const line = (workState === "needs_you" ? openQuestions(ticket)[0]?.question : undefined) ?? activityLine;
 			return [
-				{ session: childSession, taskId, workState, ...(line === undefined ? {} : { line }), waits: waits(ticket) },
+				{
+					...{ session: childSession, taskId, workState, waits: waits(ticket) },
+					...(line === undefined ? {} : { line }),
+					...(condition === undefined ? {} : { condition }),
+				},
 			];
 		}),
 	};

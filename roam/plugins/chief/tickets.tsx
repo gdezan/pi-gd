@@ -40,6 +40,7 @@ import {
 	StandingSign,
 	StateSign,
 	TicketTime,
+	useConditionWords,
 	useStandingWords,
 	useTicketLine,
 } from "./parts.tsx";
@@ -299,6 +300,10 @@ export function Row({
 }) {
 	const line = useTicketLine();
 	const standingWords = useStandingWords();
+	const conditionWords = useConditionWords();
+	const { condition } = ticket;
+	// Its place in the line says nothing where a usage limit holds the line up.
+	const limited = condition?.kind === "waiting" && condition.on === "provider" ? condition : undefined;
 	const calls = group === "needs" || group === "asks" || ticket.shipProblem !== undefined;
 	const unfolds = children !== undefined;
 	return (
@@ -330,7 +335,11 @@ export function Row({
 				{end ?? (standing === undefined ? <TicketTime group={group} ticket={ticket} /> : <span />)}
 				{open && group === "needs" && ticket.workState === "needs_you" ? null : (
 					<span className={styles.ticketFact} data-warm={calls ? "" : undefined}>
-						{standing === undefined ? line(ticket, group, outage) : standingWords(standing)}
+						{standing === undefined
+							? line(ticket, group, outage)
+							: limited === undefined
+								? standingWords(standing)
+								: conditionWords(limited)}
 						{how === "" ? null : ` · ${how}`}
 					</span>
 				)}

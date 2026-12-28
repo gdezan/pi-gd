@@ -52,6 +52,7 @@ import { Reconciler } from "../reconcile.ts";
 import { choosesNow } from "../standing.ts";
 import { within } from "../thread.ts";
 import { type World, world } from "./board-world.ts";
+import { asKept } from "./copied.ts";
 
 let w: World;
 beforeEach(async () => {
@@ -3705,7 +3706,8 @@ describe("a server that runs the last Chief which took a commit by any name", ()
 				await w.heard(childSession!, "Your work was not reviewed yet");
 				assert.equal(w.git(worktreePath!, "rev-parse", "HEAD"), fullIds[at]);
 			}
-			for (const { id } of [done, waits]) assert.deepEqual((await w.board()).tasks[id], before[id]);
+			for (const { id } of [done, waits])
+				assert.deepEqual(asKept((await w.board()).tasks[id]!), asKept(before[id]!));
 
 			await w.restart();
 			const commit = fullIds[0]!;

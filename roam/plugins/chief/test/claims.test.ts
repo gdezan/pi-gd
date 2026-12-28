@@ -35,6 +35,9 @@ afterEach(() => w.close());
 
 const isAtWork = ({ workState }: Ticket) => workState === "working";
 const isResting = ({ workState, execution }: Ticket) => workState === "working" && execution === "idle";
+/** Why its work goes on or doesn't, as the page and the agents' tools give it. */
+const because = async ({ id }: Ticket, kind: string) =>
+	(await w.ticket(id, ({ condition }) => condition?.kind === kind)).condition;
 const isShipped = ({ workState }: Ticket) => workState === "resolved";
 type Wanted = Partial<NewTicket> & { readonly title: string };
 const added = (...wanted: Wanted[]): Promise<Ticket[]> =>
@@ -99,6 +102,8 @@ it("has two threads that need the same migration make one each, in turn, while o
 	assert.deepEqual((await now(order.id)).dependsOn, [outage.id]);
 
 	await w.ticket(order.id, isResting);
+	const waiting = { kind: "waiting", on: "tickets", tickets: [{ id: outage.id, title: "Outage" }], cancelled: false };
+	assert.deepEqual(await because(order, "waiting"), waiting);
 	const board = await w.board();
 	assert.equal(isParked(board, board.tasks[order.id]!), true);
 	assert.match(threadInstructions(board.tasks[order.id]!, board), /"Outage" \(`[^`]+`\) changes it first/);
@@ -113,6 +118,7 @@ it("has two threads that need the same migration make one each, in turn, while o
 	const told = (await w.heard(order.childSession!, "It is your turn")).filter((each) => each.includes("your turn"));
 	assert.equal(told.length, 1);
 	assert.ok(told[0]!.includes(shipped.commit));
+	assert.notEqual((await w.ticket(order.id, ({ condition }) => condition?.kind !== "waiting")).condition, undefined);
 
 	w.git(order.worktreePath!, "fetch", "--quiet");
 	w.git(order.worktreePath!, "merge", "--quiet", shipped.commit);
@@ -164,6 +170,7 @@ it("asks Chief who goes on once the ticket before is cancelled, and lets a threa
 	const asked = await w.ticket(b.id, ({ workState }) => workState === "needs_you");
 	assert.equal(asked.questions.length, 1);
 	assert.equal(asked.questions[0]!.waitsFor, "chief");
+	assert.deepEqual(await because(b, "waiting"), { kind: "waiting", on: "chief" });
 	assert.deepEqual((await claims(b, FORMAT)).yours, []);
 	const waiting = await now(c.id);
 	assert.deepEqual([waiting.dependsOn, waiting.questions], [[a.id, b.id], []], "C is not asked while B is before it");
@@ -303,11 +310,13 @@ it("lets no more threads go on at once than may work, also through a restart", a
 	assert.deepEqual(await atWork(...all), ["B", "D", "E"]);
 	assert.doesNotMatch(await toldOf(c), /It is your turn/);
 	assert.match(await mailOf(c), /It is your turn/, "it is kept for when there is room");
+	assert.deepEqual(await because(c, "queued"), { kind: "queued", for: "place" });
 	assert.equal((await now(f.id)).workState, "queued", "work that started goes on first");
 
 	await finishes(d);
 	await w.heard(c.childSession!, "It is your turn");
 	assert.deepEqual(await atWork(...all), ["B", "C", "E"]);
+	await w.ticket(c.id, ({ condition }) => condition !== undefined && condition.kind !== "queued");
 	await finishes(e);
 	await w.ticket(f.id, isAtWork);
 	assert.deepEqual(await atWork(...all), ["B", "C", "F"]);

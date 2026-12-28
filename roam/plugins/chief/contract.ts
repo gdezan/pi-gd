@@ -28,6 +28,7 @@ import {
 import { ConversationKey, type InputAuthor, Location, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { WidgetId, WidgetVersion } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ShipHow, ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
+import { Condition } from "../orchestrate/condition.ts";
 import { DIRECTIONS, Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
 import {
 	MessageRef,
@@ -418,9 +419,13 @@ export const ThreadSnapshot = obj({
 			endedAt: EpochMs,
 			/** The start of the last thing it wrote. */
 			said: opt(str()),
+			/** Why it goes on or doesn't; left out once it is done. */
+			condition: opt(Condition),
 		}),
 	),
 	activityLine: opt(str()),
+	/** Why the ticket's work goes on or doesn't. */
+	condition: opt(Condition),
 });
 export type ThreadSnapshot = Static<typeof ThreadSnapshot>;
 
@@ -694,7 +699,7 @@ export const TicketEvent = obj({
 });
 export type TicketEvent = Static<typeof TicketEvent>;
 
-export const Ticket = obj({
+const TICKET = {
 	id: str(),
 	title: str(),
 	createdAt: EpochMs,
@@ -788,6 +793,16 @@ export const Ticket = obj({
 	useWorktree: opt(bool()),
 	/** Where its branch starts and its work ships to; left out: the repository's default branch. */
 	baseBranch: opt(str()),
+};
+/** As the board keeps it. */
+export const StoredTicket = obj(TICKET);
+export const Ticket = obj({
+	...TICKET,
+	/**
+	 * Why its work goes on or doesn't, as it is now: it is worked out for each reader and never stored. Left out once it is
+	 * closed, and in the answer to a change.
+	 */
+	condition: opt(Condition),
 });
 export type Ticket = Static<typeof Ticket>;
 
@@ -868,6 +883,8 @@ export const Lead = obj({
 			workState: TicketState,
 			/** Its question, else what its thread does now. */
 			line: opt(str()),
+			/** As on the ticket. */
+			condition: opt(Condition),
 			waits: bool(),
 		}),
 	),
@@ -971,7 +988,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 25,
+	version: 26,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {

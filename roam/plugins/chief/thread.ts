@@ -3,7 +3,6 @@ import {
 	type Context,
 	type EpochMs,
 	epochNow,
-	idOf,
 	invalid,
 	reportError,
 	type SessionId,
@@ -19,14 +18,16 @@ import { type WidgetId, WidgetKind } from "@earendil-works/pi-roam/v1/html-widge
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	AgentConversation,
-	AgentKind,
 	type ConversationInfo,
 	type RunState,
 	type ServerInput,
 	SessionControl,
 	type SubagentRow,
 } from "@earendil-works/pi-roam/v1/sessions";
-import type { ConversationView, LiveState } from "@earendil-works/pi-roam/v1/worker";
+import type { ConversationView } from "@earendil-works/pi-roam/v1/worker";
+import type { Condition, SessionNow } from "../orchestrate/condition.ts";
+import { agentOf, callsOf, questionOf, slotsOf } from "../orchestrate/session-agent.ts";
+import { lineBeside } from "./condition.ts";
 import { CHIEF, type ExecutionState, type ThreadSnapshot, type Ticket } from "./contract.ts";
 import { type BoardSide, type Call, isClosed, plain, projectOf, ticketIn } from "./project-board.ts";
 import { isAtWork } from "./queue.ts";
@@ -39,6 +40,7 @@ export const SEND_WITHIN = 60_000;
 export const ASIDE_WITHIN = 15_000;
 /** How long a conversation may take to show a message its session took. */
 const ARRIVES_WITHIN = 10_000;
+export { agentOf, callsOf };
 export const within = (ms: number, context: Context) => withAbortSignal(AbortSignal.timeout(ms), context);
 
 export async function presenceOf(session: SessionId, root: Call): Promise<"here" | "archived" | "removed"> {
@@ -93,12 +95,6 @@ export async function arrived(
 		if (context.abortSignal?.aborted || !reads.abortSignal?.aborted) throw error;
 		return false;
 	});
-}
-
-export async function agentOf(session: SessionId, root: Call) {
-	const things = await root.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
-	const { rows } = await until(things.list, (list) => list.rows.length > 0, root);
-	return root.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, rows[0]!)! });
 }
 
 /** Where a live session currently works (its main conversation's location, else its session default). */
@@ -243,15 +239,6 @@ export function threadOf(lead: ConversationInfo, subagents: readonly SubagentRow
 	};
 }
 
-/** The rounds `conversations` may be held up in by a call, which reads as `working` once it is parked for a person. */
-export const callsOf = (conversations: readonly ConversationInfo[]): string =>
-	conversations
-		.flatMap(({ conversation, run }) => {
-			const work = run.kind === "busy" ? run.work : undefined;
-			return work?.step.kind === "tools" || work?.step.kind === "working" ? [`${conversation}:${work.rounds}`] : [];
-		})
-		.join();
-
 /** The calls whose questions stand on the board, which says whose answer they wait for. */
 export const callsOnBoard = ({ questions }: Pick<Ticket, "questions">): ReadonlySet<string> =>
 	new Set(questions.flatMap(({ call }) => call ?? []));
@@ -285,10 +272,21 @@ function lineOf(run: RunState): string | undefined {
 	}
 }
 
-export async function snapshotOf({ host }: Pick<BoardSide, "host">, task: Ticket, root: Call): Promise<ThreadSnapshot> {
+/** What holds up a ticket, and each of its thread's agents. */
+export type Holds = { readonly condition: Condition | undefined; readonly session: SessionNow | null | undefined };
+
+export async function snapshotOf(
+	{ host }: Pick<BoardSide, "host">,
+	task: Ticket,
+	{ condition, session: held }: Holds,
+	root: Call,
+): Promise<ThreadSnapshot> {
 	const { id: taskId, title, workState, branch, checkAt = null, updatedAt, childSession: session } = task;
 	const startedAt = task.attempts.at(-1)?.startedAt ?? task.createdAt;
-	const known = { taskId, title, workState, branch, checkAt, startedAt, updatedAt };
+	const known = {
+		...{ taskId, title, workState, branch, checkAt, startedAt, updatedAt },
+		...(condition === undefined ? {} : { condition }),
+	};
 	const atRest = (execution: "idle" | "archived"): ThreadSnapshot => ({
 		...known,
 		execution,
@@ -306,9 +304,14 @@ export async function snapshotOf({ host }: Pick<BoardSide, "host">, task: Ticket
 	]);
 	const lead = conversations.rows.find(({ conversation }) => conversation === main);
 	if (lead === undefined) return atRest("idle");
-	const shown = subagents.rows
-		.toSorted((a, b) => Number(b.run.kind === "busy") - Number(a.run.kind === "busy"))
-		.slice(0, SUBAGENTS_MAX);
+	const conditionOf = (row: SubagentRow) =>
+		held?.workers.find(({ conversation }) => conversation === row.conversation)?.condition;
+	/** Those that wait are why someone looks, and one in a queue may rest as one that is done does. */
+	const rankOf = (row: SubagentRow) => {
+		const now = conditionOf(row);
+		return now !== undefined && now.kind !== "active" ? 0 : row.run.kind === "busy" ? 1 : 2;
+	};
+	const shown = subagents.rows.toSorted((a, b) => rankOf(a) - rankOf(b)).slice(0, SUBAGENTS_MAX);
 	const [mine, ...theirs] = await Promise.all(
 		[lead, ...shown].map((each) => closeUp(host, session, each, callsOnBoard(task), root)),
 	);
@@ -327,7 +330,8 @@ export async function snapshotOf({ host }: Pick<BoardSide, "host">, task: Ticket
 			rounds: run.kind === "busy" ? run.work?.rounds : undefined,
 			error: run.kind === "failed" ? short(run.detail ?? run.reason) : undefined,
 		},
-		subagents: shown.map(({ name, run, lastActivityAt }, at) => {
+		subagents: shown.map((row, at) => {
+			const { name, run, lastActivityAt } = row;
 			const { asked, question, ...now } = theirs[at]!;
 			const working = run.kind === "busy";
 			return {
@@ -335,11 +339,12 @@ export async function snapshotOf({ host }: Pick<BoardSide, "host">, task: Ticket
 				state: question === undefined ? run.kind : "asks",
 				...now,
 				question,
+				condition: conditionOf(row),
 				startedAt: asked ?? (working ? run.work?.startedAt : undefined) ?? lastActivityAt,
 				endedAt: working ? (0 as EpochMs) : lastActivityAt,
 			};
 		}),
-		activityLine: line,
+		activityLine: lineBeside(line, known.condition),
 	});
 }
 
@@ -370,26 +375,16 @@ async function closeUp(
 	}
 }
 
-const PARKED: ReadonlySet<string> = new Set(["sleeping", "waiting"]);
-
-function closeUpOf({ docs, entries }: ConversationView, isOnBoard: (call: string) => boolean): CloseUp {
-	const live = docs["pi.live"] as LiveState | undefined;
-	const calls = new Map<string, unknown>();
+function closeUpOf(view: ConversationView, isOnBoard: (call: string) => boolean): CloseUp {
 	let said = "";
 	let asked: number | undefined;
-	for (const entry of entries) {
+	for (const entry of view.entries) {
 		const message = entry.model?.[0];
 		if (inputAuthor(entry) !== undefined) asked = message?.timestamp;
 		if (message?.role !== "assistant") continue;
-		for (const part of message.content)
-			if (part.type === "toolCall") calls.set(part.id, part.arguments);
-			else if (part.type === "text" && part.text.trim() !== "") said = part.text;
+		for (const part of message.content) if (part.type === "text" && part.text.trim() !== "") said = part.text;
 	}
-	// A script's own call stands behind the ones it makes.
-	const slots = [
-		...(live?.tools ?? []).map((slot) => ({ ...slot, arguments: calls.get(slot.callId) })),
-		...(live?.nestedTools ?? []),
-	].filter(({ status }) => status === "running" || PARKED.has(status));
+	const slots = slotsOf(view);
 	const slot = slots.at(-1);
 	const question = slots
 		.filter(({ callId }) => !isOnBoard(callId))
@@ -402,15 +397,4 @@ function closeUpOf({ docs, entries }: ConversationView, isOnBoard: (call: string
 		...(said === "" ? {} : { said: short(said, START_MAX) }),
 		...(asked === undefined ? {} : { asked: asked as EpochMs }),
 	};
-}
-
-/** The question of a call that waits for a person, whichever plugin's tool it is. */
-function questionOf(slot: { status: string; details?: unknown; arguments?: unknown }): string | undefined {
-	// A call that works on beside its question says so in its details.
-	const { asks } = (slot.details ?? {}) as { readonly asks?: unknown };
-	if (typeof asks === "string") return asks;
-	if (!PARKED.has(slot.status)) return undefined;
-	const args = (slot.arguments ?? {}) as { readonly question?: unknown; readonly questions?: unknown };
-	const first = Array.isArray(args.questions) ? (args.questions[0] as typeof args | undefined) : args;
-	return typeof first?.question === "string" ? first.question : undefined;
 }

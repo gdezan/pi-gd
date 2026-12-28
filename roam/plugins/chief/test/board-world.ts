@@ -133,9 +133,9 @@ export async function world({
 	addOldBoards(plugins[0]!);
 	if (baseMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "BASE_MS = 5 * MINUTE", `BASE_MS = ${baseMs}`);
 	if (hosts) {
-		changeCopy(plugins[0]!, "machines.ts", "RETRY_MS = 30_000", `RETRY_MS = ${retryMs}`);
-		changeCopy(plugins[0]!, "machines.ts", "FRESH_MS = 60_000", "FRESH_MS = 500");
-		changeCopy(plugins[0]!, "machines.ts", "PROBE_MS = 20_000", "PROBE_MS = 3_000");
+		changeCopy(plugins[3]!, "machines.server.ts", "RETRY_MS = 30_000", `RETRY_MS = ${retryMs}`);
+		changeCopy(plugins[3]!, "machines.server.ts", "FRESH_MS = 60_000", "FRESH_MS = 500");
+		changeCopy(plugins[3]!, "machines.server.ts", "PROBE_MS = 20_000", "PROBE_MS = 3_000");
 		changeCopy(plugins[0]!, "machines.ts", "WAYS_MS = 8_000", "WAYS_MS = 1_500");
 		cpSync(join(import.meta.dirname, "hosts"), join(base, "plugins", "hosts"), { recursive: true });
 		plugins.push(join(base, "plugins", "hosts"));

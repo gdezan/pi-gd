@@ -8,6 +8,7 @@ import {
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type Static,
+	str,
 	ThingsList,
 	union,
 	until,
@@ -19,7 +20,7 @@ import { chiefPlugin } from "./plugin.ts";
 
 /** Let provider-usage continue a paused conversation first. */
 export const DEFER_MS = 5_000;
-const Limits = obj({ sessions: map(EpochMs), providers: map(EpochMs) });
+const Limits = obj({ sessions: map(EpochMs), providers: map(EpochMs), names: map(str()) });
 type Limits = Static<typeof Limits>;
 export const ProviderLimits = chiefPlugin.local("provider-limits", {
 	version: 1,
@@ -43,10 +44,11 @@ export function serveLimits(host: FacetHost<PiRoamPrincipal>) {
 						thing === undefined
 							? undefined
 							: withTicks(await root.get(ProviderUsageKind.contract, { workspace, thing }), "read");
-					if (usage === undefined) limits.set({ sessions: {}, providers: {} });
+					if (usage === undefined) limits.set({ sessions: {}, providers: {}, names: {} });
 					else {
 						const armed = await usage.armed.watch(root);
 						const cooldowns = await usage.cooldowns.watch(root);
+						const accounts = await usage.usage.watch(root);
 						const publish = async () => {
 							const sessions: Limits["sessions"] = {};
 							for (const { session, blocked, resetAt } of Object.values(armed.value))
@@ -54,10 +56,14 @@ export function serveLimits(host: FacetHost<PiRoamPrincipal>) {
 							const providers = Object.fromEntries(
 								Object.entries(cooldowns.value).map(([id, cooldown]) => [id, cooldown.resetAt]),
 							);
-							limits.set({ sessions, providers });
+							const names = Object.fromEntries(
+								accounts.value.accounts.map((each) => [each.provider, each.name]),
+							);
+							limits.set({ sessions, providers, names });
 						};
 						armed.start(publish);
 						cooldowns.start(publish);
+						accounts.start(publish);
 						await publish();
 					}
 					await until(listed.list, (list) => rowOf(list) !== thing, root);

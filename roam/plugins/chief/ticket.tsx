@@ -64,6 +64,7 @@ import {
 	BranchChip,
 	Brief,
 	Checks,
+	ConditionLine,
 	chooserWords,
 	DESIGN_WORDS,
 	EVENT_WORDS,
@@ -509,28 +510,32 @@ function CheckRun({
 	);
 }
 
-/** What happened to a ticket, the newest first: what the conversation leaves out stands here. */
-function Activity({ ticket: { history = [] } }: { readonly ticket: Ticket }) {
+/** Why it goes on or doesn't, and what happened to it, the newest first: what the conversation leaves out stands here. */
+function Activity({ ticket }: { readonly ticket: Ticket }) {
+	const { history = [] } = ticket;
 	const { t } = useMessages(messages);
 	const newest = history.at(-1);
-	if (newest === undefined) return null;
+	if (newest === undefined) return <ConditionLine ticket={ticket} />;
 	return (
-		<details className={styles.details} data-chief-activity="">
-			<summary>
-				<ChevronRightIcon />
-				<span className={styles.strong}>{t("activity")}</span>
-				<span>{t(EVENT_WORDS[newest.kind])}</span>
-			</summary>
-			<ul className={styles.events} data-selectable="">
-				{history.toReversed().map(({ kind, at, by, said }) => (
-					<li data-chief-event={kind} key={`${at} ${kind}`}>
-						<span>{by === undefined ? t(EVENT_WORDS[kind]) : t("eventBy", t(EVENT_WORDS[kind]), by)}</span>
-						<TimeAgo at={at} className={styles.time} />
-						{said === undefined ? null : <p>{said}</p>}
-					</li>
-				))}
-			</ul>
-		</details>
+		<>
+			<ConditionLine ticket={ticket} />
+			<details className={styles.details} data-chief-activity="">
+				<summary>
+					<ChevronRightIcon />
+					<span className={styles.strong}>{t("activity")}</span>
+					<span>{t(EVENT_WORDS[newest.kind])}</span>
+				</summary>
+				<ul className={styles.events} data-selectable="">
+					{history.toReversed().map(({ kind, at, by, said }) => (
+						<li data-chief-event={kind} key={`${at} ${kind}`}>
+							<span>{by === undefined ? t(EVENT_WORDS[kind]) : t("eventBy", t(EVENT_WORDS[kind]), by)}</span>
+							<TimeAgo at={at} className={styles.time} />
+							{said === undefined ? null : <p>{said}</p>}
+						</li>
+					))}
+				</ul>
+			</details>
+		</>
 	);
 }
 
@@ -1029,8 +1034,13 @@ export function TicketEditor({
 				</>
 			)}
 			<div className={styles.acts} ref={acts}>
+				{ticket.condition?.kind === "waiting" && ticket.condition.on !== "start" ? (
+					<ConditionLine ticket={ticket} />
+				) : null}
 				{standing.kind === "blocked" ? (
-					<span className={styles.fact}>{standingWords(standing)}</span>
+					ticket.condition === undefined ? (
+						<span className={styles.fact}>{standingWords(standing)}</span>
+					) : null
 				) : (
 					<Act
 						data-chief-start={ticket.id}

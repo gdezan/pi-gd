@@ -1,7 +1,7 @@
 // The message box's button, an icon lit while the agent doesn't work alone, and the menu it opens to choose how. The
 // menu is a part of its own below the box: a phone may put the button behind its More, which unmounts it once pressed.
 import { SegmentedControl } from "@earendil-works/elanor-react";
-import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { MessageData, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -11,22 +11,24 @@ import {
 	useAction,
 	useCommand,
 	useMessages,
+	useMessageText,
 	usePageSlot,
 	usePopup,
 } from "@earendil-works/pi-roam/v1/web";
 import { type SessionModelsHold, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { Condition } from "./condition.ts";
 import { type Chosen, MODES, type Mode, type Paused, type SlotModelsChange } from "./contract.ts";
-import { PausedSlot } from "./contract.web.ts";
+import { conditionWords, HeldUpSlot, PausedSlot } from "./contract.web.ts";
 import { OrchestrateIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { MODE_WORDS } from "./mode-words.ts";
 import { useOpenByCommand } from "./open-by-command.ts";
 import styles from "./orchestrate.module.css";
-import { useDefaults, useNext, useOrchestration } from "./page-state.ts";
+import { useConditions, useDefaults, useNext, useOrchestration } from "./page-state.ts";
 import { orchestratePlugin } from "./plugin.ts";
 import { Presets } from "./presets-row.tsx";
 import { SlotRows } from "./slot-rows.tsx";
@@ -131,8 +133,8 @@ function SessionButton({ handle, session }: { readonly handle: Handle; readonly 
 		<Trigger
 			handle={handle}
 			mode={mode.chosen.mode}
-			running={mode.running.filter(({ name }) => !mode.paused.has(name)).length}
-			waiting={mode.paused.size}
+			running={mode.running.filter(({ name }) => !mode.paused.has(name) && !mode.heldUp.has(name)).length}
+			waiting={new Set([...mode.paused.keys(), ...mode.heldUp.keys()]).size}
 		/>
 	);
 }
@@ -160,17 +162,34 @@ function BeforeSession({ handle, workspace }: { readonly handle: Handle; readonl
 
 const SUBAGENTS = ["subagents"] as const;
 
+/** A wait for a usage limit or for the place after it, which the page draws with its time from `PausedSlot`. */
+const isPause = (condition: Condition) =>
+	(condition.kind === "waiting" && condition.on === "provider") ||
+	(condition.kind === "queued" && condition.for === "place");
+
 /** A session's orchestration and its subagents at work, where the person is shown it. */
 function useSessionMode(session: SessionId) {
 	const held = useOrchestration(session);
 	const agent = useSessionAgent(session, SUBAGENTS);
+	const conditions = useConditions(session);
+	const { locale } = useMessages(messages);
+	const [heldUp, beside] = useMemo(() => {
+		const waits = conditions?.workers.filter(({ condition }) => condition.kind !== "active") ?? [];
+		const wordsOf = (each: typeof waits) =>
+			new Map(
+				each.map(({ name, condition }) => [name, conditionWords(condition, (at) => clockOf(at, locale))] as const),
+			);
+		return [wordsOf(waits), wordsOf(waits.filter(({ condition }) => !isPause(condition)))];
+	}, [conditions, locale]);
 	const running =
-		agent.kind === "ready" ? agent.held.data.subagents.rows.filter(({ run }) => run.kind === "busy") : [];
+		agent.kind === "ready"
+			? agent.held.data.subagents.rows.filter(({ name, run }) => run.kind === "busy" || heldUp.has(name))
+			: [];
 	const send = held?.can.send;
 	const chosen = held?.data.chosen;
 	if (chosen === undefined || chosen === null || (send === undefined && chosen.mode === "solo")) return undefined;
 	const paused = new Map(held!.data.paused.map((each) => [each.name, each]));
-	return { held, send, chosen, running, paused };
+	return { held, send, chosen, running, paused, heldUp, beside };
 }
 
 function InSession({ handle, session }: { readonly handle: Handle; readonly session: SessionId }) {
@@ -184,8 +203,12 @@ function InSession({ handle, session }: { readonly handle: Handle; readonly sess
 		[pauses, publish],
 	);
 	useEffect(() => () => publish({}), [publish]);
+	const [, publishHeldUp] = usePageSlot(HeldUpSlot, session);
+	const holds = mode?.beside;
+	useEffect(() => publishHeldUp(Object.fromEntries(holds ?? [])), [holds, publishHeldUp]);
+	useEffect(() => () => publishHeldUp({}), [publishHeldUp]);
 	if (mode === undefined) return null;
-	const { send, chosen, running, paused } = mode;
+	const { send, chosen, running, paused, heldUp } = mode;
 	return (
 		<OrchestrationMenu
 			chosen={chosen}
@@ -200,7 +223,7 @@ function InSession({ handle, session }: { readonly handle: Handle; readonly sess
 						onReset: () => void action.overlap((ctx) => send.choose({ models: null }, ctx)),
 					})}
 		>
-			{(close) => <Running onOpen={close} paused={paused} rows={running} />}
+			{(close) => <Running heldUp={heldUp} onOpen={close} paused={paused} rows={running} />}
 		</OrchestrationMenu>
 	);
 }
@@ -324,25 +347,30 @@ function Trigger({
 type RunningProps = {
 	readonly rows: readonly SubagentRow[];
 	readonly paused: ReadonlyMap<string, Paused>;
+	readonly heldUp: ReadonlyMap<string, MessageData>;
 	readonly onOpen: () => void;
 };
 
+function clockOf(time: number, locale: string | undefined): string {
+	const at = new Date(time);
+	const isToday = at.toDateString() === new Date().toDateString();
+	const day = isToday ? {} : ({ weekday: "short", day: "numeric", month: "short" } as const);
+	return at.toLocaleString(locale, { ...day, hour: "numeric", minute: "2-digit" });
+}
+
 /** The subagents at work, and those that wait for their provider's limit. */
-function Running({ rows, paused, onOpen }: RunningProps) {
+function Running({ rows, paused, heldUp, onOpen }: RunningProps) {
 	const { t, locale } = useMessages(messages);
+	const text = useMessageText();
 	const open = useOpenConversation();
 	const waitOf = (name: string) => {
 		const pause = paused.get(name);
+		const words = heldUp.get(name);
+		if (words !== undefined) return text(words);
+		// The page hears of a pause a moment before the server says so.
 		if (pause === undefined) return undefined;
 		if (pause.resetAt === null) return t("pausedForPlace");
-		const at = new Date(pause.resetAt);
-		const isToday = at.toDateString() === new Date().toDateString();
-		const day = isToday ? {} : ({ weekday: "short", day: "numeric", month: "short" } as const);
-		return t(
-			"pausedUntil",
-			pause.providerName,
-			at.toLocaleString(locale, { ...day, hour: "numeric", minute: "2-digit" }),
-		);
+		return t("pausedUntil", pause.providerName, clockOf(pause.resetAt, locale));
 	};
 	return (
 		<div className={styles.running}>

@@ -115,6 +115,8 @@ These are the board's own controls, so the agent tools for the board cover them.
 | --- | --- |
 | **For you** | Questions that Chief brings you, failures, work that waits for your yes, and work that could not ship. It shows only when it has something |
 | **At work** | Threads that start or work, tickets that Chief reviews or whose question it settles, and tickets that ship |
+| **Waits on: …**, on a ticket with a thread | The thread rests until that ticket has changed what both claim |
+| **Queued for a free place**, on a ticket with a thread | It is its turn to change what it claimed, and it goes on once fewer threads work. While its provider's usage limit holds it up, that is named instead |
 | **Next** | The queue, in the order in which it starts |
 | **Shipped** | Closed tickets. Each has a receipt: how it shipped, the checks, the review and who accepted it, with their words |
 
@@ -431,6 +433,27 @@ each check is required.
 Agents give them with `report` and read them with `overview`: `latestReport.checks` and `earlierChecks`. `report` takes
 `stillApplies` for earlier passes, which stand in the `applies` of a check.
 
+### Why it waits
+
+An open ticket says why its work goes on or doesn't, in its row and above **Activity**. The server works it out
+(`condition.ts`) from what holds the work up itself, and Orchestrate does the same for each agent of a thread. The page and
+the agents' tools read that one value. It is never stored, so it goes when its cause does.
+
+| It says | When |
+| --- | --- |
+| **At work** | A turn runs, also in a command that takes long |
+| **Queued for** a resource **on** a machine | Its reservation in the Machine resources plugin waits |
+| **Queued for a free place** | All threads that the rules allow are at work |
+| **Waits on** tickets | Those are not resolved yet, or one was cancelled |
+| **Waits for** a provider **until** a time | Its usage limit was reached |
+| **Waits for you**, **Waits for Chief**, **Waits to be started by hand** | A question, a review, a hold or your rule |
+| **Waits for** a machine, **which can't be reached** | Pi tried it and failed. See "When a machine can't be reached" |
+| **Stalled** | It stopped without a report and a reminder changed nothing, its turn failed, or it was stopped or archived |
+| **Unknown** | Its session, the reservations or the usage limits can't be read, or it rests and has not said why yet |
+
+The same reason decides on reminders. A thread is reminded to report, and called stalled after that, only once all of this
+could be read and nothing of it explains why it rests. When a wait ends, or can be read again, it first has the usual time.
+
 ### Check-ins
 
 A thread that hangs reports nothing, so Chief looks at it before it ends. The server sets a check-in 12 minutes after
@@ -674,6 +697,7 @@ that directs its own ticket.
 | **Design rounds**, **Approved**, **Open the chosen design**, **Open the prototype** | `overview`, in `designRounds`. `save_design` answers a round, which ones are approved, and puts copies of its page and pictures on the agent's machine. `gdezan__orchestrate__mode__try_prototype` shows the page, on the `direction` that `save_design` answers. None: the page doesn't have the one that was chosen | All |
 | **Approved design** and **Built**, the size, state and steps of a view, and what the comparison came to | `overview`, in `latestReport` and `review.designs`. `save_design` puts both pictures of each view on the agent's machine, in `compared` | All |
 | **Try the directions** | `pi__things__workspace__open` with the question's `prototype` in `questions` of `overview`. `pi__html_widgets__widget__read` has its source, with the names and trade-offs | With access to the thread |
+| Why a ticket's work goes on or doesn't | `overview`, in `condition`. `inspect_thread` has it for each subagent too | All, and Chief |
 | **Waits for** a machine that can't be reached | `overview`, in `outages` | All |
 | Whether its commit merges into the base, or that this could not be checked | `overview`, in `mergeCheck` and `history` | All |
 | Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | All |
@@ -795,5 +819,7 @@ PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=<chrome> npm test -- "plugins/chief/test/*.
 - `claims.test.ts`: tickets that change the same thing, with real git: their order, the turn of each, and cancellation.
 - `agent.test.ts`: every tool, called from an agent's script. Chief and its threads are real sessions on models that follow
   a script. `TMPDIR` must be on the file system that holds `node_modules`, for the stand-in `gh`.
+- `conditions.test.ts`: a queue for a resource, a wait on another ticket, a machine out of reach, a long command and a stall,
+  each on the page and through the agents' tools, before and after it ends.
 - `page.test.ts`: the page in a browser, in the untidy project of `roam/test/shop.ts`. It saves its screenshots in
   `PI_ROAM_SHOTS`, or else in `/tmp/pi-roam-shots/`.

@@ -323,7 +323,7 @@ export const SessionItem = memo(function SessionItem({
 		</li>
 	);
 	return thread && !touch ? (
-		<Tip side="inline-end" text={resumes ?? <ThreadLine place={session.place} session={id} />}>
+		<Tip side="inline-end" text={<ThreadLine place={session.place} session={id} />}>
 			{item}
 		</Tip>
 	) : (

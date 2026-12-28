@@ -41,6 +41,7 @@ import {
 	type SessionObjects,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ShipHow, ShipRefusal, type ShipWays } from "../gd-git/worktrees/contract.ts";
+import { CONDITION_SAYS } from "../orchestrate/condition.ts";
 import { Mode, OrchestrationKind, type SlotModelsChange } from "../orchestrate/contract.ts";
 import {
 	checkOffered,
@@ -506,13 +507,14 @@ function overview(here: Here) {
 	return defineTool({
 		name: "overview",
 		description:
-			"Reads the project's tickets, each with its brief, slot, mode, design, design rules, thread, attempts, latest report, questions, `answers`, review, `history` and how it shipped, " +
+			"Reads the project's tickets, each with its brief, slot, mode, design, design rules, thread, attempts, latest report, questions, `answers`, review, `history`, how it shipped and `condition`, " +
 			"and the project's decisions and linked documents. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
 			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
 			"`latestReport.revision` is that report's number on the ticket: a higher one was sent later, and a review names the one it judged. " +
 			"A check with `supersededBy` was replaced by that later run, and `earlierChecks` has those of earlier reports. `applies` says for which later commits an earlier pass still counts, and why. " +
 			`\`designRounds\` keeps what the person was shown of a design each time and what they said, which ${named("save-design")} gets. ` +
+			`\`condition\` says why an open ticket's work goes on or doesn't, as it is now: ${CONDITION_SAYS}. ` +
 			"`closed: false` leaves out resolved and cancelled " +
 			"tickets, `workStates` keeps those in these states, `taskId` only that one. Return only what you need of it.",
 		parameters: obj({ closed: opt(bool()), workStates: opt(arr(TicketState)), taskId: opt(str()) }),
@@ -1016,7 +1018,9 @@ function inspectThread(here: Here) {
 		description:
 			"What a ticket's thread does at this moment: the call its main agent runs with the start of its arguments, its " +
 			"tool rounds, last activity and the question it waits on, and each subagent with its state (`asks`: it waits for a " +
-			"person), call, question and the start of what it last wrote. Times are ms, as `now`; `endedAt` is 0 while a " +
+			"person), call, question and the start of what it last wrote. `condition` says why the ticket, and each subagent that " +
+			`is not done, goes on or doesn't: ${CONDITION_SAYS}. ` +
+			"Times are ms, as `now`; `endedAt` is 0 while a " +
 			`subagent works. Answers at once: never call it in a loop. ${TICKET}`,
 		parameters: TaskId,
 		structuredOutputSchema: ThreadSnapshot,

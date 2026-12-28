@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The menu says what holds up a subagent beside a usage limit: a queue for a build, browser, GPU or emulator and its machine,
+  a machine Pi can't reach, or your answer. Agent tools: `conditions` in `status`, for the main agent and each subagent that is not done.
 - In a team and in a relay, a subagent whose provider has reached its usage limit waits for the reset instead of failing. It
   keeps its model, takes no place among the three at work, and goes on once by itself. Subagents on other providers go on.
   The menu says who waits, for which provider and until when. Agent tools: `status` gives it as `paused`.

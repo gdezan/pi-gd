@@ -49,7 +49,7 @@ import {
 	startableIn,
 	wouldCycle,
 } from "./queue.ts";
-import { modelOf } from "./rules.ts";
+import { cooldownOf, modelOf } from "./rules.ts";
 import { openQuestions } from "./standing.ts";
 import { presenceOf, sendTo, within } from "./thread.ts";
 
@@ -163,7 +163,7 @@ function readyIn(board: Board, rules: Rules, providers: Cooldowns): Ticket[] {
 	const now = Date.now();
 	const inPlace = resuming.filter(isAtWork);
 	const waiting = [...resuming.filter((ticket) => !isAtWork(ticket)), ...startableIn(board)]
-		.filter((ticket) => (providers[modelOf(ticket, rules).provider] ?? 0) <= now)
+		.filter((ticket) => cooldownOf(ticket, rules, providers, now) === undefined)
 		.slice(0, Math.max(0, rules.threads - taken));
 	return [...inPlace, ...waiting];
 }

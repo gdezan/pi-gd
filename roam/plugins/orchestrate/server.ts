@@ -1,7 +1,9 @@
 import { arr, defineFacet, forbidden, invalid, obj, opt, type Static } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { serveConditions } from "./conditions.server.ts";
 import { NextSessions, NOTHING_CHOSEN, OrchestrationKind, Preset, SlotModels } from "./contract.ts";
+import { serveMachines } from "./machines.server.ts";
 import { messages } from "./messages.ts";
 import { chosenOf, type OldChosen, type OldRoles, slotsOf } from "./migrate.ts";
 import { orchestratePlugin } from "./plugin.ts";
@@ -44,6 +46,8 @@ const taken = (name: string) =>
 	});
 
 export default defineFacet((host) => {
+	serveMachines(host);
+	serveConditions(host);
 	thingServer(host, OrchestrationKind, {
 		values: [Models, Presets, Next],
 		implement: ({ thing, self }) => {

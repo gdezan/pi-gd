@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Each open ticket says why its work goes on or doesn't: at work, queued for a resource and on which machine, waiting on other
+  tickets, a usage limit, you or Chief, a machine Pi can't reach, or stalled. Where the evidence is missing it says **Unknown**.
+  The words go as soon as the cause is gone. A long command is never called a stall, and a thread that waits, or whose
+  reason can't be read, is not reminded to report. `inspect_thread` lists the subagents that wait first. The thread's words in the sidebar are
+  the same reason, and `activityLine` is left out while it applies. Agent tools: `condition` in `overview` and `inspect_thread`.
 - Tickets that would change the same thing, such as the board's stored format, now do so one after the other. Chief names
   it in the brief, or a thread claims it once it turns up, and Pi has the later ticket wait for the earlier. A thread that has to wait does
   the rest of its ticket, rests without reminders and is told when it is its turn, with what landed. If the ticket before is

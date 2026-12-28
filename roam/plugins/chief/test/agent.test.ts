@@ -1838,7 +1838,14 @@ it("lets a thread claim what it changes, and leaves one in peace that waits for 
 	assert.deepEqual(waiting.dependsOn, [one!.id]);
 	const heard = await heardOnce(waiting.childSession!, ({ answers }) => answers.includes("I wait."));
 	assert.match(heard.results[0]!, /"waits": *\[\s*\{\s*"claim": *"Notes format"/);
-	await w.ticket(two!.id, ({ activityLine }) => activityLine === "Waits for: One");
+	await w.ticket(
+		two!.id,
+		({ activityLine, condition }) =>
+			activityLine === undefined &&
+			condition?.kind === "waiting" &&
+			condition.on === "tickets" &&
+			condition.tickets[0]!.title === "One",
+	);
 
 	const [three] = await w.script<Ticket[]>(
 		`return ${adding({ title: "Three", claims: ["notes format"], holdQueue: true })};`,

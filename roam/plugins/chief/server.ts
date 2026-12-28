@@ -56,7 +56,7 @@ import { PageStore, pageFor, readConversation, searchHistory, servePages, source
 import { conversationOf, startFresh } from "./home.ts";
 import { addTicket, branchOf, checkedWaits, checkRevision, take, takeReady } from "./launch.ts";
 import { ProviderLimits, serveLimits } from "./limits.ts";
-import { MachineHealth, serveMachines, shipWaysAt } from "./machines.ts";
+import { MachineHealth, shipWaysAt } from "./machines.ts";
 import { machineOf } from "./places.ts";
 import { chiefPlugin } from "./plugin.ts";
 import {
@@ -114,17 +114,7 @@ import {
 	openQuestions,
 	waitsForYou,
 } from "./standing.ts";
-import {
-	ASIDE_WITHIN,
-	agentOf,
-	isArchived,
-	pageHtml,
-	SEND_WITHIN,
-	sendTo,
-	snapshotOf,
-	versionOf,
-	within,
-} from "./thread.ts";
+import { ASIDE_WITHIN, agentOf, isArchived, pageHtml, SEND_WITHIN, sendTo, versionOf, within } from "./thread.ts";
 
 export default defineFacet((host) => {
 	thingServer(host, ChiefKind, {
@@ -138,7 +128,6 @@ export default defineFacet((host) => {
 	serveProof(host);
 	servePages(host);
 	serveLimits(host);
-	serveMachines(host);
 	serveReconciler(host);
 	keepBoards(host);
 });
@@ -250,9 +239,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		});
 
 	return {
-		project: () => board.value,
+		project: () => reconciler.shown,
 		lead: () =>
-			self.derive([board.value, live], ([now, states]) =>
+			self.derive([reconciler.shown, live], ([now, states]) =>
 				leadOf(now, new Map(Object.entries(states) as [SessionId, Live][])),
 			),
 
@@ -513,7 +502,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		inspectThread: async ({ taskId }, ctx) => {
 			checkSteers();
 			const ticket = ticketIn(board.value.value, taskId);
-			return host.root((root) => snapshotOf(side, ticket, root), within(ASIDE_WITHIN, ctx));
+			return host.root((root) => reconciler.inspect({ taskId: ticket.id }, root), within(ASIDE_WITHIN, ctx));
 		},
 		search: (args, ctx) => searchHistory(side, caller, args, ctx),
 		readConversation: (args, ctx) =>

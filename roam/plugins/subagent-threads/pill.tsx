@@ -16,7 +16,7 @@ import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type OpenConversation, useOpenConversation } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Line } from "./contract.ts";
-import { ClockMark, Mark, Model, Now, Took, useLines, usePaused, useUsageRecovery } from "./line.tsx";
+import { ClockMark, Mark, Model, Now, Took, useHeldUp, useLines, usePaused, useUsageRecovery } from "./line.tsx";
 import { messages } from "./messages.ts";
 import { typedName, wordsOf } from "./names.ts";
 import styles from "./pill.module.css";
@@ -73,13 +73,19 @@ function Subagents({ session, rows, open, archive }: SubagentsProps) {
 	const popup = usePopup();
 	const recovery = useUsageRecovery();
 	const pausedOf = usePaused(session);
+	const heldUpBy = useHeldUp(session);
 	const lines = useLines(session)?.data.lines ?? [];
 	const all = rows
 		.map((row): Subagent => {
 			const line = lines.findLast(({ conversation }) => conversation === row.conversation);
 			const armed = recovery.armed[armedKeyOf(session, row.conversation)];
-			const paused = row.run.kind === "busy" ? pausedOf(row.name) : undefined;
-			return { row, line, wait: paused ?? armed, state: stateOf(row, line, armed, paused) };
+			const paused = heldUpBy(row.name) ?? (row.run.kind === "busy" ? pausedOf(row.name) : undefined);
+			return {
+				row,
+				line,
+				wait: paused ?? armed,
+				state: stateOf(row, line, armed, paused),
+			};
 		})
 		.sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || startOf(a) - startOf(b));
 	const ended = useEnded(all);

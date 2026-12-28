@@ -1,6 +1,7 @@
 // What the page reads of orchestration: the defaults, what the person chose for their next session, and a session's.
 import { idOf, PI_WORKSPACE, type SessionId } from "@earendil-works/pi-roam/v1";
 import { type Read, useHeld, useMe, useThing, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { SessionConditions } from "./condition.ts";
 import { NOTHING_CHOSEN, OrchestrationKind, SessionOrchestration } from "./contract.ts";
 
 const INFO = ["info"] as const;
@@ -23,6 +24,13 @@ function useMode<const R extends Read<typeof OrchestrationKind.contract>>(read: 
 export const useDefaults = () => useMode(MODELS_READ);
 /** The saved presets, and the calls that change them where the person may. */
 export const usePresets = () => useMode(PRESETS_READ);
+
+const NOW = ["now"] as const;
+/** Why each of a session's agents goes on or doesn't; `undefined` until it is known. */
+export function useConditions(session: SessionId) {
+	const hold = useHeld(SessionConditions, { session }, NOW);
+	return hold.kind === "ready" ? (hold.held.data.now ?? undefined) : undefined;
+}
 
 export function useOrchestration(session: SessionId) {
 	const hold = useHeld(SessionOrchestration, { session }, CHOSEN);

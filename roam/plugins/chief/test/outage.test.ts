@@ -106,14 +106,14 @@ it("asks once for a lost machine whoever needs it, tells each thread and Chief o
 	assert.equal(during.tasks[held.id]!.workState, "queued");
 	assert.equal(during.tasks[prune.id]!.workState, "shipping");
 	assert.equal(merges("Prune"), 0);
-	const tried = w.tries(iss, "chief");
+	const tried = w.tries(iss, "orchestrate");
 	assert.ok(tried.length >= 3, `it is tried again and again: ${tried.length}`);
 	for (const [at, time] of tried.slice(1).entries())
 		assert.ok(time - tried[at]! >= HOST_RETRY_MS, `once in each interval: ${tried.map((each) => each - tried[0]!)}`);
 	// Git that already ran when the machine was lost ends within the first interval.
 	const late = w.tries(iss, "gd-git").filter((time) => time > tried[1]!);
 	assert.deepEqual(late, [], "no step of a ticket is tried while its machine is known to be out");
-	assert.deepEqual(w.tries(mill, "chief"), []);
+	assert.deepEqual(w.tries(mill, "orchestrate"), []);
 
 	for (const file of [first, second]) writeFileSync(file, "");
 	for (const ticket of [water, feed]) await w.heard(ticket.childSession!, LOST);
@@ -306,16 +306,16 @@ it("keeps the time of the next try through a restart", async () => {
 	const water = await started("Water");
 	w.lose(iss);
 	await waitsFor(iss, water);
-	const [first, ...more] = w.tries(iss, "chief");
+	const [first, ...more] = w.tries(iss, "orchestrate");
 	assert.deepEqual(more, []);
 	const { since } = (await w.board()).outages![iss]!;
 	await w.restart();
 	// This asks for the machine, and gets the answer that is known.
 	assert.equal(await w.person((board, ctx) => board.shipWays({}, ctx)), null);
 	assert.ok(Date.now() < first! + retryMs, "the new server is up before the next try is due");
-	assert.equal(w.tries(iss, "chief").length, 1, "it did not ask at its start");
-	for (const waits = within("a try", context); w.tries(iss, "chief").length < 2; ) await sleep(50, waits);
-	const second = w.tries(iss, "chief")[1]!;
+	assert.equal(w.tries(iss, "orchestrate").length, 1, "it did not ask at its start");
+	for (const waits = within("a try", context); w.tries(iss, "orchestrate").length < 2; ) await sleep(50, waits);
+	const second = w.tries(iss, "orchestrate")[1]!;
 	assert.ok(second - first! >= retryMs, `${second - first!} ms`);
 	assert.equal((await w.board()).outages![iss]!.since, since, "it is the same outage");
 });

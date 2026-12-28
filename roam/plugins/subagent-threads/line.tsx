@@ -1,7 +1,7 @@
 // A subagent's line in the transcript: its name, what it does or came to, and its time, rewritten in place.
 import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { EmptyState, Tooltip } from "@earendil-works/elanor-react";
-import { BACKGROUND_CONTEXT, type SessionId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, type MessageData, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
 	CheckIcon,
@@ -24,7 +24,7 @@ import {
 	useOpenConversation,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactElement, useEffect, useId, useState } from "react";
-import type { PausedSubagents } from "../orchestrate/contract.web.ts";
+import type { HeldUpSubagents, PausedSubagents } from "../orchestrate/contract.web.ts";
 import type { UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import { type Line, SessionLines } from "./contract.ts";
 import { Findings, Verdict } from "./findings.tsx";
@@ -33,7 +33,7 @@ import { messages } from "./messages.ts";
 import { typedName, wordsOf } from "./names.ts";
 import { reviewIn } from "./review.ts";
 import styles from "./threads.module.css";
-import { armedKeyOf, resetTimeOf, type Wait } from "./usage.ts";
+import { armedKeyOf, resetTimeOf, type Wait, waitingOf } from "./usage.ts";
 
 /** The subagent a call names. A long call keeps only its start as text, where the name comes first. */
 export function nameIn(args: CardArgs): string | undefined {
@@ -61,6 +61,17 @@ const PausedSlot = plugin("gdezan.orchestrate").pageSlot<PausedSubagents>("pause
 export function usePaused(session: SessionId): (name: string) => Wait | undefined {
 	const [paused] = usePageSlot(PausedSlot, session);
 	return (name) => (paused[name] === undefined ? undefined : { resetAt: paused[name] });
+}
+
+const HeldUpSlot = plugin("gdezan.orchestrate").pageSlot<HeldUpSubagents>("held-up", { initial: {} });
+
+/** What else holds up a subagent of `session`, as Orchestrate found it; none without it. */
+export function useHeldUp(session: SessionId): (name: string) => Wait | undefined {
+	const [heldUp] = usePageSlot(HeldUpSlot, session);
+	return (name) => {
+		const words: MessageData | undefined = heldUp[name];
+		return words === undefined ? undefined : { resetAt: null, words };
+	};
 }
 
 export function ClockMark() {
@@ -187,14 +198,16 @@ export function LineView({ session, name, conversation, line, all = [], toolCall
 	const { t } = useMessages(messages);
 	const recovery = useUsageRecovery();
 	const pausedOf = usePaused(session);
+	const heldUpBy = useHeldUp(session);
 	const open = useOpenConversation();
 	const [shown, show] = useState(false);
 	const body = useId();
 	const armed = conversation === undefined ? undefined : recovery.armed[armedKeyOf(session, conversation)];
 	const working = line === undefined || line.state === "working" || line.state === "asks";
-	const paused = working && entry === undefined && line?.state !== "asks" ? pausedOf(name) : undefined;
+	const paused =
+		working && entry === undefined && line?.state !== "asks" ? (heldUpBy(name) ?? pausedOf(name)) : undefined;
 	const waiting: Wait | undefined =
-		paused ?? (line?.state === "failed" && armed !== undefined && armed.blocked !== true ? armed : undefined);
+		paused ?? (line?.state === "failed" ? (heldUpBy(name) ?? waitingOf(armed)) : undefined);
 	const begun = entry === undefined && !working && line.reported;
 	const state = waiting !== undefined ? "waiting" : begun ? "begun" : (line?.state ?? "working");
 	const { hidden, more } = useGroup(toolCall, begun ? "done" : (line?.state ?? "working"));
@@ -322,6 +335,7 @@ export function Now({ line, waiting }: { readonly line: Line | undefined; readon
 	const { t, locale } = useMessages(messages);
 	const text = useMessageText();
 	const cards = useRegistry(ToolCards);
+	if (waiting?.words !== undefined) return text(waiting.words);
 	if (waiting?.resetAt === null) return t("waitingPlace");
 	if (waiting !== undefined)
 		return t(

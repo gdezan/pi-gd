@@ -1,6 +1,7 @@
 // What a board does while a machine that its tickets need is out: the tickets say so and wait, each thread at work there
 // is told once, and Chief once. When the machine is back, the threads that were told are told so, once.
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { resumingIn } from "./claims.ts";
 import { BOARD_NAME, type Board, CHECK_NAME, type Outage, type Ticket } from "./contract.ts";
 import { ChiefCheckpoint } from "./entry.ts";
 import { tellChief } from "./home.ts";
@@ -62,7 +63,10 @@ function keepOutages(
 			log(ticket, "told", `${name} can't be reached. ${said}`, BOARD_NAME);
 			told.push(ticket.id);
 		}
-		if (starts === machine) waiting.push(...startableIn(board));
+		if (starts === machine) {
+			const resuming = resumingIn(board).filter((ticket) => !isAtWork(ticket) && !waiting.includes(ticket));
+			waiting.push(...startableIn(board), ...resuming);
+		}
 		if (waiting.length === 0 && told.length === 0) continue;
 		outages[machine] = { ...(kept ?? { name, since, said }), waiting: waiting.map(({ id }) => id), told };
 	}

@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
@@ -80,7 +80,9 @@ export async function openShop(plugins: readonly string[], viewport: Viewport = 
 		{
 			plugins: [
 				...plugins,
-				join(import.meta.dirname, "..", "plugins", "questions"),
+				...(plugins.some((path) => basename(path) === "questions")
+					? []
+					: [join(import.meta.dirname, "..", "plugins", "questions")]),
 				join(import.meta.dirname, "desk"),
 				TEST_MODEL_PROVIDER,
 			],

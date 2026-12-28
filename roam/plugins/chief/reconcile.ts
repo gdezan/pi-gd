@@ -25,10 +25,22 @@ import {
 import { effectsOpen } from "@earendil-works/pi-roam/v1/server";
 import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
 import type { ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
+import { type Condition, SessionConditions, type SessionNow } from "../orchestrate/condition.ts";
 import { baseKey, hearsOfBase, tellOfBase } from "./base-news.ts";
 import { checksOf, heldUpBy, saidOf } from "./checks.ts";
-import { holdersOf, isParked, mailToSend, resumingIn } from "./claims.ts";
-import { type Board, CHECK_NAME, ChiefKind, Live, type Shipped, type Ticket, type TicketQuestion } from "./contract.ts";
+import { isParked, mailToSend, resumingIn } from "./claims.ts";
+import { conditionOf, isUnexplained, withConditions } from "./condition.ts";
+import {
+	Board,
+	CHECK_NAME,
+	ChiefKind,
+	Live,
+	type Rules,
+	type Shipped,
+	ThreadSnapshot,
+	type Ticket,
+	type TicketQuestion,
+} from "./contract.ts";
 import { answerOf, approvedRounds } from "./design-rounds.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
 import { nameOf, unpaired } from "./fidelity.ts";
@@ -49,11 +61,13 @@ import {
 	isUnderWay,
 	latestAttempt,
 	log,
+	rulesAt,
 	tellOf,
+	ticketIn,
 } from "./project-board.ts";
 import { ProofStore } from "./proof.ts";
 import { nextMail, sending, showAgain, undoId, unversioned } from "./questions.ts";
-import { isAtWork, outageOf, startableIn } from "./queue.ts";
+import { isAtWork, outageOf, queuedIn, startableIn } from "./queue.ts";
 import { checkMerge, shipOut } from "./shipping.ts";
 import { awaitsMergeCheck, isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
 import {
@@ -62,6 +76,7 @@ import {
 	arrived,
 	callsOf,
 	callsOnBoard,
+	type Holds,
 	isArchived,
 	isLeftOpen,
 	putAway,
@@ -101,6 +116,9 @@ export const Reconciler = chiefPlugin.local("reconciler", {
 		isPis: bool(),
 		/** What the conversation and the threads do now, for those not at rest. */
 		live: map(Live),
+		/** The board with the condition of each open ticket: what pages and tools read. */
+		shown: Board,
+		inspect: method(obj({ taskId: str() }), ThreadSnapshot),
 		/** A session was removed for good. */
 		forget: method(obj({ session: SessionId })),
 		/** Removes the proof no ticket names and no open upload holds. One that fails is reported and tried again. */
@@ -139,8 +157,49 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			if (JSON.stringify(now) !== JSON.stringify(live.value)) live.set(now);
 		};
 		const followed = new Map<SessionId, () => void>();
+		/** What holds up the agents of each ticket's thread; `null`: it can't be read now. None before the first answer. */
+		const holds = new Map<SessionId, SessionNow | null>();
+		/** Since when a thread rests and nothing explains it. */
+		const unexplainedSince = new Map<SessionId, number>();
+		const unread = new Set<SessionId>();
+		const conditions = self.writable<Record<string, Condition>>({});
+		let rules: Rules | undefined;
+		const holdOf = (task: Ticket) => (task.childSession === null ? undefined : holds.get(task.childSession));
+		const conditionNow = (task: Ticket, of: Board) => {
+			const { childSession: session } = task;
+			return conditionOf(of, task, {
+				now: Date.now(),
+				rules,
+				providers: limits.value?.providers ?? {},
+				providerNames: limits.value?.names ?? {},
+				thread: session === null || unread.has(session) ? undefined : threads.get(session),
+				session: holdOf(task),
+				limited: paused(session) !== undefined,
+			});
+		};
+		const tellConditions = () => {
+			const now = Object.fromEntries(
+				Object.values(board.value.value.tasks).flatMap((task) => {
+					const condition = conditionNow(task, board.value.value);
+					return condition === undefined ? [] : [[task.id, condition]];
+				}),
+			);
+			if (JSON.stringify(now) !== JSON.stringify(conditions.value)) conditions.set(now);
+		};
+		/** What the ticket says decides on a reminder too. A wait that just ended leaves its thread the usual time to go on. */
+		const unexplainedFrom = (task: Ticket, of: Board, now: number): number | undefined => {
+			const session = task.childSession!;
+			if (!isUnexplained(conditionNow(task, of))) {
+				unexplainedSince.delete(session);
+				return undefined;
+			}
+			const since = unexplainedSince.get(session) ?? now;
+			unexplainedSince.set(session, since);
+			return since;
+		};
 		const saw = (session: SessionId, thread: Thread) => {
 			threads.set(session, thread);
+			unread.delete(session);
 			tellLive();
 			dueBy(0);
 		};
@@ -156,19 +215,42 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 					stop();
 					followed.delete(session);
 					threads.delete(session);
+					holds.delete(session);
+					unread.delete(session);
+					unexplainedSince.delete(session);
 				}
 			tellLive();
 			for (const session of wanted) {
 				if (followed.has(session)) continue;
 				const { context: own, cancel } = withCancel(context);
 				followed.set(session, cancel);
-				followThread(side, session, (thread) => own.abortSignal?.aborted || saw(session, thread), own).catch(
-					(error: unknown) => {
-						if (own.abortSignal?.aborted) return;
-						followed.delete(session);
-						reportError("chief: following a thread", error, own);
-					},
+				const ended = (error: unknown) => {
+					if (own.abortSignal?.aborted) return;
+					cancel();
+					followed.delete(session);
+					reportError("chief: following a thread", error, own);
+				};
+				const lost = () => {
+					unread.add(session);
+					// Nobody saw whether it rested meanwhile.
+					unexplainedSince.delete(session);
+					dueBy(0);
+				};
+				followThread(side, session, (thread) => own.abortSignal?.aborted || saw(session, thread), lost, own).catch(
+					ended,
 				);
+				if (session === chief.session) continue;
+				followHolds(
+					side,
+					session,
+					(hold) => {
+						if (own.abortSignal?.aborted) return;
+						holds.set(session, hold);
+						if (hold === null) unexplainedSince.delete(session);
+						dueBy(0);
+					},
+					own,
+				).catch(ended);
 			}
 		};
 
@@ -282,21 +364,10 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			const now = epochNow();
 			const lines = now - linesAt >= LINES_MS;
 			const stepOf = (task: Ticket, board: Board) => {
-				const thread = task.childSession === null ? undefined : threads.get(task.childSession);
+				const session = task.childSession;
+				const thread = session === null || unread.has(session) ? undefined : threads.get(session);
 				if (thread === undefined) return undefined;
-				const waits = paused(task.childSession) !== undefined;
-				const isOut = outageOf(board, task.id) !== undefined;
-				const [holder] = thread.execution === "idle" ? holdersOf(board, task) : [];
-				const line =
-					holder !== undefined
-						? `Waits for: ${holder.title}`
-						: task.resumes !== undefined && !isAtWork(thread)
-							? "Goes on once fewer threads work"
-							: undefined;
-				if (line === undefined) return nextStep(task, thread, now, waits, isOut);
-				// It rests because it has to, so nobody reminds it.
-				const step = nextStep(task, { ...thread, line }, now, waits, isOut);
-				return step?.kind === "moved" || step?.kind === "line" ? step : undefined;
+				return nextStep(task, thread, now, unexplainedFrom(task, board, now));
 			};
 			const { tasks, chief } = board.value.value;
 			const holdEnds = chief.holdUntil !== null && chief.holdUntil <= now;
@@ -343,6 +414,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		const pass = async (context: Context) => {
 			due = Number.POSITIVE_INFINITY;
 			dueBy(Date.now() + MINUTE);
+			tellConditions();
 			const usage = limits.value;
 			if (!open.value || usage === null) return;
 			if (unclaimed) run("reclaim proof", reclaim, context);
@@ -352,6 +424,11 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 					runThere(START_QUEUED, (root) => pullReady(side, root, usage.providers), context);
 			}
 			follow(board.value.value, context);
+			if (queuedIn(board.value.value).length + resumingIn(board.value.value).length > 0) {
+				rules = await side.host.root((root) => rulesAt(side, root), context);
+				for (const reset of Object.values(usage.providers)) if (reset > Date.now()) dueBy(reset);
+			}
+			tellConditions();
 			const tasks = Object.values(board.value.value.tasks);
 			// One after the other: worktrees of one repository are made one at a time.
 			const starts = (id: string) => `start ${id}`;
@@ -384,7 +461,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				// A thread that waits for its machine gives Chief nothing to look at.
 				if (checkAt == null || outageOf(board.value.value, id) !== undefined) continue;
 				if (checkAt > Date.now()) dueBy(checkAt);
-				else run(`check ${id}`, (root) => checkpoint(side, id, checkAt, root, paused), context);
+				else run(`check ${id}`, (root) => checkpoint(side, id, checkAt, root, paused, holdsOf), context);
 			}
 			for (const task of await settle(context)) {
 				const requestId = `chief-nudge:${latestAttempt(task).id}:${task.updatedAt}`;
@@ -404,6 +481,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				else dueBy(Math.max(reset, Date.now()) + DEFER_MS);
 			}
 		};
+		const holdsOf = (task: Ticket): Holds => ({ condition: conditions.value[task.id], session: holdOf(task) });
 		self.on(limits, () => dueBy(0));
 		self.on(out, () => {
 			const now = out.value ?? {};
@@ -433,6 +511,11 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		return {
 			isPis,
 			live: self.derive([live], ([now]) => now),
+			shown: self.derive([board.value, conditions], ([now, known]) => withConditions(now, known)),
+			inspect: async ({ taskId }, ctx) => {
+				const ticket = ticketIn(board.value.value, taskId);
+				return snapshotOf(side, ticket, holdsOf(ticket), ctx);
+			},
 			reclaim: async (_args, ctx) => {
 				try {
 					await reclaim(ctx);
@@ -485,6 +568,8 @@ async function followThread(
 	{ host, board }: BoardSide,
 	session: SessionId,
 	saw: (thread: Thread) => void,
+	/** It can't be read now. */
+	lost: () => void,
 	context: Context,
 ): Promise<void> {
 	const onBoard = () =>
@@ -536,7 +621,40 @@ async function followThread(
 		}
 		const archived = await host.root((root) => isArchived(session, root), context);
 		if (archived) saw(ARCHIVED);
+		else lost();
 		await sleep(archived ? MINUTE : RETRY_MS, context);
+	}
+}
+
+/** Follows what holds up a session's agents for as long as `context` lives. */
+async function followHolds(
+	{ host }: BoardSide,
+	session: SessionId,
+	saw: (now: SessionNow | null) => void,
+	context: Context,
+): Promise<void> {
+	for (;;) {
+		try {
+			await host.root(async (root) => {
+				const { now, state } = await root.get(SessionConditions, { session });
+				const watched = await now.watch(root);
+				let known = false;
+				const tell = async () => {
+					// `null` at first: it was not read yet, which is no loss.
+					if (watched.value === null && !known) return;
+					known = true;
+					saw(watched.value);
+				};
+				watched.start(tell);
+				await tell();
+				await until(state, ({ kind }) => kind === "failed" || kind === "ended", root);
+			}, context);
+		} catch (error) {
+			context.abortSignal?.throwIfAborted();
+			reportError("chief: reading what holds up a thread", error, context);
+		}
+		saw(null);
+		await sleep(RETRY_MS, context);
 	}
 }
 
@@ -550,20 +668,22 @@ type Step =
 	| { readonly kind: "wait"; readonly until: number }
 	| { readonly kind: "nudge" | "tell" };
 
-/** What the board has to do about a thread as it is now; `undefined`: nothing. `waiting`: for a provider's limit. */
+/**
+ * What the board has to do about a thread as it is now; `undefined`: nothing. `unexplained`: since when it rests with
+ * nothing to explain it; `undefined`: something does, or what could was not read.
+ */
 export function nextStep(
 	task: Ticket,
 	thread: Thread,
 	now: EpochMs,
-	waiting: boolean,
-	machineIsOut = false,
+	unexplained: number | undefined,
 ): Step | undefined {
 	if (task.execution !== thread.execution || task.subagentCount !== thread.subagentCount)
 		return { kind: "moved", thread };
 	if (task.activityLine !== thread.line) return { kind: "line", thread };
 	if (task.workState !== "working" || isAtWork(thread) || task.stalledNudges >= TOLD) return undefined;
-	if (machineIsOut || (thread.execution === "failed" && waiting)) return undefined;
-	const until = Math.max(task.updatedAt, thread.lastActivityAt) + STALL_MS;
+	if (unexplained === undefined) return undefined;
+	const until = Math.max(task.updatedAt, thread.lastActivityAt, unexplained) + STALL_MS;
 	if (until > now) return { kind: "wait", until };
 	// A reminder can't help one that failed, and one a person stopped or archived is not to start again.
 	return { kind: thread.execution === "idle" && task.stalledNudges === 0 ? "nudge" : "tell" };
@@ -755,6 +875,7 @@ async function checkpoint(
 	dueAt: EpochMs,
 	root: Call,
 	paused: (session: SessionId | null) => EpochMs | undefined,
+	holdsOf: (task: Ticket) => Holds,
 ): Promise<void> {
 	const { board } = side;
 	const asked = board.value.value.tasks[id];
@@ -764,7 +885,7 @@ async function checkpoint(
 		Math.max(paused(board.value.value.chief.session) ?? 0, paused(ticket.childSession) ?? 0);
 	const snapshot =
 		isUnderWay(asked) && !resetOf(asked)
-			? await side.host.root((own) => snapshotOf(side, asked, own), within(SEND_WITHIN, root))
+			? await side.host.root((own) => snapshotOf(side, asked, holdsOf(asked), own), within(SEND_WITHIN, root))
 			: undefined;
 	const task = await board.change((draft) => {
 		const due = draft.tasks[id];

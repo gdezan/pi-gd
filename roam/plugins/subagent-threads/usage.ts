@@ -1,5 +1,5 @@
 // Usage-limit waiting for subagents: helpers shared by the pill and the transcript line, and tested without a page.
-import { NO_TIME } from "@earendil-works/pi-roam/v1";
+import { type MessageData, NO_TIME } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import type { UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
@@ -7,7 +7,12 @@ import type { Line } from "./contract.ts";
 
 export type ArmedWait = UsageRecoverySnapshot["armed"][string];
 /** What a subagent waits for: a reset, or, once its provider's limit has reset (`null`), a place among those at work. */
-export type Wait = { readonly resetAt: number | null; readonly longWait?: boolean };
+export type Wait = {
+	readonly resetAt: number | null;
+	readonly longWait?: boolean;
+	/** What else holds it up, such as a queue for a machine or a machine out of reach: said in place of a reset. */
+	readonly words?: MessageData;
+};
 export type State = "asks" | "failed" | "working" | "waiting" | "done";
 export const ORDER: readonly State[] = ["asks", "failed", "working", "waiting", "done"];
 
@@ -27,12 +32,13 @@ export function resetTimeOf(at: number, locale: string | undefined, longWait = f
 export function stateOf(row: SubagentRow, line: Line | undefined, armed: ArmedWait | undefined, paused?: Wait): State {
 	switch (row.run.kind) {
 		case "failed":
-			return waitingOf(armed) !== undefined ? "waiting" : "failed";
+			return paused !== undefined || waitingOf(armed) !== undefined ? "waiting" : "failed";
 		case "stopped":
-			return "done";
+			return paused !== undefined ? "waiting" : "done";
 		case "busy":
 			return line?.state === "asks" ? "asks" : paused !== undefined ? "waiting" : "working";
 		case "idle":
-			return row.lastActivityAt === NO_TIME ? "working" : "done";
+			// One that waits for its turn on a machine rests until a message wakes it.
+			return paused !== undefined ? "waiting" : row.lastActivityAt === NO_TIME ? "working" : "done";
 	}
 }

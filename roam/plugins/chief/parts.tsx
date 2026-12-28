@@ -10,6 +10,7 @@ import {
 	RowNote,
 	useLinks,
 	useMessages,
+	useMessageText,
 	usePageSlot,
 	usePopup,
 } from "@earendil-works/pi-roam/v1/web";
@@ -26,9 +27,12 @@ import {
 	useState,
 } from "react";
 import type { ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
+import type { Condition } from "../orchestrate/condition.ts";
 import type { Mode } from "../orchestrate/contract.ts";
+import { conditionWords } from "../orchestrate/contract.web.ts";
 import type { PausedSession, UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import styles from "./chief.module.css";
+import { isHeldUp } from "./condition.ts";
 import type { DesignRules, Outage, Ship, Ticket, TicketEvent, TicketSlot } from "./contract.ts";
 import { chooserOf, designRulesOf } from "./design-rules.ts";
 import { messages } from "./messages.ts";
@@ -47,9 +51,17 @@ export function usePausedSessions(): Readonly<Record<string, PausedSession>> {
 	return usePageSlot(UsageRecoverySlot)[0].bySession;
 }
 
+const isOfLimit = (condition: Condition): boolean =>
+	(condition.kind === "waiting" && condition.on === "provider") ||
+	condition.kind === "stalled" ||
+	(condition.kind === "unknown" && condition.of === "limits");
+
 /** The active non-blocked wait of a working task whose last turn failed, if any. */
 export function pausedOf(task: Ticket, bySession: Readonly<Record<string, PausedSession>>): PausedSession | undefined {
 	if (task.workState !== "working" || task.execution !== "failed" || task.childSession === null) return undefined;
+	const { condition } = task;
+	// What the server says besides a limit is the nearer reason.
+	if (condition !== undefined && isHeldUp(condition) && !isOfLimit(condition)) return undefined;
 	const paused = bySession[task.childSession];
 	return paused !== undefined && !paused.blocked ? paused : undefined;
 }
@@ -220,7 +232,13 @@ export function StateSign({
 			case "queued":
 				return "queued";
 			case "working":
-				return workState === "working" ? EXECUTION_SIGN[execution] : "working";
+				if (workState !== "working") return "working";
+				// Its turn may still run, with a machine that is out of reach.
+				return (execution === "busy" || execution === "subagents_working") &&
+					ticket.condition !== undefined &&
+					isHeldUp(ticket.condition)
+					? "paused"
+					: EXECUTION_SIGN[execution];
 			case "closed":
 				if (shipped?.how === "merge" || shipped?.how === "pull") return shipped.how;
 				return workState === "cancelled" ? "cancelled" : "resolved";
@@ -283,10 +301,44 @@ export function TicketTime({ ticket, group }: { readonly ticket: Ticket; readonl
 	);
 }
 
+/** Why a ticket's work goes on or doesn't, in words. */
+export function useConditionWords(): (condition: Condition) => string {
+	const { locale } = useMessages(messages);
+	const text = useMessageText();
+	return useCallback(
+		(condition) =>
+			text(
+				conditionWords(condition, (at) =>
+					resetClock(at, locale, new Date(at).toDateString() !== new Date().toDateString()),
+				),
+			),
+		[text, locale],
+	);
+}
+
+/** Its line in an open ticket, the same value that the agents' tools give. */
+export function ConditionLine({ ticket: { condition } }: { readonly ticket: Ticket }) {
+	const words = useConditionWords();
+	if (condition === undefined) return null;
+	const isBad = condition.kind === "offline" || condition.kind === "stalled";
+	return (
+		<p
+			aria-live="polite"
+			className={isBad ? undefined : styles.quiet}
+			data-chief-condition={condition.kind}
+			data-selectable=""
+			data-warm={isBad ? "" : undefined}
+		>
+			{words(condition)}
+		</p>
+	);
+}
+
 /** What a ticket's thread does or waits for, in one line. */
 export function useTicketLine(): (ticket: Ticket, group: Group, outage: Outage | undefined) => string {
 	const { t, locale } = useMessages(messages);
 	const bySession = usePausedSessions();
+	const conditionLine = useConditionWords();
 	return useCallback(
 		(ticket, group, outage) => {
 			if (outage !== undefined) return t("waitsForMachine", outage.name);
@@ -315,6 +367,7 @@ export function useTicketLine(): (ticket: Ticket, group: Group, outage: Outage |
 				case "launching":
 					return t("stateLaunching");
 			}
+			if (ticket.condition !== undefined && isHeldUp(ticket.condition)) return conditionLine(ticket.condition);
 			switch (execution) {
 				case "subagents_working":
 					return t("executionSubagents", subagentCount);
@@ -330,7 +383,7 @@ export function useTicketLine(): (ticket: Ticket, group: Group, outage: Outage |
 					return activityLine ?? t("executionIdle");
 			}
 		},
-		[t, locale, bySession],
+		[t, locale, bySession, conditionLine],
 	);
 }
 

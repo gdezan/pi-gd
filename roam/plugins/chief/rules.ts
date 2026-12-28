@@ -1,4 +1,5 @@
 // What a project's Chief works by: the project's own rules over those every project shares, over those Pi starts with.
+import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import type { SlotModels } from "../orchestrate/contract.ts";
 import type { OwnRules, Rules, RulesChange, Ticket } from "./contract.ts";
 import { changeDesignRules, overRules, STARTING_DESIGN_RULES } from "./design-rules.ts";
@@ -36,6 +37,12 @@ type Asks = Pick<Ticket, "slot" | "heavy" | "model">;
 /** The model named for a ticket; `undefined`: it gets its slot's. */
 export const namedModel = ({ model, heavy }: Asks, rules: Rules) => model ?? (heavy === true ? rules.heavy : undefined);
 export const modelOf = (ticket: Asks, rules: Rules) => namedModel(ticket, rules) ?? rules.models[ticket.slot];
+/** The provider whose usage limit keeps a ticket from starting or going on, and when it resets. */
+export function cooldownOf(ticket: Asks, rules: Rules, resets: Readonly<Record<string, EpochMs>>, now: number) {
+	const { provider } = modelOf(ticket, rules);
+	const until = resets[provider];
+	return until !== undefined && until > now ? { provider, until } : undefined;
+}
 
 /** `own` after `change`. A group with nothing left in it goes too, so what is there is what the place chose. */
 export function changeRules(own: OwnRules, { models, designRules, ...change }: RulesChange): OwnRules {

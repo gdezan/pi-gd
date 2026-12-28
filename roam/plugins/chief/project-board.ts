@@ -44,6 +44,7 @@ import {
 	type Rules,
 	type RulesChange,
 	SAID_MAX,
+	StoredTicket,
 	type Ticket,
 	type TicketEvent,
 } from "./contract.ts";
@@ -74,6 +75,7 @@ const Models = opt(map(ModelChoice));
 export const ProjectValue = union([
 	obj({
 		...BOARD,
+		tasks: map(StoredTicket),
 		/** The models of the levels and helper roles from before the three slots, kept as they were. */
 		before: opt(obj({ levels: Models, helpers: Models })),
 		/** What each ticket's thread was told of its base last, by the ticket's id. Only the server needs it. */
