@@ -25,7 +25,7 @@ import {
 import { effectsOpen } from "@earendil-works/pi-roam/v1/server";
 import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
 import type { ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
-import { type Board, CHECK_NAME, ChiefKind, Live, type Shipped, type Ticket } from "./contract.ts";
+import { type Board, CHECK_NAME, ChiefKind, Live, type Shipped, type Ticket, type TicketQuestion } from "./contract.ts";
 import { ChiefCheckpoint, ChiefDigest } from "./entry.ts";
 import { tellChief } from "./home.ts";
 import { dropWorktree, isLeftBehind, labelled, pullReady, start } from "./launch.ts";
@@ -44,13 +44,16 @@ import {
 	log,
 	tellOf,
 } from "./project-board.ts";
+import { nextMail, sending, undoId } from "./questions.ts";
 import { startableIn } from "./queue.ts";
 import { shipOut } from "./shipping.ts";
-import { isShipped, isStalled, TOLD } from "./standing.ts";
+import { isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
 import {
 	ARCHIVED,
 	agentOf,
+	arrived,
 	callsOf,
+	callsOnBoard,
 	isArchived,
 	isLeftOpen,
 	putAway,
@@ -243,6 +246,10 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			if (next !== undefined) run("start a thread", (root) => start(side, next.id, root), context);
 			for (const task of tasks) {
 				if (task.workState === "shipping") run(`ship ${task.id}`, (root) => shipOut(side, task.id, root), context);
+				if (!isClosed(task) && task.execution !== "archived") {
+					for (const { id, conversation } of nextMail(task))
+						run(`tell ${task.id} ${conversation}`, (root) => deliver(side, task, id, root), context);
+				}
 				if (isLeftOpen(task)) run(`put away ${task.id}`, (root) => putAway(side, task, root), context);
 				if (isLeftBehind(task)) run(`put away ${task.id}`, (root) => dropWorktree(side, task, root), context);
 			}
@@ -309,11 +316,15 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 
 /** Reads a thread for as long as `context` lives, through its archiving and restoring. */
 async function followThread(
-	{ host }: BoardSide,
+	{ host, board }: BoardSide,
 	session: SessionId,
 	saw: (thread: Thread) => void,
 	context: Context,
 ): Promise<void> {
+	const onBoard = () =>
+		callsOnBoard(
+			Object.values(board.value.value.tasks).find((task) => task.childSession === session) ?? { questions: [] },
+		);
 	for (;;) {
 		try {
 			await host.root(async (root) => {
@@ -344,7 +355,7 @@ async function followThread(
 						await sleep(ASKS_MS, reading);
 						const calls = callsOf(all());
 						if (calls !== "" && calls === before) {
-							asks = { calls, question: await questionIn({ host }, session, all(), root) };
+							asks = { calls, question: await questionIn({ host }, session, all(), onBoard(), root) };
 							await look();
 						}
 						before = calls;
@@ -398,7 +409,8 @@ const newsAt = (task: Ticket) =>
 		? task.shipped!.at
 		: isStalled(task) || task.shipProblem !== undefined
 			? task.updatedAt
-			: (task.latestReport?.at ?? task.updatedAt);
+			: (Math.max(task.latestReport?.at ?? 0, ...openQuestions(task).map(({ at }) => at)) as EpochMs) ||
+				task.updatedAt;
 
 /** One instruction for all of a message's news: what to do, in order, and how the turn ends. */
 function whatToDo(news: readonly Ticket[]): string {
@@ -488,6 +500,37 @@ async function wake(side: BoardSide, root: Call): Promise<void> {
 	}, root);
 }
 
+/**
+ * Sends one letter to a ticket's thread. A restart sends it again with the same id, which the session takes once. One
+ * that takes an answer back goes again under an id of its own where the session had taken the answer.
+ */
+async function deliver(
+	{ board, host }: BoardSide,
+	{ id, childSession }: Ticket,
+	mail: string,
+	root: Call,
+): Promise<void> {
+	const letter = await board.change(({ tasks }) => sending(tasks[id]!, mail) ?? null, root);
+	if (letter === null) return;
+	const { conversation, text, insteadOf } = letter;
+	// Steering keeps their order: a follow-up would come after what takes it back.
+	const input = { text, requestId: mail, whenBusy: "steer", ...(conversation === undefined ? {} : { conversation }) };
+	await sendTo({ host }, childSession!, input as Parameters<typeof sendTo>[2], root);
+	if (insteadOf !== undefined && !(await arrived({ host }, childSession!, conversation, [text, insteadOf], root)))
+		await sendTo(
+			{ host },
+			childSession!,
+			{ ...input, requestId: undoId(mail) } as Parameters<typeof sendTo>[2],
+			root,
+		);
+	await board.change(({ tasks }) => {
+		const ticket = tasks[id];
+		// Taken back while it was on its way, it has another text now, and goes again.
+		if (ticket !== undefined) ticket.mail = ticket.mail.filter((each) => each.id !== mail || each.text !== text);
+		return null;
+	}, root);
+}
+
 /** Wakes Chief at the checkpoint it set for `dueAt`, unless the ticket is no longer at work by then. */
 async function checkpoint(
 	side: BoardSide,
@@ -565,7 +608,12 @@ function shippedAs(shipped: Shipped): string {
 }
 
 function newsOf(task: Ticket): string {
-	const { id, title, latestReport: report, execution, activityLine, shipProblem } = task;
+	const { id, title, execution, activityLine, shipProblem } = task;
+	const open = openQuestions(task);
+	const asked = open.map((question) => `\n\n${askedOf(question)}`).join("");
+	// Chief knows the last report where only a call asked since.
+	const isReport = open.every(({ at }) => at <= (task.latestReport?.at ?? 0));
+	const report = isReport ? task.latestReport : null;
 	const named = `"${title}" (ticket ${id})`;
 	if (shipProblem !== undefined)
 		return labelled(
@@ -597,6 +645,7 @@ function newsOf(task: Ticket): string {
 			],
 			"\n",
 		);
+	if (!isReport) return `Needs a decision: ${named}${asked}`;
 	const heads = { done: "Ready for review", blocked: "Blocked", needs_decision: "Needs a decision", failed: "Failed" };
 	return labelled(
 		[
@@ -624,21 +673,40 @@ function newsOf(task: Ticket): string {
 			["Evidence", report?.evidence],
 			["Not verified", report?.notVerified],
 			["Follow-ups", report?.followUps?.join("; ")],
-			["Question", report?.question],
-			["Detail", report?.questionDetail],
+		],
+		"\n",
+	).concat(asked);
+}
+
+const askedOf = ({
+	id,
+	waitsFor,
+	from,
+	question,
+	questionDetail,
+	options,
+	prototype,
+	...asked
+}: TicketQuestion): string =>
+	labelled(
+		[
+			["Question", question],
+			["Its `questionId`", id],
+			["Waits for", waitsFor === "chief" ? "you" : "the person, who sees it"],
+			["Asked by its subagent", from],
+			["Detail", questionDetail],
 			[
 				"Options",
-				report?.options
+				options
 					?.map(({ label, detail, recommended }) =>
 						[label, detail && `(${detail})`, recommended && "[recommended]"].filter(Boolean).join(" "),
 					)
 					.join("; "),
 			],
-			["Prototype", report?.prototype && `${report.prototype}, where the person tries the options on the ticket`],
-			["Recommended", report?.recommendedOption],
-			["Reason", report?.reason],
-			["Holds up", report?.holdsUp],
+			["Prototype", prototype && `${prototype}, where the person tries the options on the ticket`],
+			["Recommended", asked.recommendedOption],
+			["Reason", asked.reason],
+			["Holds up", asked.holdsUp],
 		],
 		"\n",
 	);
-}

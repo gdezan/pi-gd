@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- In the thread of a Chief ticket, Gemini's questions go to Chief. The answer comes as a message that says who gave it. What it asks
+  permission for still asks you.
+- A steering message that waits as Pi restarts in the middle of a turn, such as Chief's answer, now reaches Gemini. The
+  prompt before it is not sent again.
 - A step in a chat reads as Pi's own does ("Ran npm test", "Read gaps.ts"), without "Antigravity" in front. The line of a
   folded run still says Antigravity, as do the approval cards.
 - A search of Pi's tools says what it looked for.

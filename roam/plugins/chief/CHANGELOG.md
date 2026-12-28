@@ -21,6 +21,16 @@
 - Chief marks a ticket **Design first** when its layout or interaction is still open, and says why. Routine fixes and
   approved designs go straight to work. Your own word decides, in the conversation or on the queued ticket. Agent tools:
   `queue` and `set_ticket` take `design`.
+- A question of a thread or its subagents goes to Chief first, also one asked with a question card. Chief settles what the
+  brief and earlier decisions answer, and brings you real choices once. A thread marks a question that needs your approval,
+  and it is yours from the start: only your own answer on the ticket counts. So is the choice between a prototype's
+  directions, for which nothing is recommended. A report where two options share a label is refused.
+- An answer comes as one message to the thread or subagent that asked, also when Pi restarts right after you gave it. It
+  names the question, its target or prototype, and what the chosen option said. A new report no
+  longer drops a question you were shown. **Undo** stops an answer that was not sent yet, and one on its way is followed by
+  a message that takes it back.
+- Agent tools: `ask_person` for Chief. `answer_decision` and `undo_decision` are Chief's alone and take a `questionId`.
+  `report` takes `approval`.
 
 - An unread answer from Chief puts a green dot on the project icon and a one-line preview under the project name.
   Both disappear when you see the answer in the conversation.

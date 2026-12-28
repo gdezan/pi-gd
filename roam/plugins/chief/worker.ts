@@ -6,11 +6,20 @@ import {
 	defineFacet,
 	type JsonValue,
 	type Reference,
+	type SessionId,
 	until,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { chord, defineDoc, type HookApi, hook, ToolTask, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import { type ConversationKey, conversationId, conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import {
+	chord,
+	defineDoc,
+	type HookApi,
+	hook,
+	type ToolHookCall,
+	ToolTask,
+	WorkerRuntime,
+} from "@earendil-works/pi-roam/v1/worker";
 import {
 	againWhen,
 	type KnownSettings,
@@ -30,6 +39,9 @@ import {
 	subagentRole,
 	UPDATE,
 } from "../orchestrate/contract.worker.ts";
+import { textBeside } from "../questions/beside.ts";
+import { ASK_TOOL, type Asked, refusal } from "../questions/contract.ts";
+import { QuestionTakers } from "../questions/contract.worker.ts";
 import { allWellHooks, EndQuietly } from "./all-well.ts";
 import { type Board, CHIEF, ChiefKind } from "./contract.ts";
 import { ChiefDigest, ChiefDispatch } from "./entry.ts";
@@ -44,6 +56,7 @@ import {
 	ticketOf,
 } from "./instructions.ts";
 import { chiefPlugin } from "./plugin.ts";
+import { ANSWER_FOLLOWS, askedInCall, askInCall, type HeldBoard } from "./routed.ts";
 import { rulesOf } from "./rules.ts";
 import { roleTools, SHARED_TOOLS, tellingOf } from "./tools.ts";
 import { type ArmedResume, type ProviderCooldown, ProviderUsageKind } from "./usage-contract.ts";
@@ -101,6 +114,19 @@ export default defineFacet((host, facet) => {
 			}
 		};
 
+		/** The subagent that `conversation` is. */
+		const nameOf = (conversation: ConversationKey) => {
+			const now = settings.value;
+			const row = now?.known === true ? now.conversations.get(conversation) : undefined;
+			return row?.name == null || (now?.known === true && conversation === now.main) ? {} : { from: row.name };
+		};
+		let ownBoard: HeldBoard | undefined;
+		self.contribute(QuestionTakers, (asked, asker, context) => {
+			const board = ownBoard && withTicks(ownBoard, "read")?.project.value;
+			const ticket = board && ticketOf(board, session);
+			return ticket && askedInCall(ownBoard!, ticket, asked, { ...asker, ...nameOf(asker.conversation) }, context);
+		});
+
 		let usage: Reference<typeof ProviderUsageKind.contract> | undefined;
 		thingHarness(self, ProviderUsageKind, (held) => {
 			usage = held.at(-1)?.ref;
@@ -111,12 +137,35 @@ export default defineFacet((host, facet) => {
 			return activeLimits(read && { armed: read.armed.value, cooldowns: read.cooldowns.value }, Date.now());
 		};
 		thingHarness(self, ChiefKind, (held, { here }) => {
+			ownBoard = held.at(-1)?.ref;
 			const boards = held.flatMap(({ ref }) => withTicks(ref, "read")?.project ?? []);
 			const [shared, nearest] = [boards[0], boards.at(-1)];
 			if (shared === undefined || nearest === undefined) return {};
 			const own = roleOf(nearest.value, session);
 			role.set(own);
 			started.set(startedIn(nearest.value, own));
+			/** Parks a call that would ask the person until the thread has the answer, which comes as a message. */
+			const askChief = async (call: ToolHookCall, api: HookApi, context: Context) => {
+				const given = await api.memo<string>(ANSWERED, context);
+				if (given !== undefined) return { block: given };
+				const ticket = ticketOf(nearest.value, session);
+				if (ticket === undefined) return undefined;
+				const { questions, context: said, approval } = call.arguments as AskArguments;
+				const wrong = refusal({ questions });
+				if (wrong !== undefined) return { block: wrong };
+				const { items } = await api.entries({ order: "descending" }, 20, undefined, context);
+				const conversation = conversationKey(api.conversationId);
+				const asker = {
+					call: call.id,
+					conversation,
+					context: said ?? textBeside(items, call.id),
+					...nameOf(conversation),
+					...(approval === undefined ? {} : { approval }),
+				};
+				const state = await askInCall(held.at(-1)!.ref, ticket, { questions }, asker, context);
+				if (state === "waits") return { sleep: { until: Date.now() + LOOK_AGAIN_MS } };
+				return { block: await api.memo<string>(ANSWERED, ANSWER_FOLLOWS, context) };
+			};
 			const section = (key: string, render: (board: Board) => string | undefined) => ({
 				key,
 				render: ({ conversationId }: Pick<HookApi, "conversationId">) =>
@@ -158,6 +207,7 @@ export default defineFacet((host, facet) => {
 					hook(ToolTask, {
 						beforeTool: async (call, api, context) => {
 							if (own === "session") return undefined;
+							if (own === "thread" && call.name === ASK_TOOL) return askChief(call, api, context);
 							const refused =
 								refusePolling(call) ??
 								(own === "chief"
@@ -171,6 +221,11 @@ export default defineFacet((host, facet) => {
 							const { models } = rulesOf(defaults, shared.value.rules, nearest.value.rules);
 							return { arguments: asHelper(args, readerRole(args.name), (slot) => models[slot]) };
 						},
+						// A blocked call reads as failed.
+						afterTool: async (call, result, api, context) =>
+							call.name === ASK_TOOL && (await api.memo<string>(ANSWERED, context)) !== undefined
+								? { ...result, isError: false }
+								: undefined,
 					}),
 				],
 				tasks: [EndQuietly],
@@ -183,7 +238,8 @@ export default defineFacet((host, facet) => {
 					: {}),
 				again: againWhen([nearest], (board) => {
 					const now = roleOf(board, session);
-					return `${now} ${startedIn(board, now)}`;
+					// Giving the hooks again wakes the calls they parked.
+					return `${now} ${startedIn(board, now)} ${answeredIn(board, session)}`;
 				}),
 			};
 		});
@@ -231,6 +287,21 @@ function readerRole(name: unknown) {
 	const role = subagentRole(name);
 	return role !== undefined && ROLES[role].readOnly ? role : "researcher";
 }
+
+/** Kept in a call that asked: what it is given. */
+const ANSWERED = chiefPlugin.id("answered");
+/** A parked call wakes when its answer is there; this is for a wake that was missed. */
+const LOOK_AGAIN_MS = 10_000;
+type AskArguments = Asked & { readonly context?: string; readonly approval?: boolean };
+
+/** Changes as the thread's questions are answered, and as the answers reach it. */
+const answeredIn = (board: Board, session: SessionId) => {
+	const { questions = [], mail = [] } = ticketOf(board, session) ?? {};
+	return [
+		...questions.flatMap(({ id, answer }) => (answer?.told === true ? [id] : [])),
+		...mail.map(({ id }) => id),
+	].join();
+};
 
 const startedIn = ({ tasks }: Board, role: Role): string | undefined =>
 	role === "chief"

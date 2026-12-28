@@ -1,10 +1,24 @@
 // Which tickets wait for the person, and what a project's heading says of its Chief. Pure, for the server and the page.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import type { Board, Lead, Live, Ticket } from "./contract.ts";
+import type { Board, Lead, Live, Ticket, TicketQuestion } from "./contract.ts";
 
-/** Whether a ticket stands under For you. One that is `ready` is Chief's to review first, and ships by itself unless its rule is `ask`. */
-export function waitsForYou({ workState, shipAs, review, approval, shipProblem }: Ticket): boolean {
-	if (workState === "needs_you" || workState === "failed") return true;
+/** Names a call of a thread, wherever its question is spoken of. */
+export const callKey = (conversation: string, call: string) => `${conversation}:${call}`;
+export const isOpen = ({ answer }: TicketQuestion) => answer === undefined;
+/** Those that wait for an answer, the person's first. */
+export const openQuestions = ({ questions }: Pick<Ticket, "questions">): TicketQuestion[] =>
+	questions
+		.filter(isOpen)
+		.sort((a, b) => Number(b.waitsFor === "person") - Number(a.waitsFor === "person") || a.at - b.at);
+
+/**
+ * Whether a ticket stands under For you. A question is Chief's to settle first. One that is `ready` is Chief's to review
+ * first, and ships by itself unless its rule is `ask`.
+ */
+export function waitsForYou(ticket: Ticket): boolean {
+	const { workState, shipAs, review, approval, shipProblem } = ticket;
+	if (workState === "needs_you") return openQuestions(ticket)[0]?.waitsFor === "person";
+	if (workState === "failed") return true;
 	if (workState !== "ready") return false;
 	return shipProblem !== undefined || (shipAs === "ask" && review?.pass === true && approval === undefined);
 }
@@ -40,9 +54,9 @@ export function leadOf(
 		waiting: tickets.filter(waits).length + (now === "asks" ? 1 : 0),
 		working: tickets.filter((ticket) => AT_WORK.has(ticket.workState) && !waits(ticket)).length,
 		threads: tickets.flatMap((ticket) => {
-			const { id: taskId, childSession, workState, execution, latestReport, activityLine } = ticket;
+			const { id: taskId, childSession, workState, execution, activityLine } = ticket;
 			if (childSession === null || execution === "archived") return [];
-			const line = (workState === "needs_you" ? latestReport?.question : undefined) ?? activityLine;
+			const line = (workState === "needs_you" ? openQuestions(ticket)[0]?.question : undefined) ?? activityLine;
 			return [
 				{ session: childSession, taskId, workState, ...(line === undefined ? {} : { line }), waits: waits(ticket) },
 			];

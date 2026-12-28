@@ -261,13 +261,15 @@ it(
 		await decide(world, { allow: true });
 		await browser.wait(`document.querySelector('${APPROVAL}')?.textContent.includes("rm -rf dist")`);
 		await browser.click("[data-antigravity-refuse]");
-		// The line's item for the step, which it rolls past once settled. Each question ends a line.
+		// Each question ends a line. A settled one shows its totals, and keeps its step's words out of sight.
 		const lines = `[...document.querySelectorAll('[data-transcript-activity]')]`;
-		const line = `${lines}.find((each) => each.innerText.includes("rm -rf dist"))`;
+		const line = `${lines}.find((each) => each.textContent.includes("rm -rf dist"))`;
 		await browser.wait(`${line}?.innerText.includes("1 failed")`);
 		assert.equal(await browser.evaluate(`document.querySelector('[data-transcript-working]') !== null`), true);
-		const said = await browser.evaluate<string>(`${line}.innerText`);
-		assert.equal(said.split("\n")[0], "Tried to run rm -rf dist");
+		const [words, shown] = await browser.evaluate<string[]>(`[${line}.textContent, ${line}.innerText]`);
+		assert.match(words!, /^Tried to run rm -rf dist(?!.*\bRan\b)/);
+		assert.match(shown!, /1 step\n,\n1 failed/);
+		assert.doesNotMatch(shown!, /\bRan\b/);
 		await stop(world, session);
 		await idle(world, session);
 		await browser.wait(`${lines}.length === 2`);

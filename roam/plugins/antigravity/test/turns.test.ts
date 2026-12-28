@@ -7,6 +7,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
 	Request,
+	sleep,
 	until,
 	uuidv7,
 	Workspace,
@@ -251,6 +252,36 @@ it("sends nothing again after a restart in the middle of a turn", async () => {
 	assert.deepEqual(await prompts(), ["Work.", "Go on."]);
 	assert.equal((await sent("session/new")).length, 1, "the same agy session goes on");
 });
+
+for (const whenBusy of ["steer", "followUp"] as const)
+	it(`repeats no prompt after a restart with a waiting message (${whenBusy})`, async () => {
+		await begin();
+		await configure(world, { approvals: "all" });
+		await script([{ say: "First this." }, { run: "tail -f care.log" }, { say: "Never." }], [{ say: "Blue, then." }]);
+		await writeFile(join(world.folder, "care.log"), "");
+		const { session } = await newSession(world);
+		await say(world, session, "Paint it.");
+		await seen(world, session, "the command", (view) =>
+			linesOf(view.entries).some((line) => line.includes("tail -f")),
+		);
+		await say(world, session, "Make it blue.", whenBusy);
+		await sleep(500, context);
+		assert.deepEqual(await prompts(), ["Paint it."], "the message waits for the command");
+		server = await server.restart(context);
+		world = { ...world, server };
+		const view = await idle(world, session);
+		await sleep(1_000, context);
+		assert.equal((await sent("session/new")).length, 1);
+		if (whenBusy === "steer") {
+			assert.deepEqual(await prompts(), ["Paint it.", "Make it blue."], "what agy never got, and only that");
+			assert.equal(linesOf(view.entries).at(-1), "says: Blue, then.");
+			return;
+		}
+		// A follow-up waits for the end of the work, which failed: it stays queued, as with any other message.
+		assert.match(failure(view), /Pi restarted while Antigravity worked/);
+		assert.deepEqual(await prompts(), ["Paint it."]);
+		assert.match(JSON.stringify(view.docs["pi.inbox"]), /Make it blue\./);
+	});
 
 it("hands a message to the running turn, and stops agy with its command", async () => {
 	await begin();

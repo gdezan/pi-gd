@@ -254,6 +254,9 @@ async function withTickets(viewport: Viewport): Promise<{ readonly asks: Ticket;
 		options: [{ label: "CSV", detail: "Opens everywhere" }, { label: "Parquet" }],
 		recommendedOption: "CSV",
 	});
+	await says(rowOf(asks), "Chief looks at its question");
+	await gone(`${SIDE} [data-chief-section="for-you"]`);
+	await leftToPerson(asks);
 	await finish(does, "Readings stay available offline for seven days.");
 	await waits(
 		`document.querySelectorAll(${js(`${SIDE} [data-chief-section="for-you"] [data-chief-ticket]`)}).length === 2`,
@@ -261,6 +264,12 @@ async function withTickets(viewport: Viewport): Promise<{ readonly asks: Ticket;
 	return { asks, does };
 }
 
+/** Chief brings the ticket's newest question to the person. */
+const leftToPerson = async ({ id }: Ticket) => {
+	const { chief, tasks } = await boardWhen(() => true);
+	const questionId = tasks[id]!.questions.at(-1)!.id;
+	await asAgent(chief.session!, (held, ctx) => held.askPerson({ taskId: id, questionId }, ctx));
+};
 const rowOf = (ticket: Ticket) => `${SIDE} [data-chief-ticket="${ticket.id}"]`;
 /** Opens a row in the column, whichever way the pointer comes. */
 const unfold = async (row: string) => {
@@ -458,7 +467,7 @@ it("answers, reviews, edits until a thread starts, and overrides a rule", { skip
 	await click(`${rowOf(asks)} [data-chief-unfold]`);
 	await click(`${card} [data-chief-option="1"]`);
 	await shows(`${SIDE} [data-chief-section="working"] [data-chief-ticket="${asks.id}"]`);
-	assert.equal(titled(await boardWhen(() => true), ASKS)?.decisionAnswer?.choice, "CSV");
+	assert.equal(titled(await boardWhen(() => true), ASKS)?.questions[0]?.answer?.choice, "CSV");
 
 	// What wakes Chief to look at a thread is not for the person.
 	await asAgent(board.chief.session!, (chief, ctx) => chief.checkIn({ taskId: asks.id, minutes: 0.01 }, ctx));
@@ -836,7 +845,7 @@ it("works the tickets from a phone's list of sessions", { skip: BROWSER_SKIP }, 
 	await touch(`${outlined(asks)} [data-chief-unfold]`);
 	await still();
 	await touch(`${outlined(asks)} [data-chief-option="1"]`);
-	await boardWhen(({ tasks }) => tasks[asks.id]!.decisionAnswer?.choice === "CSV");
+	await boardWhen(({ tasks }) => tasks[asks.id]!.questions[0]?.answer?.choice === "CSV");
 	await shows(`${OUTLINE} [data-chief-undo]`);
 	await still();
 	await shot("15-outline-undo");
@@ -1467,7 +1476,13 @@ it("shows an old report as words, and pictures beside a question", { skip: BROWS
 			{ caption: "A recording in a format browsers can't play", path: "old-codec.mp4" },
 		],
 	});
+	await leftToPerson(asks);
 	const question = `[data-chief-ask="${asks.id}"]`;
+	await says(question, "Which format should the export use?");
+	await gone(`${question} [data-chief-visuals]`);
+	const first = titled(await boardWhen(() => true), ASKS)!.questions[0]!.id;
+	await asOwner((chief, ctx) => chief.answerDecision({ taskId: asks.id, questionId: first, choice: "CSV" }, ctx));
+	await says(question, "Which layout should the station page use?");
 	await says(`${question} [data-chief-media="failed"]`, "This browser can't play this video.");
 	await waits(`document.querySelector(${js(`${question} img`)})?.naturalWidth > 0`);
 	await browser.evaluate(

@@ -30,6 +30,7 @@ import type { InputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { type WidgetId, WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ServerRuntime, serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
+import { refusal } from "../questions/contract.ts";
 import { OldValue } from "./board-store.ts";
 import {
 	type Board,
@@ -68,10 +69,11 @@ import {
 	touch,
 } from "./project-board.ts";
 import { COPY_WITHIN, fileOf, idsOf, ProofStore, serveProof, urlsOf } from "./proof.ts";
+import { answer, askInReport, callState, inCall, keepAsked, leaveToPerson, takeBackAnswer } from "./questions.ts";
 import { buildsOnPull, queuedIn, renumber, wouldCycle } from "./queue.ts";
 import { Reconciler, serveReconciler } from "./reconcile.ts";
 import { checkNothingLeft, checkVerdict, inReview, ship, shipIfCleared, takeBack } from "./shipping.ts";
-import { isStalled, leadOf, waitsForYou } from "./standing.ts";
+import { isStalled, leadOf, openQuestions, waitsForYou } from "./standing.ts";
 import { ASIDE_WITHIN, agentOf, isArchived, SEND_WITHIN, sendTo, snapshotOf, within } from "./thread.ts";
 
 export default defineFacet((host) => {
@@ -359,7 +361,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			return {
 				waits: tickets
 					.filter((ticket) => taskIds.includes(ticket.id) || (ticket.review?.at ?? 0) >= since)
-					.filter((ticket) => waitsForYou(ticket) || isStalled(ticket))
+					.filter((ticket) => waitsForYou(ticket) || isStalled(ticket) || ticket.workState === "needs_you")
 					.map(({ title }) => title),
 				untold: tickets.flatMap(({ title, untold }) =>
 					untold?.batchId === undefined ? [] : [{ batchId: untold.batchId, title }],
@@ -378,7 +380,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				return null;
 			}, ctx);
 		},
-		report: async ({ taskId, visuals: asked = [], ...report }, ctx) => {
+		report: async ({ taskId, visuals: asked = [], approval = false, ...report }, ctx) => {
 			// Before the copy: of two reports at once, the one sent last stays, however long its files take.
 			const at = epochNow();
 			/** Whether a later report or attempt took its place, so that it changes nothing. */
@@ -393,6 +395,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			};
 			const now = ticketIn(board.value.value, taskId);
 			if (isLate(now)) return now;
+			// An answer names its option by the label alone.
+			const { question = report.outcome, options = [] } = report;
+			const wrong = refusal({ questions: [{ question, options }] });
+			if (wrong !== undefined) throw invalid("args", wrong);
 			if (asked.length > 0 && caller.kind !== "agent")
 				throw forbidden("chief: only the ticket's thread attaches files of its machine");
 			if (report.prototype !== undefined)
@@ -422,9 +428,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					const replaced = idsOf(ticket.latestReport?.visuals);
 					const { status } = report;
 					ticket.latestReport = plain({ ...report, visuals, at });
-					ticket.workState = REPORTED[status];
+					keepAsked(ticket);
+					if (REPORTED[status] === "needs_you") askInReport(ticket, approval, at);
+					ticket.workState = openQuestions(ticket).length > 0 ? "needs_you" : REPORTED[status];
 					ticket.stalledNudges = 0;
-					ticket.decisionAnswer = null;
 					delete ticket.review;
 					delete ticket.shipProblem;
 					// A merge would bring the open pull request's work along.
@@ -453,52 +460,43 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		},
 		proofUrls: ({ taskId }, ctx) => urlsOf(ticketIn(board.value.value, taskId), workspace, thing, ctx),
 		proofFile: ({ taskId, file }, ctx) => fileOf(ticketIn(board.value.value, taskId), thing, file, ctx),
-		answerDecision: async ({ taskId, choice, customText }, ctx) => {
+		askPerson: async ({ taskId, questionId }, ctx) => {
+			checkSteers();
+			return direct(taskId, ctx, (ticket) => leaveToPerson(ticket, questionId));
+		},
+		askInCall: async ({ taskId, ...asked }, ctx) => {
+			const own = (ticket: Ticket) => {
+				if (caller.kind !== "agent" || caller.session !== ticket.childSession)
+					throw forbidden("chief: a thread asks on its own ticket only");
+				checkOpen(ticket);
+				return ticket;
+			};
+			// A call that wakes and still waits writes nothing.
+			const known = callState(own(ticketIn(board.value.value, taskId)), asked.call);
+			if (known !== undefined) return known;
+			return board.change((draft) => {
+				const ticket = own(ticketIn(draft, taskId));
+				const state = inCall(draft, ticket, asked);
+				touch(ticket);
+				return state;
+			}, ctx);
+		},
+		answerDecision: async ({ taskId, questionId, choice, customText }, ctx) => {
+			checkSteers();
 			const words = customText?.trim() ? customText : undefined;
 			if (choice === "" && words === undefined) throw refused("the answer is empty", "errorNoAnswer");
 			const by = (await authorOf(ctx)).name;
-			const at = epochNow();
-			const answered = await direct(taskId, ctx, (ticket, draft) => {
-				if (ticket.workState !== "needs_you") throw refused("the ticket waits for no decision", "errorNotWaiting");
-				threadOf(ticket);
-				putToWork(ticket);
-				ticket.decisionAnswer = plain({ choice, customText: words, by, at });
-				log(ticket, "answered", [choice, words].filter(Boolean).join(": "), by);
-				draft.decisions.push({
-					id: uuidv7(),
-					question: questionOf(ticket),
-					choice: [choice, words].filter(Boolean).join(": "),
-					sourceTaskId: ticket.id,
-					sourceTitle: ticket.title,
-					by,
-					at,
-				});
-			});
-			const text = [
-				`Question: ${questionOf(answered)}`,
-				...(choice === "" ? [] : [`Answer: ${choice}`]),
-				...(words === undefined ? [] : [`In their words: ${words}`]),
-				caller.kind === "person"
-					? `Decided by ${by}, a person.`
-					: `Decided by ${by}, an agent. No person gave this answer.`,
-			].join("\n");
-			return relay(answered, { text }, takeBackAnswer, ctx);
+			const session = threadOf(ticketIn(board.value.value, taskId));
+			if (await host.root((root) => isArchived(session, root), ctx))
+				throw invalid("args", "chief: the ticket's thread is archived or removed");
+			const given = { choice, customText: words, by, byPerson: caller.kind === "person" };
+			return direct(taskId, ctx, (ticket, draft) => answer(draft, ticket, questionId, given));
 		},
-		undoDecision: async ({ taskId }, ctx) => {
-			const before = ticketIn(board.value.value, taskId).decisionAnswer;
-			const ticket = await direct(taskId, ctx, (now, draft) => {
-				if (now.workState !== "working" || now.decisionAnswer === null)
-					throw refused("the answer can't be undone", "errorNoUndo");
-				takeBackAnswer(now, draft);
-			});
-			if (ticket.execution !== "archived") {
-				const answer = [before?.choice, before?.customText].filter(Boolean).join(": ");
-				const text = `The answer "${answer}" was taken back. Do not act on it, and wait for a new answer.`;
-				await sendTo(side, threadOf(ticket), { text, requestId: uuidv7(), whenBusy: "steer" }, ctx).catch(
-					(error: unknown) => reportError("chief: telling a thread its answer was taken back", error, ctx),
-				);
-			}
-			return ticket;
+		undoDecision: async ({ taskId, questionId }, ctx) => {
+			checkSteers();
+			return direct(taskId, ctx, (ticket, draft) =>
+				takeBackAnswer(draft, ticket, questionId, caller.kind === "person"),
+			);
 		},
 		accept: async ({ taskId, words }, ctx) => {
 			if (caller.kind === "agent" && words === undefined)
@@ -528,7 +526,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			const undo = (ticket: Ticket) => {
 				delete ticket.reviewNote;
 				Object.assign(ticket, before);
-				waitAgain(ticket, "ready");
+				waitAgain(ticket);
 			};
 			return relay(returned, { text: note, author }, undo, ctx);
 		},
@@ -612,8 +610,6 @@ function checkOpen(ticket: Ticket) {
 	if (ticket.workState === "shipping") throw refused("the ticket is being shipped", "errorShipping");
 }
 
-const questionOf = ({ latestReport, title }: Ticket) => latestReport?.question ?? latestReport?.outcome ?? title;
-
 /** A person opens it from the ticket, so it is a widget that is there, of the thread's own making. */
 async function checkPrototype(session: SessionId, widget: WidgetId, root: Call): Promise<void> {
 	const things = await root.get(ThingsList, { workspace: session, kind: WidgetKind.name, from: "" });
@@ -623,18 +619,9 @@ async function checkPrototype(session: SessionId, widget: WidgetId, root: Call):
 }
 
 /** The ticket waits on its last report again. */
-function waitAgain(ticket: Ticket, workState: "ready" | "needs_you") {
-	ticket.workState = workState;
+function waitAgain(ticket: Ticket) {
+	ticket.workState = "ready";
 	Object.assign(latestAttempt(ticket), { status: "reported", endedAt: epochNow() });
-}
-
-/** The ticket waits for a decision again, and the project's decisions forget the one taken back. */
-function takeBackAnswer(ticket: Ticket, board: Board) {
-	const at = ticket.decisionAnswer?.at;
-	board.decisions = board.decisions.filter((each) => each.sourceTaskId !== ticket.id || each.at !== at);
-	ticket.decisionAnswer = null;
-	log(ticket, "answerTakenBack");
-	waitAgain(ticket, "needs_you");
 }
 
 const sourceOf = (board: Board, sourceTaskId: string | undefined) =>

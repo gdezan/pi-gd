@@ -44,6 +44,12 @@ export function questionsIn(form: Json): readonly Field[] {
 
 export const askedOf = (fields: readonly Field[]): Asked => ({ questions: fields.map(({ question }) => question) });
 
+/** Ends the form with `words` in place of an answer, or closes it where it has no room for them. */
+export const elsewhere = (fields: readonly Field[], words: string): Json =>
+	fields.every(({ other }) => other !== undefined)
+		? { action: "accept", content: Object.fromEntries(fields.map(({ other }) => [other, words])) }
+		: { action: "cancel" };
+
 export function elicited(fields: readonly Field[], status: string, result: unknown): Json {
 	if (status !== "resolved") return { action: status === "declined" ? "decline" : "cancel" };
 	const { replies, inChat } = result as Answered;

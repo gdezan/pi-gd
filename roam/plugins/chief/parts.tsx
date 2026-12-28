@@ -253,7 +253,7 @@ export function TicketTime({ ticket, group }: { readonly ticket: Ticket; readonl
 	const checks = group === "working" && ticket.checkAt != null ? t("checksAt", formatTime(ticket.checkAt)) : undefined;
 	return (
 		<span className={styles.time} title={checks}>
-			{group === "working" && ticket.workState !== "ready" ? (
+			{group === "working" && ticket.workState !== "ready" && ticket.workState !== "needs_you" ? (
 				<Elapsed since={attemptOf(ticket)?.startedAt ?? ticket.createdAt} />
 			) : (
 				<TimeAgo at={ticket.shipped?.at ?? ticket.updatedAt} />
@@ -278,6 +278,7 @@ export function useTicketLine(): (ticket: Ticket, group: Group) => string {
 			if (group === "asks") return t("asksInThread");
 			switch (workState) {
 				case "needs_you": {
+					if (group === "working") return t("chiefAnswers");
 					const asked = questionOf(ticket);
 					return (asked?.rest ?? asked?.words) || t("needsYou");
 				}

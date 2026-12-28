@@ -29,7 +29,7 @@ import type { ShipWays } from "../gd-git/worktrees/contract.ts";
 import { MODES } from "../orchestrate/contract.ts";
 import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
 import styles from "./chief.module.css";
-import type { DecisionOption, Rules, Ship, Ticket, TicketReport } from "./contract.ts";
+import type { DecisionOption, Rules, Ship, Ticket, TicketQuestion, TicketReport } from "./contract.ts";
 import { messages } from "./messages.ts";
 import {
 	groupOf,
@@ -71,6 +71,7 @@ import {
 import { Prototype } from "./prototype.tsx";
 import { queuedIn, wouldCycle } from "./queue.ts";
 import { modelOf, namedModel } from "./rules.ts";
+import { openQuestions } from "./standing.ts";
 import { Visuals } from "./visuals.tsx";
 
 type TicketProps = { readonly ticket: Ticket; readonly held: HeldChief };
@@ -107,7 +108,8 @@ const passAskFocus = passesFocus("[data-chief-ask]");
 /** What waits for the person: a question to answer, or finished work to accept. `bare`: its row has the title already. */
 export function Ask({ ticket, held, bare = false }: TicketProps & { readonly bare?: boolean }) {
 	const { t } = useMessages(messages);
-	const needs = ticket.workState === "needs_you";
+	const question = ticket.workState === "needs_you" ? openQuestions(ticket)[0] : undefined;
+	const needs = question !== undefined;
 	const named = needs && questionOf(ticket)?.rest !== undefined;
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: it hears the keys pressed on the buttons inside it.
@@ -128,34 +130,45 @@ export function Ask({ ticket, held, bare = false }: TicketProps & { readonly bar
 					<TicketTime group="ready" ticket={ticket} />
 				</header>
 			)}
-			{needs ? <Decision bare={bare} held={held} ticket={ticket} /> : <Review held={held} ticket={ticket} />}
+			{question === undefined ? (
+				<Review held={held} ticket={ticket} />
+			) : (
+				<Decision bare={bare} held={held} key={question.id} question={question} ticket={ticket} />
+			)}
 		</section>
 	);
 }
 
-function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean }) {
+function Decision({
+	ticket,
+	question,
+	held,
+	bare,
+}: TicketProps & { readonly bare: boolean; readonly question: TicketQuestion }) {
 	const { t } = useMessages(messages);
 	const asked = questionOf(ticket);
-	const [draft, setDraft] = useDraft(ticket.id);
+	const [draft, setDraft] = useDraft(question.id);
 	/** Pressed here, or shown again: the same ticket can stand open in the list too, which must not take the focus. */
 	const began = useRef(draft.mode !== undefined);
 	const [, setAnswered] = useLastAnswered();
 	const action = useAction(held);
 	const { use } = held.can;
-	const report = ticket.latestReport;
+	const { options = [], recommendedOption, questionDetail, reason, holdsUp, prototype } = question;
 	const session = openThreadOf(ticket);
-	const options = report?.options ?? [];
 	const inWords = options.length === 0 || draft.mode === "answer";
 	const picks = ({ label, recommended }: DecisionOption) =>
-		report?.recommendedOption === undefined ? recommended === true : label === report.recommendedOption;
+		recommendedOption === undefined ? recommended === true : label === recommendedOption;
 	const text = draft.text.trim();
 	const answer = async (choice: string, customText?: string) => {
 		const result = await action.run((ctx) =>
-			use!.answerDecision({ taskId: ticket.id, choice, ...(customText === undefined ? {} : { customText }) }, ctx),
+			use!.answerDecision(
+				{ taskId: ticket.id, questionId: question.id, choice, ...(customText === undefined ? {} : { customText }) },
+				ctx,
+			),
 		);
 		if (result.kind !== "done") return;
 		setDraft({ text: "" });
-		setAnswered(ticket.id);
+		setAnswered(question.id);
 	};
 	const submitWords = () => {
 		if (text !== "" && use !== undefined) void answer("", text);
@@ -163,15 +176,15 @@ function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean
 	return (
 		<>
 			<h4 data-selectable="">{(bare && asked?.rest) || asked?.words}</h4>
-			{report?.questionDetail === undefined ? null : (
+			{questionDetail === undefined ? null : (
 				<p className={styles.quiet} data-selectable="">
-					{report.questionDetail}
+					{questionDetail}
 				</p>
 			)}
-			{report?.prototype === undefined || session === null ? null : (
-				<Prototype session={session} title={ticket.title} widget={report.prototype} />
+			{prototype === undefined || session === null ? null : (
+				<Prototype session={session} title={ticket.title} widget={prototype} />
 			)}
-			<Visuals held={held} ticket={ticket} />
+			{question.at === ticket.latestReport?.at ? <Visuals held={held} ticket={ticket} /> : null}
 			{inWords ? null : (
 				<div className={styles.choices}>
 					{options.map((option, at) => (
@@ -209,10 +222,10 @@ function Decision({ ticket, held, bare }: TicketProps & { readonly bare: boolean
 					)}
 				</div>
 			)}
-			{report?.reason === undefined ? null : <p className={styles.fact}>{t("chiefsReason", report.reason)}</p>}
-			{report?.holdsUp === undefined ? null : (
+			{reason === undefined ? null : <p className={styles.fact}>{t("chiefsReason", reason)}</p>}
+			{holdsUp === undefined ? null : (
 				<span className={styles.chip} data-chief-holds-up="" data-warm="">
-					{t("holdsUp", report.holdsUp)}
+					{t("holdsUp", holdsUp)}
 				</span>
 			)}
 			<div className={styles.report}>

@@ -13,7 +13,7 @@ import {
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { type InputAuthor, inputAuthor, type Location } from "@earendil-works/pi-roam/v1/harness";
+import { type ConversationKey, type InputAuthor, inputAuthor, type Location } from "@earendil-works/pi-roam/v1/harness";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	AgentConversation,
@@ -28,11 +28,14 @@ import type { ConversationView, LiveState } from "@earendil-works/pi-roam/v1/wor
 import { CHIEF, type ExecutionState, type ThreadSnapshot, type Ticket } from "./contract.ts";
 import { type BoardSide, type Call, isAtWork, isClosed, plain, projectOf, ticketIn } from "./project-board.ts";
 import { short } from "./short.ts";
+import { callKey } from "./standing.ts";
 
 /** A session whose worker is down starts it first. */
 export const SEND_WITHIN = 60_000;
 /** How long another session's worker, or another plugin, may take over something this one can do without. */
 export const ASIDE_WITHIN = 15_000;
+/** How long a conversation may take to show a message its session took. */
+const ARRIVES_WITHIN = 10_000;
 export const within = (ms: number, context: Context) => withAbortSignal(AbortSignal.timeout(ms), context);
 
 export async function presenceOf(session: SessionId, root: Call): Promise<"here" | "archived" | "removed"> {
@@ -58,6 +61,35 @@ export async function sendTo(
 		},
 		within(SEND_WITHIN, context),
 	);
+}
+
+/**
+ * Whether a conversation took the first of two texts sent under one id, not the second; `false` too where it shows neither.
+ * Each text names its answer by id, so none of an earlier answer counts.
+ */
+export async function arrived(
+	{ host }: Pick<BoardSide, "host">,
+	session: SessionId,
+	conversation: ConversationKey | undefined,
+	[text, other]: readonly [string, string],
+	context: Context,
+): Promise<boolean> {
+	const reads = within(ARRIVES_WITHIN, context);
+	const shows = host.root(async (root) => {
+		const at = conversation ?? (await until((await agentOf(session, root)).main, (key) => key !== null, root))!;
+		const held = withTicks(await root.get(AgentConversation, { session, conversation: at }), "read")!;
+		const has = (view: unknown, words: string) => {
+			const { docs, entries } = view as ConversationView;
+			// The inbox has what waits for the run's next step.
+			return JSON.stringify([docs["pi.inbox"], entries]).includes(JSON.stringify(words).slice(1, -1));
+		};
+		const view = await until(held.view, (now) => now !== null && (has(now, text) || has(now, other)), root);
+		return has(view, text);
+	}, reads);
+	return shows.catch((error: unknown) => {
+		if (context.abortSignal?.aborted || !reads.abortSignal?.aborted) throw error;
+		return false;
+	});
 }
 
 export async function agentOf(session: SessionId, root: Call) {
@@ -174,14 +206,20 @@ export const callsOf = (conversations: readonly ConversationInfo[]): string =>
 		})
 		.join();
 
+/** The calls whose questions stand on the board, which says whose answer they wait for. */
+export const callsOnBoard = ({ questions }: Pick<Ticket, "questions">): ReadonlySet<string> =>
+	new Set(questions.flatMap(({ call }) => call ?? []));
+
+/** What only a thread's conversations tell: a question that is not on the board. */
 export async function questionIn(
 	{ host }: Pick<BoardSide, "host">,
 	session: SessionId,
 	conversations: readonly ConversationInfo[],
+	onBoard: ReadonlySet<string>,
 	root: Call,
 ): Promise<string | undefined> {
 	const calling = conversations.filter((each) => callsOf([each]) !== "");
-	const seen = await Promise.all(calling.map((each) => closeUp(host, session, each, root)));
+	const seen = await Promise.all(calling.map((each) => closeUp(host, session, each, onBoard, root)));
 	return seen.find(({ question }) => question !== undefined)?.question;
 }
 
@@ -225,7 +263,9 @@ export async function snapshotOf({ host }: Pick<BoardSide, "host">, task: Ticket
 	const shown = subagents.rows
 		.toSorted((a, b) => Number(b.run.kind === "busy") - Number(a.run.kind === "busy"))
 		.slice(0, SUBAGENTS_MAX);
-	const [mine, ...theirs] = await Promise.all([lead, ...shown].map((each) => closeUp(host, session, each, root)));
+	const [mine, ...theirs] = await Promise.all(
+		[lead, ...shown].map((each) => closeUp(host, session, each, callsOnBoard(task), root)),
+	);
 	const { execution, line } = threadOf(lead, subagents.rows);
 	const { run } = lead;
 	return plain<ThreadSnapshot>({
@@ -264,6 +304,7 @@ async function closeUp(
 	host: BoardSide["host"],
 	session: SessionId,
 	{ conversation, run }: ConversationInfo,
+	onBoard: ReadonlySet<string>,
 	context: Call,
 ): Promise<CloseUp> {
 	try {
@@ -271,7 +312,7 @@ async function closeUp(
 			async (root) => {
 				const held = withTicks(await root.get(AgentConversation, { session, conversation }), "read")!;
 				const view = await until(held.view, (now) => now !== null, root);
-				return closeUpOf(view as ConversationView);
+				return closeUpOf(view as ConversationView, (call) => onBoard.has(callKey(conversation, call)));
 			},
 			within(LOOK_WITHIN, context),
 		);
@@ -285,7 +326,7 @@ async function closeUp(
 
 const PARKED: ReadonlySet<string> = new Set(["sleeping", "waiting"]);
 
-function closeUpOf({ docs, entries }: ConversationView): CloseUp {
+function closeUpOf({ docs, entries }: ConversationView, isOnBoard: (call: string) => boolean): CloseUp {
 	const live = docs["pi.live"] as LiveState | undefined;
 	const calls = new Map<string, unknown>();
 	let said = "";
@@ -304,7 +345,10 @@ function closeUpOf({ docs, entries }: ConversationView): CloseUp {
 		...(live?.nestedTools ?? []),
 	].filter(({ status }) => status === "running" || PARKED.has(status));
 	const slot = slots.at(-1);
-	const question = slots.map(questionOf).find((each) => each !== undefined);
+	const question = slots
+		.filter(({ callId }) => !isOnBoard(callId))
+		.map(questionOf)
+		.find((each) => each !== undefined);
 	return {
 		...(slot === undefined ? {} : { tool: slot.name }),
 		...(slot?.arguments === undefined ? {} : { args: short(JSON.stringify(slot.arguments), START_MAX) }),

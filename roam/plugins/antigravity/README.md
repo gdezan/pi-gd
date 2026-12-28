@@ -27,7 +27,7 @@ waits for it and never gets anything from it.
 
 | Rule | How it is kept |
 | --- | --- |
-| One prompt for each message | What a message was sent as is stored before it goes. After a restart in the middle of a turn, the turn ends with that reason. |
+| One prompt for each message | What a message was sent as is stored before it goes. After a restart in the middle of a turn, the turn ends with that reason, unless a steering message waits that was never sent: Gemini goes on with that one alone. A queued follow-up stays queued. If Pi stops between storing and sending, the message stays in the conversation and Gemini does not get it. |
 | agy asks before it acts | A folder of the plugin's own holds two hooks that answer `force_ask`, named anew for each turn. Right before each message the file and what the hooks answer are checked, else nothing is sent. An action that ended and did not ask ends the turn. |
 | agy serves conversations only | A request without a ticket from its conversation is refused: names, suggestions, summaries, cache refreshes. |
 | Nothing of agy's setup is touched | No login is read, no file of agy's is changed, and no flag that skips approvals is passed. |
@@ -88,7 +88,7 @@ MIT License, Copyright (c) 2016 David Gasquez.
 - A question to a person stands between two actions, so Pi's transcript shows the actions before and after it as two
   lines of work.
 - `ask_user_question` and other tools that only a model may call are not among the Pi tools it gets. It asks with its own
-  question tool, which shows in the same card.
+  question tool, which shows in the same card. In the thread of a Chief ticket, that question goes to Chief instead.
 - A subagent on Gemini answers in plain text: a reply `schema` is refused. One whose `tools` leave out `antigravity` can
   only look, and shows its actions as lines of its thinking.
 - `/compact` says that there is nothing to compact: agy compacts its own sessions.

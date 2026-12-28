@@ -85,8 +85,8 @@ These are the board's own controls, so the agent tools for the board cover them.
 
 | Section | What it has |
 | --- | --- |
-| **For you** | Questions, failures, work that waits for your yes, and work that could not ship. It shows only when it has something |
-| **At work** | Threads that start or work, tickets that Chief reviews, and tickets that ship |
+| **For you** | Questions that Chief brings you, failures, work that waits for your yes, and work that could not ship. It shows only when it has something |
+| **At work** | Threads that start or work, tickets that Chief reviews or whose question it settles, and tickets that ship |
 | **Next** | The queue, in the order in which it starts |
 | **Shipped** | Closed tickets. Each has a receipt: how it shipped, the checks, the review and who accepted it, with their words |
 
@@ -140,7 +140,8 @@ folder, so your project doesn't change until you choose. See [Orchestrate](../or
 | Queued | Chief, you or another session added it | Change, move, expedite, hold, start or delete it |
 | Starting | Its worktree and session are being made | Stop it |
 | Working | Its thread has the brief | Write to the thread, or stop it |
-| Needs you | Its thread asks for a decision, or is blocked | Answer. **Undo** stands there for eight seconds |
+| Asking | Its thread asks for a decision, or is blocked. Chief looks at it first | Wait, or open the ticket and answer it yourself |
+| Needs you | Chief brought you the question, or you took back an answer | Answer. **Undo** stands there for eight seconds |
 | Ready | Its thread says it is done. Chief reviews it first, and then your rule may ask for your yes | Accept it, or return it with what to fix |
 | Shipping | Pi merges it or opens its pull request | Wait |
 | Failed | It could not start, or its thread failed | Start it again, write to its thread, or close it |
@@ -157,7 +158,22 @@ folder, so your project doesn't change until you choose. See [Orchestrate](../or
    says why in the brief.
    A ticket that can't start fails, and Chief is told why. Its model is never replaced by another one.
 3. **Work.** The thread has the brief and what the project knows. It asks Chief, not you. Chief answers what the brief or
-   the project settles, and brings you the rest. If a thread rests for two minutes without a report, it gets one reminder.
+   the project settles, and brings you real choices. Until then the question stands under **At work**. A thread that needs
+   a yes to a destructive, costly or risky step marks its question as an approval, and that one is yours from the start:
+   Chief can't answer it. The mark is the thread's to set. Without it the question goes to Chief, who is told to bring you
+   such a step, and what Chief answers itself says that no person gave it and that it approves none.
+   Two approvals are the same question only if their words, details, outcome and commit are.
+   Each option of a question needs a label of its own; a report where two share one is refused. An answer to an older
+   question like that approves neither unless your words say which, and the thread has to ask again.
+   You answer what is yours on the ticket: an answer in the conversation does not count, because no agent can prove it.
+   The thread or subagent that asked gets each answer as one message in its conversation, also when Pi restarts meanwhile.
+   It says which question it is about, with its target, prototype and what the chosen option said, and whether a person
+   gave it. The word that takes an answer back says the same, once for each answer. A restart still ends the turn that ran:
+   a Gemini turn isn't resumed, and the message starts a new one.
+   Only the thread itself reports. A subagent has no `report`; it asks with its question tool.
+   If a thread rests for two minutes without a report, it gets one reminder.
+   A new report keeps the questions you were shown and the answers its thread did not hear yet. **Undo** stops an answer
+   that was not sent yet. One that is on its way may still arrive; then a message that takes it back follows it.
    After that Chief is told.
 4. **Report.** For a code change the thread commits, runs the checks on that commit and reports both. It also writes a
    briefing for you and attaches pictures of the work. See "A report". Its own "done" ships nothing.
@@ -253,8 +269,8 @@ Chief was a mode of a session, so a project could have several. Its board become
 - Old marks and cards in transcripts still show.
 
 To go back, use the previous Chief with `board-data` version 4. It finds its board as it was when you moved over.
-It does not see later changes. Threads that started since go on as ordinary sessions. Versions 1 to 5 upgrade to 6
-when Pi reads them. A plugin that only knows version 5 cannot read the upgraded data.
+It does not see later changes. Threads that started since go on as ordinary sessions. Versions 1 to 6 upgrade to 7
+when Pi reads them. A plugin that only knows version 6 cannot read the upgraded data.
 
 ### From levels to three models
 
@@ -287,7 +303,9 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
 - `project`: the board. It has Chief's conversation and the earlier ones, the rules of the project, tickets, decisions
   and documents.
   Version 2 added a report's briefing and proof, version 3 the three models and the modes, version 4 the design step,
-  version 5 a report's prototype, and version 6 a ticket's activity and what the person was not told yet.
+  version 5 a report's prototype, version 6 a ticket's activity and what the person was not told yet, and version 7 a list
+  of questions for each ticket and the messages its thread is still to get. A question that was open before version 7
+  stays yours.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report. They go with the
   next report or with the project's Chief.
@@ -309,8 +327,12 @@ again.
   models.
 - **Every other session**: no instructions, only the tools.
 
-Two limits hold whatever the instructions say. Chief's own subagents only read, whatever their name. And neither Chief nor a
-thread, in any mode, may run a shell command that sleeps 20 seconds or longer to look again.
+Three rules hold whatever the instructions say. Chief's own subagents only read, whatever their name. Neither Chief nor a
+thread, in any mode, may run a shell command that sleeps 20 seconds or longer to look again. And what a
+ticket's thread or a subagent of it asks with `ask_user_question`, or a Gemini subagent with Antigravity's question tool,
+goes to Chief. The call waits until the answer is there and then only points to it. The answer itself, with who gave it, has one way to
+the thread or subagent that asked: a message from Chief. Its id is stored, so a restart at any point neither loses nor
+repeats it, and an agent's yes never stands where yours would.
 
 ## Agent tools
 
@@ -330,7 +352,7 @@ that directs its own ticket.
 | The four sections and their order, and all that a ticket or its receipt shows | `overview` | All |
 | The briefing, the captions of the proof and all of **Technical details** | `overview`, in `latestReport` | All |
 | A picture or video of the proof | `save_proof` puts a copy on the agent's machine | All |
-| **Try the directions** | `pi__things__workspace__open` with `latestReport.prototype` of `overview`. `pi__html_widgets__widget__read` has its source, with the names and trade-offs | With access to the thread |
+| **Try the directions** | `pi__things__workspace__open` with the question's `prototype` in `questions` of `overview`. `pi__html_widgets__widget__read` has its source, with the names and trade-offs | With access to the thread |
 | Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | All |
 | Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | All |
 | Press a preset | `rules` with `preset` | All |
@@ -343,8 +365,9 @@ that directs its own ticket.
 | **Expedite** | `expedite` | All |
 | **Start now**, **Start again** and dragging to **At work** | `start_queued` | All |
 | **Delete ticket** | `delete_queued` | All |
-| A choice, or **Answer in words** | `answer_decision` | All |
-| **Undo** | `undo_decision` | All |
+| A ticket's questions, their answers and whom each waits for | `overview`, in `questions` | All |
+| A choice, or **Answer in words** | `answer_decision`, for a question that waits for Chief. One that is yours only you answer | Chief |
+| **Undo** | `undo_decision`, for an answer that an agent gave | Chief |
 | **Accept**, **Accept and merge** | `accept`, with the person's own words | All |
 | **Return for fixes** | `return_for_fixes` | All |
 | **Try again**, **Merge it instead**, **Open a pull request instead** | `ship_as` | All |
@@ -361,6 +384,7 @@ These have no control on the page:
 
 | Tool | What it does | Who has it |
 | --- | --- | --- |
+| `ask_person` | Brings a thread's question to you, once | Chief |
 | `queue` | Adds tickets. A person asks Chief for them | All |
 | `resolve` | Closes a ticket that needs no more work, with a reason | All |
 | `review` | Chief's verdict on a commit | Chief |
@@ -385,11 +409,15 @@ person's own view, so they have no tool.
 - After a check-in woke Chief, the next one is Chief's to set. If it sets none, only a thread that rests is still noticed.
 - Only a person can answer Pi Roam's own requests, such as a sign-in or a permission. A thread that meets one waits, and its
   ticket stands under **For you**.
+- Chief judges which questions are yours, except those a thread marked as an approval or asked with a prototype. It can't end
+  a turn in silence while one of that turn waits for it. One it still leaves without an answer stays under **At work**, where you can open the ticket and answer it.
+- Of the approvals, only a marked one is kept from Chief, and Antigravity's question tool can't set the mark. Chief is
+  told to bring you one that needs your yes. Antigravity's permission cards are always yours.
 - An agent can't save decisions, documents or rules for a project where Chief was never used. `tell` and `queue`
   start its board.
 - Chief works in a project. A session outside one has no board.
-- Without `gdezan.git`, or in a folder that is no git repository, threads work in the project's folder. The folder `gd-git`
-  must still be beside `chief`, because Chief imports its contract.
+- Without `gdezan.git`, or in a folder that is no git repository, threads work in the project's folder. The folders
+  `gd-git` and `questions` must still be beside `chief`, because Chief imports their contracts.
 - Chief needs Orchestrate (`gdezan.orchestrate`).
 - A quiet check-in is hidden by attributes of Pi Roam's transcript (`quiet.ts`). If Pi Roam renames them, those turns show.
   The cards in the conversation rely on `data-transcript-user` and `data-transcript-drawn` for their look only.

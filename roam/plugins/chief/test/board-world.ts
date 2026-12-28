@@ -19,8 +19,9 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
-import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentConversation, AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ids,
 	TEST_MODEL_PROVIDER,
@@ -47,9 +48,12 @@ const LEFT_OUT: Readonly<Record<string, readonly string[]>> = {
 };
 
 type Call = Ctx<PiRoamPrincipal>;
+/** Before a letter is taken up, before it is sent, right after, or once it is there and the call that asked is told so. */
+type Cut = "unsent" | "before" | "after" | "told";
 export type World = Awaited<ReturnType<typeof world>>;
 
-export async function world() {
+/** `workers`: the sessions run Chief's own worker code too, so their calls ask Chief. */
+export async function world({ workers = false }: { readonly workers?: boolean } = {}) {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "chief-board-")));
 	const repo = join(base, "plants");
 	const remote = join(base, "remote.git");
@@ -76,16 +80,29 @@ export async function world() {
 
 	const plugins = Object.entries(LEFT_OUT).map(([name, facets]) => {
 		const copy = join(base, "plugins", name);
-		const filter = (path: string) => basename(path) !== "test" && !facets.includes(basename(path));
+		const filter = (path: string) =>
+			basename(path) !== "test" && (!facets.includes(basename(path)) || (workers && basename(path) === "worker.ts"));
 		cpSync(join(PLUGINS, name), copy, { recursive: true, filter });
 		return copy;
 	});
 	addOldBoards(plugins[0]!);
 	const sent = join(base, "stop-once-sent");
 	const settles = "await board.change(({ chief, tasks }) => {\n\t\t// Started fresh meanwhile";
-	const stops = `while (existsSync(${JSON.stringify(sent)})) await sleep(50, root);`;
+	const waits = `while (existsSync(${JSON.stringify(sent)})) await sleep(50, root);`;
 	changeCopy(plugins[0]!, "reconcile.ts", "import {", 'import { existsSync } from "node:fs";\nimport {');
-	changeCopy(plugins[0]!, "reconcile.ts", settles, `${stops}\n\t${settles}`);
+	changeCopy(plugins[0]!, "reconcile.ts", settles, `${waits}\n\t${settles}`);
+	const cut = (at: Cut) => join(base, `cut-${at}`);
+	const stopsAt = (at: Cut) => `while (existsSync(${JSON.stringify(cut(at))})) await sleep(20, root);`;
+	const takes = "const letter = await board.change(";
+	changeCopy(plugins[0]!, "reconcile.ts", takes, `${stopsAt("unsent")}\n${takes}`);
+	const tells = "await sendTo({ host }, childSession!, input as Parameters<typeof sendTo>[2], root);";
+	changeCopy(plugins[0]!, "reconcile.ts", tells, `${stopsAt("before")}\n${tells}\n${stopsAt("after")}`);
+	if (workers) {
+		changeCopy(plugins[0]!, "worker.ts", "import ", 'import { existsSync } from "node:fs";\nimport ');
+		const ends = "return { block: await api.memo<string>(ANSWERED, ANSWER_FOLLOWS, context) };";
+		const stops = `if (existsSync(${JSON.stringify(cut("told"))})) await new Promise(() => {});`;
+		changeCopy(plugins[0]!, "worker.ts", ends, `${stops}\n${ends}`);
+	}
 	const options = { plugins: [...plugins, TEST_MODEL_PROVIDER] };
 	let server: TestServer = await testServer(options, context);
 	const owner = await theOwner(server, context);
@@ -154,27 +171,41 @@ export async function world() {
 		lead: (done: (lead: Lead) => boolean) => person((now, ctx) => until(now.lead, done, within("the lead", ctx))),
 		session: async (name: string, at: WorkspaceId = project): Promise<SessionId> =>
 			sessionOf(await made("session", at, name, { shared: true, model: quiet })),
+		/** A widget in `session`, as its designer makes one. */
+		widget: (session: SessionId) =>
+			asServer(async (ctx) => {
+				const args = { workspace: session, name: "Directions", input: { html: "<p>Tabs</p>" }, by };
+				return (await makeThing(await ctx.get(Things, {}), WidgetKind, args, ctx)).thing;
+			}),
 		isArchived: (session: SessionId) =>
 			asServer(async (ctx) => {
 				const things = await ctx.get(Things, {});
 				return (await things.archivedOf({ workspaces: [session] }, ctx))[0]?.archived;
 			}),
-		/** What `session` was told, once `text` is part of it. */
-		heard: (session: SessionId, text: string): Promise<readonly string[]> =>
+		/** What `session`, or its subagent `name`, was told, once `text` is part of it. */
+		heard: (
+			session: SessionId,
+			text: string,
+			role: Message["role"] = "user",
+			name?: string,
+		): Promise<readonly string[]> =>
 			as(owner, async (ctx) => {
 				const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
 				const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the agent", ctx))).rows;
 				const own = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
 				const main = (await until(own.main, (key) => key !== null, within("the conversation", ctx)))!;
-				const conversation = withTicks(await ctx.get(AgentConversation, { session, conversation: main }), "read")!;
+				const { rows } = name === undefined ? { rows: [] } : await until(own.subagents, () => true, ctx);
+				const at = rows.find((each) => each.name === name)?.conversation ?? main;
+				const conversation = withTicks(await ctx.get(AgentConversation, { session, conversation: at }), "read")!;
 				for (const waits = within(text, ctx); ; await sleep(100, waits)) {
 					const { items } = await conversation.entries({ limit: 100, order: "ascending" }, waits);
 					const told = (items as readonly { readonly model?: readonly Message[] }[])
 						.flatMap(({ model = [] }) => model)
-						.flatMap((message) => (message.role === "user" ? [JSON.stringify(message.content)] : []));
+						.flatMap((message) => (message.role === role ? [JSON.stringify(message.content)] : []));
 					if (told.some((each) => each.includes(text))) return told;
 				}
 			}),
+		stop: (session: SessionId) => asServer(async (ctx) => (await ctx.get(SessionControl, { session })).stop({}, ctx)),
 		/** Has every push to the remote run `script` first. */
 		beforePush: (script: string) => {
 			const hook = join(remote, "hooks", "pre-receive");
@@ -186,8 +217,12 @@ export async function world() {
 		},
 		/** Has the board stop between sending Chief its news and noting that, until the next `restart`. */
 		stopOnceSent: () => writeFileSync(sent, ""),
+		/** Has Pi hang at `at` of the next letter to a thread, until the next restart or `goOn`. */
+		cutMail: (at: Cut) => writeFileSync(cut(at), ""),
+		goOn: (at: Cut) => rmSync(cut(at)),
 		restart: async () => {
 			rmSync(sent, { force: true });
+			for (const at of ["unsent", "before", "after", "told"] as const) rmSync(cut(at), { force: true });
 			server = await server.restart(context);
 		},
 		/** Gives the project, or Pi itself, a board as several Chiefs left it, and starts the server on it. */

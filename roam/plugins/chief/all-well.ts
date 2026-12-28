@@ -100,7 +100,8 @@ const NOT_LAST =
 	"all_well has to be the last call. Check what the calls after it changed, then call it again or answer.";
 const OUTCOME =
 	"The person was not told yet what came of this shipped work. End the turn with one answer that says it: ";
-const WAITS = "These tickets still wait for the person or stopped. Settle them, or end the turn with an answer: ";
+const WAITS =
+	"These tickets still wait for you or the person, or stopped. Settle them, or end the turn with an answer: ";
 
 /** Why the run now under way can't end in silence. */
 async function whyNotQuiet({ isThread, owed }: OfBoard, api: HookApi, context: Context): Promise<string | undefined> {

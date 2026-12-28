@@ -38,6 +38,9 @@ It is the model's own tool, not one for scripts: a script would run out of time 
 the question is open, also across a restart, and Stop withdraws the question. It refuses questions with neither
 `context` nor text before the call, because you can't read the agent's thinking.
 
+`approval: true` marks a question that needs your yes to a destructive, costly or risky step. In the thread of a Chief
+ticket the questions go to Chief, and one with this mark goes to you, on the ticket. The answer is a message from Chief. Everywhere else it changes nothing.
+
 Pi Roam's own tools cover the rest: `pi__things__workspace__requests` lists a session's questions and
 `pi__things__workspace__withdraw` takes one back.
 

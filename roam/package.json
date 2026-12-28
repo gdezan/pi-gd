@@ -24,6 +24,7 @@
 		"./provider-usage/contract.web": "./plugins/provider-usage/contract.web.ts",
 		"./questions/contract": "./plugins/questions/contract.ts",
 		"./questions/contract.web": "./plugins/questions/contract.web.ts",
+		"./questions/contract.worker": "./plugins/questions/contract.worker.ts",
 		"./subagent-threads/contract": "./plugins/subagent-threads/contract.ts",
 		"./text-generator/contract": "./plugins/text-generator/contract.ts",
 		"./text-generator/contract.worker": "./plugins/text-generator/contract.worker.ts",

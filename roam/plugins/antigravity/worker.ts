@@ -17,6 +17,7 @@ import {
 	reportError,
 	str,
 	until,
+	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
@@ -48,6 +49,7 @@ import {
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
+import { QuestionTakers } from "../questions/contract.worker.ts";
 import { askedOf, recordOf, shortened } from "./activity.ts";
 import { Desk } from "./asking.ts";
 import {
@@ -66,7 +68,7 @@ import { PiTools } from "./pi-tools.ts";
 import { antigravityPlugin } from "./plugin.ts";
 import { instructionsFor, promptOf, refusedAuthor, unseenIn, unseenNote } from "./prompt.ts";
 import { antigravityProvider, type Ticket } from "./provider.ts";
-import { elicited, questionsIn, askedOf as questionsOf } from "./questions.ts";
+import { elicited, elsewhere, questionsIn, askedOf as questionsOf } from "./questions.ts";
 import { antigravityTools } from "./tools.ts";
 import { Turn, type Verdict } from "./turn.ts";
 
@@ -120,6 +122,7 @@ export default defineFacet((host, facet) => {
 		const settings = self.registry(SessionSettings);
 		const harness = self.registry(SessionHarness);
 		const things = self.registry(HeldThings);
+		const takers = self.registry(QuestionTakers);
 		const sessions = self.document(Sessions);
 		const busy = self.writable(0);
 		const desk = new Desk();
@@ -251,7 +254,7 @@ export default defineFacet((host, facet) => {
 					}
 					// What the turn ended too early for starts the next one, after what the ended one still had to say.
 					if (inputs.length === 0 || live.turn.ended?.kind !== "answered") return { turn: live.turn, records };
-				} else if ((run?.turns ?? 0) > 0)
+				} else if ((run?.turns ?? 0) > 0 && inputs.length === 0)
 					throw new Error(
 						"Pi restarted while Antigravity worked, which ended its turn. What it did is above, and nothing was sent again.",
 					);
@@ -300,7 +303,7 @@ export default defineFacet((host, facet) => {
 
 				const over = Promise.withResolvers<void>();
 				const token = crypto.randomUUID();
-				desk.opened(token, over.promise);
+				const lasting = desk.opened(token, over.promise);
 				const { durable } = open;
 				const task = await durable.commit(
 					(tx) =>
@@ -362,6 +365,15 @@ export default defineFacet((host, facet) => {
 							const fields = questionsIn(form);
 							if (fields.length === 0) return { action: "cancel" };
 							const input = questionsOf(fields);
+							const waits = new AbortController();
+							const waiting = withAbortSignal(waits.signal, await lasting);
+							const asker = { conversation: key, call };
+							for (const take of takers.value) {
+								const taken = take(input, asker, waiting);
+								if (taken === undefined) continue;
+								void over.promise.then(() => waits.abort());
+								return elsewhere(fields, await taken);
+							}
 							const { status, result } = await desk.ask(
 								durable,
 								task,

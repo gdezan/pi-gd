@@ -29,7 +29,7 @@ type State = { phase: "raise" } | { phase: "settled"; request: RequestId };
 /** The turns' waits, in this worker's memory. */
 export class Desk {
 	readonly #waits = new Map<string, (settled: RequestSettledValue) => void>();
-	readonly #turns = new Map<string, Promise<void>>();
+	readonly #turns = new Map<string, { over: Promise<void>; begun: (context: Context) => void }>();
 
 	/** Raises `question` as a task of `turn` and waits for its answer. */
 	async ask(durable: Harness, turn: TaskId, call: string, question: Question, context: Context) {
@@ -102,10 +102,12 @@ export class Desk {
 		this.#waits.get(wait)?.(settled);
 	}
 
-	/** Keeps `turn`'s task open until `over`. */
-	opened(turn: string, over: Promise<void>): void {
-		this.#turns.set(turn, over);
+	/** Keeps `turn`'s task open until `over`. Its context, which outlives the model requests that a turn spans. */
+	opened(turn: string, over: Promise<void>): Promise<Context> {
+		const { promise, resolve } = Promise.withResolvers<Context>();
+		this.#turns.set(turn, { over, begun: resolve });
 		void over.then(() => this.#turns.delete(turn));
+		return promise;
 	}
 
 	/** One turn: it owns the turn's questions and Pi tools, so ending it ends them. */
@@ -117,7 +119,9 @@ export class Desk {
 			open: async ({ input }, runtime, context) => {
 				const closed = Promise.withResolvers<void>();
 				runtime.signal.addEventListener("abort", () => closed.resolve(), { once: true });
-				await Promise.race([this.#turns.get(input.turn), closed.promise]);
+				const turn = this.#turns.get(input.turn);
+				turn?.begun(context);
+				await Promise.race([turn?.over, closed.promise]);
 				runtime.signal.throwIfAborted();
 				for (const { id } of await runtime.ownedTasks(context)) await runtime.abortOwned(id, context);
 				return runtime.commit(() => DONE, context);

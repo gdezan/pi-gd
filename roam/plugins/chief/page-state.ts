@@ -32,7 +32,7 @@ import {
 } from "./contract.ts";
 import { blockerOf, queuedIn } from "./queue.ts";
 import { rulesOf } from "./rules.ts";
-import { waitsForYou } from "./standing.ts";
+import { openQuestions, waitsForYou } from "./standing.ts";
 
 const page = webPlugin("gdezan.chief");
 
@@ -162,8 +162,9 @@ export function groupsOf(board: Board, lead: Lead): Readonly<Record<Group, reado
 }
 
 /** What a ticket asks. `rest`: what that says after the ticket's title, where it starts with it. */
-export function questionOf({ title, latestReport }: Ticket) {
-	const words = latestReport?.question ?? latestReport?.outcome;
+export function questionOf(ticket: Ticket) {
+	const { title } = ticket;
+	const words = openQuestions(ticket)[0]?.question;
 	if (words === undefined) return undefined;
 	const after = words.slice(title.length);
 	if (!words.toLowerCase().startsWith(title.toLowerCase()) || /^[\p{L}\p{N}]/u.test(after)) return { words };
@@ -196,9 +197,9 @@ export type Draft = {
 	readonly mode?: "answer" | "return";
 	readonly text: string;
 };
-/** By ticket, so a question open in the conversation and in the column is one question. */
+/** By question or finished ticket, so one open in the conversation and in the column is one question. */
 const DraftOf = page.pageSlot<Draft>("draft", { initial: { text: "" } });
-export const useDraft = (ticket: string) => usePageSlot(DraftOf, ticket);
+export const useDraft = (of: string) => usePageSlot(DraftOf, of);
 
 export type TicketChanges = Omit<TicketChange, "taskId" | "expectedRevision">;
 export type TicketDraft = {
@@ -217,7 +218,7 @@ export function useTicketDraft(ticket: string) {
 	return { draft, setDraft, read };
 }
 
-/** The ticket last answered on this page, which the page offers to undo. */
+/** The question last answered on this page, which the page offers to undo. */
 const LastAnswered = page.pageSlot<string | undefined>("answered", { initial: undefined });
 export const useLastAnswered = () => usePageSlot(LastAnswered);
 

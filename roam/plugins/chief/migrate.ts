@@ -48,7 +48,7 @@ export const Report = obj({
 	at: EpochMs,
 });
 
-const Answer = obj({ choice: str(), customText: opt(str()), by: str(), at: EpochMs });
+export const Answer = obj({ choice: str(), customText: opt(str()), by: str(), at: EpochMs });
 
 const Attempt = obj({
 	id: str(),
@@ -171,8 +171,54 @@ export function fromOld({ chiefs, tasks, childLeadModel, autoPull, ...kept }: Ol
 			lastDigestBatchId: state?.lastDigestBatchId ?? null,
 		},
 		rules,
-		tasks: Object.fromEntries(Object.entries(tasks).map(([id, task]) => [id, ticketOf(task)])),
+		tasks: Object.fromEntries(
+			Object.entries(tasks).map(([id, task]) => [id, asking(ticketOf(task), kept.decisions)]),
+		),
 	};
+}
+
+/** A ticket from while its one question was its report's. */
+export type AnsweredTicket = Omit<Ticket, "questions" | "mail"> & {
+	readonly decisionAnswer: OldTask["decisionAnswer"];
+};
+export type AnsweredBoard = Omit<Board, "tasks"> & { readonly tasks: Readonly<Record<string, AnsweredTicket>> };
+
+export const withQuestions = <B extends AnsweredBoard>({ tasks, ...kept }: B) => ({
+	...kept,
+	tasks: Object.fromEntries(Object.entries(tasks).map(([id, ticket]) => [id, asking(ticket, kept.decisions)])),
+});
+
+/** An open question stays the person's, who was shown it, and an answer was told as it was given. */
+function asking({ decisionAnswer, ...kept }: AnsweredTicket, decisions: Board["decisions"]): Ticket {
+	const { id, workState, latestReport: report } = kept;
+	const ticket: Ticket = { ...kept, questions: [], mail: [] };
+	if (workState !== "needs_you" && decisionAnswer === null) return ticket;
+	const { questionDetail, options, recommendedOption, reason, holdsUp, prototype, at = kept.updatedAt } = report ?? {};
+	const question = report?.question ?? report?.outcome ?? kept.title;
+	const decision = decisions.find((each) => each.sourceTaskId === id && each.at === decisionAnswer?.at);
+	const asked = {
+		id: `${id}:${at}`,
+		waitsFor: "person",
+		question,
+		questionDetail,
+		options,
+		recommendedOption,
+		reason,
+		holdsUp,
+		prototype,
+		at,
+		answer:
+			decisionAnswer === null
+				? undefined
+				: {
+						...decisionAnswer,
+						byPerson: decisionAnswer.by !== "Chief",
+						decisionId: decision?.id ?? "",
+						told: true,
+					},
+	} as const;
+	ticket.questions.push(JSON.parse(JSON.stringify(asked)));
+	return ticket;
 }
 
 /** The Chief that is on; of several, the one woken last. */
@@ -194,7 +240,7 @@ function ticketOf({
 	orchestrate,
 	acceptedAt,
 	...kept
-}: OldTask): Ticket {
+}: OldTask): AnsweredTicket {
 	return {
 		...kept,
 		slot: "lead",
@@ -209,7 +255,7 @@ type LeveledRules = Omit<OwnRules, "models"> & {
 	readonly levels?: Partial<Levels>;
 	readonly helpers?: Partial<OldRoles>;
 };
-type LeveledTicket = Omit<Ticket, "slot" | "slotWhy" | "mode"> & {
+type LeveledTicket = Omit<AnsweredTicket, "slot" | "slotWhy" | "mode"> & {
 	readonly level: keyof Levels;
 	readonly levelWhy?: string;
 	readonly team: boolean;
@@ -222,7 +268,7 @@ export type LeveledBoard = Omit<Board, "rules" | "tasks"> & {
 export type Before = Pick<LeveledRules, "levels" | "helpers">;
 
 /** `before`: the models as they were, since two that became one slot can differ. */
-export function fromLevels({ rules, tasks, ...kept }: LeveledBoard): Board & { before?: Before } {
+export function fromLevels({ rules, tasks, ...kept }: LeveledBoard): AnsweredBoard & { before?: Before } {
 	const { levels, helpers, ...ways } = rules;
 	// What ran whole tickets comes before what helped in them.
 	const models = {
@@ -247,7 +293,7 @@ export function fromLevels({ rules, tasks, ...kept }: LeveledBoard): Board & { b
 }
 
 /** Heavy work that has not started keeps its model, which can be the one every project shares. */
-const slotted = ({ level, levelWhy, team, ...kept }: LeveledTicket): Ticket => ({
+const slotted = ({ level, levelWhy, team, ...kept }: LeveledTicket): AnsweredTicket => ({
 	...kept,
 	slot: level === "light" ? "worker" : "lead",
 	...(levelWhy === undefined ? {} : { slotWhy: levelWhy }),

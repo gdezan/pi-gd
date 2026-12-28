@@ -612,24 +612,30 @@ it("gives a design-first thread the answers on its ticket, and forgets one that 
 	);
 	const asked = (question: string) =>
 		w.ticket(id, ({ workState, latestReport }) => workState === "needs_you" && latestReport?.question === question);
+	const at = async (question: string) => {
+		const { questions } = await w.ticket(id, () => true);
+		return { taskId: id, questionId: questions.find((each) => each.question === question)!.id };
+	};
 	const told = async (session: SessionId, done: (line: string) => boolean) =>
 		(await heardOnce(session, ({ sections }) => done(sections["chief-thread"] ?? ""))).sections["chief-thread"]!;
 
 	const session = (await asked("Which icon set?")).childSession!;
 	assert.doesNotMatch(await told(session, (line) => line.includes("Design first")), /Answers on this ticket/);
-	await w.person((board, ctx) => board.answerDecision({ taskId: id, choice: "Material" }, ctx));
+	const icons = await at("Which icon set?");
+	await w.person((board, ctx) => board.answerDecision({ ...icons, choice: "Material" }, ctx));
 	await asked("Which navigation?");
 	const unrelated = await told(session, (line) => line.includes("Which icon set? → Material"));
 	assert.doesNotMatch(unrelated, /Which navigation\?/);
 
+	const navigation = await at("Which navigation?");
 	const customText = "With labels,\nand Chief in the middle";
-	await w.person((board, ctx) => board.answerDecision({ taskId: id, choice: "Tabs", customText }, ctx));
+	await w.person((board, ctx) => board.answerDecision({ ...navigation, choice: "Tabs", customText }, ctx));
 	const chosen = "Which navigation? → Tabs: With labels, and Chief in the middle";
 	assert.match(await told(session, (line) => line.includes(chosen)), /Made: build the chosen direction/);
 	await heardOnce(session, ({ answers }) => answers.includes("Building."));
 	assert.deepEqual((await w.ticket(id, () => true)).design, design, "it keeps how it was queued");
 
-	await w.person((board, ctx) => board.undoDecision({ taskId: id }, ctx));
+	await w.person((board, ctx) => board.undoDecision(navigation, ctx));
 	await told(session, (line) => line.includes("Material") && !line.includes(chosen));
 });
 
@@ -681,11 +687,12 @@ it("answers a thread and takes the answer back, then opens work without a commit
 	const at = `{ taskId: ${js(id)} }`;
 	const rests = (state: string) =>
 		w.ticket(id, ({ workState, execution }) => workState === state && execution === "idle");
-	await rests("needs_you");
+	const { questions } = await rests("needs_you");
+	const q = `{ ...${at}, questionId: ${js(questions[0]!.id)} }`;
 	const answered = await w.script<Record<string, Ticket & string>>(`return {
 		early: await failed(board.accept({ ...${at}, words: "Yes." })),
-		empty: await failed(board.answer_decision({ ...${at}, choice: "" })),
-		ticket: await board.answer_decision({ ...${at}, choice: "Parquet", customText: "Types matter." }),
+		empty: await failed(board.answer_decision({ ...${q}, choice: "" })),
+		ticket: await board.answer_decision({ ...${q}, choice: "Parquet", customText: "Types matter." }),
 	};`);
 	assert.match(answered.early!, /nothing to review/);
 	assert.match(answered.empty!, /the answer is empty/);
@@ -694,10 +701,10 @@ it("answers a thread and takes the answer back, then opens work without a commit
 		{ question: "Which format?", choice: "Parquet: Types matter.", by: "Chief", sourceTaskId: id },
 	]);
 	await rests("working");
-	assert.equal((await w.script<Ticket>(`return board.undo_decision(${at});`)).workState, "needs_you");
+	assert.equal((await w.script<Ticket>(`return board.undo_decision(${q});`)).workState, "needs_you");
 	assert.deepEqual((await w.board()).decisions, []);
 	await rests("needs_you");
-	await w.script(`return board.answer_decision({ ...${at}, choice: "CSV" });`);
+	await w.script(`return board.answer_decision({ ...${q}, choice: "CSV" });`);
 	const { childSession } = await rests("ready");
 
 	// Work without a commit closes on Chief's review, whatever the rule.
@@ -712,8 +719,8 @@ it("answers a thread and takes the answer back, then opens work without a commit
 	const { inputs } = await heardOnce(childSession!, (heard) => heard.inputs.length === 5);
 	for (const [index, words] of [
 		/Goal: Pick a format/,
-		/Answer: Parquet\nIn their words: Types matter\.\nDecided by Chief, an agent\. No person gave this answer/,
-		/The answer "Parquet: Types matter\." was taken back/,
+		/Answer: Parquet\nIn their words: Types matter\.\nWhat "Parquet" said: .*\nIts `questionId`: .*\nDecided by Chief, an agent\. No person gave this answer/,
+		/The answer "Parquet: Types matter\." to "Which format\?" was taken back/,
 		/Answer: CSV/,
 		/Quote the commas\./,
 	].entries())
@@ -790,10 +797,6 @@ it("shows what a thread and its subagents do now", async () => {
 	const helper = await w.model("Helper", [
 		callAnswer("bash", { command: `echo ${"long ".repeat(100)}; tail -f /dev/null` }),
 	]);
-	const parked = await w.model("Parked", [
-		callAnswer("ask_user_question", { context: "There are two.", questions: [{ question: "Which map?" }] }),
-		"Late.",
-	]);
 	const lead = await w.model("Lead", [
 		callAnswer("codemode", {
 			code: `await tools.pi__subagents__tools__spawn({ name: "map-reader", task: "Read the map.", model: ${js(helper)} });`,
@@ -801,9 +804,7 @@ it("shows what a thread and its subagents do now", async () => {
 		callAnswer("bash", { command: "tail -f /dev/null" }),
 		"Late.",
 	]);
-	const [draws, asks] = await w.script<Ticket[]>(
-		`return ${adding({ title: "Draw the map", model: lead }, { title: "Pick a map", model: parked })};`,
-	);
+	const [draws] = await w.script<Ticket[]>(`return ${adding({ title: "Draw the map", model: lead })};`);
 	const inspect = async (id: string, done: (now: ThreadSnapshot) => boolean) => {
 		for (const waits = within("the thread's work", context); ; await sleep(50, waits)) {
 			const now = await w.script<ThreadSnapshot>(`return board.inspect_thread({ taskId: ${js(id)} });`);
@@ -818,9 +819,63 @@ it("shows what a thread and its subagents do now", async () => {
 		subagents: [{ name: "map-reader", state: "busy", endedAt: 0 }],
 	});
 	assert.equal(now.subagents[0]!.args!.length, 240, "a long command is cut");
-	const waits = await inspect(asks!.id, ({ main }) => main.question !== undefined);
-	assert.partialDeepStrictEqual(waits.main, { tool: "ask_user_question", question: "Which map?" });
-	assert.equal(await w.script(`return failed(board.start_queued({ taskId: ${js(asks!.id)} })).then(Boolean);`), true);
+});
+
+it("takes what a thread and its subagent ask the person to Chief, and gives each its answer where it asked", async () => {
+	await w.lead();
+	const asks = (question: string, more = {}) =>
+		callAnswer("ask_user_question", {
+			context: "There are two.",
+			questions: [{ question, options: [{ label: "Old" }, { label: "New", recommended: true }] }],
+			...more,
+		});
+	const helper = await w.model("Helper", [asks("Which map?"), "I take the new one.", "Late."]);
+	const model = await w.model("Mapper", [
+		callAnswer("codemode", {
+			code: `return tools.pi__subagents__tools__spawn({ name: "map-reader", task: "Read the map.", model: ${js(helper)}, wait: true });`,
+		}),
+		asks("Burn the old map?", { approval: true }),
+		"Thank you.",
+		"Late.",
+	]);
+	const [{ id } = { id: "" }] = await w.script<Ticket[]>(`return ${adding({ title: "Draw the map", model })};`);
+	const at = (questionId: string) => `{ taskId: ${js(id)}, questionId: ${js(questionId)} }`;
+	const first = await w.ticket(id, ({ questions }) => questions.length === 1);
+	const [map] = first.questions;
+	assert.partialDeepStrictEqual(map, { waitsFor: "chief", from: "map-reader", recommendedOption: "New" });
+	assert.match((await told(1)).join("\n"), /Needs a decision: "Draw the map".*Which map\?.*map-reader/s);
+	const { forYou } = await w.script<{ forYou: string[] }>("return board.overview({});");
+	assert.deepEqual(forYou, []);
+	await w.script(`return board.answer_decision({ ...${at(map!.id)}, choice: "New" });`);
+
+	const second = await w.ticket(id, ({ questions }) => questions.length === 2);
+	const burn = second.questions[1]!;
+	assert.equal(burn.waitsFor, "person");
+	const refused = await w.script<Record<string, string & string[]>>(`return {
+		forYou: (await board.overview({})).forYou,
+		own: await failed(board.answer_decision({ ...${at(burn.id)}, choice: "New" })),
+		twice: await failed(board.ask_person(${at(burn.id)})) };`);
+	assert.deepEqual(refused.forYou, [id]);
+	assert.match(refused.own!, /only the person answers/);
+	assert.match(refused.twice!, /has this question already/);
+	await w.person((board, ctx) =>
+		board.answerDecision({ taskId: id, questionId: burn.id, choice: "", customText: "No, keep it." }, ctx),
+	);
+	const own = first.childSession!;
+	const lead = await heardOnce(own, ({ answers }) => answers.includes("Thank you."));
+	const sub = await w.heard(own, "map-reader");
+	const pointer = /The answer, and who gave it, is in the message from Chief that follows\./;
+	assert.match(sub.results[0]!, pointer);
+	assert.match(
+		sub.inputs[1]!,
+		/Which map\?\nAnswer: New\nAbout: There are two\.\nIts `questionId`: .*\nDecided by Chief, an agent\. No person/,
+	);
+	assert.match(lead.results[0]!, /I take the new one\./);
+	assert.match(lead.results[1]!, pointer);
+	assert.match(lead.inputs[1]!, /Burn the old map\?.*\nIn their words: No, keep it\..*\nDecided by .*, a person\./s);
+	assert.deepEqual([lead.inputs.length, sub.inputs.length], [2, 2], "each hears its own answer, once");
+	const now = (await w.board()).tasks[id]!;
+	assert.deepEqual([now.latestReport, now.workState, now.mail], [null, "working", []]);
 });
 
 /** The project's Chief, made by the server for a person's message, on a model that follows `script`. */
@@ -1027,9 +1082,9 @@ it("settles a thread's routine question in silence, and brings the person a real
 	const session = await chiefOf(
 		runs(`return (${adding({ title: "Open the archive", model: asker })}).length;`),
 		"It started.",
-		runs(`const { tickets: [{ id }] } = await board.overview({ workStates: ["needs_you"] });
+		runs(`const { tickets: [{ id, questions }] } = await board.overview({ workStates: ["needs_you"] });
 			const early = await failed(board.all_well({}));
-			await board.answer_decision({ taskId: id, choice: "CSV" });
+			await board.answer_decision({ taskId: id, questionId: questions[0].id, choice: "CSV" });
 			await board.all_well({});
 			return early;`),
 		runs("return failed(board.all_well({}));"),
@@ -1043,8 +1098,8 @@ it("settles a thread's routine question in silence, and brings the person a real
 	);
 	const heard = await heardOnce(session, ({ answers }) => answers.includes(question));
 	assert.deepEqual(heard.answers.filter(Boolean), ["It started.", question]);
-	assert.match(heard.results[1]!, /still wait for the person or stopped.*Open the archive/s);
-	assert.match(heard.results[2]!, /still wait for the person or stopped.*Open the archive/s);
+	assert.match(heard.results[1]!, /still wait for you or the person, or stopped.*Open the archive/s);
+	assert.match(heard.results[2]!, /still wait for you or the person, or stopped.*Open the archive/s);
 	const [ticket] = Object.values((await w.board()).tasks);
 	assert.deepEqual(
 		ticket!.history!.map(({ kind, by }) => [kind, by]),
@@ -1058,7 +1113,11 @@ it("settles a thread's routine question in silence, and brings the person a real
 
 	await w.person((board, ctx) => board.tell({ text: "Export the notes too." }, ctx));
 	const { results } = await heardOnce(session, ({ answers }) => answers.includes(approval));
-	assert.match(results.at(-1)!, /still wait for the person or stopped.*: Export notes/s, "a yes is theirs to give");
+	assert.match(
+		results.at(-1)!,
+		/still wait for you or the person, or stopped.*: Export notes/s,
+		"a yes is theirs to give",
+	);
 });
 
 /** Commits the thread's work and reports it, with what is not verified. */
@@ -1091,7 +1150,7 @@ it("ends no turn in silence where a call after all_well, or beside it, leaves wo
 	const { inputs, results } = await heardOnce(session, ({ answers }) =>
 		answers.includes("The import waits for your yes."),
 	);
-	assert.match(`${inputs.at(-1)}${results.at(-1)}`, /still wait for the person or stopped.*: .*Import notes/s);
+	assert.match(`${inputs.at(-1)}${results.at(-1)}`, /still wait for you or the person, or stopped.*: .*Import notes/s);
 });
 
 it("hands an outcome that no answer gave to the conversation started fresh, and one that was told to none", async () => {

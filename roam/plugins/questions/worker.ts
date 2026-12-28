@@ -1,5 +1,6 @@
 // The agent's tool. Its call parks until the person answers: nothing runs meanwhile, and a restart loses no question.
 import {
+	bool,
 	type Context,
 	checkValue,
 	contribute,
@@ -25,7 +26,9 @@ import {
 	type OpenHarness,
 	SessionHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { textBeside } from "./beside.ts";
 import { Answered, ASK_TOOL, type Asked, CONTEXT_MAX, QuestionRequest, Questions, refusal } from "./contract.ts";
+import { QuestionTakers } from "./contract.worker.ts";
 import { questionsPlugin } from "./plugin.ts";
 
 const DESCRIPTION =
@@ -44,6 +47,7 @@ const NOTHING_TO_READ =
 	"trade-offs in `context`.";
 
 export default defineFacet((host) => {
+	host.serve(QuestionTakers, { compose: (table) => table.map(({ value }) => value) });
 	contribute(host, questionsPlugin.id("agent"), (self) => {
 		const harness = self.registry(SessionHarness);
 		self.contribute(HarnessPlugins, [
@@ -70,6 +74,12 @@ function askTool(open: () => OpenHarness | undefined) {
 				),
 			),
 			questions: Questions,
+			approval: opt(
+				described(
+					bool(),
+					"Set it when you ask for a yes to a destructive, costly or risky step: only the person may give one.",
+				),
+			),
 		}),
 		// The same call raises the same request again, so a rerun after a restart asks nothing twice.
 		replay: "safe",
@@ -120,13 +130,7 @@ async function hasText(
 ): Promise<boolean> {
 	const conversation = await open?.durable.conversation(conversationId, context);
 	const newest = await conversation?.entries({ order: "descending" }, 20, undefined, context);
-	for (const entry of newest?.items ?? [])
-		for (const message of entry.model ?? []) {
-			if (message.role !== "assistant") continue;
-			if (!message.content.some((part) => part.type === "toolCall" && part.id === callId)) continue;
-			return message.content.some((part) => part.type === "text" && part.text.trim() !== "");
-		}
-	return true;
+	return textBeside(newest?.items ?? [], callId) !== "";
 }
 
 /** What the model reads once the questions are settled. */

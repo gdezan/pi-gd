@@ -71,6 +71,7 @@ import {
 	Ticket,
 	TicketChange,
 	TicketDesign,
+	TicketQuestion,
 	TicketSlot,
 	TicketState,
 	VISUALS_MAX,
@@ -105,6 +106,8 @@ const BRIEF =
 	"A `requestId` sent again adds nothing twice.";
 
 const TaskId = obj({ taskId: str() });
+const QuestionId = obj({ taskId: str(), questionId: str() });
+const QUESTION = `${TICKET} \`questionId\` is the \`id\` of one of its \`questions\`.`;
 
 /** A ticket after a change, without its brief and report. */
 const NOW = {
@@ -118,6 +121,10 @@ const NOW = {
 	updatedAt: EpochMs,
 	childSession: described(union([SessionId, nul()]), "Its thread"),
 	branch: union([str(), nul()]),
+	questions: described(
+		arr(TicketQuestion),
+		"What its thread asked. One without an `answer` is open; `waitsFor` says who answers it",
+	),
 	dependsOn: opt(str()),
 	holdQueue: opt(bool()),
 	shipAs: opt(Ship),
@@ -176,22 +183,6 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 				`waits on another. ${TICKET} ${REVISION}`,
 			parameters: obj(QueuedTicket),
 			act: (board, args, ctx) => board.startQueued(args, ctx),
-		}),
-		ticketTool(here, {
-			name: "answer-decision",
-			description:
-				"Answers the question of a `needs_you` ticket, and tells its thread. `choice` is an option's `label` from its " +
-				"`latestReport`, or empty with the whole answer in `customText`. Never give the person's approval for them, nor " +
-				"their choice where the report has a `prototype`. " +
-				TICKET,
-			parameters: obj({ taskId: str(), choice: str(), customText: opt(str()) }),
-			act: (board, args, ctx) => board.answerDecision(args, ctx),
-		}),
-		ticketTool(here, {
-			name: "undo-decision",
-			description: `Takes back the last answer to a ticket's question while its thread works on it, and tells the thread. ${TICKET}`,
-			parameters: TaskId,
-			act: (board, args, ctx) => board.undoDecision(args, ctx),
 		}),
 		ticketTool(here, {
 			name: "accept",
@@ -255,6 +246,32 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 					act: (board, args, ctx) => board.review(args, ctx),
 				}),
 				ticketTool(here, {
+					name: "answer-decision",
+					description:
+						"Answers a question that waits for you, and its thread goes on. `choice` is the `label` of one of its options, " +
+						"or empty with the whole answer in `customText`. The thread is told that no person gave the answer. Refused " +
+						`for a question that is the person's: only their own answer on its card counts. ${QUESTION}`,
+					parameters: obj({ taskId: str(), questionId: str(), choice: str(), customText: opt(str()) }),
+					act: (board, args, ctx) => board.answerDecision(args, ctx),
+				}),
+				ticketTool(here, {
+					name: "undo-decision",
+					description:
+						"Takes back an answer you gave, while its thread works on it. One that was not sent yet never is; otherwise the " +
+						`thread is told. The question waits for you again. ${QUESTION}`,
+					parameters: QuestionId,
+					act: (board, args, ctx) => board.undoDecision(args, ctx),
+				}),
+				ticketTool(here, {
+					name: "ask-person",
+					description:
+						"Brings a thread's question to the person: it stands under For you with its options, and their answer there " +
+						"goes to the thread. For a real product choice or a destructive, costly or risky step; settle anything else " +
+						`with ${named("answer-decision")}. Once for each question, and not to be taken back. ${QUESTION}`,
+					parameters: QuestionId,
+					act: (board, args, ctx) => board.askPerson(args, ctx),
+				}),
+				ticketTool(here, {
 					name: "send-to-child",
 					description:
 						"Sends a message to a ticket's thread, which keeps its context. A thread at work gets it after its turn, or " +
@@ -278,10 +295,11 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 									`your instructions and in ${named("status")}. \`done\`: give \`briefing\`, \`visuals\`, \`outcome\`, ` +
 									"`evidence`, `notVerified`, " +
 									"the `commit` that holds all the work (left out only if you changed no files), and `checks`: each command " +
-									"you ran on that commit, and whether it passed. `needs_decision`: also `question`, `options`, " +
-									"`recommendedOption` (an option's `label`), `reason` and `holdsUp`. For a design with a prototype, leave out " +
-									`\`recommendedOption\` and give its widget as \`prototype\`, from ${agentTool(OrchestrationKind.name, "make-prototype")}: the person ` +
-									"opens it from the ticket, and each option's `label` is a direction's name. `blocked` or `failed`: say in " +
+									"you ran on that commit, and whether it passed. `needs_decision`: also `question`, `options` (each `label` once), " +
+									"`recommendedOption` (an option's `label`), `reason` and `holdsUp`, and `approval: true` where you need a yes to a " +
+									"destructive, costly or risky step, which only the person may give. For a design with a prototype, leave out " +
+									`\`recommendedOption\` and \`reason\`, and give its widget as \`prototype\`, from ${agentTool(OrchestrationKind.name, "make-prototype")}: the person ` +
+									"opens it from the ticket and alone chooses, and each option's `label` is a direction's name. `blocked` or `failed`: say in " +
 									`\`outcome\` what you tried and what you need. \`briefing\` is for the person, at most ${BRIEFING_MAX} ` +
 									"characters: what the whole ticket changed for them, in plain words. It stands alone: no commits, " +
 									`files, commands or test counts, and nothing about an earlier report. \`visuals\`, up to ${VISUALS_MAX}: ` +
@@ -388,7 +406,7 @@ function overview(here: Here) {
 	return defineTool({
 		name: "overview",
 		description:
-			"Reads the project's tickets, each with its brief, slot, mode, design, thread, attempts, latest report, review, `history` and how it shipped, " +
+			"Reads the project's tickets, each with its brief, slot, mode, design, thread, attempts, latest report, questions, review, `history` and how it shipped, " +
 			"and the project's decisions and linked documents. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
 			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
@@ -713,7 +731,7 @@ function allWell() {
 			"Ends a turn that only routine work woke you for: a checkpoint, a ticket's report, a word from its thread, or your " +
 			"reviewer's report. The turn ends after the script, with no answer and no unread mark; the ticket's `history` keeps " +
 			"what you did. Call it last, and write no text. Refused where a person wrote, where the outcome of shipped work " +
-			"came in, and while a ticket of this turn waits for the person: end those with an answer.",
+			"came in, and while a ticket of this turn waits for you or the person: end those with an answer.",
 		parameters: obj({}),
 		structuredOutputSchema: obj({}),
 		replay: "safe",

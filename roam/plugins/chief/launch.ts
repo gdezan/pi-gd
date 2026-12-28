@@ -76,7 +76,8 @@ export function addTicket(board: Board, asked: NewTicket): Ticket {
 		worktreePath: null,
 		attempts: [],
 		latestReport: null,
-		decisionAnswer: null,
+		questions: [],
+		mail: [],
 		stalledNudges: 0,
 	});
 	renumber([...queue, board.tasks[id]!]);

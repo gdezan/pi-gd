@@ -41,7 +41,7 @@ export type TurnPlan = {
 	verdict(activity: Activity): Promise<Verdict>;
 	/** Asks a person; `false`: not allowed. */
 	approve(activity: Activity): Promise<boolean>;
-	/** Shows a person the form of an `elicitation/create` and gives agy's answer to it. */
+	/** Shows a person, or in a ticket's thread its Chief, the form of an `elicitation/create` and gives agy's answer to it. */
 	question(activity: Activity, form: Json): Promise<Json>;
 	tool(name: PiTool, args: Json): Promise<McpAnswer>;
 	/** Google refused a request for a reason that waiting does not mend. */

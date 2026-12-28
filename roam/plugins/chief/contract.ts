@@ -25,7 +25,7 @@ import {
 	union,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
-import { type InputAuthor, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { ConversationKey, type InputAuthor, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ShipHow, ShipRefusal } from "../gd-git/worktrees/contract.ts";
 import { Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
@@ -114,9 +114,72 @@ export const DecisionAnswer = obj({
 	choice: str(),
 	customText: opt(str()),
 	by: str(),
+	/** A person gave it, so only a person takes it back. */
+	byPerson: bool(),
 	at: EpochMs,
+	/** What the project's decisions keep of it. */
+	decisionId: str(),
+	/** The thread has it, or it is on its way. */
+	told: opt(bool()),
 });
 export type DecisionAnswer = Static<typeof DecisionAnswer>;
+
+/** What a thread asks. */
+const QUESTION = {
+	question: str(),
+	questionDetail: opt(str()),
+	options: opt(arr(DecisionOption)),
+	recommendedOption: opt(str()),
+	reason: opt(str()),
+	holdsUp: opt(str()),
+};
+
+/** A question of a ticket's thread. A later report drops neither one the person was shown nor an answer still to tell. */
+export const TicketQuestion = obj({
+	id: str(),
+	/** Whose answer it waits for. Of a `person`'s no agent gives one. */
+	waitsFor: oneOf("chief", "person"),
+	...QUESTION,
+	/** Where a person tries the `options`, as its report named it. The choice is theirs from the start. */
+	prototype: opt(WidgetId),
+	/** The call that asked, with its conversation; left out: a report asked. */
+	call: opt(str()),
+	/** The conversation that asked; left out: the main one. */
+	conversation: opt(ConversationKey),
+	/** The subagent that asked. */
+	from: opt(str()),
+	at: EpochMs,
+	answer: opt(DecisionAnswer),
+});
+export type TicketQuestion = Static<typeof TicketQuestion>;
+
+/** What a call of a thread asks: its questions are answered together. */
+const ASKED = {
+	call: str(),
+	conversation: ConversationKey,
+	from: opt(str()),
+	/** Only the person may answer. */
+	approval: opt(bool()),
+	questions: arr(obj(QUESTION), { min: 1, max: 8 }),
+};
+export const AskedInCall = obj(ASKED);
+export type AskedInCall = Static<typeof AskedInCall>;
+
+/** Where they stand. The answers go to the conversation as messages; `told`: all are there. */
+export const CallState = oneOf("waits", "told");
+export type CallState = Static<typeof CallState>;
+
+/** A message to a ticket's thread, until it is there. */
+const Letter = obj({
+	id: str(),
+	conversation: opt(ConversationKey),
+	text: str(),
+	/** It may have arrived. */
+	sending: opt(bool()),
+	/** What the letter said before; that may have arrived in its place. */
+	insteadOf: opt(str()),
+});
+export type Letter = Static<typeof Letter>;
 
 /** One run at a ticket by one thread. */
 export const AttemptRecord = obj({
@@ -207,6 +270,8 @@ export const ProjectDecision = obj({
 	id: str(),
 	question: str(),
 	choice: str(),
+	/** Of a thread's question: what it was about, and what the choice stood for. */
+	about: opt(str()),
 	reason: opt(str()),
 	sourceTaskId: opt(str()),
 	sourceTitle: opt(str()),
@@ -397,8 +462,10 @@ export const Ticket = obj({
 	worktreePath: union([str(), nul()]),
 	attempts: arr(AttemptRecord),
 	latestReport: union([TicketReport, nul()]),
-	/** The answer to `latestReport`'s question. It can be taken back while the ticket is `working`. */
-	decisionAnswer: union([DecisionAnswer, nul()]),
+	/** The ticket is `needs_you` while one is open. */
+	questions: arr(TicketQuestion),
+	/** What the thread is still to be told, in order. */
+	mail: arr(Letter),
 	review: opt(TicketReview),
 	approval: opt(Approval),
 	/** Why shipping stopped, with what git or GitHub said. */
@@ -547,16 +614,19 @@ export const ReportTask = obj({
 	taskId: str(),
 	...REPORT,
 	...SHIPS,
+	/** The question asks for a yes that only the person may give. */
+	approval: opt(bool()),
 	briefing: opt(str({ min: 1, max: BRIEFING_MAX })),
 	visuals: opt(arr(VisualAsked, { max: VISUALS_MAX })),
 });
 export type ReportTask = Static<typeof ReportTask>;
 
 const Task = obj({ taskId: str() });
+const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 10,
+	version: 11,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -622,7 +692,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		inspectThread: method(Task, ThreadSnapshot),
 		/**
 		 * What the person has to hear before Chief ends a turn in silence. `waits`: the titles of those of `taskIds`, and of
-		 * those reviewed `since` then, that wait for the person or whose thread stopped. `untold`: the news with outcomes no
+		 * those reviewed `since` then, that wait for the person or for Chief's own answer, or whose thread stopped. `untold`: the news with outcomes no
 		 * answer gave yet.
 		 */
 		owed: method(
@@ -637,8 +707,16 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		proofUrls: method(Task, map(str())),
 		/** One file of a ticket's report, for agents. */
 		proofFile: method(obj({ taskId: str(), file: str() }), obj({ mime: str(), data: bytes() })),
-		answerDecision: method(obj({ taskId: str(), choice: str(), customText: opt(str()) }), Ticket),
-		undoDecision: method(Task, Ticket),
+		/** Shows the person the question a thread asked Chief, and leaves its answer to them. */
+		askPerson: method(Question, Ticket),
+		/**
+		 * For the ticket's own worker, whose call asks and waits. The same call again asks nothing twice, and takes the
+		 * answers once they are there.
+		 */
+		askInCall: method(obj({ taskId: str(), ...ASKED }), CallState),
+		/** Of the agents only Chief may, and only a question that waits for it. */
+		answerDecision: method(obj({ taskId: str(), questionId: str(), choice: str(), customText: opt(str()) }), Ticket),
+		undoDecision: method(Question, Ticket),
 		/** Lets a reported ticket ship, now or as soon as it passes review. An agent gives the person's `words`. */
 		accept: method(obj({ taskId: str(), words: opt(str({ min: 1 })) }), Ticket),
 		returnForFixes: method(obj({ taskId: str(), note: str({ min: 1 }) }), Ticket),
@@ -701,6 +779,8 @@ export const ChiefKind = chiefPlugin.thing("board", {
 				"owed",
 				"outcomesTold",
 				"report",
+				"askPerson",
+				"askInCall",
 				"answerDecision",
 				"undoDecision",
 				"accept",

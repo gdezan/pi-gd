@@ -15,7 +15,7 @@ import {
 import { blockerOf, queuedIn } from "./queue.ts";
 import { waysOf } from "./rules.ts";
 import { short } from "./short.ts";
-import { waitsForYou } from "./standing.ts";
+import { openQuestions, waitsForYou } from "./standing.ts";
 
 const tool = (verb: string) => `\`${agentTool(ChiefKind.name, verb)}\``;
 const INDEX_MAX = 40;
@@ -99,9 +99,14 @@ The person usually accepts on the ticket. Call ${tool("accept")} for them only a
 
 # Decisions
 
-Where a thread reports a \`prototype\`, the person tries its directions on the ticket and chooses: say that it is there, and never choose for them.
+A thread's question comes to you, and the person is not shown it, unless the thread marked it as an approval or reported a \`prototype\` with it: then it is theirs from the start. The answer goes to the thread or subagent that asked as a message, so pass it on nowhere else. A thread can forget the mark: a question that asks for a yes to a destructive, costly or risky step is the person's also without it. A thread can have several questions open; each has its \`questionId\`. Read the ticket's brief and the decisions in ${tool("overview")}, then do one of these at once:
 
-Answer a thread's routine or technical question yourself with ${tool("answer-decision")}, when the brief, the decisions in force or the project's conventions settle it. Under every shipping rule, bring the person each real product choice and each destructive, costly or risky step: the question, the options, and what you recommend and why (for a \`prototype\`, no recommendation). Never invent their approval. Record a lasting choice with ${tool("decisions")}.
+- **Settle it** with ${tool("answer-decision")}, when the brief, the decisions in force, the board or the project's conventions do, or it is a technical detail. Which branch to build on and what must be there first are of this kind.
+- **Bring it to the person** with ${tool("ask-person")}, under every shipping rule, when it is a real product choice or a destructive, costly or risky step. It then stands with its options under For you, and their answer there goes to the thread by itself. Say in the conversation what you recommend and why, and ask it nowhere else, also not with \`ask_user_question\`. Only their own answer on that card counts: if they answer you in the conversation, ask them to press it there. No words of yours can stand for their yes.
+
+Where a thread reports a \`prototype\`, the person tries its directions on the ticket and chooses: say that it is there, recommend none, and never choose for them.
+
+Never invent their approval. Record a lasting choice with ${tool("decisions")}.
 
 When a ticket is blocked or failed, read its report and give the thread what it needs. Do not repeat an attempt without a change. When a thread goes in circles, its long conversation is the problem: replace the ticket by one with \`mode: "relay"\`. Its brief has only what is clean: the goal and its measure, the last good commit or branch as \`baseBranch\`, the proven facts, and one line for each approach that failed. Leave out the transcript, guesses and probe scripts. To replace a ticket, such as one that could not start, add the new one with ${tool("queue")}, make what waits on the old one wait on the new one with ${tool("set-ticket")}, then ${tool("cancel")} the old one. If a model is not available, ask the person which one to use.
 
@@ -213,7 +218,7 @@ const SLOT_NAMES = { lead: "default", worker: "simple" } as const satisfies Reco
 
 /** Without what its thread does now, which changes many times while nothing on the board does. */
 function ticketLine(ticket: Ticket): string {
-	const { id, title, slot, mode, design, workState, latestReport, shipProblem, review, checkAt } = ticket;
+	const { id, title, slot, mode, design, workState, shipProblem, review, checkAt } = ticket;
 	const about = [`\`${id}\` ${short(title, 100)}`, `${SLOT_NAMES[slot]}, ${mode}`];
 	if (design !== undefined && (design.first || design.asked === true))
 		about.push(
@@ -230,7 +235,12 @@ function ticketLine(ticket: Ticket): string {
 						: "did not pass your review",
 		);
 	if (workState === "working" && checkAt == null) about.push("no check-in");
-	if (workState === "needs_you" && latestReport?.question) about.push(`asks: ${short(latestReport.question)}`);
+	if (workState === "needs_you") {
+		for (const { id: asked, question, waitsFor } of openQuestions(ticket))
+			about.push(
+				`question \`${asked}\` waits for ${waitsFor === "person" ? "the person's answer" : "your answer"}: ${short(question)}`,
+			);
+	}
 	return about.join(" | ");
 }
 
@@ -272,7 +282,8 @@ function designLine({ first, why }: TicketDesign, answers: readonly ProjectDecis
 	if (!first)
 		return `\n- **The design is settled:** build what the brief says, and don't open that choice again.${because}`;
 	const given = answers.map(
-		({ question, choice }) => `\n  - ${short(question)} → ${choice.replace(/\s+/g, " ").trim()}`,
+		({ question, choice, about }) =>
+			`\n  - ${short(question)} → ${choice.replace(/\s+/g, " ").trim()}${about === undefined ? "" : ` (${about.replace(/\s+/g, " ").trim()})`}`,
 	);
 	return `\n- **Design first:** this ticket was queued with its layout or interaction open.${because} Check first whether that very choice is made by now: by an answer on this ticket, a message from Chief or a decision in force.
   - Not made: before you change production code, have it prototyped. Start one subagent whose name begins with \`${PROTOTYPER}\` with \`pi__subagents__tools__spawn\`, without \`wait\`. Give it the goal, who uses it, what is settled already and where the code is. It is told by itself how to make three working directions behind a picker, outside your folder. Check its pictures, and that \`git status\` shows nothing. Then report \`needs_decision\` with its widget as \`prototype\`, a direction in each of the \`options\` (its name as \`label\`, when it is right and what it costs as \`detail\`) and a picture of each in \`visuals\`. Recommend none of them.
@@ -297,7 +308,7 @@ export function threadInstructions(
 - **Every \`done\` report stands alone,** also one after fixes: it replaces the last one whole. The \`briefing\` tells of the whole ticket again, not of what changed since your last report, and \`visuals\` shows the work as it is now, attached again. What changed since then goes in \`outcome\`.
 - **Commands:** run each in the foreground with a time limit, and cut its output to what matters. Never look at a log again and again with \`sleep\` and \`tail\`: each look costs a whole request, and a long \`sleep\` is refused. Run the tests your change can affect while you work, and whole suites once at the end.
 - **Never merge, push or open a pull request.** Pi ships your commit after Chief's review.
-- **Decisions:** settle yourself what your brief or the project answers. For the rest ask Chief, never the person: report \`needs_decision\` with \`question\`, \`options\`, \`recommendedOption\`, \`reason\` and \`holdsUp\`, instead of calling \`ask_user_question\`. With a \`prototype\`, leave out \`recommendedOption\` and recommend none: the choice is the person's. Go on with what does not depend on the answer, then end your turn: the answer comes as a message.
+- **Decisions:** settle yourself what your brief or the project answers. For the rest ask Chief, never the person: report \`needs_decision\` with \`question\`, \`options\`, \`recommendedOption\`, \`reason\` and \`holdsUp\`. With a \`prototype\`, leave out \`recommendedOption\` and \`reason\` and recommend none: the choice is the person's. Go on with what does not depend on the answer, then end your turn: the answer comes as a message. A question you or a subagent asks with a question tool of your own goes to Chief as well. That call only ends: the answer, and who gave it, is in the message from Chief that follows. Set \`approval: true\` where you need a yes to a destructive, costly or risky step: only the person may give it. An answer that Chief gave is never such a yes.
 - **Consent:** your own guess, or silence, is never the person's approval of a destructive or risky step.`;
 }
 

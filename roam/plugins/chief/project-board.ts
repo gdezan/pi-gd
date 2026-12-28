@@ -46,10 +46,18 @@ import {
 	type TicketEvent,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { EMPTY_OLD_BOARD, fromLevels, fromOld, type LeveledBoard } from "./migrate.ts";
+import {
+	type AnsweredBoard,
+	EMPTY_OLD_BOARD,
+	fromLevels,
+	fromOld,
+	type LeveledBoard,
+	withQuestions,
+} from "./migrate.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { changeRules, rulesOf } from "./rules.ts";
 import { short } from "./short.ts";
+import { openQuestions } from "./standing.ts";
 
 export type Call = Ctx<PiRoamPrincipal>;
 export type ChiefThingId = IdOf<typeof ChiefKind>;
@@ -66,15 +74,18 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 6,
+	version: 7,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
 	// version 4 a report's optional `prototype`, and version 5 a ticket's optional `history` and `untold`, and `sending`.
+	// Until version 7 a ticket had one question, in its report.
 	migrate: (old, from) =>
-		old === null || from >= 3
-			? (old as Static<typeof ProjectValue>)
-			: (fromLevels(old as LeveledBoard) as Static<typeof ProjectValue>),
+		old === null
+			? null
+			: (withQuestions(from >= 3 ? (old as AnsweredBoard) : fromLevels(old as LeveledBoard)) as Static<
+					typeof ProjectValue
+				>),
 });
 
 const { rules: _rules, revision: _revision, ...NOTHING_KEPT } = fromOld(EMPTY_OLD_BOARD);
@@ -163,11 +174,15 @@ export function log(ticket: Ticket, kind: TicketEvent["kind"], said?: string, by
 	ticket.history = [...(ticket.history ?? []), event].slice(-HISTORY_MAX);
 }
 
-/** Has the next conversation told of what the last one leaves: work without a review, and outcomes no answer gave. */
+/** Has the next conversation told of what the last one leaves: work to review, questions to settle, outcomes to tell. */
 export function handOver(board: Board): void {
 	delete board.chief.sending;
 	for (const ticket of Object.values(board.tasks))
-		if (ticket.untold !== undefined || (ticket.workState === "ready" && ticket.review === undefined))
+		if (
+			ticket.untold !== undefined ||
+			(ticket.workState === "ready" && ticket.review === undefined) ||
+			openQuestions(ticket).some(({ waitsFor }) => waitsFor === "chief")
+		)
 			tellOf(board, ticket);
 }
 

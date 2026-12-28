@@ -21,14 +21,23 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
+import type { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { ids, kindServer } from "@earendil-works/pi-roam/v1/testing";
 import { STARTING_MODELS } from "../../orchestrate/presets.ts";
 import { OldValue, StoredBoard } from "../board-store.ts";
-import { BOARD, type Board, ChiefKind, Ship, Ticket, TicketReport } from "../contract.ts";
+import { BOARD, ChiefKind, ProjectDecision, Ship, Ticket, type TicketEvent, TicketReport } from "../contract.ts";
 import { messages } from "../messages.ts";
-import { EMPTY_OLD_BOARD, fromOld, type LeveledBoard, OldBoard, OldTask, Report } from "../migrate.ts";
+import {
+	Answer,
+	type AnsweredBoard,
+	EMPTY_OLD_BOARD,
+	fromOld,
+	type LeveledBoard,
+	OldBoard,
+	OldTask,
+	Report,
+} from "../migrate.ts";
 import { chiefPlugin } from "../plugin.ts";
 import { BoardValue, type ChiefThingId, ProjectValue } from "../project-board.ts";
 import { modelOf, rulesOf } from "../rules.ts";
@@ -211,17 +220,26 @@ const without = (
 		],
 	} as unknown as Schema;
 };
-const fifthBoard = { ...BOARD, chief: without(BOARD.chief, ["sending"], {}) } as typeof BOARD;
-const fifthTicket = without(Ticket, ["history", "untold"], {});
-// Versions before 5: a report without its `prototype`.
-const fourthTicket = without(fifthTicket, ["latestReport"], {
-	latestReport: union([without(TicketReport, ["prototype"], {}), nul()]),
-});
-const leveledTicket = without(fourthTicket, ["slot", "slotWhy", "mode", "heavy", "design"], {
-	level: oneOf("light", "standard", "heavy"),
-	levelWhy: opt(str()),
-	team: bool(),
-});
+/** Until version 5: a report without its `prototype`. */
+const unprototyped = { latestReport: union([without(TicketReport, ["prototype"], {}), nul()]) };
+/** Until version 7: a decision without what it was `about`. */
+const BEFORE_ABOUT = { ...BOARD, decisions: arr(without(ProjectDecision, ["about"], {})) };
+/** Until version 6: a board without its activity. */
+const BEFORE_HISTORY = { ...BEFORE_ABOUT, chief: without(BOARD.chief, ["sending"], {}) } as typeof BEFORE_ABOUT;
+const ACTIVITY = ["history", "untold"] as const;
+/** Until version 7: a ticket's one question was its report's. */
+const answered = { decisionAnswer: union([Answer, nul()]) };
+const leveledTicket = without(
+	Ticket,
+	["slot", "slotWhy", "mode", "heavy", "design", "latestReport", "questions", "mail", ...ACTIVITY],
+	{
+		...answered,
+		...unprototyped,
+		level: oneOf("light", "standard", "heavy"),
+		levelWhy: opt(str()),
+		team: bool(),
+	},
+);
 const leveledRules = obj({
 	ship: opt(Ship),
 	threads: opt(int({ min: 1, max: 6 })),
@@ -239,11 +257,11 @@ const leveledRules = obj({
 });
 const leveledWith = (ticket: Schema) =>
 	union([
-		obj({ ...fifthBoard, rules: leveledRules, tasks: map(ticket) }),
+		obj({ ...BEFORE_HISTORY, rules: leveledRules, tasks: map(ticket) }),
 		nul(),
 	]) as unknown as Schema<LeveledBoard | null>;
 /** Chief as it was with `project` stored by version `version`, in `schema`. */
-const chiefOf = <T extends LeveledBoard | Board>(version: number, schema: Schema<T | null>) => {
+const chiefOf = <T extends LeveledBoard | AnsweredBoard>(version: number, schema: Schema<T | null>) => {
 	const kind = chiefPlugin.thing("board", {
 		version: version + 3,
 		state: { project: schema },
@@ -274,11 +292,11 @@ const first = chiefOf(1, firstProject);
 
 /** `fromOld(board)` as it was while tickets had levels. */
 const leveled = (changes: Partial<LeveledBoard["tasks"][string]>, rules: LeveledBoard["rules"] = {}): LeveledBoard => {
-	const { slot: _slot, mode: _mode, ...ticket } = fromOld(board).tasks.t!;
+	const { slot: _slot, mode: _mode, questions: _questions, mail: _mail, ...ticket } = fromOld(board).tasks.t!;
 	return {
 		...fromOld(board),
 		rules,
-		tasks: { t: { ...ticket, level: "standard", team: true, ...changes } },
+		tasks: { t: { ...ticket, decisionAnswer: null, level: "standard", team: true, ...changes } },
 	};
 };
 it("opens a board whose reports have only text, and keeps every word of it through the next write", async () => {
@@ -292,8 +310,8 @@ it("opens a board whose reports have only text, and keeps every word of it throu
 		},
 		review: { commit: "87d29b9", pass: true, at },
 	});
-	const { level: _level, team: _team, ...ticket } = old.tasks.t!;
-	const stored = { ...old, tasks: { t: { ...ticket, slot: "lead", mode: "team" } } };
+	const { level: _level, team: _team, decisionAnswer: _answer, ...ticket } = old.tasks.t!;
+	const stored = { ...old, tasks: { t: { ...ticket, slot: "lead", mode: "team", questions: [], mail: [] } } };
 	const k = await kindServer(
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: first.server },
 		ChiefKind,
@@ -394,120 +412,77 @@ it("moves levels and helper roles to the three models, and keeps what two of the
 	}
 });
 
-const modesWith = (ticket: Schema) =>
+/** The board of versions 3 to 6, which differ in a ticket. */
+const slottedWith = (gone: readonly string[], report: object) =>
 	union([
 		obj({
-			...fifthBoard,
-			tasks: map(ticket),
+			...(gone.some((name) => name === "history") ? BEFORE_HISTORY : BEFORE_ABOUT),
+			tasks: map(
+				without(Ticket, [...gone, ...Object.keys(report), "questions", "mail"], { ...answered, ...report }),
+			),
 			before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
 		}),
 		nul(),
-	]) as unknown as Schema<Board | null>;
-// Version 3: also a ticket without its `design`.
-const thirdProject = modesWith(without(fourthTicket, ["design"], {}));
-const third = chiefOf(3, thirdProject);
-const fourthProject = modesWith(fourthTicket);
-const fourth = chiefOf(4, fourthProject);
-
-it("opens a board from before a report could name its prototype as it was", async () => {
-	assert.equal(schemaFingerprint(fourthProject, "project"), "b26117f1d7f8a7c4");
-	const old = fromOld(board);
-	const design = { first: true, why: "Tabs or a drawer" };
-	const stored = { ...old, tasks: { t: { ...old.tasks.t!, design } } };
-	const k = await kindServer(
-		{ name: chiefPlugin.name, root: import.meta.dirname, server: fourth.server },
-		ChiefKind,
-		context,
-	);
-	try {
-		const project = await k.workspace(ids.session("project"));
-		const person = await k.person("Ann", project);
-		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => fourth.value.start(thing, stored, ctx), context);
-		await k.world.reload(chiefPlugin.name, context, server);
-		await k.holding(person, project, thing, async (ref, ctx) => {
-			assert.deepEqual(await until(withTicks(ref, "read")!.project, () => true, ctx), stored);
-		});
-	} finally {
-		await k.close();
-	}
-});
-
-it("opens a board from before the design step as it was, and keeps a ticket's design from then on", async () => {
-	assert.equal(schemaFingerprint(thirdProject, "project"), "a671590a32580893");
-	const old = fromOld(board);
-	const kept = { ...old.tasks.t!, slot: "worker", slotWhy: "One place", mode: "relay", heavy: true } as const;
-	const k = await kindServer(
-		{ name: chiefPlugin.name, root: import.meta.dirname, server: third.server },
-		ChiefKind,
-		context,
-	);
-	try {
-		const project = await k.workspace(ids.session("project"));
-		const person = await k.person("Ann", project);
-		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => third.value.start(thing, { ...old, tasks: { t: kept } }, ctx), context);
-		await k.world.reload(chiefPlugin.name, context, server);
-		const design = { first: true, why: "Tabs or a drawer", asked: true };
-		await k.holding(person, project, thing, async (ref, ctx) => {
-			const held = withTicks(ref, "use")!;
-			assert.deepEqual((await until(held.project, () => true, ctx)).tasks, { t: kept });
-			await held.setTicket({ taskId: "t", design }, ctx);
-		});
-		await k.world.reload(chiefPlugin.name, context, server);
-		await k.holding(person, project, thing, async (ref, ctx) => {
-			const { t } = (await until(withTicks(ref, "read")!.project, () => true, ctx)).tasks;
-			assert.deepEqual(t, { ...kept, design, updatedAt: t!.updatedAt });
-		});
-	} finally {
-		await k.close();
-	}
-});
-
-const fifthProject = union([
-	obj({
-		...fifthBoard,
-		tasks: map(fifthTicket),
-		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
-	}),
-	nul(),
-]) as unknown as Schema<Board | null>;
-const fifth = chiefOf(5, fifthProject);
-
-it("opens a board from before the activity as it was, and keeps each step from then on", async () => {
-	assert.equal(schemaFingerprint(fifthProject, "project"), "13714e56b4676f1f");
-	const old = fromOld(board);
-	const { t: first, ...others } = old.tasks;
-	const asked = {
-		...first!.latestReport!,
-		status: "needs_decision" as const,
-		question: "Tabs or a drawer?",
-		options: [{ label: "Tabs" }, { label: "Drawer", detail: "Leaves more room" }],
-		prototype: ids.thing("directions", WidgetKind),
-	} satisfies Ticket["latestReport"];
-	const design = { first: true, why: "Tabs or a drawer" };
-	const kept = { ...first!, workState: "needs_you", design, latestReport: asked } as const;
-	const stored: Board = { ...old, tasks: { ...others, t: kept } };
-	const k = await kindServer(
-		{ name: chiefPlugin.name, root: import.meta.dirname, server: fifth.server },
-		ChiefKind,
-		context,
-	);
-	try {
-		const project = await k.workspace(ids.session("project"));
-		const person = await k.person("Ann", project);
-		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => fifth.value.start(thing, stored, ctx), context);
-		await k.world.reload(chiefPlugin.name, context, server);
-		await k.holding(person, project, thing, async (ref, ctx) => {
-			const held = withTicks(ref, "use")!;
-			assert.deepEqual(await until(held.project, () => true, ctx), stored);
-			await held.cancel({ taskId: "t", reason: "Not needed." }, ctx);
-			const { t } = (await until(withTicks(ref, "read")!.project, () => true, ctx)).tasks;
-			assert.deepEqual(t!.latestReport, asked, "the next write keeps it too");
-			assert.partialDeepStrictEqual(t!.history, [{ kind: "closed", said: "Not needed." }]);
-		});
-	} finally {
-		await k.close();
-	}
-});
+	]) as unknown as Schema<AnsweredBoard | null>;
+const design = { first: true, why: "Tabs or a drawer", asked: true };
+const history: TicketEvent[] = [{ kind: "reported", at, said: "Potted." }];
+const sending = {
+	batchId: "news",
+	text: "Shipped.",
+	urgent: false,
+	news: [{ id: "t", title: "T", at, shipped: true }],
+};
+const prototype = "01a2bb00-0000-7000-8000-000000000001" as WidgetId;
+for (const [version, gone, less, fingerprint, chosen, tried] of [
+	[3, ["design", ...ACTIVITY], unprototyped, "a671590a32580893", {}, {}],
+	[4, ACTIVITY, unprototyped, "b26117f1d7f8a7c4", { design }, {}],
+	[5, ACTIVITY, {}, "13714e56b4676f1f", { design }, { prototype }],
+	[6, [], {}, "40016f66485d35ab", { design, history, untold: { batchId: "news" } }, { prototype }],
+] as const)
+	it(`opens a version ${version} board with its design choices, and leaves an open question with the person`, async () => {
+		const schema = slottedWith(gone, less);
+		assert.equal(schemaFingerprint(schema, "project"), fingerprint);
+		const before = chiefOf(version, schema);
+		const old = fromOld(board);
+		const chief = version === 6 ? { ...old.chief, sending } : old.chief;
+		const { questions: _questions, mail: _mail, ...base } = old.tasks.t!;
+		const kept = { ...base, slot: "worker", slotWhy: "One place", mode: "relay", heavy: true, ...chosen } as const;
+		const asks = { ...report, status: "needs_decision", question: "Which format?", ...tried } as const;
+		const answer = { choice: "CSV", by: "Ann", at };
+		const tasks = {
+			t: { ...kept, decisionAnswer: null },
+			open: { ...kept, id: "open", workState: "needs_you", latestReport: asks, decisionAnswer: null },
+			answered: { ...kept, id: "answered", workState: "working", latestReport: asks, decisionAnswer: answer },
+		} as const;
+		const k = await kindServer(
+			{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
+			ChiefKind,
+			context,
+		);
+		try {
+			const project = await k.workspace(ids.session("project"));
+			const person = await k.person("Ann", project);
+			const thing = await k.thingIn(project);
+			await k.host.root((ctx) => before.value.start(thing, { ...old, chief, tasks }, ctx), context);
+			await k.world.reload(chiefPlugin.name, context, server);
+			await k.holding(person, project, thing, async (ref, ctx) => {
+				const held = withTicks(ref, "use")!;
+				const { tasks: now, ...rest } = await until(held.project, () => true, ctx);
+				assert.deepEqual([rest.chief, rest.decisions], [chief, old.decisions]);
+				assert.deepEqual(now.t, { ...kept, questions: [], mail: [] });
+				const [open] = now.open!.questions;
+				assert.partialDeepStrictEqual(open, { waitsFor: "person", question: "Which format?", ...tried });
+				assert.partialDeepStrictEqual(now.open!.latestReport, tried);
+				assert.partialDeepStrictEqual(now.answered!.questions, [{ answer: { ...answer, told: true } }]);
+				assert.equal((await until(held.lead, () => true, ctx)).waiting, 1);
+				await held.setTicket({ taskId: "t", design }, ctx);
+			});
+			await k.world.reload(chiefPlugin.name, context, server);
+			await k.holding(person, project, thing, async (ref, ctx) => {
+				const { t } = (await until(withTicks(ref, "read")!.project, () => true, ctx)).tasks;
+				assert.deepEqual(t, { ...kept, design, questions: [], mail: [], updatedAt: t!.updatedAt });
+			});
+		} finally {
+			await k.close();
+		}
+	});

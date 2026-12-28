@@ -108,8 +108,9 @@ async function nearest(workspace: WorkspaceId, ctx: Call) {
 type Held = Awaited<ReturnType<typeof nearest>>;
 const asOwner = <T>(run: (chief: Held, ctx: Call) => Promise<T>, at: WorkspaceId = shop.shop) =>
 	shop.page.server.host.root(async (ctx) => run(await nearest(at, ctx), ctx), context, { principal: shop.page.as });
-const asThread = ({ childSession, id: taskId, attempts }: Ticket, question: string) =>
-	shop.page.server.host.root(
+/** Has a ticket's thread ask `question`, and Chief leave it to the person. */
+const asks = async ({ childSession, id: taskId, attempts }: Ticket, question: string) => {
+	const { questions } = await shop.page.server.host.root(
 		async (ctx) =>
 			(await nearest(childSession!, ctx)).report(
 				{ taskId, attemptId: attempts.at(-1)!.id, status: "needs_decision", outcome: "Two fit.", question },
@@ -118,6 +119,8 @@ const asThread = ({ childSession, id: taskId, attempts }: Ticket, question: stri
 		context,
 		{ principal: { kind: "worker", session: childSession! } },
 	);
+	await asOwner((chief, ctx) => chief.askPerson({ taskId, questionId: questions[0]!.id }, ctx));
+};
 const boardWhen = (test: (board: Board) => boolean) =>
 	asOwner(async (chief, ctx) => (await until(chief.project, test, within("the board", ctx)))!);
 
@@ -219,7 +222,7 @@ it(
 		await waits(`location.pathname.endsWith(${js(thread.childSession)})`);
 		await browser.colorScheme("dark");
 		await browser.size(DESKTOP);
-		await asThread(thread, "Which format?");
+		await asks(thread, "Which format?");
 		await says(`${heading()} [data-gd-lead-preview]`, question);
 		await stands("1 for you");
 		await gone(row(session));
@@ -565,6 +568,8 @@ it(
 			outcome,
 			adds(asks, false),
 			"That started too.",
+			code(`const { tickets: [{ id, questions }] } = await board.overview({ workStates: ["needs_you"] });
+			await board.ask_person({ taskId: id, questionId: questions[0].id });`),
 			question,
 		]);
 		const { browser } = shop.page;

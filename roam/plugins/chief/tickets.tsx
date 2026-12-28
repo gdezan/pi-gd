@@ -141,8 +141,7 @@ export function Tickets({ held, setup, opened, setOpened, toCard }: ListProps) {
 }
 
 /** Whether a ticket waits for words or a yes, which needs nothing beside the board. */
-export const isAnswered = (ticket: Ticket, group: Group) =>
-	(group === "needs" && ticket.workState === "needs_you") || group === "ready";
+export const isAnswered = (ticket: Ticket, group: Group) => ticket.workState === "needs_you" || group === "ready";
 
 type OpenTicket = { readonly held: HeldChief; readonly ticket: Ticket };
 
@@ -284,7 +283,7 @@ export function Row({
 					))}
 				<strong>{ticket.title}</strong>
 				{end ?? (standing === undefined ? <TicketTime group={group} ticket={ticket} /> : <span />)}
-				{open && ticket.workState === "needs_you" ? null : (
+				{open && group === "needs" && ticket.workState === "needs_you" ? null : (
 					<span className={styles.ticketFact} data-warm={calls ? "" : undefined}>
 						{standing === undefined ? line(ticket, group) : standingWords(standing)}
 						{how === "" ? null : ` · ${how}`}
@@ -418,9 +417,11 @@ export function UndoBar({ held }: { readonly held: HeldChief }) {
 		const timer = setTimeout(() => setAnswered((now) => (now === answered ? undefined : now)), UNDO_MS);
 		return () => clearTimeout(timer);
 	}, [answered, setAnswered]);
-	const ticket = answered === undefined ? undefined : held.data.project.tasks[answered];
-	const answer = ticket?.decisionAnswer ?? null;
-	if (ticket === undefined || answer === null || use === undefined) return null;
+	const ticket = Object.values(held.data.project.tasks).find(({ questions }) =>
+		questions.some(({ id }) => id === answered),
+	);
+	const answer = ticket?.questions.find(({ id }) => id === answered)?.answer;
+	if (ticket === undefined || answered === undefined || answer === undefined || use === undefined) return null;
 	return (
 		<output className={styles.undo} data-chief-undo-bar="">
 			<span>
@@ -430,7 +431,9 @@ export function UndoBar({ held }: { readonly held: HeldChief }) {
 				data-chief-undo={ticket.id}
 				disabled={action.pending}
 				onClick={async () => {
-					const result = await action.run((ctx) => use.undoDecision({ taskId: ticket.id }, ctx));
+					const result = await action.run((ctx) =>
+						use.undoDecision({ taskId: ticket.id, questionId: answered }, ctx),
+					);
 					if (result.kind === "done") setAnswered(undefined);
 				}}
 			>
