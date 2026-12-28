@@ -5,7 +5,7 @@ every session starts.
 
 | Mode | For | What the agent does |
 | --- | --- | --- |
-| **Solo** | Almost all work | Works as always. It gets no instructions and no limits |
+| **Solo** | Almost all work | Works as always, with one short standard for the design of code. No limits |
 | **Team** | Two or more parts that don't need each other | Splits the parts across subagents, works on, merges and reviews |
 | **Relay** | Work that is stuck, long, or that improves one thing step by step | Hands it to a fresh subagent for each leg, one after another |
 
@@ -28,7 +28,15 @@ every session starts.
 
 ## What it changes for the agent
 
-Solo, nothing but the brief of a prototype. In a team and in a relay:
+In every mode, the main agent gets one standard for the design of code (`architecture.ts`): deep modules with simple
+interfaces, no needless helpers, checks or nesting, and the `codebase-design` and `simplify` skills where they are installed.
+
+- A `worker` or `designer` of a team or a relay has it in its brief by itself. A prototype's designer doesn't.
+- Reviewers flag a needless pass-through module, or a bloated or leaky interface, that a change brings in. They judge only
+  the change and the interfaces it touches.
+- [Chief](../chief/README.md) holds its tickets to the same standard.
+
+Solo, nothing else changes but the brief of a prototype. In a team and in a relay:
 
 - The main agent gets the mode's instructions (`instructions.ts`) with every request, a new session's first one included,
   so a compaction or handoff doesn't lose them.

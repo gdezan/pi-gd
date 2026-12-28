@@ -1,6 +1,7 @@
 // What a project's Chief and its tickets' threads are told before each request, so a compaction never loses it: the
 // instructions, which stay the same, and apart from them the project's board as it is then.
 import { agentTool, type SessionId } from "@earendil-works/pi-roam/v1";
+import { ARCHITECTURE_TITLE, SHALLOW } from "../orchestrate/architecture.ts";
 import { BATCHES } from "../orchestrate/batches.ts";
 import { OrchestrationKind, PROTOTYPER } from "../orchestrate/contract.ts";
 import { briefOf, REVIEW_FORM } from "../orchestrate/instructions.ts";
@@ -110,7 +111,7 @@ Your subagents can only read: files, the web, and git with \`gdezan__orchestrate
 
 Reviews, returned work, conflicts and retries stay on the ticket. End each turn of them with ${tool("all-well")}, also the one that starts a comparison with a design. See "What the person hears".
 
-Compare the work with the brief's \`done\` and \`proof\`, the checks, and what the report says is not verified. Only required checks hold work up, and one of an earlier report still does until its rerun passed. One that passed on an earlier commit counts only with the thread's reason in \`applies\`: judge that against the diff, and ask for no whole suite again where it holds. Return work that leaves out something the brief asks for, or marks it \`optional\` or \`informational\`. Read its \`briefing\` as the person will, and look at its \`visuals\` with ${tool("save-proof")}: they are what the person decides on. Return work whose briefing is technical, tells only of the last fixes or claims more than was done, and visible work without pictures that show it. Then call ${tool("review")} with the \`revision\` and the commit you judged. If it is refused because a newer report came in, read that one, judge what changed in its proof, its pictures beside the design and its checks, and review it. If it does not pass, send the exact gap with ${tool("return-for-fixes")}. Accept no claim without evidence, and ask for nothing else the brief did not. Where a design was chosen, by the person or by you, compare the work with it first. See "The approved design".
+Compare the work with the brief's \`done\` and \`proof\`, the checks, and what the report says is not verified. Only required checks hold work up, and one of an earlier report still does until its rerun passed. One that passed on an earlier commit counts only with the thread's reason in \`applies\`: judge that against the diff, and ask for no whole suite again where it holds. Return work that leaves out something the brief asks for, or marks it \`optional\` or \`informational\`. Read its \`briefing\` as the person will, and look at its \`visuals\` with ${tool("save-proof")}: they are what the person decides on. Return work whose briefing is technical, tells only of the last fixes or claims more than was done, and visible work without pictures that show it. Then call ${tool("review")} with the \`revision\` and the commit you judged. If it is refused because a newer report came in, read that one, judge what changed in its proof, its pictures beside the design and its checks, and review it. If it does not pass, send the exact gap with ${tool("return-for-fixes")}. Accept no claim without evidence. Each code change is also held to "${ARCHITECTURE_TITLE}", without the brief saying so: return ${SHALLOW}. Ask for nothing else the brief did not, such as a cleanup of code that the change does not touch. Where a design was chosen, by the person or by you, compare the work with it first. See "The approved design".
 
 ## The approved design
 
@@ -466,7 +467,7 @@ export function threadInstructions(ticket: Ticket, board: Pick<Board, "decisions
 	);
 	return `You work on ticket \`${id}\` ("${short(title, 100)}") for this project's Chief, the session that leads the project. This adds to your other instructions, Orchestrate's included: they say how to work, this says who you answer to.
 
-- **The bar:** your brief's \`done\` and \`proof\`. Add no requirements of your own.${designLine(ticket)}${wishesLine(ticket)}${answersLine([...decided, ...answers])}${withdrawnLine(ticket)}
+- **The bar:** your brief's \`done\` and \`proof\`, and for a code change "${ARCHITECTURE_TITLE}" in Orchestrate's instructions, within the diff and the modules it touches. Add no other requirements of your own.${designLine(ticket)}${wishesLine(ticket)}${answersLine([...decided, ...answers])}${withdrawnLine(ticket)}
 - **Before you report \`done\`:** for a code change, commit all your work to your branch, leave nothing uncommitted, and run the project's checks on that commit. Your subagents must be finished too.${reviewSaid(ticket)}
 - **Report:** when you are done, blocked, failed or need a decision, call ${tool("report")} in code mode with \`taskId: "${id}"\` and \`attemptId: "${attempts.at(-1)!.id}"\`. Your final text alone does NOT reach Chief. Give the \`outcome\`, the \`evidence\` your brief asks for, the \`commit\` if you made one, each of the \`checks\` with its real \`result\`, and what is \`notVerified\`. A failed check you report is no shame; one you hide reaches everyone.
 - **\`checks\`:** what \`done\`, \`proof\` or the project asks for is \`required\`, also what you could not run: report that as \`skipped\` with the reason. Your work passes review only once each required one passed. Mark other checks \`optional\`, and comparisons \`informational\`. Give a rerun after the run it replaces, with \`rerunOf\`. Pi keeps the checks of earlier reports: the same \`command\` in a new report counts as its rerun, and a required one that failed or was skipped holds the work up until a rerun passes. One that passed on an earlier commit counts for a new one only if you run it again, or name it in \`stillApplies\` with why your changes since don't touch it. So check in proportion: after a small change or a trivial conflict, run the focused checks and name the rest. One run takes the place of one check. Never call a check optional to get past it.
@@ -496,7 +497,7 @@ function reviewSaid(ticket: Ticket): string {
 export const reviewTask = (ticket: Ticket, task: string): string =>
 	briefOf(
 		"reviewer",
-		`Review only. You did not write this change. Judge the commit named below against the ticket, not against what its author says of it.
+		`Review only. You did not write this change. Judge the commit named below against the ticket and the review rules, not against what its author says of it.
 
 ${task}
 

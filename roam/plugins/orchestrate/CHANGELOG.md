@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- One standard for the design of code now holds in every mode: deep modules with simple interfaces, and no needless helpers, checks
+  or nesting. Only a team's main agent had it before. Solo sessions, relays and the briefs of workers and designers have it
+  too, and reviewers flag needless pass-through modules and bloated interfaces that a change brings in. A relay also has the
+  repo's lint, format and type checks run before a review.
 - The menu says what holds up a subagent beside a usage limit: a queue for a build, browser, GPU or emulator and its machine,
   a machine Pi can't reach, or your answer. Agent tools: `conditions` in `status`, for the main agent and each subagent that is not done.
 - In a team and in a relay, a subagent whose provider has reached its usage limit waits for the reset instead of failing. It

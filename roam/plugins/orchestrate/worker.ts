@@ -143,9 +143,11 @@ export default defineFacet((host, facet) => {
 			untouched = kept === undefined;
 			chosen.set(kept === undefined ? NOTHING_CHOSEN : { mode: kept.mode, models: { ...kept.models } });
 		};
-		/** What the main agent is told; `undefined` for one that works alone. */
+		/** What the main agent is told; `undefined` for a subagent, and until the choice is read. */
 		const instructionsIn = (conversation: HookApi["conversationId"]) =>
-			conversationKey(conversation) === main() ? INSTRUCTIONS[chosen.value?.mode ?? "solo"] : undefined;
+			chosen.value !== null && conversationKey(conversation) === main()
+				? INSTRUCTIONS[chosen.value.mode]
+				: undefined;
 		const modelOf = (slot: Slot): ModelChoice => {
 			const model = chosen.value?.models[slot] ?? defaults()?.[slot];
 			if (model === undefined) throw invalid("args", "orchestrate: the models are not known yet");
@@ -465,6 +467,7 @@ function briefed(
 			block: `Orchestration is on: begin the subagent's name with its role (${Object.keys(ROLES).join(", ")}), as in worker-building-csv-export. The role decides its model.`,
 		};
 	const { context: _fresh, ...given } = asHelper(args, role, modelOf);
-	const task = `${args.task ?? ""}${isPrototyper(args.name) ? prototyping(session) : ""}${handoff === undefined ? "" : `\n\n---\n${handoff}`}`;
-	return { arguments: { ...given, name: args.name!, task: briefOf(role, task) } };
+	const isPrototype = isPrototyper(args.name);
+	const task = `${args.task ?? ""}${isPrototype ? prototyping(session) : ""}${handoff === undefined ? "" : `\n\n---\n${handoff}`}`;
+	return { arguments: { ...given, name: args.name!, task: briefOf(role, task, isPrototype) } };
 }

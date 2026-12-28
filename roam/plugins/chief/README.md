@@ -386,6 +386,8 @@ not with how the screen looked before.
    reads the new one and reviews that. The server also refuses a pass on another commit, or while a required check
    failed, was skipped or is missing. See "Checks". That counts for the thread's
    own review too: a missing, failed or older one keeps the work from passing.
+   Beside the brief, Chief and the reviewers hold each code change to
+   [Orchestrate's standard](../orchestrate/README.md#what-it-changes-for-the-agent) for the design of code, within what the change touches.
 7. **Ship.** See "Shipping". Then the thread is archived, which also happens when a ticket is closed or stopped.
 
 ### A report
@@ -678,7 +680,7 @@ again.
   tickets and what the project knows, as they are then. Orchestrate goes off there, whoever turns it on.
 - **A ticket's thread**: `chief-thread` has its ticket's and attempt's ids and how to report, and `chief-context` what the
   project knows. It can't direct, accept or ship its own ticket. It starts in the ticket's mode, with the project's own
-  models.
+  models. Its mode's instructions have the standard for the design of code, and `chief-thread` holds the ticket to it.
 - **Every other session**: no instructions, only the tools.
 
 Four rules hold whatever the instructions say. Chief's own subagents only read, whatever their name. Neither Chief nor a

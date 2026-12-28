@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Every code change is held to Orchestrate's standard for the design of code, also where the brief doesn't say so. Threads follow
+  it in each mode, and their reviewers and Chief send back needless pass-through modules and bloated interfaces that the change
+  brings in, but ask for no cleanup of other code.
 - Solo work on the Default model is reviewed in its own thread, by a fresh reviewer that only reads, and no longer in Chief's
   conversation. Chief gets the findings with what became of each, and still decides alone. Work doesn't pass while that
   review is missing, failed or of an older commit. Work that was reported but not reviewed at the update goes back to its thread once

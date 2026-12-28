@@ -26,6 +26,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { defineDoc, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { ARCHITECTURE, SHALLOW } from "../architecture.ts";
 import { type Chosen, OrchestrationKind } from "../contract.ts";
 import { orchestratePlugin } from "../plugin.ts";
 
@@ -99,13 +100,15 @@ async function script(code: string, ...then: Parameters<TestHarness["respond"]>[
 	assert.match(text, /^Script completed/);
 	return JSON.parse(text.slice(text.indexOf("Output:") + 7)) as Record<string, unknown>;
 }
-const instructed = () => h.sections().has("orchestration");
+const instructed = () => h.sections().get("orchestration");
+/** Text as it stands in a request written as JSON. */
+const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
 const MINE =
 	"const mine = tools.gdezan.orchestrate.mode; const spawn = tools.pi__subagents__tools__spawn; const failed = (call) => call.then(() => 'done', String);";
 const OFFERED =
 	"const [provider] = await tools.pi__providers__model_provider__models({}); const model = { provider: provider.provider, model: provider.models[0].model, thinking: 'off' };";
 
-it("delegates by role in a team, and leaves the agent alone while it works solo", async () => {
+it("delegates by role in a team, and gives it only the architecture standard while it works solo", async () => {
 	const before = await script(`${MINE}
 		const { mode, preset, presets, models, defaults } = await mine.status({});
 		return { mode, preset, presets: presets.map(({ name }) => name), same: JSON.stringify(models) === JSON.stringify(defaults), worker: models.worker.model };`);
@@ -116,14 +119,15 @@ it("delegates by role in a team, and leaves the agent alone while it works solo"
 		same: true,
 		worker: "deepseek-v4.1-flash",
 	});
-	assert.equal(instructed(), false);
+	assert.equal(instructed(), ARCHITECTURE);
 
 	const refused = await script(`${MINE}
 		await mine.configure({ mode: "team" });
 		return { unnamed: await failed(spawn({ name: "csv-writer", task: "Write it." })), missing: await failed(spawn({ name: "worker-csv-writer", task: "Write it." })) };`);
 	assert.match(String(refused.unnamed), /begin the subagent's name with its role/);
 	assert.match(String(refused.missing), /deepseek-v4\.1-flash/);
-	assert.match(h.sections().get("orchestration")!, /Team mode is on/, "they come with the next request");
+	const team = instructed()!;
+	assert.match(team, /Team mode is on/, "they come with the next request");
 
 	const made = await script(
 		`${MINE} ${OFFERED}
@@ -154,9 +158,15 @@ it("delegates by role in a team, and leaves the agent alone while it works solo"
 	assert.deepEqual(after, { mode: "team" }, "the mode outlives the worker");
 	h.respond([says("Hello.")]);
 	await h.ask("Hello?", context);
-	assert.match(h.sections().get("orchestration")!, /Relay mode is on/);
+	const relay = instructed()!;
+	assert.match(relay, /Relay mode is on/);
+	for (const lead of [team, relay]) {
+		assert.equal(lead.split(ARCHITECTURE).length, 2, "the standard, once");
+		assert.match(lead, /changed-file lint, format and typecheck commands before review round 1/);
+		assert.ok(lead.includes(`Flag ${SHALLOW}.`), "its reviewers look for it too");
+	}
 	await script(`${MINE} await mine.configure({ mode: "solo" }); return {};`);
-	assert.equal(instructed(), false);
+	assert.equal(instructed(), ARCHITECTURE);
 });
 
 it("saves, uses and deletes a preset, for the session or as the default", async () => {
@@ -490,16 +500,16 @@ it("has the instructions in a new session's first request, and takes the choice 
 	await chooseNext({ mode: "team", models: {} });
 	h.respond([says("Hello.")]);
 	assert.equal((await h.ask("Hello?", context)).status, "done");
-	assert.equal(instructed(), true, "the first request has them");
+	assert.match(instructed()!, /Team mode is on/, "the first request has them");
 	h.respond([says("Again.")]);
 	await h.ask("And now?", context);
-	assert.equal(instructed(), true);
+	assert.match(instructed()!, /Team mode is on/);
 
 	await script(`${MINE} await mine.configure({ mode: "solo" }); return {};`);
 	await chooseNext({ mode: "team", models: {} });
 	h.respond([says("Fine.")]);
 	await h.ask("Still there?", context);
-	assert.equal(instructed(), false, "a session under way leaves the next one's choice alone");
+	assert.equal(instructed(), ARCHITECTURE, "a session under way leaves the next one's choice alone");
 });
 
 /** The pixels of a PNG. */
@@ -624,7 +634,7 @@ it("hands each fresh leg of a relay the best result, also after a worse one, and
 		await spawn({ name: "worker-caching-modules", task: "Cache the modules.", wait: true });
 		await mine.record_leg({ leg: "worker-caching-modules", tried: "Cache modules on disk", accepted: true, why: "Reading the cache cost more than it saved",
 			commit: "${worse}", value: 150, open: ["Does the cache help on a slow disk?"] });
-		await spawn({ name: "worker-trimming-theme", task: "Trim the theme.", wait: true });
+		await spawn({ name: "designer-trimming-theme", task: "Trim the theme.", wait: true });
 		await spawn({ name: "designer-prototyping-start", task: "Draw it.", wait: true });
 		await spawn({ name: "reviewer-caching-1", task: "Review it.", wait: true });
 		return mine.read_handoff({});`,
@@ -636,11 +646,16 @@ it("hands each fresh leg of a relay the best result, also after a worse one, and
 	assert.equal(briefs.length, 5);
 	assert.match(briefs[0]!, /Best result so far:\*\* 200 ms at commit `a{40}`/);
 	assert.match(briefs[1]!, /Previous leg:\*\* worker-loading-lazily/);
+	assert.deepEqual(
+		briefs.map((brief) => brief.includes(inJson(ARCHITECTURE))),
+		[true, true, true, false, false],
+		"who builds has the standard with its brief: no prototype and no reviewer",
+	);
 	for (const without of briefs.slice(3))
 		assert.doesNotMatch(without, /Handoff from the legs before|Parsing the theme/);
 	const handoff = String(second.handoff);
 	const third = briefs[2]!;
-	assert.ok(third.includes(JSON.stringify(handoff).slice(1, -1)), "the brief has the handoff whole");
+	assert.ok(third.includes(inJson(handoff)), "the brief has the handoff whole");
 	assert.match(third, /Trim the theme\./);
 	const section = (title: string) =>
 		handoff.split("\n\n").find((part) => part.startsWith(`**${title}`)) ?? assert.fail(`no ${title}`);

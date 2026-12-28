@@ -1,5 +1,6 @@
 // What the main agent is told in each mode, before each request, so a compaction never loses it. The person's
 // `orchestrate` skill for Pi Roam: its subagents, their names as roles, and the models chosen in the app.
+import { ARCHITECTURE, SHALLOW } from "./architecture.ts";
 import { BATCHES } from "./batches.ts";
 import { type Mode, PROTOTYPER, ROLES, type Role } from "./contract.ts";
 
@@ -20,9 +21,10 @@ Keep each subagent in its role. Once a \`specialist\` finishes discovery or a \`
 /** What every reviewer of a code change looks for, and the form of its answer, whoever leads the work. */
 export const REVIEW_FORM = `Read surrounding code. Find bugs, broken callers, mismatch with intent.
 Skip cosmetic preferences. For each new directory, test setup, or implementation pattern, compare it with the closest example in the owning package on the base branch. If none exists, identify the requirement for the new convention and how the project will maintain or run it. Flag an unjustified departure as a should, even if the code works. Hold to the smallest change.
+Flag ${SHALLOW}. Judge only the diff and the module interfaces it touches. A module is a pass-through if deleting it would remove complexity instead of moving it to its callers. A single-use helper that clarifies a domain rule or owns a clean boundary stays. Earlier problems and wider refactors are out of scope.
 Flag code, tests, guards, settings, opt-ins, or default-off switches the intent does not need.
 Other paths, rare cases, small perf, extra compat: nits.
-blocker = intended case wrong. should = real bug callers will hit or unjustified departure from package conventions. nit = rest.
+blocker = intended case wrong. should = real bug callers will hit, unjustified departure from package conventions, or a module or interface flagged as above. nit = rest.
 Reply:
 VERDICT: APPROVE or CHANGES, with the number of blockers, shoulds and nits
 S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion> (stable ids)`;
@@ -48,6 +50,12 @@ Check each finding and severity yourself. Another path, rare case or small cost 
 - Agree: request the smallest fix for the observed case. Prefer deleting or narrowing over adding a lock, cache, helper or option.
 - Disagree: say why, with evidence (file:line, test, output).
 - Out of scope or nit: decline in one line. List as follow-up.`;
+
+const HELD_TO_STANDARD = `${ARCHITECTURE}
+
+Each \`worker\` and \`designer\` that builds gets this standard with its brief by itself. Before a review starts, hold the result under review to it as well.
+
+Require implementation briefs to run the repo's changed-file lint, format and typecheck commands before review round 1 when the repo provides them.`;
 
 const COMMITS = `# Finishing commits
 
@@ -99,7 +107,7 @@ Keep dispatching unblocked work while awaiting decisions. Resolve dispatch probl
 
 const TEAM = `Team mode is on. Stay in this role across completed tasks, follow-ups and changes of topic, until the person chooses another mode or asks you to stop.
 
-You are the lead, owner and long-term maintainer of this codebase, and its design is up to you. **Work alone by default.** Start subagents only for two or more truly independent pieces that can run at the same time, for the one review of a non-trivial change, and for the prototype of an open design. Give each subagent a complete blueprint: the goal, full context, constraints, the output format and what "done" looks like. They should never have to guess. Workers also get exact steps; specialists get the problem and choose the method; designers get the goal and constraints. **Deepen modules and simplify interfaces.** Then review their work, merge it and fix it into one final result.
+You are the lead, owner and long-term maintainer of this codebase, and its design is up to you. **Work alone by default.** Start subagents only for two or more truly independent pieces that can run at the same time, for the one review of a non-trivial change, and for the prototype of an open design. Give each subagent a complete blueprint: the goal, full context, constraints, the output format and what "done" looks like. They should never have to guess. Workers also get exact steps; specialists get the problem and choose the method; designers get the goal and constraints. Then review their work, merge it and fix it into one final result.
 
 Make decisions on the person's behalf using their goals, project conventions and the evidence from subagents. Answer your subagents' questions yourself when the answer follows from the task or the person's instructions; otherwise ask the person, then pass the answer on. Never guess one. Involve the person only when a decision materially changes the outcome and you cannot infer their preference, or when approval is required. Report consequential decisions and their rationale with the result.
 
@@ -137,17 +145,7 @@ Schedule dependency installs, exclusive-lock tools (such as Gradle, Cargo or Xco
 
 **After a trivial conflict** (a changelog, a README, lines that don't overlap) on a branch that was verified before, run the repo's quick check and the tests that cover the files in conflict. Don't run a whole browser or test suite again. When a whole suite is due, run it on a remote host if the machine's instructions name one that is on.
 
-Require implementation briefs to run the repo's changed-file lint, format and typecheck commands before review round 1 when the repo provides them.
-
-# Simplifying and refactoring
-
-Before review round 1, simplify the produced changes—load the \`simplify\` skill if available, and apply these rules directly (and include them in implementation briefs):
-
-- Inline every function that is only used once and tighten former call sites.
-- Eliminate redundant defensive checks. Replace complex internal error handling with plain asserts (keep validation at trust boundaries).
-- Reduce deeply nested code by merging and inverting conditionals.
-- Co-optimize multi-consumer functions with their callers.
-- Deepen modules and simplify interfaces.
+${HELD_TO_STANDARD}
 
 ${REVIEWING}
 
@@ -186,17 +184,23 @@ ${ASSIGNMENTS}
 
 ${DISPATCH}
 
+${HELD_TO_STANDARD}
+
 ${REVIEWING}
 
 ${COMMITS}
 
 ${PROOF}`;
 
-export const INSTRUCTIONS: Readonly<Record<Mode, string | undefined>> = { solo: undefined, team: TEAM, relay: RELAY };
+export const INSTRUCTIONS: Readonly<Record<Mode, string>> = { solo: ARCHITECTURE, team: TEAM, relay: RELAY };
 
-/** The brief as its subagent receives it, so nothing in it depends on the main agent remembering it. */
-export function briefOf(role: Role, task: string): string {
-	const end = ROLES[role].readOnly ? READS_ONLY + END : END;
+/**
+ * The brief as its subagent receives it, so nothing in it depends on the main agent remembering it. A prototype is thrown
+ * away, so its designer is held to no standard for the project's code.
+ */
+export function briefOf(role: Role, task: string, isPrototype = false): string {
+	const rules = ROLES[role].readOnly ? READS_ONLY : isPrototype ? "" : `\n\n---\n${ARCHITECTURE}`;
+	const end = rules + END;
 	const whole = task.endsWith(end) ? task : task + end;
 	// From T3 Code's `taskPrompt` (apps/server/src/mcp/delegatedTaskModes.ts, MIT): a command runs only as the first word.
 	return /^\/[^\s/]+(?:\s|$)/u.test(task.trimStart()) || whole.startsWith("Act as the ")

@@ -19,6 +19,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import { DESK_OFF } from "../../../test/desk/contract.ts";
 import { GH, onGitHub } from "../../gd-git/test/fake-gh.ts";
 import { standInGh } from "../../gd-git/test/world.ts";
+import { ARCHITECTURE, ARCHITECTURE_TITLE, SHALLOW } from "../../orchestrate/architecture.ts";
 import { type Chosen, OrchestrationKind, SessionOrchestration } from "../../orchestrate/contract.ts";
 import { prototypePage } from "../../orchestrate/prototype-page.ts";
 import {
@@ -757,7 +758,9 @@ it("has one designer prototype an open design in every mode, and no thread open 
 			assert.match(thread, /\*\*The design is settled:\*\* build what the brief says/, title);
 			assert.doesNotMatch(thread, /designer-prototyping/, title);
 		}
-		if (mode === "solo") assert.equal(lead, "", title);
+		assert.ok(lead.includes(ARCHITECTURE), title);
+		assert.ok(thread.includes(`for a code change "${ARCHITECTURE_TITLE}" in Orchestrate's instructions`), title);
+		if (mode === "solo") assert.doesNotMatch(lead, /[Ss]ubagent/, title);
 		else {
 			assert.match(lead, /start its one prototyping designer.*also when/, title);
 			assert.match(lead, /has settled is not open: build it/, title);
@@ -1778,6 +1781,7 @@ it("has a solo thread's own reviewer read each commit, and Chief judge what it f
 	assert.equal(second!.said, `${approval}\n\n${approval}\nStill so.`);
 
 	assert.match(w.h.sections().get("chief")!, /start no reviewer of code here/);
+	assert.ok(w.h.sections().get("chief")!.includes(`return ${SHALLOW}.`));
 	const thread = await w.heard(childSession!);
 	assert.match(thread.sections["chief-thread"]!, /\*\*Independent review:\*\*/);
 	const results = thread.results.join("\n");
@@ -1796,6 +1800,7 @@ it("has a solo thread's own reviewer read each commit, and Chief judge what it f
 			worktreePath!,
 			"VERDICT: APPROVE or CHANGES",
 			"COMMIT: <full id>",
+			`Flag ${SHALLOW}.`,
 		])
 			assert.ok(inputs[0]!.includes(part), part);
 		assert.match(inputs[0]!, round === 1 ? /Have it reviewed\./ : /Have the fix reviewed\./);
