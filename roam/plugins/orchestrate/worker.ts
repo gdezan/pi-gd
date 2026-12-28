@@ -54,6 +54,7 @@ import {
 	type Slot,
 	type SlotModels,
 } from "./contract.ts";
+import { ProviderUsageNow, type UsageReference } from "./contract.worker.ts";
 import { Switched } from "./entry.ts";
 import { asHelper, asUpdate, heldToRole, refusePolling, roleOf, SEND, SPAWN, UPDATE } from "./helpers.ts";
 import { briefOf, INSTRUCTIONS } from "./instructions.ts";
@@ -63,6 +64,7 @@ import { orchestratePlugin } from "./plugin.ts";
 import { isPrototyper, prototyping } from "./prototype.ts";
 import { handoffNow } from "./relay.ts";
 import { orchestrationTools } from "./tools.ts";
+import { ProviderUsageKind } from "./usage-contract.ts";
 import { isWriter, writerPlaces } from "./writers.ts";
 
 const SECTION = "orchestration";
@@ -92,6 +94,7 @@ export default defineFacet((host, facet) => {
 	thingTools(facet, OrchestrationKind, orchestrationTools);
 	host.serve(EngineNow, { compose: (table) => table[0]?.value });
 	host.serve(ChosenNow, { compose: (table) => table[0]?.value ?? null });
+	host.serve(ProviderUsageNow, { compose: (table) => table[0]?.value });
 	host.serve(PausedNow, { compose: (table) => table[0]?.value ?? [] });
 	host.serve(
 		SessionOrchestration,
@@ -198,7 +201,9 @@ export default defineFacet((host, facet) => {
 			turn = taken.catch(() => undefined);
 			return taken;
 		};
+		const usage = self.writable<UsageReference | undefined>(undefined);
 		const pauses = providerPauses(self, {
+			usageNow: () => usage.value,
 			settings: () => (settings.value?.known === true ? settings.value : undefined),
 			takePlace: (goOn, api, context) =>
 				inTurn(async () => {
@@ -283,6 +288,11 @@ export default defineFacet((host, facet) => {
 
 		self.contribute(ChosenNow, chosen);
 		self.contribute(PausedNow, pauses.paused);
+		self.contribute(ProviderUsageNow, usage);
+		thingHarness(self, ProviderUsageKind, (held) => {
+			usage.set(held.at(-1)?.ref);
+			return {};
+		});
 		self.contribute(EngineNow, { change });
 		thingHarness(self, OrchestrationKind, (things) => {
 			const held = things.at(-1);

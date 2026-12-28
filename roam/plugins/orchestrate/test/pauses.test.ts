@@ -2,7 +2,8 @@
 // provider made for these tests starts, and every request that provider gets.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { afterEach, beforeEach, it } from "node:test";
+import { afterEach, it } from "node:test";
+import { inspect } from "node:util";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import {
@@ -21,6 +22,8 @@ import { hitLimit, limitedProvider } from "./limit.ts";
 const PLUGINS = join(import.meta.dirname, "../..");
 const ORCHESTRATE = join(PLUGINS, "orchestrate");
 const USAGE = [join(PLUGINS, "provider-usage"), join(PLUGINS, "../test/limited")];
+/** Chief reads the same limits, and needs Questions. */
+const CHIEF = ["chief", "questions"].map((name) => join(PLUGINS, name));
 const MODEL = "claude-haiku-4-5";
 const RESETS_IN = 12_000;
 
@@ -30,15 +33,31 @@ let answers: ReturnType<typeof answerUsage>;
 let t: TestServer;
 let h: TestHarness;
 let limited: ProviderId;
-beforeEach(async () => {
+async function open(more: readonly string[] = []): Promise<void> {
 	answers = answerUsage();
 	requests().length = 0;
 	const beside = ["gd-git", "text-generator"].map((name) => join(PLUGINS, name));
-	t = await testServer({ plugins: [ORCHESTRATE, ...beside, ...USAGE, TEST_MODEL_PROVIDER] }, context);
+	t = await testServer({ plugins: [ORCHESTRATE, ...more, ...beside, ...USAGE, TEST_MODEL_PROVIDER] }, context);
 	const inPlace = ["docs", "subagents", "providers", "tools", "environments"].map(builtInPlugin);
-	h = await testHarness(t, { plugins: [ORCHESTRATE, ...USAGE, ...inPlace], settings: "agent thing" }, context);
+	h = await testHarness(
+		t,
+		{ plugins: [ORCHESTRATE, ...more, ...USAGE, ...inPlace], settings: "agent thing" },
+		context,
+	);
 	limited = await limitedProvider(t, context);
-});
+}
+/** One test with Orchestrate alone, and the same one with Chief installed too. */
+function alsoBesideChief(title: string, run: () => Promise<void>): void {
+	it(title, async () => {
+		await open();
+		await run();
+	});
+	it(`${title}, beside Chief`, async () => {
+		await open(CHIEF);
+		await run();
+		assert.doesNotMatch(inspect(h.errors, { depth: 5 }), /registry_conflict/);
+	});
+}
 afterEach(async () => {
 	try {
 		await h?.close(context);
@@ -104,7 +123,7 @@ async function eventually(done: () => boolean, what: string): Promise<void> {
 }
 const section = () => h.sections().get("orchestration-paused");
 
-it("pauses a team's starts and wake-ups until the reset, and no others", async () => {
+alsoBesideChief("pauses a team's starts and wake-ups until the reset, and no others", async () => {
 	const resetAt = await coolingDown("team", `await spawn({ name: "worker-old", task: ${task("old")}, wait: true });`);
 	const old = requestsOf("old").length;
 	assert.equal(old, 2);
@@ -150,7 +169,7 @@ it("pauses a team's starts and wake-ups until the reset, and no others", async (
 	assert.deepEqual([requestsOf("gone"), requestsOf("waits")], [[], []]);
 });
 
-it("keeps a relay's leg paused through a restart, and starts it once", async () => {
+alsoBesideChief("keeps a relay's leg paused through a restart, and starts it once", async () => {
 	const resetAt = await coolingDown("relay");
 	await lead(`await spawn({ name: "worker-first-leg", task: ${task("leg")} }); return {};`);
 	assert.match(section()!, /worker-first-leg waits for the usage limit of Claude/);
@@ -179,6 +198,7 @@ it("keeps a relay's leg paused through a restart, and starts it once", async () 
 });
 
 it("counts a subagent at work whose name a refused start uses again", async () => {
+	await open();
 	const held = Promise.withResolvers<void>();
 	try {
 		await lead(
@@ -211,6 +231,7 @@ it("counts a subagent at work whose name a refused start uses again", async () =
 });
 
 it("pauses a new subagent that has the name of an archived one, also beside three at work", async () => {
+	await open();
 	const once = (name: string) => `await spawn({ name: "worker-${name}", task: ${task("before")}, once: true });`;
 	const resetAt = await coolingDown("relay", once("again"));
 	const held = Promise.withResolvers<void>();
@@ -240,6 +261,7 @@ it("pauses a new subagent that has the name of an archived one, also beside thre
 });
 
 it("gives paused subagents no place among the three at work, before the reset and after it", async () => {
+	await open();
 	const resetAt = await coolingDown("team");
 	const held = Promise.withResolvers<void>();
 	try {

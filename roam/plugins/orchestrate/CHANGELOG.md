@@ -5,6 +5,7 @@
 - In a team and in a relay, a subagent whose provider has reached its usage limit waits for the reset instead of failing. It
   keeps its model, takes no place among the three at work, and goes on once by itself. Subagents on other providers go on.
   The menu says who waits, for which provider and until when. Agent tools: `status` gives it as `paused`.
+- Subagents also wait for their provider's reset where Chief is installed. Chief and Orchestrate now read the same limits.
 - A second start of a subagent's name is refused while the first one is under way.
 - In a relay, the main agent records what each leg left, and each fresh subagent but a reviewer gets it as a short handoff
   with its brief: the goal, the best result and its commit, the measurements, verified facts apart from guesses, open

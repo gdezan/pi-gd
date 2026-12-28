@@ -55,14 +55,8 @@ function setUp() {
 		cooldowns,
 		usage: writable({ accounts: [{ provider: PROVIDER, name: "Claude" }] }),
 	};
-	type Entry = { part?: (held: unknown[]) => unknown };
-	const self = {
-		writable,
-		contribute: (_registry: unknown, entry: Entry | Entry[]) => {
-			for (const { part } of [entry].flat()) part?.([{ ref: usage }]);
-		},
-	};
-	const pauses = providerPauses(self as never, {
+	const pauses = providerPauses({ writable } as never, {
+		usageNow: () => usage as never,
 		settings: () => ({ known: true, main: "main", conversations }) as never,
 		takePlace: async (goOn) => {
 			const { promise, resolve } = Promise.withResolvers<boolean>();

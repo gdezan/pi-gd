@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { inspect } from "node:util";
 import {
 	BACKGROUND_CONTEXT as context,
 	idOf,
@@ -58,9 +59,16 @@ it("holds automatic starts on the resolved provider until its limit resets", asy
 		);
 		assert.deepEqual([simple!.workState, named!.workState, other!.workState], ["queued", "queued", "launching"]);
 		assert.deepEqual(await w.script("return { ok: true };"), { ok: true });
-		const prompt = w.h.sections().get("chief-context")!;
-		assert.match(prompt, /## Provider limits in effect/);
-		assert.ok(prompt.includes(new Date(resetAt).toISOString()));
+		const tellsOfLimit = () => {
+			const prompt = w.h.sections().get("chief-context")!;
+			assert.match(prompt, /## Provider limits in effect/);
+			assert.ok(prompt.includes(new Date(resetAt).toISOString()));
+		};
+		tellsOfLimit();
+		await w.h.restart(context);
+		assert.deepEqual(await w.script("return { ok: true };"), { ok: true });
+		tellsOfLimit();
+		assert.doesNotMatch(inspect(w.h.errors, { depth: 5 }), /registry_conflict/);
 		await w.person((board, ctx) => board.checkIn({ taskId: first!.id, minutes: 0 }, ctx));
 		await w.ticket(first!.id, ({ checkAt }) => checkAt != null && checkAt > resetAt);
 		const started = await w.ticket(simple!.id, ({ workState }) => workState !== "queued");

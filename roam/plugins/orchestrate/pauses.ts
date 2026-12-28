@@ -1,16 +1,7 @@
 // The subagents that wait for their provider's usage limit. One that an agent starts or wakes while Provider usage knows
 // a cooldown of its model's provider keeps its place, its model and its message, and its first request waits: Pi's own
 // run of it is what is pending, so a stop cancels it, a restart brings it back, and it goes on once.
-import {
-	type Context,
-	type EpochMs,
-	type FacetSelf,
-	type Reference,
-	type Self,
-	until,
-	withAbortSignal,
-	withTicks,
-} from "@earendil-works/pi-roam/v1";
+import { type Context, type EpochMs, type Self, until, withAbortSignal, withTicks } from "@earendil-works/pi-roam/v1";
 import {
 	type ConversationKey,
 	conversationId,
@@ -20,11 +11,11 @@ import {
 } from "@earendil-works/pi-roam/v1/harness";
 import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { type HookApi, LiveDoc, type ToolHookCall } from "@earendil-works/pi-roam/v1/worker";
-import { type KnownSettings, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import type { KnownSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import type { Paused } from "./contract.ts";
+import type { UsageReference } from "./contract.worker.ts";
 import { SEND, SPAWN } from "./helpers.ts";
 import { orchestratePlugin } from "./plugin.ts";
-import { ProviderUsageKind } from "./usage-contract.ts";
 
 /** Provider usage continues the conversations that the limit stopped first: a refusal then moves the reset. */
 const DEFER_MS = 5_000;
@@ -38,6 +29,8 @@ const WAITED = orchestratePlugin.id("waited-for-provider");
 type Owner = ConversationKey | `call:${string}`;
 
 type Sources = {
+	/** The Provider usage thing, where there is one. */
+	readonly usageNow: () => UsageReference | undefined;
 	/** The session's settings, once they are known. */
 	readonly settings: () => KnownSettings | undefined;
 	/**
@@ -47,12 +40,7 @@ type Sources = {
 	readonly takePlace: (goOn: () => boolean, api: HookApi, context: Context) => Promise<boolean>;
 };
 
-export function providerPauses(self: FacetSelf & Pick<Self, "writable">, { settings, takePlace }: Sources) {
-	let usage: Reference<typeof ProviderUsageKind.contract> | undefined;
-	thingHarness(self, ProviderUsageKind, (held) => {
-		usage = held.at(-1)?.ref;
-		return {};
-	});
+export function providerPauses(self: Pick<Self, "writable">, { usageNow, settings, takePlace }: Sources) {
 	const paused = self.writable<Paused[]>([]);
 	/** Counts what can make room. */
 	const changes = self.writable(0);
@@ -78,6 +66,7 @@ export function providerPauses(self: FacetSelf & Pick<Self, "writable">, { setti
 		publish();
 	};
 	const pauseFor = (name: string, provider: string | undefined): (Paused & { resetAt: EpochMs }) | undefined => {
+		const usage = usageNow();
 		const read = usage?.state.value.kind === "live" ? withTicks(usage, "read") : undefined;
 		const cooldown = provider === undefined ? undefined : read?.cooldowns.value[provider];
 		if (cooldown === undefined || cooldown.resetAt <= Date.now()) return undefined;
@@ -217,6 +206,7 @@ export function providerPauses(self: FacetSelf & Pick<Self, "writable">, { setti
 				asking.add(conversation);
 				return true;
 			};
+			const usage = usageNow();
 			if (usage !== undefined) await until(usage.state, ({ kind }) => kind !== "loading", context);
 			const provider = (await api.agent(context)).model?.provider;
 			takeOver(conversation, ownerOf(conversation));

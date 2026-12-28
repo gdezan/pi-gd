@@ -34,12 +34,13 @@ import {
 	asUpdate,
 	defaultsOf,
 	heldToRole,
+	ProviderUsageNow,
 	refusePolling,
 	SPAWN,
 	subagentRole,
 	UPDATE,
 } from "../orchestrate/contract.worker.ts";
-import { type ArmedResume, type ProviderCooldown, ProviderUsageKind } from "../orchestrate/usage-contract.ts";
+import type { ArmedResume, ProviderCooldown } from "../orchestrate/usage-contract.ts";
 import { textBeside } from "../questions/beside.ts";
 import { ASK_TOOL, type Asked, refusal } from "../questions/contract.ts";
 import { ActionHolds, QuestionTakers } from "../questions/contract.worker.ts";
@@ -144,12 +145,9 @@ export default defineFacet((host, facet) => {
 			return holdsOwnAction(writes, sources, context);
 		});
 
-		let usage: Reference<typeof ProviderUsageKind.contract> | undefined;
-		thingHarness(self, ProviderUsageKind, (held) => {
-			usage = held.at(-1)?.ref;
-			return {};
-		});
+		const usageNow = self.registry(ProviderUsageNow);
 		const currentLimits = () => {
+			const usage = usageNow.value;
 			const read = usage?.state.value.kind === "live" ? withTicks(usage, "read") : undefined;
 			return activeLimits(read && { armed: read.armed.value, cooldowns: read.cooldowns.value }, Date.now());
 		};
