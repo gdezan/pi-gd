@@ -84,7 +84,7 @@ export type World = Awaited<ReturnType<typeof world>>;
  * `workers`: the sessions run Chief's own worker code too, so their calls ask Chief. `from`: the folder of an older
  * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`, and only one that holds no uploads has that. `baseMs`: how often a base is
  * asked for what others pushed, which is minutes otherwise. `hosts`: there are machines to lose, each asked for again
- * after `retryMs`.
+ * after `retryMs`. `stallMs`: how long a thread may rest without a report, which is minutes otherwise.
  */
 export async function world({
 	workers = false,
@@ -92,12 +92,14 @@ export async function world({
 	baseMs,
 	hosts = false,
 	retryMs = HOST_RETRY_MS,
+	stallMs,
 }: {
 	readonly workers?: boolean;
 	readonly from?: string;
 	readonly baseMs?: number;
 	readonly hosts?: boolean;
 	readonly retryMs?: number;
+	readonly stallMs?: number;
 } = {}) {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "chief-board-")));
 	const repo = join(base, "plants");
@@ -132,6 +134,7 @@ export async function world({
 	});
 	addOldBoards(plugins[0]!);
 	if (baseMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "BASE_MS = 5 * MINUTE", `BASE_MS = ${baseMs}`);
+	if (stallMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "STALL_MS = 2 * MINUTE", `STALL_MS = ${stallMs}`);
 	if (hosts) {
 		changeCopy(plugins[3]!, "machines.server.ts", "RETRY_MS = 30_000", `RETRY_MS = ${retryMs}`);
 		changeCopy(plugins[3]!, "machines.server.ts", "FRESH_MS = 60_000", "FRESH_MS = 500");
@@ -327,6 +330,11 @@ export async function world({
 			asServer(async (ctx) => {
 				const place = withTicks(await ctx.get(Workspace, { workspace: session }), "move")!;
 				return place.removeThing({ thing: widget }, ctx);
+			}),
+		archive: (session: SessionId) =>
+			asServer(async (ctx) => {
+				const place = withTicks(await ctx.get(Workspace, { workspace: project }), "move")!;
+				return place.archiveWorkspace({ workspace: session, archived: true }, ctx);
 			}),
 		isArchived: (session: SessionId) =>
 			asServer(async (ctx) => {

@@ -51,6 +51,7 @@ import {
 } from "./contract.ts";
 import { answerOf, approvedRounds, isCurrent, pageOf } from "./design-rounds.ts";
 import { changeDesignRules, comesFirst, designRulesOf } from "./design-rules.ts";
+import { ownedBy } from "./failures.ts";
 import { mismatches } from "./fidelity.ts";
 import { PageStore, pageFor, readConversation, searchHistory, servePages, sourcesFor } from "./history.ts";
 import { conversationOf, startFresh } from "./home.ts";
@@ -103,6 +104,7 @@ import {
 } from "./questions.ts";
 import { buildsOnPull, isNotStarted, queuedIn, renumber } from "./queue.ts";
 import { Reconciler, serveReconciler } from "./reconcile.ts";
+import { claimFailure, followRuns, settleFailure } from "./repairs.ts";
 import { checkReviewed } from "./reviews.ts";
 import { checkNothingLeft, checkVerdict, inReview, ship, shipIfCleared, takeBack } from "./shipping.ts";
 import {
@@ -567,6 +569,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				throw forbidden("chief: only the ticket's thread attaches files of its machine");
 			const views = asked.map((visual) => besideDesign(now, visual));
 			checkDesign(now, report);
+			checkSettled(board.value.value, now, report);
 			checkClaims(board.value.value, now, report.status);
 			const change = changeIn(now, report, designChange);
 			// Before anything is waited for: of two reports at once, the one sent last stays, however long its files take.
@@ -611,6 +614,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					const ticket = ticketIn(draft, taskId);
 					if (isObsolete(ticket) || (ticket.latestReport?.revision ?? 0) > revision) return ticket;
 					checkDesign(ticket, report);
+					checkSettled(draft, ticket, report);
 					checkClaims(draft, ticket, report.status);
 					// Its thread proposed it for the choice that counted then, also where the same round has another one now.
 					if (change !== undefined && !isCurrent(ticket, change))
@@ -624,6 +628,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 					}
 					const { status } = report;
 					const { attemptId, commit } = report;
+					followRuns(draft, ticket);
 					const earlier = keptChecks(ticket);
 					const checks = ran && linkChecks(earlier, ran, { attemptId, commit, at });
 					applyChecks(earlier, stillApplies, { attemptId, commit, at });
@@ -677,6 +682,21 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				touch(ticket);
 				return claimState(draft, ticket);
 			}, ctx),
+		claimFailure: async ({ taskId, ...asked }, ctx) => {
+			if (caller.kind !== "agent" || caller.session !== ticketIn(board.value.value, taskId).childSession)
+				throw forbidden("chief: a thread claims a failure for its own ticket only");
+			return board.change((draft) => claimFailure(draft, ticketIn(draft, taskId), asked), ctx);
+		},
+		settleFailure: async ({ taskId, ...settled }, ctx) => {
+			const isOwn = caller.kind === "agent" && caller.session === ticketIn(board.value.value, taskId).childSession;
+			if (!isOwn) checkSteers();
+			if (!isOwn && settled.outcome !== "passed_on")
+				throw forbidden("chief: only its own thread says what came of a failure; anyone else may pass it on");
+			return board.change(
+				(draft) => ({ failure: settleFailure(draft, ticketIn(draft, taskId), settled, isOwn) }),
+				ctx,
+			);
+		},
 		proofUrls: ({ taskId }, ctx) => urlsOf(ticketIn(board.value.value, taskId), workspace, thing, ctx),
 		proofFile: ({ taskId, file }, ctx) => fileOf(ticketIn(board.value.value, taskId), thing, file, ctx),
 		askPerson: async ({ taskId, questionId }, ctx) => {
@@ -889,6 +909,16 @@ function checkDesign(
 			"this ticket's design is not chosen yet. Report `needs_decision` with a `prototype` and wait for the choice; " +
 				"if a decision in force already settles it, report `blocked` and say which",
 			"errorDesignChoice",
+		);
+}
+
+/** Others may wait for what the thread was to repair, and nobody works on it once this one is done. */
+function checkSettled(board: Board, ticket: Ticket, { status }: Pick<ReportTask, "status">) {
+	const [failure] = status === "done" ? ownedBy(board, ticket) : [];
+	if (failure !== undefined)
+		throw refused(
+			`this ticket's thread still owns the failure of "${failure.test}" (${failure.id}); say what came of it with settle_failure first`,
+			"errorOwnsFailure",
 		);
 }
 

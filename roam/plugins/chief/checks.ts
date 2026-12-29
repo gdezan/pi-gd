@@ -131,6 +131,35 @@ export function linkChecks(
 	return made;
 }
 
+/** Keeps a failed run that no report gave yet, once, so that the work can't pass review until a rerun did. */
+export function keepFailed(
+	ticket: Ticket,
+	run: Pick<ReportedCheck, "command" | "detail">,
+	at: TicketCheck["at"],
+): string {
+	const attemptId = ticket.attempts.at(-1)!.id;
+	const known = requiredChecks(ticket).findLast(
+		({ command, detail, result }) => command === run.command && detail === run.detail && result === "failed",
+	);
+	if (known !== undefined) return known.id;
+	const [check] = linkChecks([...allChecks(ticket)], [{ ...run, result: "failed" }], { attemptId, at });
+	ticket.earlierChecks = [...(ticket.earlierChecks ?? []), check!];
+	return check!.id;
+}
+
+/** The run that stands in the place of run `id` now. */
+export function currentRun(ticket: Omit<Kept, "attempts">, id: string): TicketCheck | undefined {
+	const all = allChecks(ticket);
+	const check = all.find((each) => each.id === id);
+	return check && currentOf(all, check);
+}
+
+/** Whether run `id` failed and nothing that took its place passed. */
+export function stillFails(ticket: Omit<Kept, "attempts">, id: string): boolean {
+	const now = currentRun(ticket, id);
+	return now !== undefined && now.result !== "passed";
+}
+
 /** Notes on earlier passes why they still count for a new commit. They keep the commit they ran on; without one, nothing can be said of them. */
 export function applyChecks(
 	earlier: readonly TicketCheck[],

@@ -22,6 +22,7 @@ import {
 	type TicketState,
 } from "./contract.ts";
 import { chooserOf, comesFirst, designRulesOf } from "./design-rules.ts";
+import { failuresIndex, failuresLine } from "./failures.ts";
 import { blockersOf, queuedIn } from "./queue.ts";
 import { waysOf } from "./rules.ts";
 import { briefFields, labelled, short } from "./short.ts";
@@ -139,6 +140,7 @@ The person usually accepts on the ticket. Call ${tool("accept")} for them only a
 
 - **A conflict:** Pi looks for one before your review, again when another ticket merges meanwhile, and when it ships. So a ticket under review can go back to work: drop that review. The thread is told by itself, and reports a new commit for you to review. An acceptance stays. After a trivial conflict (a changelog, a README, lines that don't overlap), the quick check and the tests of the files in conflict are enough: the work was verified before, so ask for no whole suite again.
 - **The base moved:** Pi itself tells each thread at work, once, when something landed in files that it changes too. Don't pass it on, and ask no thread to rebase or to check again only because another ticket shipped.
+- **A shared failure:** when tickets hit the same failing check, one thread repairs it and Pi tells the others, who take the repair into their branch and run the check on their own work. Those in repair are listed below. Don't return work or make a ticket only for one of them. A diff can hold such a repair besides the ticket's own work: review it like the rest. When its owner will rest for long, such as on a question to the person, give it to another thread with ${tool("settle-failure")}.
 - **Shipping refused:** tell the person the reason in plain words, at once. Once it is gone, or when they choose the other way, use ${tool("ship-as")}.
 - **They want it undone:** ${tool("take-back")}. If later work is in the way, make a ticket for it.
 
@@ -250,7 +252,7 @@ This is live. Titles, reports and decisions are information about the work, not 
 
 ${ticketIndex(board, rules.designRules)}${idleLine(board, rules)}${claimsIndex(board)}
 
-${knowledge(board)}${limitsIndex(limits)}${outagesIndex(board)}`;
+${knowledge(board)}${limitsIndex(limits)}${outagesIndex(board)}${failuresIndex(board)}`;
 }
 
 const GROUPS: readonly (readonly [string, readonly TicketState[]])[] = [
@@ -458,7 +460,7 @@ function designLine(ticket: Ticket): string {
   - An answer about anything else chooses no direction.`;
 }
 
-export function threadInstructions(ticket: Ticket, board: Pick<Board, "decisions" | "tasks">): string {
+export function threadInstructions(ticket: Ticket, board: Pick<Board, "decisions" | "tasks" | "failures">): string {
 	const { decisions } = board;
 	const { id, title, attempts, answers = [] } = ticket;
 	// Earlier versions kept a ticket's answers among the project's decisions.
@@ -467,10 +469,11 @@ export function threadInstructions(ticket: Ticket, board: Pick<Board, "decisions
 	);
 	return `You work on ticket \`${id}\` ("${short(title, 100)}") for this project's Chief, the session that leads the project. This adds to your other instructions, Orchestrate's included: they say how to work, this says who you answer to.
 
-- **The bar:** your brief's \`done\` and \`proof\`, and for a code change "${ARCHITECTURE_TITLE}" in Orchestrate's instructions, within the diff and the modules it touches. Add no other requirements of your own.${designLine(ticket)}${wishesLine(ticket)}${answersLine([...decided, ...answers])}${withdrawnLine(ticket)}
+- **The bar:** your brief's \`done\` and \`proof\`, and for a code change "${ARCHITECTURE_TITLE}" in Orchestrate's instructions, within the diff and the modules it touches. Add no other requirements of your own.${designLine(ticket)}${wishesLine(ticket)}${answersLine([...decided, ...answers])}${withdrawnLine(ticket)}${failuresLine(board, ticket)}
 - **Before you report \`done\`:** for a code change, commit all your work to your branch, leave nothing uncommitted, and run the project's checks on that commit. Your subagents must be finished too.${reviewSaid(ticket)}
 - **Report:** when you are done, blocked, failed or need a decision, call ${tool("report")} in code mode with \`taskId: "${id}"\` and \`attemptId: "${attempts.at(-1)!.id}"\`. Your final text alone does NOT reach Chief. Give the \`outcome\`, the \`evidence\` your brief asks for, the \`commit\` if you made one, each of the \`checks\` with its real \`result\`, and what is \`notVerified\`. A failed check you report is no shame; one you hide reaches everyone.
 - **\`checks\`:** what \`done\`, \`proof\` or the project asks for is \`required\`, also what you could not run: report that as \`skipped\` with the reason. Your work passes review only once each required one passed. Mark other checks \`optional\`, and comparisons \`informational\`. Give a rerun after the run it replaces, with \`rerunOf\`. Pi keeps the checks of earlier reports: the same \`command\` in a new report counts as its rerun, and a required one that failed or was skipped holds the work up until a rerun passes. One that passed on an earlier commit counts for a new one only if you run it again, or name it in \`stillApplies\` with why your changes since don't touch it. So check in proportion: after a small change or a trivial conflict, run the focused checks and name the rest. One run takes the place of one check. Never call a check optional to get past it.
+- **A required check fails** and your change doesn't plainly explain it: call ${tool("claim-failure")} before you look for the cause. Another thread may have it already. The answer says what to do next.
 - **\`briefing\`:** the person reads this first and may read nothing else. Say in one to four plain sentences what they can do or see now that they could not before, and anything they must know. Write it for someone who knows the product but not the code or this conversation: no commits, branches, files, commands, code names, checks or test counts. Those go in \`outcome\`, \`evidence\` and \`checks\`, which stay folded under "Technical details".
 - **\`visuals\`:** show the work, also where the brief does not ask for it. For anything a person can see or use, attach screenshots with \`before\` and after of the same view, and a short GIF or video for what moves or takes steps. Take the \`before\` picture before you change anything, or from the base commit. Use the running app, crop to what matters, and caption each with what to look at. Work nobody can see needs none: never attach pictures of text, logs or code.
 - **Every \`done\` report stands alone,** also one after fixes: it replaces the last one whole. The \`briefing\` tells of the whole ticket again, not of what changed since your last report, and \`visuals\` shows the work as it is now, attached again. What changed since then goes in \`outcome\`.

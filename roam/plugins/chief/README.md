@@ -164,6 +164,37 @@ machine's name. Tickets on other machines go on.
 
 Agent tools: `overview` gives `outages`, with what waits. `rules` gives `shipNotChecked` while the machine does not answer.
 
+### When several tickets hit the same failing check
+
+One thread finds the cause and repairs it for all of them. The others go on with the rest of their work. A thread with
+nothing else left says **Waits on** and the title of the ticket that has it, as for any other ticket it waits on.
+
+- A thread claims a failing check that its own change doesn't plainly explain, before it looks for the cause. Of threads
+  that claim at the same moment, exactly one gets the failure.
+- A failure is the same one if the test, the error and the base commit are the same. The folder of the ticket's own checkout
+  is left out of the names, and any other path counts: `/users/profile` and `/orders/profile` are two failures. If only the test is the same, the
+  thread compares the errors and says whether it is. A different failure of the same test gets its own owner.
+- The thread that has it first checks whether the failure is there without its own changes. If not, the failure is its own
+  to fix, and the next ticket that still has it goes on.
+- If the owner is cancelled, fails, is archived, rests without a report or has to wait for a claim, the failure goes to
+  another ticket that hit it, with what was found so far. If none can go on, the failure waits for the next one that hits
+  it. The owner or Chief can also pass it on, and it then comes back to that thread only if no other one can take it.
+- The other threads are told of the repair once, take it into their own branch and run the check there. A thread that
+  waits for an answer gets the answer first. **A repair passes
+  nobody's check:** each command that failed holds the ticket's review up until it passes on that ticket's own work, also
+  where several fail for one cause, and from the first claim on, before it is clear which failure it is.
+- If the failure is still there with the repair in, it opens again, and one thread has it again. A thread that tried an
+  older repair gets the newer one instead.
+- A thread that waits only for a repair takes no place among the threads at work, nor does one that stopped before the
+  repair, so that can go on with a limit of one. It keeps its place while a subagent of it works or it waits for a machine, and goes on with the repair once there is
+  room.
+- Work that was reported goes on with a failure or a repair once there is room among the threads, and says so until then.
+- A thread can't report its work as done while it still has a failure to repair.
+
+This changes neither the number of threads at once nor any rule for review and shipping.
+
+Agent tools: `overview` gives `failures`. `claim_failure` and `settle_failure` change them.
+
 ### Design first
 
 Chief judges each ticket that changes what people see or do, apart from its model and mode, and says why:
@@ -459,7 +490,7 @@ the agents' tools read that one value. It is never stored, so it goes when its c
 | **At work** | A turn runs, also in a command that takes long |
 | **Queued for** a resource **on** a machine | Its reservation in the Machine resources plugin waits |
 | **Queued for a free place** | All threads that the rules allow are at work |
-| **Waits on** tickets | Those are not resolved yet, or one was cancelled |
+| **Waits on** tickets | Those are not resolved yet, or one was cancelled. Or one of them repairs a failure that both hit |
 | **Waits for** a provider **until** a time | Its usage limit was reached |
 | **Waits for you**, **Waits for Chief**, **Waits to be started by hand** | A question, a review, a hold or your rule |
 | **Waits for** a machine, **which can't be reached** | Pi tried it and failed. See "When a machine can't be reached" |
@@ -714,6 +745,7 @@ that directs its own ticket.
 | **Try the directions** | `pi__things__workspace__open` with the question's `prototype` in `questions` of `overview`. `pi__html_widgets__widget__read` has its source, with the names and trade-offs | With access to the thread |
 | Why a ticket's work goes on or doesn't | `overview`, in `condition`. `inspect_thread` has it for each subagent too | All, and Chief |
 | **Waits for** a machine that can't be reached | `overview`, in `outages` | All |
+| Which failure a ticket shares, and who repairs it | `overview`, in `failures`. Its thread changes them with `claim_failure` and `settle_failure`, and Chief passes one on with `settle_failure` | All |
 | Whether its commit merges into the base, or that this could not be checked | `overview`, in `mergeCheck` and `history` | All |
 | Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | All |
 | Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | All |
@@ -762,6 +794,8 @@ These have no control on the page:
 | `resolve` | Closes a ticket that needs no more work, with a reason | All |
 | `review` with `revision`, `commit` and `designs` | Chief's verdict on the report with that revision, and what each approved design came to | Chief |
 | `check_in`, `all_well` | See "Check-ins" | Chief |
+| `claim_failure` | See "When several tickets hit the same failing check" | Threads |
+| `settle_failure` | The same. Chief can only pass a failure on | Chief, threads |
 | `inspect_thread` | What a thread and its subagents do now, with the whole answers of a solo thread's own reviewers. A person opens the thread | Chief |
 | `hold_updates` with `minutes` | Collects finished tickets into one message. A question or a failure still comes at once | Chief |
 | `claim` | Says what a ticket changes that no other may change meanwhile, and answers whose turn it is | A ticket's thread |
@@ -801,6 +835,8 @@ person's own view, so they have no tool.
 - Two tickets can merge without a conflict and still break each other. The checks don't run again after a merge.
 - An outage is found when a step needs the machine, or at a look once a minute. A command that a thread runs before that
   waits for its own time limit. Pi Roam's own parts, such as the file view, still ask for the machine by themselves.
+- Pi knows of a shared failure only once a thread claims it. It can't check that a thread compared two errors well, nor that
+  a repair is right. The failed checks on each ticket keep a mistake from passing review.
 - Pi compares files, not meaning. A thread is not told when a file changed that its own code only uses, nor once its work is
   reported.
 - After a check-in woke Chief, the next one is Chief's to set. If it sets none, only a thread that rests is still noticed.

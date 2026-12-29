@@ -257,8 +257,10 @@ const without = (
 		...(needed.length === 0 ? {} : { required: needed }),
 	} as unknown as Schema;
 };
+/** Until version 21: a ticket that kept its place while it waited for a repair. */
+const unfreedTicket = without(StoredTicket, ["restsForRepair"], {});
 /** Until version 20: a ticket that claimed nothing. */
-const unclaimedTicket = without(StoredTicket, ["claims", "resumes", "questions"], {
+const unclaimedTicket = without(unfreedTicket, ["claims", "resumes", "questions"], {
 	questions: arr(without(TicketQuestion, ["claim"], {})),
 });
 /** Until version 19: a ticket that did not say which worktree was being made for it. */
@@ -320,8 +322,10 @@ const unprototyped = reportWithout("prototype");
 /** Until version 14: a design without its `major`, and no design rules. */
 const DESIGN_RULES = ["designRules", "designAs"] as const;
 const unruledDesign = { design: opt(without(TicketDesign, ["major"], {})) };
+/** Until version 21: a board that knew of no failures that tickets share. */
+const { failures: _failures, ...BEFORE_FAILURES } = BOARD;
 /** Until version 19: a board that said nothing of machines that are out. */
-const { outages: _outages, ...UNLOST } = BOARD;
+const { outages: _outages, ...UNLOST } = BEFORE_FAILURES;
 const BEFORE_OUTAGES = { ...UNLOST, tasks: map(unmadeTicket) } as typeof UNLOST;
 const UNRULED = { ...BEFORE_OUTAGES, rules: without(BOARD.rules, ["designRules"], {}) } as typeof BEFORE_OUTAGES;
 /** Until version 7: a decision without what it was `about`. */
@@ -1545,7 +1549,7 @@ it("keeps a version 18 board as it is, also the list of what a ticket waits on",
 /** The board of version 19, whose tickets claimed nothing. */
 const nineteenthProject = union([
 	obj({
-		...BOARD,
+		...BEFORE_FAILURES,
 		tasks: map(unclaimedTicket),
 		baseTold: opt(map(BaseTold)),
 		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
@@ -1585,6 +1589,66 @@ it("keeps a version 19 board as it is, also the machines that are out and a work
 	try {
 		const thing = await k.thingIn(await k.workspace(ids.session("project")));
 		await k.host.root((ctx) => nineteenth.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		await k.host.root(async (ctx) => {
+			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
+		}, context);
+	} finally {
+		await k.close();
+	}
+});
+
+/** The board of version 20, which knew of no failures that tickets share. */
+const twentiethProject = union([
+	obj({
+		...BEFORE_FAILURES,
+		tasks: map(unfreedTicket),
+		baseTold: opt(map(BaseTold)),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<Board | null>;
+const twentieth = chiefOf(20, twentiethProject);
+
+it("keeps a version 20 board as it is, also what its tickets claim", async () => {
+	assert.equal(schemaFingerprint(twentiethProject, "project"), "ba500c1cc209417d", "as it shipped");
+	const old = fromOld(board);
+	const task = old.tasks.t!;
+	const machine = "11111111-1111-4111-8111-111111111111";
+	const making = { id: "tree", location: { machine, folder: "/plants" } };
+	const out = {
+		name: "Laptop",
+		since: at,
+		said: "It does not answer",
+		waiting: ["next"],
+		told: ["t"],
+		chiefTold: true,
+	};
+	const stored = {
+		...old,
+		outages: { [machine]: out },
+		baseTold: { t: { commit: "4c1d2e", files: ["care.txt"] } },
+		tasks: {
+			t: { ...task, claims: ["notes format"], resumes: at },
+			next: {
+				...task,
+				id: "next",
+				workState: "queued",
+				holdQueue: true,
+				dependsOn: ["t", "u"],
+				making,
+				claims: ["notes format"],
+			},
+		},
+	} as unknown as Board;
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: twentieth.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const thing = await k.thingIn(await k.workspace(ids.session("project")));
+		await k.host.root((ctx) => twentieth.value.start(thing, stored, ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);

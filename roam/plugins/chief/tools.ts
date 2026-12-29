@@ -56,6 +56,7 @@ import {
 	BRIEFING_MAX,
 	CHECK_MAX,
 	ChiefKind,
+	ClaimFailure,
 	ClaimState,
 	Claims,
 	DesignChoice,
@@ -63,6 +64,7 @@ import {
 	DesignRules,
 	DesignWish,
 	ExecutionState,
+	FailureClaim,
 	Live,
 	NewTicket,
 	Outage,
@@ -76,6 +78,8 @@ import {
 	ReviewTask,
 	Rules,
 	RulesChange,
+	SettleFailure,
+	SharedFailure,
 	Ship,
 	Shipped,
 	ThreadSnapshot,
@@ -351,6 +355,7 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 				}),
 				checkIn(here),
 				inspectThread(here),
+				settleFailure(here),
 				allWell(),
 				holdUpdates(here),
 			]
@@ -359,6 +364,8 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 				...(role === "thread"
 					? [
 							claim(here),
+							claimFailure(here),
+							settleFailure(here),
 							ticketTool(here, {
 								name: "report",
 								description:
@@ -501,6 +508,10 @@ const Overview = obj({
 		map(Outage),
 		"The machines that can't be reached, by id. What is `waiting` goes on by itself once its machine is back: don't try the machine, start the work again or move it",
 	),
+	failures: described(
+		arr(SharedFailure),
+		"Failures that several tickets can hit, each with one `owner` who repairs it, and in `members` the tickets whose own check still fails with it. With `fix`: repaired",
+	),
 });
 
 function overview(here: Here) {
@@ -565,6 +576,7 @@ function overview(here: Here) {
 						decisions: board.decisions,
 						docs: board.docs,
 						outages: board.outages ?? {},
+						failures: board.failures ?? [],
 					};
 				}, context),
 			),
@@ -1029,6 +1041,48 @@ function inspectThread(here: Here) {
 		execute: async (args, _api, context) =>
 			answered(
 				await chord(async (ctx) => (await opened(here, "edit", "project", ctx)).inspectThread(args, ctx), context),
+			),
+	});
+}
+
+function claimFailure(here: Here) {
+	return defineTool({
+		name: "claim-failure",
+		scope: "main",
+		description:
+			"Before you look into a required check that fails and that your change does not plainly explain: says whether " +
+			"another thread has that failure already, and gives it to you where none has. `command`: the check as you report it. " +
+			"`test`: what fails in it, by its own name alone, such as the test's title. `error`: the lines that say how, " +
+			"without times and temporary paths. `base`: the full id of the commit your branch started from, or of the base you " +
+			"merged last. Do what `next` in the answer says. The failed run is kept on your ticket as a required check: your work can't pass " +
+			"review until the same `command`, or a `rerunOf` it, passes there. " +
+			"Claim each command that fails, also where the cause is the same. `sameAs`, `apartFrom` and `repairTried`, the commit of the repair as Pi named it: only when an answer or a message asks for them.",
+		parameters: ClaimFailure,
+		structuredOutputSchema: FailureClaim,
+		execute: async (args, _api, context) =>
+			answered(
+				await chord(async (ctx) => (await opened(here, "edit", "project", ctx)).claimFailure(args, ctx), context),
+			),
+	});
+}
+
+function settleFailure(here: Here) {
+	return defineTool({
+		name: "settle-failure",
+		scope: "main",
+		description:
+			`Ends a ticket's ownership of a failure from \`failures\` in ${named("overview")}. \`repaired\`: \`commit\` is the full ` +
+			"id of the commit that holds only the repair; the other tickets that hit it are told to take it and to check it on their own work. " +
+			"`own_change`: it passes on the base without the ticket's changes, so they cause it. `passed_on`: another thread " +
+			"that hit it goes on. Chief gives only `passed_on`, with the owner's `taskId`. `note`: the cause and what was " +
+			"changed, or what was found so far and what failed, for whoever goes on.",
+		parameters: SettleFailure,
+		structuredOutputSchema: obj({
+			failure: described(union([SharedFailure, nul()]), "As it is now; null: no ticket has it any more"),
+		}),
+		execute: async (args, _api, context) =>
+			answered(
+				await chord(async (ctx) => (await opened(here, "edit", "project", ctx)).settleFailure(args, ctx), context),
 			),
 	});
 }

@@ -788,6 +788,8 @@ const TICKET = {
 	claims: opt(arr(str(), { min: 1 })),
 	/** Since when its thread, which rested for a claim, may go on once fewer threads work than the rules allow. */
 	resumes: opt(EpochMs),
+	/** Another ticket repairs a failure for it, and its thread waits only for that, or stopped. Its place is free meanwhile. */
+	restsForRepair: opt(bool()),
 	/** Only a start by hand takes it from the queue. */
 	holdQueue: opt(bool()),
 	useWorktree: opt(bool()),
@@ -822,6 +824,38 @@ export const Outage = obj({
 });
 export type Outage = Static<typeof Outage>;
 
+/** A failure that tickets hit and none of them has to have caused. One thread finds the cause and repairs it for all. */
+export const SharedFailure = obj({
+	id: str(),
+	/** What fails, by its own name, such as a test's title. */
+	test: str(),
+	/** How it fails. */
+	error: str(),
+	/** The commit that the branch of its first ticket started from. */
+	base: str(),
+	at: EpochMs,
+	/** The ticket whose thread repairs it, or did. `null`: none of its tickets can go on with it now. */
+	owner: union([str(), nul()]),
+	/** The attempts whose own checks still fail with it, the owner's too, in the order they hit it. */
+	members: arr(
+		obj({
+			taskId: str(),
+			attemptId: str(),
+			/** Each command that fails with it there. `checkId`: its failed run, which holds the work up until a rerun passes. */
+			checks: arr(obj({ command: str(), checkId: str() })),
+			/** The commit of the repair that its thread was told of. */
+			told: opt(str()),
+			/** Its thread had the failure and gave it to another one, so it takes it back only where nobody else can. */
+			passedOn: opt(bool()),
+		}),
+	),
+	/** What its owners found so far, the oldest first. */
+	note: opt(str()),
+	/** The commit that holds only the repair. No other ticket's check counts as passed by it. */
+	fix: opt(obj({ commit: str(), at: EpochMs })),
+});
+export type SharedFailure = Static<typeof SharedFailure>;
+
 /** One project's Chief: its conversation and everything it keeps. */
 export const BOARD = {
 	chief: obj({
@@ -851,6 +885,8 @@ export const BOARD = {
 	tasks: map(Ticket),
 	/** By the machine's id; gone once it is back. */
 	outages: opt(map(Outage)),
+	/** Open ones, and the last that were repaired, the oldest first. */
+	failures: opt(arr(SharedFailure)),
 	decisions: arr(ProjectDecision),
 	docs: arr(ProjectDocLink),
 	/** Goes up with every change. */
@@ -983,12 +1019,50 @@ export const ReportTask = obj({
 });
 export type ReportTask = Static<typeof ReportTask>;
 
+/** A required check of a ticket that failed. Without `sameAs` or `apartFrom`, one that may be known is not recorded yet. */
+export const ClaimFailure = obj({
+	taskId: str(),
+	/** The command as the ticket reports it. */
+	command: str({ min: 1 }),
+	test: str({ min: 1, max: 300 }),
+	error: str({ min: 1, max: 1_000 }),
+	base: str(),
+	/** The `id` of the known failure that this is. */
+	sameAs: opt(str()),
+	/** The `commit` of the repair of `sameAs` that is in the branch, where it fails all the same. */
+	repairTried: opt(str()),
+	/** The `id`s of failures of the same test that this is not. */
+	apartFrom: opt(arr(str())),
+});
+export type ClaimFailure = Static<typeof ClaimFailure>;
+
+export const FailureClaim = obj({
+	/** `yours`: its thread repairs it. `covered`: another one does. `repaired`: that is there. `unclear`: only the failed run was kept. */
+	state: oneOf("yours", "covered", "repaired", "unclear"),
+	failure: union([SharedFailure, nul()]),
+	/** For `unclear`: the known failures of the same test. */
+	candidates: arr(SharedFailure),
+	/** What its thread does now. */
+	next: str(),
+});
+export type FailureClaim = Static<typeof FailureClaim>;
+
+export const SettleFailure = obj({
+	taskId: str(),
+	failureId: str(),
+	/** `own_change`: it passes on the base, so the ticket's own work causes it. `passed_on`: another thread goes on with it. */
+	outcome: oneOf("repaired", "own_change", "passed_on"),
+	commit: opt(str()),
+	note: str({ min: 1, max: 1_000 }),
+});
+export type SettleFailure = Static<typeof SettleFailure>;
+
 const Task = obj({ taskId: str() });
 const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 26,
+	version: 27,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -1080,6 +1154,16 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		 * once the one sent last stays, and an earlier one changes nothing.
 		 */
 		report: method(ReportTask, Ticket),
+		/**
+		 * For the ticket's own thread, before it looks into a required check that fails. Of all that hit one failure, the
+		 * first owns it. The failed run stays on the ticket, and holds its work up, until a rerun passes there.
+		 */
+		claimFailure: method(ClaimFailure, FailureClaim),
+		/**
+		 * Ends what the ticket's thread does about a failure it owns; Chief may only pass it on. The others are told of a
+		 * repair and check it on their own work.
+		 */
+		settleFailure: method(SettleFailure, obj({ failure: union([SharedFailure, nul()]) })),
 		/**
 		 * For the ticket's own thread: all it claims from then on. What another ticket at work claimed first is not its own
 		 * until that one is closed, and `done` is refused until then. Refused where the two would wait on each other.
@@ -1200,6 +1284,8 @@ export const ChiefKind = chiefPlugin.thing("board", {
 				"outcomesTold",
 				"report",
 				"claim",
+				"claimFailure",
+				"settleFailure",
 				"askPerson",
 				"askInCall",
 				"answerDecision",

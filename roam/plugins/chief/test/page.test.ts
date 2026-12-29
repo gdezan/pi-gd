@@ -3049,6 +3049,34 @@ it("opens a thread from Chief's own session only while it is in the project", { 
 	assertNoErrors();
 });
 
+for (const [where, viewport] of Object.entries({ desktop: DESKTOP, phone: PHONE }))
+	it(`says on a resting ticket whose repair it waits for, on a ${where}`, { skip: BROWSER_SKIP }, async () => {
+		await openFirst(viewport);
+		await sendFirst();
+		const atRest = async (title: string) => {
+			const asked = { title, goal: `${title}, for every station.`, useWorktree: false };
+			await asOwner((chief, ctx) => chief.add({ tickets: [asked] }, ctx));
+			const isAtRest = (ticket?: Ticket) =>
+				ticket?.workState === "working" && ticket.childSession !== null && ticket.execution === "idle";
+			return titled(await boardWhen((now) => isAtRest(titled(now, title))), title)!;
+		};
+		const [does, later] = [await atRest(DOES), await atRest(LATER)];
+		if (viewport === PHONE) await turnTickets();
+		await shows(rowOf(later));
+		await shot(`repair-before-${where}`);
+		const claim = { command: "npm test", test: "adds up", error: "2 is not 3", base: "a".repeat(40) };
+		for (const { id, childSession } of [does, later])
+			await asAgent(childSession!, (chief, ctx) => chief.claimFailure({ taskId: id, ...claim }, ctx));
+		await says(rowOf(later), `Waits on: ${DOES}`);
+		assert.equal(
+			await shop.page.browser.evaluate(`document.querySelector(${js(rowOf(does))}).innerText.includes("Waits on")`),
+			false,
+			"its owner is at work on it",
+		);
+		await shot(`repair-${where}`);
+		assertNoErrors();
+	});
+
 const DESK_NAMED = "which can't be reached";
 /** Has the project's work done on the desk. */
 const workOnDesk = () =>

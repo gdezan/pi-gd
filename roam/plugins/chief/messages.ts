@@ -450,6 +450,10 @@ export const messages = chiefPlugin.messages({
 		errorOtherCommit: "The thread reported another commit.",
 		errorChecks:
 			"Work passes review once each required check passed, or still applies, also those of earlier reports.",
+		errorNoFailure: "There is no such failure, or it was settled already.",
+		errorNotOwner: "Another ticket's thread has this failure now.",
+		errorOwnsFailure: "This ticket still has a failure to repair that other tickets may wait for.",
+		errorNobodyElse: "No other thread can go on with this failure now.",
 		errorDesignRound: "This verdict is on a design that is not approved on this ticket.",
 		errorUnfounded: "This verdict says that the work is as agreed or matches its design, and nothing shows it.",
 		errorUnlike: "Work passes review once it was compared with its approved design and matches it.",

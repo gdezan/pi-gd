@@ -86,7 +86,7 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 20,
+	version: 21,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -100,7 +100,8 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// `designs` of a review, `change` of a question, and `agreed`, `change` and `withdrawn` of an answer. Until version 15 work passed review without
 	// a word on its design. Version 15 lacks only the optional `baseTold`, and
 	// version 16 a ticket's optional `mergeCheck`. Until version 18 a ticket waited on one other at most. Version 18 lacks
-	// only the optional `outages`, and a ticket's optional `making`, and version 19 a ticket's optional `claims` and `resumes`.
+	// only the optional `outages`, and a ticket's optional `making`, version 19 a ticket's optional `claims` and `resumes`, and
+	// version 20 the optional `failures` and a ticket's optional `restsForRepair`.
 	migrate: (old, from) => {
 		if (old === null) return null;
 		if (from >= 18) return old as Static<typeof ProjectValue>;
@@ -271,13 +272,24 @@ export function putToWork(ticket: Ticket): void {
 	Object.assign(ticket, { workState: "working", execution: "busy", stalledNudges: 0 });
 	Object.assign(latestAttempt(ticket), { status: "running", endedAt: null });
 	delete ticket.resumes;
+	delete ticket.restsForRepair;
+	forgetVerdict(ticket);
+}
+function forgetVerdict(ticket: Ticket): void {
 	delete ticket.review;
 	delete ticket.mergeCheck;
 	delete ticket.shipProblem;
 }
 
+/** Takes up reported work again once there is room for its thread, which is at rest. Until then it gets no message. */
+export function reopen(ticket: Ticket): void {
+	forgetVerdict(ticket);
+	Object.assign(ticket, { workState: "working", stalledNudges: 0 });
+	ticket.resumes ??= epochNow();
+}
+
 /**
- * Has a thread that rested for a claim go on once there is room for it: until then it gets no message, so nothing wakes
+ * Has a thread that rested for a claim or a repair go on once there is room for it: until then it gets no message, so nothing wakes
  * it. One that works already has its place.
  */
 export function resume(ticket: Ticket): void {
@@ -288,6 +300,7 @@ export function resume(ticket: Ticket): void {
 		return;
 	}
 	ticket.resumes ??= epochNow();
+	delete ticket.restsForRepair;
 	if (!isAsked) Object.assign(ticket, { workState: "working", stalledNudges: 0 });
 }
 

@@ -4,6 +4,7 @@ import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { type Condition, NO_CONDITION, type SessionNow, wholeOf } from "../orchestrate/condition.ts";
 import { holdersOf } from "./claims.ts";
 import type { Board, Rules, Ticket } from "./contract.ts";
+import { awaitedBy } from "./failures.ts";
 import { blockersOf, isAtWork } from "./queue.ts";
 import { cooldownOf } from "./rules.ts";
 import { awaitsMergeCheck, isStalled, openQuestions, waitsForYou } from "./standing.ts";
@@ -78,14 +79,20 @@ function queued(board: Board, ticket: Ticket, known: Known): Condition {
 	return cooling(ticket, known) ?? offline(board, ticket) ?? { kind: "queued", for: "place" };
 }
 
-/** Its thread did what it could, and rests until its turn to change what it claimed, and then as a queued ticket does. */
+/**
+ * Its thread did what it could. It rests until its turn to change what it claimed, and then as a queued ticket does, or
+ * until another ticket repaired a failure that both hit.
+ */
 function parked(board: Board, ticket: Ticket, thread: Thread, known: Known): Condition | undefined {
-	const holders = thread.execution === "idle" ? holdersOf(board, ticket) : [];
-	if (holders.length > 0)
+	const isIdle = thread.execution === "idle";
+	const repairer = isIdle ? board.tasks[awaitedBy(board, ticket)?.owner ?? ""] : undefined;
+	const holders = isIdle ? holdersOf(board, ticket) : [];
+	const before = [...new Set(repairer === undefined ? holders : [...holders, repairer])];
+	if (before.length > 0)
 		return {
 			kind: "waiting",
 			on: "tickets",
-			tickets: holders.map(({ id, title }) => ({ id, title })),
+			tickets: before.map(({ id, title }) => ({ id, title })),
 			cancelled: false,
 		};
 	if (ticket.resumes === undefined || isAtWork(thread)) return undefined;

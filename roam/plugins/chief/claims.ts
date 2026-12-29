@@ -30,11 +30,16 @@ const waitedOn = ({ tasks }: Tasks, ticket: Ticket): Ticket[] =>
 export const holdersOf = (board: Tasks, ticket: Ticket): Ticket[] =>
 	isNotStarted(ticket) || !isOpen(ticket) ? [] : waitedOn(board, ticket).filter(isOpen);
 
-/** Its thread did all it can and rests until another ticket is closed, or until there is room for it to go on. */
+/**
+ * Its thread did all it can and rests until another ticket is closed or repaired a failure, or until there is room for it
+ * to go on.
+ */
 export const isParked = (board: Tasks, ticket: Ticket): boolean =>
 	ticket.workState === "working" &&
 	!isAtWork(ticket) &&
-	(ticket.resumes !== undefined || (ticket.execution === "idle" && holdersOf(board, ticket).length > 0));
+	(ticket.resumes !== undefined ||
+		ticket.restsForRepair === true ||
+		(ticket.execution === "idle" && holdersOf(board, ticket).length > 0));
 
 /** Whether it is one of the threads that the rules limit. One that is asked about a claim can still be in a turn. */
 export const takesPlace = (board: Tasks, ticket: Ticket): boolean =>
@@ -60,18 +65,25 @@ export const resumingIn = (board: Tasks): Ticket[] =>
 
 /** The start of the id of a letter with what someone answered. All other letters are notices of the board's own. */
 export const ANSWER_MAIL = "chief-answer:";
+/** The start of the id of a letter on a failure that several tickets hit. */
+export const FAILURE_MAIL = "chief-failure:";
 /**
- * What of its mail can go out now. No notice wakes a thread that rests for a claim, whatever it tells of: it comes along
- * once the thread goes on. An answer is meant to wake it.
+ * What of its mail can go out now. No notice wakes a thread that rests for a claim or a repair, whatever it tells of: it comes along
+ * once the thread goes on. An answer is meant to wake it. A letter on a shared failure waits while the thread doesn't
+ * work, and comes after the answer to what it asked.
  */
 export function mailToSend(board: Tasks, ticket: Ticket): Ticket["mail"] {
 	if (holdsMail(ticket)) return [];
 	// One that is asked something meanwhile rests all the same.
 	const rests =
 		ticket.execution === "idle" &&
-		(holdersOf(board, ticket).length > 0 ||
+		(ticket.restsForRepair === true ||
+			holdersOf(board, ticket).length > 0 ||
 			ticket.questions.some((asked) => isOfClaim(asked) && asked.answer === undefined));
-	return rests ? ticket.mail.filter(({ id }) => id.startsWith(ANSWER_MAIL)) : ticket.mail;
+	const isAnswer = ({ id }: Ticket["mail"][number]) => id.startsWith(ANSWER_MAIL);
+	if (rests) return ticket.mail.filter(isAnswer);
+	if (ticket.workState === "working" && !ticket.mail.some(isAnswer)) return ticket.mail;
+	return ticket.mail.filter(({ id }) => !id.startsWith(FAILURE_MAIL));
 }
 
 /** Its thread hears nothing until it is there, and until there is room for it. */

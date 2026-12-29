@@ -322,6 +322,23 @@ it(
 	},
 );
 
+it("keeps the place of a thread that queues for a machine beside a repair", { skip: BROWSER_SKIP }, async () => {
+	const reserve = 'return tools.gdezan.resources.machines.reserve({ resources: ["gpu"], minutes: 5, why: "Model" });';
+	const holder = await session("Holder");
+	await run(holder, reserve);
+	const claim = `const { ticket } = await tools.gdezan.chief.board.status({});
+		return tools.gdezan.chief.board.claim_failure({ taskId: ticket.taskId, command: "npm test", test: "tides", error: "none", base: "${"a".repeat(40)}" });`;
+	const repairs = await add("Repair the tides", scripted({ code: claim }));
+	await ticketWhen(repairs.id, "its rest", ({ condition }) => condition?.kind === "unknown");
+	const trains = await add("Train the model", scripted({ code: `await (async () => { ${reserve} })(); ${claim}` }));
+	await ticketWhen(trains.id, "the queue", ({ condition }) => condition?.kind === "queued");
+	await sleep(2_000, context);
+	const queued = await ticketWhen(trains.id, "the queue", ({ condition }) => condition?.kind === "queued");
+	assert.deepEqual([queued.execution, queued.restsForRepair], ["idle", undefined]);
+	await run(holder, "return tools.gdezan.resources.machines.release({});");
+	await ticketWhen(trains.id, "the repair alone", ({ restsForRepair }) => restsForRepair === true);
+});
+
 it("names a machine that can't be reached, until it answers again", { skip: BROWSER_SKIP }, async () => {
 	const ticket = await add("Read the tide stations", RESTS);
 	const { childSession } = await ticketWhen(ticket.id, "its rest", (now) => now.condition?.kind === "unknown");

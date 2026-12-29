@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- When several tickets hit the same failing check, one thread repairs it and the others go on with their own work. A ticket
+  with nothing else left says **Waits on** and the ticket that repairs it. If the owner stops or is cancelled, another ticket goes on with what
+  was found. Each ticket still has to pass the check on its own work before its review, and a different failure of the same
+  test gets its own owner. Agent tools: `claim_failure`, `settle_failure`, and `failures` in `overview`.
 - Every code change is held to Orchestrate's standard for the design of code, also where the brief doesn't say so. Threads follow
   it in each mode, and their reviewers and Chief send back needless pass-through modules and bloated interfaces that the change
   brings in, but ask for no cleanup of other code.

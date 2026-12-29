@@ -105,7 +105,7 @@ const orchestrationOf = (session: SessionId, done: (chosen: Chosen) => boolean =
 	});
 
 const verbs =
-	"Object.fromEntries(Object.entries({ review: 0, send_to_child: 0, check_in: 0, inspect_thread: 0, all_well: 0, hold_updates: 0, tell: 0, claim: 0, report: 0 }).filter(([name]) => listed.includes(name)))";
+	"Object.fromEntries(Object.entries({ review: 0, send_to_child: 0, check_in: 0, inspect_thread: 0, settle_failure: 0, all_well: 0, hold_updates: 0, tell: 0, claim: 0, claim_failure: 0, report: 0 }).filter(([name]) => listed.includes(name)))";
 const HAS = `const listed = (await api("gdezan__chief__board")).split("\\n").at(-1).split(", "); const has = Object.keys(${verbs});`;
 
 it("starts one Chief for the project, and gives each session the tools of what it is to it", async () => {
@@ -130,13 +130,16 @@ it("starts one Chief for the project, and gives each session the tools of what i
 	assert.match(lead.sections.chief!, /You are Chief, the lead of this project/);
 	assert.equal(
 		lead.results[0]!.match(/\[.*\]/s)![0].replace(/\s/g, ""),
-		js(["review", "send_to_child", "check_in", "inspect_thread", "all_well", "hold_updates"]),
+		js(["review", "send_to_child", "check_in", "inspect_thread", "settle_failure", "all_well", "hold_updates"]),
 	);
 	assert.equal(countOf(lead.kinds, ChiefDispatch.kind), 1, "its transcript shows the start");
 
 	const [ticket] = Object.values((await w.board()).tasks);
 	const thread = await w.heard(ticket!.childSession!);
-	assert.equal(thread.results[0]!.match(/\[.*\]/s)![0].replace(/\s/g, ""), js(["tell", "claim", "report"]));
+	assert.equal(
+		thread.results[0]!.match(/\[.*\]/s)![0].replace(/\s/g, ""),
+		js(["settle_failure", "tell", "claim", "claim_failure", "report"]),
+	);
 	assert.ok(thread.sections["chief-thread"]!.includes(ticket!.attempts[0]!.id));
 	assert.equal(thread.sections.chief, undefined);
 	assert.equal(w.h.sections().has("chief"), false, "another session of the project stays as it was");
@@ -977,6 +980,51 @@ it("tells a thread what the project knows, and takes a request sent twice once",
 		heard,
 		/Ready for review: "Export notes".*Briefing for the person: You can save.*Not verified: Not on Windows\./s,
 	);
+});
+
+it("has a thread claim, settle and read a shared failure, and Chief pass it on", async () => {
+	await w.lead();
+	const [base, repair] = ["a".repeat(40), "b".repeat(40)];
+	const claim = `claim_failure({ taskId: ticket.taskId, command: "npm test", test: "adds up", error: "2 is not 3", base: "${base}" })`;
+	const own = "const { ticket } = await board.status({});";
+	const first = await w.model("First", [
+		runs(`${own} return board.${claim};`),
+		callAnswer("bash", { command: `until [ -e '${join(w.base, "end")}' ]; do sleep 0.05; done` }),
+		"I stopped.",
+	]);
+	const second = await w.model("Second", [
+		runs(`${own} return { claimed: await board.${claim}, early: await failed(board.settle_failure({ taskId: ticket.taskId,
+			failureId: (await board.overview({})).failures[0].id, outcome: "repaired", commit: "${repair}", note: "No." })) };`),
+		"I wait.",
+		runs(`${own} const { failures: [{ id }] } = await board.overview({});
+			return board.settle_failure({ taskId: ticket.taskId, failureId: id, outcome: "repaired", commit: "${repair}", note: "The sum was off by one." });`),
+		"Repaired.",
+	]);
+	const [one] = await w.script<Ticket[]>(`return ${adding({ title: "One", model: first })};`);
+	await w.board(({ failures }) => failures?.[0]?.owner === one!.id);
+	const [two] = await w.script<Ticket[]>(`return ${adding({ title: "Two", model: second })};`);
+	await w.board(({ failures }) => failures?.[0]?.members.length === 2);
+	const waits = await heardOnce(
+		two!.childSession ?? (await w.ticket(two!.id, (now) => now.childSession !== null)).childSession!,
+		({ answers }) => answers.includes("I wait."),
+	);
+	assert.match(waits.results[0]!, /"state":\s*"covered"/);
+	assert.match(waits.results[0]!, /leave it to that thread/);
+
+	const { settled, refused } = await w.script<{ settled: { failure: { owner: string } }; refused: string }>(`
+		const [{ id }] = (await board.overview({})).failures;
+		const refused = await failed(board.settle_failure({ taskId: ${js(one!.id)}, failureId: id, outcome: "repaired", commit: "${repair}", note: "x" }));
+		return { refused, settled: await board.settle_failure({ taskId: ${js(one!.id)}, failureId: id, outcome: "passed_on", note: "It waits for the person." }) };`);
+	assert.match(refused, /only its own thread says what came of a failure/);
+	assert.equal(settled.failure.owner, two!.id);
+	assert.match(w.h.sections().get("chief-context")!, /Shared failures in repair\n\n- "adds up".*repaired by "Two"/);
+	const { failures } = await w.board((now) => now.failures?.[0]?.fix !== undefined);
+	assert.match(failures![0]!.note!, /waits for the person.*off by one/s);
+	writeFileSync(join(w.base, "end"), "");
+	const { childSession } = await w.ticket(one!.id, () => true);
+	const heard = await heardOnce(childSession!, ({ inputs }) => inputs.some((each) => each.includes(repair)));
+	assert.match(heard.results[0]!, /"state":\s*"yours"/);
+	assert.match(heard.inputs.join("\n"), /so stop repairing it/);
 });
 
 /** The lines that say which question, and which of its answers, a thread hears about. */

@@ -25,7 +25,7 @@ import {
 import { effectsOpen } from "@earendil-works/pi-roam/v1/server";
 import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
 import type { ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
-import { type Condition, SessionConditions, type SessionNow } from "../orchestrate/condition.ts";
+import { type Condition, SessionConditions, type SessionNow, wholeOf } from "../orchestrate/condition.ts";
 import { baseKey, hearsOfBase, tellOfBase } from "./base-news.ts";
 import { checksOf, heldUpBy, saidOf } from "./checks.ts";
 import { isParked, mailToSend, resumingIn } from "./claims.ts";
@@ -68,6 +68,7 @@ import {
 import { ProofStore } from "./proof.ts";
 import { nextMail, sending, showAgain, undoId, unversioned } from "./questions.ts";
 import { isAtWork, outageOf, queuedIn, startableIn } from "./queue.ts";
+import { isUnkept, keepFailures } from "./repairs.ts";
 import { checkMerge, shipOut } from "./shipping.ts";
 import { labelled } from "./short.ts";
 import { awaitsMergeCheck, isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
@@ -177,6 +178,13 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				session: holdOf(task),
 				limited: paused(session) !== undefined,
 			});
+		};
+		/** Whether a thread's session was read, and nothing in it is at work, asks or waits for a machine. */
+		const restsNow = (task: Ticket) => {
+			const session = task.childSession;
+			const thread = session === null || unread.has(session) ? undefined : threads.get(session);
+			const held = holdOf(task);
+			return thread?.execution === "idle" && !thread.asks && held != null && wholeOf(held) === undefined;
 		};
 		const tellConditions = () => {
 			const now = Object.fromEntries(
@@ -458,6 +466,16 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			}
 			lookAtTheirMachines(tasks, usage.providers, context);
 			lookAtBase(tasks, context);
+			if (isUnkept(board.value.value, restsNow))
+				run(
+					"pass failures on",
+					(root) =>
+						board.change((draft) => {
+							keepFailures(draft, restsNow);
+							return null;
+						}, root),
+					context,
+				);
 			for (const { id, checkAt } of tasks) {
 				// A thread that waits for its machine gives Chief nothing to look at.
 				if (checkAt == null || outageOf(board.value.value, id) !== undefined) continue;
