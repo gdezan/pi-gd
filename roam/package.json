@@ -49,7 +49,7 @@
 	"scripts": {
 		"format": "biome check --write",
 		"check": "tsc -p . && biome check --error-on-warnings . && node check-spacing.mjs && node --import ./windows-links.mjs node_modules/@earendil-works/pi-roam/dist/pi-roam.js plugin check .",
-		"test": "node --disable-warning=ExperimentalWarning --import ./windows-links.mjs --import @earendil-works/pi-roam/v1/testing/register --test --test-concurrency=3 --test-timeout=60000",
+		"test": "node run-tests.mjs",
 		"deploy": "node deploy.mjs"
 	}
 }

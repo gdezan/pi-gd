@@ -912,10 +912,10 @@ PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=<chrome> npm test -- "plugins/chief/test/*.
 - `board.test.ts`: the server, with real git, a real remote and restarts.
 - `claims.test.ts`: tickets that change the same thing, with real git: their order, the turn of each, and cancellation.
 - `agent.test.ts`: every tool, called from an agent's script. Chief and its threads are real sessions on models that follow
-  a script. `TMPDIR` must be on the file system that holds `node_modules`, for the stand-in `gh`.
+  a script. The test runner keeps scratch files on the checkout’s filesystem for the stand-in `gh`.
 - `conditions.test.ts`: a queue for a resource, a wait on another ticket, a machine out of reach, a long command and a stall,
   each on the page and through the agents' tools, before and after it ends.
 - `tickets-sync.test.ts`: normal-session tool isolation, priority-ordered pickup from Tickets, what each change in Tickets
   does to Chief's run, deletions, reopening, and migration of a version 20 board with its proof.
 - `page.test.ts`: the page in a browser, in the untidy project of `roam/test/shop.ts`. It saves its screenshots in
-  `PI_ROAM_SHOTS`, or else in `/tmp/pi-roam-shots/`.
+  the directory printed after `Evidence:`.

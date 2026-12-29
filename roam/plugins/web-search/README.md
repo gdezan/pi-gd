@@ -88,4 +88,4 @@ PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=/opt/google/chrome/chrome npm test -- \
   --test-timeout=60000 plugins/web-search/test/page.test.ts
 ```
 
-The browser test writes `web-search-*.png` to `/tmp/pi-roam-shots/`.
+The browser test writes `web-search-*.png` to the directory printed after `Evidence:`.

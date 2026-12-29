@@ -44,7 +44,8 @@ new behavior, drive it through the actual UI or agent tool before documenting th
 
 ## Evidence
 
-The launcher prints `/tmp/pi-roam-shots/verify.<id>/`. Keep `run.log` (revision, invocation, TAP
+Both `npm test` and this skill print `Evidence:` followed by a new directory under `PI_ROAM_SHOTS`
+(default `/tmp/pi-roam-shots/`). Keep `run.log` (revision, invocation, TAP
 assertions and result) and the journey's screenshots there. Report the action, the state before and
 after, and the independent read that proves any side effect. For UI changes inspect and show the
 screenshots. If a journey lacks visual proof, capture the action and result with its browser's

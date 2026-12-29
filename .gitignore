@@ -1,4 +1,5 @@
 node_modules/
+/.pi/tmp/
 .toolkit-dependencies.lock
 .toolkit-dependencies.pending
 __pycache__/

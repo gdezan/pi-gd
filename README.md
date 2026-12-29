@@ -161,13 +161,20 @@ Run these in `roam/`:
 npm install --ignore-scripts   # Also installs the Node 26 that Pi Roam needs, for these scripts only
 npm run format -- plugins/<plugin>  # Only yours: another session may be at work on the others
 npm run check
-npm test                       # Every plugin; add -- "plugins/<plugin>/**/*.test.ts" for one
+npm test -- --test-name-pattern="starts a normal session" plugins/tickets/test/server.test.ts
 npm run deploy -- <plugin>...  # Copy the named ones to ~/.config/pi/plugins, then press Apply on Pi's Plugins page
 ```
 
-The page tests run only with `PI_ROAM_BROWSER_TESTS=1` and `CHROMIUM_BIN=<chrome>`.
-`PI_ROAM_SHOTS=<folder>/` keeps their screenshots. When a plugin has a `contract.ts`, list it under
-`exports` in `roam/package.json`.
+Set `PI_ROAM_BROWSER_TESTS=1` and `CHROMIUM_BIN=<chrome>` for page tests. Pick a named check from
+[the verification map](.pi/skills/verify-roam/features/README.md). `npm test` without arguments runs
+all plugins. Each invocation gives its tests a private temporary directory on the checkout’s
+filesystem and removes only that directory on exit. No `TMPDIR` setup is needed.
+
+The `Evidence:` line names the directory that keeps `run.log` and screenshots, even on failure.
+On Linux it defaults to `/tmp/pi-roam-shots/verify.<id>/`. Set `PI_ROAM_SHOTS` to choose a different
+**parent** directory. Concurrent runs get separate subdirectories even with the same parent.
+
+When a plugin has a `contract.ts`, list it under `exports` in `roam/package.json`.
 
 ## Development & tests
 
