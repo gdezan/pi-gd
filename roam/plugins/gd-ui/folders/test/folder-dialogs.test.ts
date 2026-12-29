@@ -186,7 +186,7 @@ it(
 	async () => {
 		const { pi, shop, sessions } = await world();
 		const { browser, open } = opens.page;
-		const review = await checkout(join(home, "code", "shop-review"));
+		await checkout(join(home, "code", "shop-review"));
 		const spare = await checkout(join(root!, "shop-spare"));
 		await open(`/w/${pi}/${shop}/${sessions[OUTAGES]}?app=pi.coding.app`);
 		await browser.wait("document.querySelector('[data-gd-need-you]') !== null");
@@ -240,7 +240,6 @@ it(
 				listed.some((row) => row.includes(path) && !row.includes("Not in this project")),
 				`${path} in ${js(listed)}`,
 			);
-		assert.ok(review);
 		await browser.escape();
 		await gone(DIALOG);
 		assert.deepEqual(browser.errors, []);

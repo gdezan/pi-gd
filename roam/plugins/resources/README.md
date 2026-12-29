@@ -41,17 +41,13 @@ Each machine has its own queue and limits. A full queue on one leaves the others
 - After a restart, or while the machine can't be reached, a reservation reads `checking`: nothing is granted, renewed or
   announced until `heavy` confirms the slot. If someone else has it by then, the reservation ends and its agent is told to
   stop. If Pi stays away, `heavy` ends the slot by itself.
-- Android builds outside a device session need no reservation: `heavy run` and `heavy auto` queue for the same slot, and
-  stop and clean up a build that takes too long. Other builds never take that slot; they count as `build`.
+- Android builds outside a device session need no reservation: `heavy run --wait` queues for the same slot and
+  stops and cleans up a build that takes too long. Other builds never take that slot; they count as `build`.
 
 ## Which machine
 
-The plugin never chooses one. An agent names the machine that its command runs on, or leaves it out for the one it works on:
-
-- `heavy auto` chooses by itself: the remote builder when it answers, else this machine's queue.
-- `heavy remote` runs an Android build on the builder (`HEAVY_REMOTE`, else `iss-wsl`) and queues in that machine's `heavy`.
-- `heavy remote --no-slot` runs any other work there and queues nowhere, so the agent first reserves it on the builder.
-  The builder has to be a machine of this Pi for that.
+Leave `machine` out to reserve resources on the machine where you work. Run tests, builds and other jobs there.
+Only when the person asks to use another machine, reserve the resources on that machine by name or id.
 
 ## Tools
 

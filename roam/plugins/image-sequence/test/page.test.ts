@@ -64,7 +64,6 @@ afterEach(async () => {
 
 async function opened(
 	viewport: Viewport,
-	colorScheme: "dark" | "light",
 	{
 		script = SCRIPT,
 		attach = false,
@@ -84,7 +83,7 @@ async function opened(
 			plugins: PLUGINS,
 			as: reader ? (server, ctx) => person(server, { name: "Anna" }, ctx) : owner,
 			viewport,
-			colorScheme,
+			colorScheme: "dark",
 		},
 		context,
 	);
@@ -171,106 +170,105 @@ const shot = async (name: string) => {
 	await page.browser.screenshot(join(SHOTS, `image-sequence-${name}.png`));
 };
 
-for (const colorScheme of ["dark", "light"] as const)
-	it(`reviews three calls' images beside the answer, in ${colorScheme}`, { skip: BROWSER_SKIP }, async () => {
-		const { address } = await opened(DESKTOP, colorScheme);
-		const { browser } = page;
-		// Beside the answer, in order, each with its call. The logo, read in between, is no part of it.
-		assert.deepEqual(await states(), ["shown", "shown", "failed", "shown"]);
-		const words = await browser.evaluate<string>(`document.querySelector('${CARD}').innerText`);
-		assert.match(words, /Before[\s\S]*Call: read[\s\S]*Generated design[\s\S]*Call: bash[\s\S]*Test result/);
-		assert.match(words, /No source call found/);
-		assert.doesNotMatch(words, /logo/);
-		await shot(`card-${colorScheme}`);
-		await assertButtonsReached(browser, item(1), ["button:first-of-type", "[data-image-sequence-source]"]);
+it("reviews three calls' images beside the answer", { skip: BROWSER_SKIP }, async () => {
+	const { address } = await opened(DESKTOP);
+	const { browser } = page;
+	// Beside the answer, in order, each with its call. The logo, read in between, is no part of it.
+	assert.deepEqual(await states(), ["shown", "shown", "failed", "shown"]);
+	const words = await browser.evaluate<string>(`document.querySelector('${CARD}').innerText`);
+	assert.match(words, /Before[\s\S]*Call: read[\s\S]*Generated design[\s\S]*Call: bash[\s\S]*Test result/);
+	assert.match(words, /No source call found/);
+	assert.doesNotMatch(words, /logo/);
+	await shot("card");
+	await assertButtonsReached(browser, item(1), ["button:first-of-type", "[data-image-sequence-source]"]);
 
-		// Any two at their own pixels.
-		await browser.click("[data-image-sequence-compare]");
-		await position("2 of 4");
-		assert.deepEqual(await drawn(), ["1Before", "2Generated design"]);
-		await shot(`pair-${colorScheme}`);
-		await browser.click('[data-image-review-frame="3"]');
-		await position("4 of 4");
-		assert.deepEqual(await drawn(), ["1Before", "4Test result"]);
-		await browser.click("[data-image-review-full]");
-		await browser.wait(`document.querySelectorAll('${BIG} img').length === 2`);
-		assert.deepEqual(
-			await browser.evaluate(
-				`[...document.querySelectorAll('${BIG} img')].map((each) => [each.clientWidth, each.clientHeight, each.naturalWidth])`,
-			),
-			[
-				[1440, 900, 1440],
-				[1440, 900, 1440],
-			],
-		);
-		// Both sides move together.
-		const region = await panned(300, 120);
-		await shot(`pair-full-${colorScheme}`);
+	// Any two at their own pixels.
+	await browser.click("[data-image-sequence-compare]");
+	await position("2 of 4");
+	assert.deepEqual(await drawn(), ["1Before", "2Generated design"]);
+	await shot("pair");
+	await browser.click('[data-image-review-frame="3"]');
+	await position("4 of 4");
+	assert.deepEqual(await drawn(), ["1Before", "4Test result"]);
+	await browser.click("[data-image-review-full]");
+	await browser.wait(`document.querySelectorAll('${BIG} img').length === 2`);
+	assert.deepEqual(
+		await browser.evaluate(
+			`[...document.querySelectorAll('${BIG} img')].map((each) => [each.clientWidth, each.clientHeight, each.naturalWidth])`,
+		),
+		[
+			[1440, 900, 1440],
+			[1440, 900, 1440],
+		],
+	);
+	// Both sides move together.
+	const region = await panned(300, 120);
+	await shot("pair-full");
 
-		// To a source from there and back: the same pair, at the same region, still moving together.
-		await browser.click(`${REVIEW} figure:nth-of-type(2) [data-image-sequence-source]`);
-		await shut();
-		await browser.click("[data-image-sequence-back]");
-		await position("4 of 4");
-		assert.deepEqual(await drawn(), ["1Before", "4Test result"]);
-		await still();
-		assert.deepEqual(await pans(), region);
-		await shot(`pair-full-back-${colorScheme}`);
-		await panned(340, 60);
+	// To a source from there and back: the same pair, at the same region, still moving together.
+	await browser.click(`${REVIEW} figure:nth-of-type(2) [data-image-sequence-source]`);
+	await shut();
+	await browser.click("[data-image-sequence-back]");
+	await position("4 of 4");
+	assert.deepEqual(await drawn(), ["1Before", "4Test result"]);
+	await still();
+	assert.deepEqual(await pans(), region);
+	await shot("pair-full-back");
+	await panned(340, 60);
 
-		// Through the rest, the missing one too, which says why.
-		await browser.click("[data-image-review-previous]");
-		await position("3 of 4");
-		assert.match(
-			await browser.evaluate(`document.querySelector('[data-image-review-unavailable]').innerText`),
-			/Image unavailable\s+It was not found/,
-		);
-		await shot(`unavailable-${colorScheme}`);
-		await browser.click("[data-image-review-one]");
-		await browser.click("[data-image-review-fit]");
-		await browser.click("[data-image-review-previous]");
-		await position("2 of 4");
-		assert.deepEqual(await drawn(), ["2Generated design"]);
+	// Through the rest, the missing one too, which says why.
+	await browser.click("[data-image-review-previous]");
+	await position("3 of 4");
+	assert.match(
+		await browser.evaluate(`document.querySelector('[data-image-review-unavailable]').innerText`),
+		/Image unavailable\s+It was not found/,
+	);
+	await shot("unavailable");
+	await browser.click("[data-image-review-one]");
+	await browser.click("[data-image-review-fit]");
+	await browser.click("[data-image-review-previous]");
+	await position("2 of 4");
+	assert.deepEqual(await drawn(), ["2Generated design"]);
 
-		// To the call it came from, opened at that call, and back to the same image.
-		const before = await browser.evaluate<number>(`document.querySelector('[data-transcript-scroller]').scrollTop`);
-		await browser.click(`${REVIEW} [data-image-sequence-source]`);
-		await shut();
-		await browser.wait(`document.querySelector('${STEPS}')?.innerText.includes("stored/design.png") === true`);
-		await shot(`source-${colorScheme}`);
-		await browser.click("[data-image-sequence-back]");
-		await position("2 of 4");
-		assert.deepEqual(await drawn(), ["2Generated design"]);
-		assert.equal(await browser.evaluate(`document.querySelector('[data-transcript-scroller]').scrollTop`), before);
+	// To the call it came from, opened at that call, and back to the same image.
+	const before = await browser.evaluate<number>(`document.querySelector('[data-transcript-scroller]').scrollTop`);
+	await browser.click(`${REVIEW} [data-image-sequence-source]`);
+	await shut();
+	await browser.wait(`document.querySelector('${STEPS}')?.innerText.includes("stored/design.png") === true`);
+	await shot("source");
+	await browser.click("[data-image-sequence-back]");
+	await position("2 of 4");
+	assert.deepEqual(await drawn(), ["2Generated design"]);
+	assert.equal(await browser.evaluate(`document.querySelector('[data-transcript-scroller]').scrollTop`), before);
 
-		// Its file opens in Pi's own viewer over the review, and from there in a tab; the browser's Back leads back.
-		await browser.click(
-			`${REVIEW} [data-image-sequence-file] [role=button], ${REVIEW} [data-image-sequence-file] button`,
-		);
-		await browser.click("[data-files-viewer-open]");
-		await shut();
-		await browser.wait(`location.pathname.includes("design.png")`);
-		await browser.wait(`document.querySelector('[data-files-image]')?.naturalWidth === 1440`);
-		await shot(`file-${colorScheme}`);
-		await browser.evaluate("history.back()");
-		await browser.wait(`!location.pathname.includes("design.png")`);
-		await browser.click("[data-image-sequence-back]");
-		await position("2 of 4");
+	// Its file opens in Pi's own viewer over the review, and from there in a tab; the browser's Back leads back.
+	await browser.click(
+		`${REVIEW} [data-image-sequence-file] [role=button], ${REVIEW} [data-image-sequence-file] button`,
+	);
+	await browser.click("[data-files-viewer-open]");
+	await shut();
+	await browser.wait(`location.pathname.includes("design.png")`);
+	await browser.wait(`document.querySelector('[data-files-image]')?.naturalWidth === 1440`);
+	await shot("file");
+	await browser.evaluate("history.back()");
+	await browser.wait(`!location.pathname.includes("design.png")`);
+	await browser.click("[data-image-sequence-back]");
+	await position("2 of 4");
 
-		// A file gone later leaves the others alone: the read's image is kept in the conversation.
-		await rm(join(folder, "design.png"));
-		await rm(join(folder, "before.png"));
-		await page.open(address);
-		await settled(4);
-		assert.deepEqual(await states(), ["shown", "failed", "failed", "shown"]);
-		await writeFile(join(folder, "result.png"), LOGO);
-		await page.open(address);
-		await settled(4);
-		assert.match(await browser.evaluate(`document.querySelector('${item(4)}').innerText`), /File changed since/);
-	});
+	// A file gone later leaves the others alone: the read's image is kept in the conversation.
+	await rm(join(folder, "design.png"));
+	await rm(join(folder, "before.png"));
+	await page.open(address);
+	await settled(4);
+	assert.deepEqual(await states(), ["shown", "failed", "failed", "shown"]);
+	await writeFile(join(folder, "result.png"), LOGO);
+	await page.open(address);
+	await settled(4);
+	assert.match(await browser.evaluate(`document.querySelector('${item(4)}').innerText`), /File changed since/);
+});
 
 it("fits a phone, and comes back from a source there", { skip: BROWSER_SKIP }, async () => {
-	await opened(PHONE, "dark");
+	await opened(PHONE);
 	const { browser } = page;
 	await shot("phone-card");
 	await browser.click("[data-image-sequence-compare]");
@@ -296,7 +294,7 @@ it("fits a phone, and comes back from a source there", { skip: BROWSER_SKIP }, a
 });
 
 it("opens the call of an image from long before", { skip: BROWSER_SKIP }, async () => {
-	const { address } = await opened(DESKTOP, "dark", {
+	const { address } = await opened(DESKTOP, {
 		script: [
 			SCRIPT[0]!,
 			SCRIPT[1]!,
@@ -315,7 +313,7 @@ it("opens the call of an image from long before", { skip: BROWSER_SKIP }, async 
 });
 
 it("shows a picture the person attached and one a script showed", { skip: BROWSER_SKIP }, async () => {
-	await opened(DESKTOP, "dark", {
+	await opened(DESKTOP, {
 		attach: true,
 		count: 2,
 		script: [
@@ -356,7 +354,7 @@ it("leaves out only the file a reader may not open", { skip: BROWSER_SKIP }, asy
 	const outside = await mkdtemp(join(tmpdir(), "outside-"));
 	const design = join(outside, "design.png");
 	try {
-		await opened(DESKTOP, "dark", {
+		await opened(DESKTOP, {
 			reader: true,
 			count: 3,
 			script: [

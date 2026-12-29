@@ -79,92 +79,91 @@ async function openSettings(opened: OpenedPage, pi: WorkspaceId, title: string) 
 
 const switchRow = (mark: string) => `li:has(${mark}) [data-iconless]`;
 
-for (const colorScheme of ["dark", "light"] as const)
-	it(`changes and saves the settings, in ${colorScheme}`, { skip: BROWSER_SKIP }, async () => {
-		page = await openPage({ plugins: [PLUGIN, GD_UI], as: owner, viewport: TALL, colorScheme }, context);
-		const { browser, server } = page;
-		// An OpenAI login with one model that has no web search.
-		await writeFile(
-			join(server.dataDir, "models.json"),
-			JSON.stringify({
-				providers: { openai: { apiKey: "sk-test", models: [{ id: "legacy-chat", api: "openai-completions" }] } },
-			}),
+it("changes and saves the settings", { skip: BROWSER_SKIP }, async () => {
+	page = await openPage({ plugins: [PLUGIN, GD_UI], as: owner, viewport: TALL, colorScheme: "dark" }, context);
+	const { browser, server } = page;
+	// An OpenAI login with one model that has no web search.
+	await writeFile(
+		join(server.dataDir, "models.json"),
+		JSON.stringify({
+			providers: { openai: { apiKey: "sk-test", models: [{ id: "legacy-chat", api: "openai-completions" }] } },
+		}),
+	);
+	const pi = await piOf(page);
+	await openSettings(page, pi, "Web search");
+	await browser.wait(`document.querySelector("[data-web-search-mode]") !== null`);
+
+	const pressed = (mark: string) => `document.querySelector(${JSON.stringify(mark)}).ariaPressed === "true"`;
+	await browser.click('[data-web-search-mode="answer"]');
+	await browser.wait(pressed('[data-web-search-mode="answer"]'));
+	await browser.click('[data-web-search-depth="high"]');
+	await browser.wait(pressed('[data-web-search-depth="high"]'));
+	for (const mark of ["[data-web-search-prefer-current]", "[data-web-search-browser-fallback]"]) {
+		await browser.click(mark);
+		await browser.wait(`document.querySelector("${mark}").ariaChecked === "false"`);
+	}
+
+	for (const [control, values] of [
+		["mode", ["search", "answer"]],
+		["depth", ["low", "medium", "high"]],
+	] as const)
+		await assertButtonsReached(
+			browser,
+			`div:has(> [role=group] > [data-web-search-${control}])`,
+			values.map((value) => `[data-web-search-${control}="${value}"]`),
 		);
-		const pi = await piOf(page);
-		await openSettings(page, pi, "Web search");
-		await browser.wait(`document.querySelector("[data-web-search-mode]") !== null`);
+	for (const mark of ["[data-web-search-prefer-current]", "[data-web-search-browser-fallback]"])
+		await assertButtonsReached(browser, switchRow(mark), [mark]);
+	for (const mark of ["[data-web-search-pinned]", "[data-web-search-fallback]"])
+		await assertButtonsReached(browser, `${mark} li > div`, ["[role=combobox]"]);
 
-		const pressed = (mark: string) => `document.querySelector(${JSON.stringify(mark)}).ariaPressed === "true"`;
-		await browser.click('[data-web-search-mode="answer"]');
-		await browser.wait(pressed('[data-web-search-mode="answer"]'));
-		await browser.click('[data-web-search-depth="high"]');
-		await browser.wait(pressed('[data-web-search-depth="high"]'));
-		for (const mark of ["[data-web-search-prefer-current]", "[data-web-search-browser-fallback]"]) {
-			await browser.click(mark);
-			await browser.wait(`document.querySelector("${mark}").ariaChecked === "false"`);
-		}
-
-		for (const [control, values] of [
-			["mode", ["search", "answer"]],
-			["depth", ["low", "medium", "high"]],
-		] as const)
-			await assertButtonsReached(
-				browser,
-				`div:has(> [role=group] > [data-web-search-${control}])`,
-				values.map((value) => `[data-web-search-${control}="${value}"]`),
-			);
-		for (const mark of ["[data-web-search-prefer-current]", "[data-web-search-browser-fallback]"])
-			await assertButtonsReached(browser, switchRow(mark), [mark]);
-		for (const mark of ["[data-web-search-pinned]", "[data-web-search-fallback]"])
-			await assertButtonsReached(browser, `${mark} li > div`, ["[role=combobox]"]);
-
-		const options = `[...document.querySelectorAll("[role=option]")].map((option) => option.textContent)`;
-		const luna = `[...document.querySelectorAll("[role=option]")].find((option) => /luna/i.test(option.textContent))`;
-		await browser.click("[data-web-search-pinned] [role=combobox]");
-		await browser.wait(`${luna} !== undefined`);
-		const offered = (await browser.evaluate(options)) as string[];
-		assert.doesNotMatch(offered.join("\n"), /legacy/i);
-		await browser.wait(`document.getAnimations().every((animation) => animation.playState !== "running")`);
-		await browser.screenshot(join(SHOTS, `web-search-settings-models-${colorScheme}.png`));
-		await browser.evaluate(`${luna}.click()`);
-		await asOwner(page, async (ctx) => {
-			const { settings } = withTicks(await settingsOf(pi, ctx), "read")!;
-			await until(settings, (now) => now.pinnedModel?.model.endsWith("luna") === true, within("the model", ctx));
-		});
-		// The search takes no thinking level from the choice, so there is none to pick.
-		assert.equal(await browser.evaluate(`document.querySelector("[data-providers-thinking]")`), null);
-
-		const type = async (field: string, text: string) => {
-			await browser.click(field);
-			await browser.evaluate(`document.querySelector(${JSON.stringify(field)}).select()`);
-			await browser.call("Input.insertText", { text });
-		};
-		await type("[data-web-search-max-results]", "999");
-		await browser.wait(`document.querySelector("[data-web-search-max-results]").ariaInvalid === "true"`);
-		await browser.screenshot(join(SHOTS, `web-search-settings-refused-${colorScheme}.png`));
-		await type("[data-web-search-max-results]", "5");
-		await browser.enter();
-		await type("[data-web-search-allowed-hosts]", "127.0.0.1\nintranet.example");
-		await browser.evaluate(`document.activeElement.blur()`);
-
-		const expected = {
-			...DEFAULT_SETTINGS,
-			defaultMode: "answer",
-			defaultDepth: "high",
-			preferCurrentModel: false,
-			browserFallback: false,
-			maxResults: 5,
-			allowedHosts: ["127.0.0.1", "intranet.example"],
-		};
-		const saved = await asOwner(page, async (ctx) => {
-			const { settings } = withTicks(await settingsOf(pi, ctx), "read")!;
-			return until(settings, ({ allowedHosts }) => allowedHosts.length === 2, within("the save", ctx));
-		});
-		assert.deepEqual({ ...saved, pinnedModel: null }, expected);
-		await browser.wait(`document.querySelector("[data-web-search-max-results]").value === "5"`);
-		await browser.screenshot(join(SHOTS, `web-search-settings-${colorScheme}.png`));
-		assert.deepEqual([browser.errors, server.errors], [[], []]);
+	const options = `[...document.querySelectorAll("[role=option]")].map((option) => option.textContent)`;
+	const luna = `[...document.querySelectorAll("[role=option]")].find((option) => /luna/i.test(option.textContent))`;
+	await browser.click("[data-web-search-pinned] [role=combobox]");
+	await browser.wait(`${luna} !== undefined`);
+	const offered = (await browser.evaluate(options)) as string[];
+	assert.doesNotMatch(offered.join("\n"), /legacy/i);
+	await browser.wait(`document.getAnimations().every((animation) => animation.playState !== "running")`);
+	await browser.screenshot(join(SHOTS, "web-search-settings-models.png"));
+	await browser.evaluate(`${luna}.click()`);
+	await asOwner(page, async (ctx) => {
+		const { settings } = withTicks(await settingsOf(pi, ctx), "read")!;
+		await until(settings, (now) => now.pinnedModel?.model.endsWith("luna") === true, within("the model", ctx));
 	});
+	// The search takes no thinking level from the choice, so there is none to pick.
+	assert.equal(await browser.evaluate(`document.querySelector("[data-providers-thinking]")`), null);
+
+	const type = async (field: string, text: string) => {
+		await browser.click(field);
+		await browser.evaluate(`document.querySelector(${JSON.stringify(field)}).select()`);
+		await browser.call("Input.insertText", { text });
+	};
+	await type("[data-web-search-max-results]", "999");
+	await browser.wait(`document.querySelector("[data-web-search-max-results]").ariaInvalid === "true"`);
+	await browser.screenshot(join(SHOTS, "web-search-settings-refused.png"));
+	await type("[data-web-search-max-results]", "5");
+	await browser.enter();
+	await type("[data-web-search-allowed-hosts]", "127.0.0.1\nintranet.example");
+	await browser.evaluate(`document.activeElement.blur()`);
+
+	const expected = {
+		...DEFAULT_SETTINGS,
+		defaultMode: "answer",
+		defaultDepth: "high",
+		preferCurrentModel: false,
+		browserFallback: false,
+		maxResults: 5,
+		allowedHosts: ["127.0.0.1", "intranet.example"],
+	};
+	const saved = await asOwner(page, async (ctx) => {
+		const { settings } = withTicks(await settingsOf(pi, ctx), "read")!;
+		return until(settings, ({ allowedHosts }) => allowedHosts.length === 2, within("the save", ctx));
+	});
+	assert.deepEqual({ ...saved, pinnedModel: null }, expected);
+	await browser.wait(`document.querySelector("[data-web-search-max-results]").value === "5"`);
+	await browser.screenshot(join(SHOTS, "web-search-settings.png"));
+	assert.deepEqual([browser.errors, server.errors], [[], []]);
+});
 
 it("switches each tool off and on", { skip: BROWSER_SKIP }, async () => {
 	page = await openPage({ plugins: [PLUGIN, GD_UI], as: owner, viewport: DESKTOP, colorScheme: "dark" }, context);

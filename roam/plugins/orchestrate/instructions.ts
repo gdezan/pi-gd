@@ -141,9 +141,9 @@ Where no worktree can be made (no git repository, no commit yet, or the Git plug
 
 Schedule dependency installs, exclusive-lock tools (such as Gradle, Cargo or Xcode) and aggregate checks with one subagent at a time, without competing jobs. Let focused tests run in parallel, up to the limit in the machine's or project's instructions.
 
-**Keep checks focused.** While work is in progress, have subagents run only the tests their edit can affect, by name where possible, with a time limit just above a passing run's time. On the merged result, run whole suites once, scoped to the affected packages or plugins. After a small review fix, re-run only the tests covering what the fix touched. Run a command in the foreground with a time limit and its output cut to what matters, never in the background with a loop of \`sleep\` and \`tail\` around it: each look at it costs a whole request.
+**Keep checks focused.** While work is in progress, have subagents run only the tests their edit can affect, by name where possible, with a time limit just above a passing run's time. On the merged result, verify the changed behavior and affected callers locally. Use the project's verification skill where available. After a small review fix, re-run only the tests covering what the fix touched. Run a command in the foreground with a time limit and its output cut to what matters, never in the background with a loop of \`sleep\` and \`tail\` around it: each look at it costs a whole request.
 
-**After a trivial conflict** (a changelog, a README, lines that don't overlap) on a branch that was verified before, run the repo's quick check and the tests that cover the files in conflict. Don't run a whole browser or test suite again. When a whole suite is due, run it on a remote host if the machine's instructions name one that is on.
+**After a trivial conflict** (a changelog, a README, lines that don't overlap) on a branch that was verified before, run the repo's quick check and the tests that cover the files in conflict. Don't run a whole browser or test suite again.
 
 ${HELD_TO_STANDARD}
 

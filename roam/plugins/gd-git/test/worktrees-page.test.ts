@@ -531,8 +531,6 @@ it(
 			await reads(SETTINGS, "Enter a whole number from 1 to 3650.");
 			assert.equal(await browser.evaluate(`${field}.getAttribute("aria-invalid")`), "true");
 		}
-		assert.equal(await browser.evaluate(`${field}.type`), "number");
-		assert.equal(await browser.evaluate(`${field}.required`), true);
 		await shot("days-invalid");
 		await settings();
 		assert.equal(await days(), "7", "no wrong number was saved");

@@ -339,21 +339,20 @@ it("keeps chat Send reachable above the phone keyboard while a question waits", 
 	assert.deepEqual(browser.errors, []);
 });
 
-for (const scheme of ["dark", "light"] as const)
-	it(`fits a phone, ${scheme}`, { skip: BROWSER_SKIP }, async () => {
-		await opened([asking([RETRY, EXTRAS]), "Done."], { viewport: PHONE, scheme });
-		const { browser } = page;
-		await shot(`10-phone-${scheme}`);
-		await browser.click(`${OPTION}[tabindex="-1"]`);
-		await browser.click(SEND);
-		await browser.wait(`document.querySelector('${CARD}').textContent.includes("2 of 2")`);
-		await browser.click(OPTION);
-		await shot(`11-phone-several-${scheme}`);
-		await browser.click(SEND);
-		await gone();
-		assert.match((await results(world, session))[0]!, /- Fixed delay\n2\..*\n {3}- Retries/);
-		assert.deepEqual(browser.errors, []);
-	});
+it("fits a phone", { skip: BROWSER_SKIP }, async () => {
+	await opened([asking([RETRY, EXTRAS]), "Done."], { viewport: PHONE });
+	const { browser } = page;
+	await shot("10-phone");
+	await browser.click(`${OPTION}[tabindex="-1"]`);
+	await browser.click(SEND);
+	await browser.wait(`document.querySelector('${CARD}').textContent.includes("2 of 2")`);
+	await browser.click(OPTION);
+	await shot("11-phone-several");
+	await browser.click(SEND);
+	await gone();
+	assert.match((await results(world, session))[0]!, /- Fixed delay\n2\..*\n {3}- Retries/);
+	assert.deepEqual(browser.errors, []);
+});
 
 /** Each text in the card: whether it is the field, its size and its line. */
 const TYPE = `[...document.querySelectorAll('${CARD} *')]

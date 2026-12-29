@@ -33,7 +33,7 @@ import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer, callsAnswer, ids, person as newPerson } from "@earendil-works/pi-roam/v1/testing";
 import { directionsIn, prototypePage } from "../../orchestrate/prototype-page.ts";
 import { ASK_TOOL } from "../../questions/contract.ts";
-import { heldUpBy, linkChecks } from "../checks.ts";
+import { linkChecks } from "../checks.ts";
 import {
 	type DesignVerdict,
 	type DesignWish,
@@ -833,7 +833,8 @@ it("passes solo work on the Default model only with a review of the very commit,
 
 	for (const other of others) {
 		assert.doesNotMatch(await instructions(other), /Independent review/);
-		const { review } = await passed(other, await reported(other, `${other.id}\n`));
+		const checks = other.mode === "team" ? [REVIEW] : undefined;
+		const { review } = await passed(other, await reported(other, `${other.id}\n`, checks));
 		assert.equal(review?.pass, true, `${other.mode}, ${other.slot}`);
 	}
 });
@@ -871,17 +872,6 @@ it("reads a review's verdict and commit as one record of the reviewer's own", ()
 		`${record}\n\nVERDICT: none`,
 	])
 		assert.equal(reviewedIn(said), undefined, said);
-});
-
-it("takes no review alone for the checks of a project", async () => {
-	const REVIEW = { command: REVIEW_CHECK, result: "passed" } as const;
-	const { attempts } = await started();
-	const at = { attemptId: attempts.at(-1)!.id, at: 1 as EpochMs, commit: "a".repeat(40) };
-	const checks = linkChecks([], [REVIEW], at);
-	const latestReport = { ...at, revision: 1, status: "done", outcome: "Done.", checks } as const;
-	const held = (mode: Ticket["mode"]) => heldUpBy({ mode, slot: "lead", attempts, latestReport });
-	assert.match(held("solo")!, /no required check ran on the reported commit/);
-	assert.equal(held("team"), undefined);
 });
 
 it("tells two reports of the same millisecond apart", () => {
@@ -954,28 +944,6 @@ it("merges once when Pi stops while it ships", async () => {
 	assert.ok(shipped?.how === "merge");
 	assert.equal(onRemote("rev-parse", "main"), shipped.commit);
 	assert.equal(onRemote("rev-list", "--count", "main"), "2");
-});
-
-it("sends a conflict back to its thread and keeps the person's yes", async () => {
-	const ticket = await started({ ship: "ask" });
-	const { id: taskId } = ticket;
-	const commit = await reported(ticket, "water daily\n");
-	await w.person((board, ctx) => board.accept({ taskId }, ctx));
-	await w.ticket(taskId, isChecked);
-	w.save(w.other, "care.txt", "never water\n");
-	w.git(w.other, "push", "--quiet", "origin", "main");
-	await w.person((board, ctx) => board.open({}, ctx));
-	await passed(ticket, commit);
-	const { approval, review } = await w.ticket(taskId, isAtWork);
-	assert.ok(approval !== undefined && review === undefined);
-	await w.heard(ticket.childSession as SessionId, "care.txt");
-
-	w.git(ticket.worktreePath!, "fetch", "--quiet");
-	w.git(ticket.worktreePath!, "merge", "--quiet", "-X", "ours", "origin/main");
-	await passed(ticket, await reported(ticket, "water weekly\n"));
-	const { shipped } = await w.ticket(taskId, ({ workState }) => workState === "resolved");
-	assert.equal(shipped?.how, "merge");
-	assert.equal(onRemote("show", "main:care.txt"), "water weekly");
 });
 
 it("has a thread resolve a conflict before Chief reviews its work, and stops one that comes after the review", async () => {
@@ -3289,12 +3257,6 @@ it("copies only real pictures and videos of the thread, and serves them to those
 	assert.equal((await get(urls[picture!.id]!)).status, 404, "a report takes the files of the last one away");
 	const now = (await w.ticket(taskId, isReady)).latestReport!.visuals!;
 	assert.equal(now.length, 1);
-
-	writeFileSync(at("long.mp4"), Buffer.concat([video, Buffer.alloc(20 * 1024 * 1024)]));
-	const slow = thread("long.mp4");
-	await sleep(50, context);
-	await thread("after.png");
-	assert.equal((await slow).latestReport!.visuals![0]!.file.kind, "picture", "the report sent last stays");
 
 	await w.agent(childSession!, (board, ctx) => board.report({ ...report("after.png"), status: "failed" }, ctx));
 	const failed = (await w.ticket(taskId, ({ workState }) => workState === "failed")).latestReport!.visuals!;

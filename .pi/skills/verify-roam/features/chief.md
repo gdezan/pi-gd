@@ -1,0 +1,37 @@
+# Chief runs
+
+Chief picks eligible work, coordinates threads and asks for decisions before shipping.
+
+## Sub-features
+
+- `roles`: Keep ordinary sessions on Tickets while Chief and threads get their own tools.
+- `pickup`: Start eligible Todo tickets in priority order.
+- `review`: Act on a run from the tracker.
+- `handoff`: Stop a shared repair owner.
+- `deploy`: Keep one target locked through a stop.
+- `upgrade`: Preserve existing board state.
+- `storage`: Check the active storage contract.
+- `cooldown`: Show why a ready thread is waiting.
+- `conflict`: Recover a merge after approval.
+
+## How to get to it (user POV)
+
+Open the project heading, then the Tickets column or phone tab. A running ticket also exposes controls in its Tickets drawer. Chief can queue work through its own session.
+
+## Driving it with Pi Roam
+
+Preconditions: The fixtures create a Chief project with test workers. For historical Git upgrades use a local checkout containing the named commit.
+
+- **roles.** `"$v" run chief/agent "starts one Chief for the project"` — List tickets before starting Chief. Confirm the ordinary session lacks the board and the new thread can report.
+- **pickup.** `"$v" run chief/tickets-sync "picks up todo tickets by priority"` — Check urgent work starts before low-priority work. Backlog and person-assigned tickets stay put. Returning the active ticket to Backlog frees its place.
+- **review.** `"$v" ui chief/overlay "starts, tells, answers"` — Start work, answer the question, accept the report and take it back. Inspect the receipt and the reopened run.
+- **handoff.** `"$v" run chief/failures "owner is moved to Backlog"` — The next claimant receives the repair instead of waiting for the stopped thread.
+- **deploy.** `"$v" run chief/tickets-sync "keeps a deployment target"` — The second deployment is refused during the halt and starts once the old thread stops.
+- **upgrade.** `"$v" run chief/migration "keeps a version 22 board"` — Reload the stored project and check deployment, claims and repair data.
+- **storage.** `"$v" run chief/one-chief "keeps the exact schemas"` — Compare the saved schema fingerprints with the shipped versions.
+- **cooldown.** `"$v" ui chief/conditions "says that a thread whose turn came"` — Check the provider and reset time in the sidebar and Chief tools. The wait clears after reset.
+- **conflict.** `"$v" run chief/board "has a thread resolve a conflict"` — Change the base after review. Check the conflict stops shipping and the corrected work ships after a fresh review without a second approval.
+
+## Gotchas
+
+Use the migration case for the actual source version. A fingerprint alone cannot prove data survived. A simulated deployment does not publish a build. Threads use `status`, not Chief’s `overview`.

@@ -46,18 +46,6 @@ async function open(more: readonly string[] = []): Promise<void> {
 	);
 	limited = await limitedProvider(t, context);
 }
-/** One test with Orchestrate alone, and the same one with Chief installed too. */
-function alsoBesideChief(title: string, run: () => Promise<void>): void {
-	it(title, async () => {
-		await open();
-		await run();
-	});
-	it(`${title}, beside Chief`, async () => {
-		await open(CHIEF);
-		await run();
-		assert.doesNotMatch(inspect(h.errors, { depth: 5 }), /registry_conflict/);
-	});
-}
 afterEach(async () => {
 	try {
 		await h?.close(context);
@@ -123,7 +111,8 @@ async function eventually(done: () => boolean, what: string): Promise<void> {
 }
 const section = () => h.sections().get("orchestration-paused");
 
-alsoBesideChief("pauses a team's starts and wake-ups until the reset, and no others", async () => {
+it("pauses a team's starts and wake-ups until the reset, and no others, also beside Chief", async () => {
+	await open(CHIEF);
 	const resetAt = await coolingDown("team", `await spawn({ name: "worker-old", task: ${task("old")}, wait: true });`);
 	const old = requestsOf("old").length;
 	assert.equal(old, 2);
@@ -167,9 +156,11 @@ alsoBesideChief("pauses a team's starts and wake-ups until the reset, and no oth
 		assert.equal(model, MODEL);
 	}
 	assert.deepEqual([requestsOf("gone"), requestsOf("waits")], [[], []]);
+	assert.doesNotMatch(inspect(h.errors, { depth: 5 }), /registry_conflict/);
 });
 
-alsoBesideChief("keeps a relay's leg paused through a restart, and starts it once", async () => {
+it("keeps a relay's leg paused through a restart, and starts it once", async () => {
+	await open();
 	const resetAt = await coolingDown("relay");
 	await lead(`await spawn({ name: "worker-first-leg", task: ${task("leg")} }); return {};`);
 	assert.match(section()!, /worker-first-leg waits for the usage limit of Claude/);

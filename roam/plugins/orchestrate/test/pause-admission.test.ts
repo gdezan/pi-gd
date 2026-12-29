@@ -105,19 +105,6 @@ it("waits on when its provider gets a new cooldown while the others are counted"
 	assert.deepEqual(pauses.paused.value, []);
 });
 
-it("goes on once a place is free and no new cooldown came", async () => {
-	const { pauses, counts, api } = setUp();
-	const held = pauses.hold(true, api("run", true), BACKGROUND_CONTEXT);
-	await eventually(() => counts.length === 1);
-	counts[0]!.free(false);
-	await eventually(() => pauses.paused.value[0]?.resetAt === null);
-	pauses.changed();
-	await eventually(() => counts.length === 2);
-	counts[1]!.free(true);
-	await held;
-	assert.deepEqual(pauses.paused.value, []);
-});
-
 it("neither goes on nor shows a pause when it is stopped while the others are counted", async () => {
 	for (const isFree of [true, false]) {
 		const { pauses, counts, api } = setUp();

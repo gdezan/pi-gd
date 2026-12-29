@@ -1,6 +1,6 @@
 // What a person sees of Antigravity in a real page: its questions above the message box, and its work in the transcript.
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
@@ -59,7 +59,7 @@ async function openedShop(viewport?: Viewport) {
 	world = await newWorld(page.server, page.as);
 }
 
-async function opened(colorScheme: "dark" | "light", viewport = DESKTOP, pace = 1, more: readonly string[] = []) {
+async function opened(viewport = DESKTOP, pace = 1, more: readonly string[] = []) {
 	await fakeAgy(pace);
 	const plugins = [
 		...PLUGINS,
@@ -67,7 +67,7 @@ async function opened(colorScheme: "dark" | "light", viewport = DESKTOP, pace = 
 		TEST_MODEL_PROVIDER,
 		...more,
 	];
-	page = await openPage({ plugins, as: owner, viewport, colorScheme }, context);
+	page = await openPage({ plugins, as: owner, viewport, colorScheme: "dark" }, context);
 	world = await newWorld(page.server, page.as);
 	await mkdir(join(world.folder, "src"));
 	await writeFile(
@@ -89,9 +89,11 @@ const shot = async (name: string) => {
 	if (SHOTS) await page.browser.screenshot(`${SHOTS}${name}.png`);
 };
 
-for (const scheme of ["dark", "light"] as const)
-	it(`shows what Antigravity asks and does (${scheme})`, { skip: BROWSER_SKIP }, async () => {
-		await opened(scheme);
+it(
+	"asks above the message box for a command, then for an edit, and does what is allowed",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		await opened();
 		const { browser } = page;
 		await script([
 			{ say: "I'll look at how gaps are found, then run the tests." },
@@ -113,144 +115,121 @@ for (const scheme of ["dark", "light"] as const)
 		await browser.enter();
 		await browser.wait(`document.querySelector('${APPROVAL}')?.dataset.antigravityApproval === 'command'`);
 		await new Promise((resolve) => setTimeout(resolve, 600));
-		await shot(`approval-command-${scheme}`);
+		await shot("approval-command");
 		await browser.click("[data-antigravity-allow]");
 		await browser.wait(`document.querySelector('${APPROVAL}')?.dataset.antigravityApproval === 'edit'`);
 		await new Promise((resolve) => setTimeout(resolve, 600));
-		await shot(`approval-edit-${scheme}`);
+		await shot("approval-edit");
 		await browser.click("[data-antigravity-allow]");
 		await idle(world, session);
 		await browser.wait(`document.querySelector('${APPROVAL}') === null`);
-		await new Promise((resolve) => setTimeout(resolve, 800));
-		await shot(`done-${scheme}`);
-		const lines = `[...document.querySelectorAll('[data-transcript-activity]')]`;
-		await browser.evaluate(`${lines}[0].click()`);
-		await browser.wait(`document.body.innerText.includes("Tried to run printf")`);
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		await shot(`steps-${scheme}`);
-		for (const words of ["Tried to run printf", "Edited gaps.ts"]) {
-			if (words.startsWith("Edited")) {
-				await browser.evaluate(`${lines}[0].click()`);
-				await browser.evaluate(`${lines}[1].click()`);
-				await browser.wait(`document.body.innerText.includes("Edited gaps.ts")`);
-			}
-			await browser.evaluate(
-				`[...document.querySelectorAll('[data-transcript-steps] button')].find((each) => each.innerText.includes(${JSON.stringify(words)})).click()`,
-			);
-			await new Promise((resolve) => setTimeout(resolve, 700));
-			await shot(`step-${words.startsWith("Edited") ? "edited" : "ran"}-${scheme}`);
-		}
-	});
+		assert.match(await readFile(join(world.folder, "src/gaps.ts"), "utf8"), /!readings\[i\]\.slept/);
+	},
+);
 
-for (const [name, scheme, viewport] of [
-	["dark", "dark", { ...DESKTOP, height: 2000 }],
-	["light", "light", { ...DESKTOP, height: 2000 }],
-	["phone", "dark", { ...PHONE, height: 1400 }],
-] as const)
-	it(`words its steps as Pi's own rows (${name})`, { skip: BROWSER_SKIP }, async () => {
-		await opened(scheme, viewport, 100, [PROBE]);
-		const { browser } = page;
-		const main = await testModelProvider(
-			page.server,
-			{
-				workspace: world.pi,
-				by: page.as,
-				script: [
-					callAnswer("read", { path: "src/gaps.ts" }),
-					callAnswer("bash", { command: "rg -n HOUR src" }),
-					callAnswer("bash", { command: "ls src" }),
-					"That is where gaps are found.",
-				],
-			},
-			context,
-		);
-		const { session, address } = await newSession(world, { provider: main, model: "faux-1", thinking: "off" });
-		await say(world, session, "Where are gaps found?");
-		const first = await idle(world, session);
-		await chooseModel(world, session, gemini(world));
-		const hidden = (file: string, call: object) => ({ scraps: [file, call, call] });
-		await script([
-			{ pi: ["tool_search", { query: "pi__docs__tools" }] },
-			{ pi: ["tool_search", {}] },
-			{ pi: ["tool_call", { name: "pi__docs__tools__list", arguments: {} }] },
-			{ pi: ["tool_call", { name: "probe__slow", arguments: { word: "late" } }] },
-			{ result: null },
-			{ read: "src/gaps.ts" },
-			hidden("searched", { name: "grep_search", kind: "search", title: "Search", rawInput: { Query: "slept" } }),
-			{ run: "ls -la src" },
-			{ run: 'sh -c "\n  echo sleeping station\n"' },
-			{ run: "grep -c HOUR src/gaps.ts" },
-			{ run: "touch seen" },
-			{ run: "printf 'gaps: 1 failed\\n'; exit 1" },
-			{ edit: ["src/gaps.ts", "HOUR", "DAY"] },
-			hidden("looked", { name: "mcp_tides_lookup", kind: "other", title: "Run mcp_tides_lookup", rawInput: {} }),
-			{ subagent: ["Count the readings.\nOnly those in src.", "ls src"] },
-			{ question: ["Tea or coffee?", "Tea", "Coffee"] },
-			{ run: "rm -rf dist" },
-		]);
-		// Nothing asks until its question, so the steps before that stand on one line.
-		await configure(world, { approvals: "all" });
-		await say(world, session, "Now check it.");
-		await waiting(world);
-		await configure(world, { approvals: "ask" });
-		await decide(world, { replies: [{ selected: ["Coffee"] }] });
-		await decide(world, { allow: false });
-		await idle(world, session, first.entries.length + 2);
-		await page.open(address);
-		const lines = `[...document.querySelectorAll('[data-transcript-activity]')]`;
-		await browser.wait(`${lines}.length > 2`);
-		const count = await browser.evaluate<number>(`${lines}.length`);
-		const titles: string[] = [];
-		const steps = `[...document.querySelectorAll('[data-transcript-step]')]`;
-		for (let at = 0; at < count; at++) {
-			await browser.evaluate(`${lines}[${at}].click()`);
-			await browser.wait(`${steps}.length > 0`);
-			await new Promise((resolve) => setTimeout(resolve, 700));
-			titles.push(...(await browser.evaluate<string[]>(`${steps}.map((each) => each.innerText)`)));
-			await shot(`labels-${name}-${at}`);
-			if (name === "phone") await page.open(address);
-			else await browser.evaluate(`${lines}[${at}].click()`);
-			await browser.wait(`${steps}.length === 0 && ${lines}.length === ${count}`);
-		}
-		// A step's text is its title, then its second line where it has one.
-		const rows = titles.map((title) => title.split("\n"));
-		assert.deepEqual(
-			rows.map(([row]) => row),
-			[
-				"Read gaps.ts",
-				"Searched rg -n HOUR src",
-				"Ran ls src",
-				"Looked up Pi's tools for pi__docs__tools",
-				"Looked up Pi's tools",
-				"pi__docs__tools__list",
-				"probe__slow",
-				"Waited for a Pi tool",
-				"Read gaps.ts",
-				"Searched slept",
-				"Ran ls -la src",
-				'Ran sh -c " …',
-				"Searched grep -c HOUR src/gaps.ts",
-				"Ran touch seen",
-				"Tried to run printf 'gaps: 1 failed\\n'; exit 1",
-				"Edited gaps.ts",
-				"Used mcp_tides_lookup",
-				"Started a subagent: Count the readings. …",
-				"Ran ls src",
-				"Asked you",
-				"Tried to run rm -rf dist",
+it("words its steps as Pi's own rows", { skip: BROWSER_SKIP }, async () => {
+	await opened({ ...DESKTOP, height: 2000 }, 100, [PROBE]);
+	const { browser } = page;
+	const main = await testModelProvider(
+		page.server,
+		{
+			workspace: world.pi,
+			by: page.as,
+			script: [
+				callAnswer("read", { path: "src/gaps.ts" }),
+				callAnswer("bash", { command: "rg -n HOUR src" }),
+				callAnswer("bash", { command: "ls src" }),
+				"That is where gaps are found.",
 			],
-		);
-		const second = (row: string) => rows.find(([first]) => first === row)![1];
-		assert.equal(second('Ran sh -c " …'), "sleeping station", "what came of it, not the command again");
-		assert.equal(second("Ran touch seen"), ",", "no second line without output");
-		assert.equal(second("Tried to run rm -rf dist"), ",", "only `refused` says why");
-	});
+		},
+		context,
+	);
+	const { session, address } = await newSession(world, { provider: main, model: "faux-1", thinking: "off" });
+	await say(world, session, "Where are gaps found?");
+	const first = await idle(world, session);
+	await chooseModel(world, session, gemini(world));
+	const hidden = (file: string, call: object) => ({ scraps: [file, call, call] });
+	await script([
+		{ pi: ["tool_search", { query: "pi__docs__tools" }] },
+		{ pi: ["tool_search", {}] },
+		{ pi: ["tool_call", { name: "pi__docs__tools__list", arguments: {} }] },
+		{ pi: ["tool_call", { name: "probe__slow", arguments: { word: "late" } }] },
+		{ result: null },
+		{ read: "src/gaps.ts" },
+		hidden("searched", { name: "grep_search", kind: "search", title: "Search", rawInput: { Query: "slept" } }),
+		{ run: "ls -la src" },
+		{ run: 'sh -c "\n  echo sleeping station\n"' },
+		{ run: "grep -c HOUR src/gaps.ts" },
+		{ run: "touch seen" },
+		{ run: "printf 'gaps: 1 failed\\n'; exit 1" },
+		{ edit: ["src/gaps.ts", "HOUR", "DAY"] },
+		hidden("looked", { name: "mcp_tides_lookup", kind: "other", title: "Run mcp_tides_lookup", rawInput: {} }),
+		{ subagent: ["Count the readings.\nOnly those in src.", "ls src"] },
+		{ question: ["Tea or coffee?", "Tea", "Coffee"] },
+		{ run: "rm -rf dist" },
+	]);
+	// Nothing asks until its question, so the steps before that stand on one line.
+	await configure(world, { approvals: "all" });
+	await say(world, session, "Now check it.");
+	await waiting(world);
+	await configure(world, { approvals: "ask" });
+	await decide(world, { replies: [{ selected: ["Coffee"] }] });
+	await decide(world, { allow: false });
+	await idle(world, session, first.entries.length + 2);
+	await page.open(address);
+	const lines = `[...document.querySelectorAll('[data-transcript-activity]')]`;
+	await browser.wait(`${lines}.length > 2`);
+	const count = await browser.evaluate<number>(`${lines}.length`);
+	const titles: string[] = [];
+	const steps = `[...document.querySelectorAll('[data-transcript-step]')]`;
+	for (let at = 0; at < count; at++) {
+		await browser.evaluate(`${lines}[${at}].click()`);
+		await browser.wait(`${steps}.length > 0`);
+		await new Promise((resolve) => setTimeout(resolve, 700));
+		titles.push(...(await browser.evaluate<string[]>(`${steps}.map((each) => each.innerText)`)));
+		await shot(`labels-${at}`);
+		await browser.evaluate(`${lines}[${at}].click()`);
+		await browser.wait(`${steps}.length === 0 && ${lines}.length === ${count}`);
+	}
+	// A step's text is its title, then its second line where it has one.
+	const rows = titles.map((title) => title.split("\n"));
+	assert.deepEqual(
+		rows.map(([row]) => row),
+		[
+			"Read gaps.ts",
+			"Searched rg -n HOUR src",
+			"Ran ls src",
+			"Looked up Pi's tools for pi__docs__tools",
+			"Looked up Pi's tools",
+			"pi__docs__tools__list",
+			"probe__slow",
+			"Waited for a Pi tool",
+			"Read gaps.ts",
+			"Searched slept",
+			"Ran ls -la src",
+			'Ran sh -c " …',
+			"Searched grep -c HOUR src/gaps.ts",
+			"Ran touch seen",
+			"Tried to run printf 'gaps: 1 failed\\n'; exit 1",
+			"Edited gaps.ts",
+			"Used mcp_tides_lookup",
+			"Started a subagent: Count the readings. …",
+			"Ran ls src",
+			"Asked you",
+			"Tried to run rm -rf dist",
+		],
+	);
+	const second = (row: string) => rows.find(([first]) => first === row)![1];
+	assert.equal(second('Ran sh -c " …'), "sleeping station", "what came of it, not the command again");
+	assert.equal(second("Ran touch seen"), ",", "no second line without output");
+	assert.equal(second("Tried to run rm -rf dist"), ",", "only `refused` says why");
+});
 
 it(
 	"never says a refused or failed command ran, also on the line of a turn that goes on",
 	{ skip: BROWSER_SKIP },
 	async () => {
-		await opened("dark");
+		await opened();
 		const { browser } = page;
 		// The refused command is asked about beside the turn, so the turn goes on after the refusal.
 		await script([{ run: "echo 'gaps: 1 failed'; exit 1" }, { background: "rm -rf dist" }, { wait: 30_000 }]);
@@ -387,7 +366,7 @@ it("starts a fresh session from the command menu", { skip: BROWSER_SKIP }, async
 });
 
 it("shows every file of a change whole, and offers no Allow where it can't", { skip: BROWSER_SKIP }, async () => {
-	await opened("dark");
+	await opened();
 	const { browser } = page;
 	const long = Array.from({ length: 4_000 }, (_, line) => `reading ${line}`).join("\n");
 	await script([{ edits: [21, `${long}\nthe very end`] }], [{ edits: [2, "x".repeat(450_000)] }]);

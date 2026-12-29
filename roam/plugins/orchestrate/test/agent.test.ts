@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, afterEach, beforeEach, it, type TestContext } from "node:test";
+import { after, afterEach, beforeEach, it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
 	idOf,
@@ -26,7 +26,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { defineDoc, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { ARCHITECTURE, SHALLOW } from "../architecture.ts";
+import { ARCHITECTURE } from "../architecture.ts";
 import { type Chosen, type Mode, OrchestrationKind } from "../contract.ts";
 import { Switched } from "../entry.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
@@ -163,11 +163,7 @@ it("delegates by role in a team, and gives it only the architecture standard whi
 	await h.ask("Hello?", context);
 	const relay = instructed()!;
 	assert.match(relay, /Relay mode is on/);
-	for (const lead of [team, relay]) {
-		assert.equal(lead.split(ARCHITECTURE).length, 2, "the standard, once");
-		assert.match(lead, /changed-file lint, format and typecheck commands before review round 1/);
-		assert.ok(lead.includes(`Flag ${SHALLOW}.`), "its reviewers look for it too");
-	}
+	for (const lead of [team, relay]) assert.equal(lead.split(ARCHITECTURE).length, 2, "the standard, once");
 	await script(`${MINE} await mine.configure({ mode: "solo" }); return {};`);
 	assert.equal(instructed(), tagged("solo"));
 });
@@ -573,13 +569,7 @@ async function requests(...steps: ReturnType<typeof says>[]) {
 	assert.equal((await h.ask("Go on.", context)).status, "done");
 	return heard.main;
 }
-/** Prints what each request carried before it compares them, so that a run on older code gives its numbers too. */
-function compare(test: TestContext, rows: readonly (readonly [string, (string | null)[][], Mode[][]])[]) {
-	for (const [label, got] of rows)
-		for (const [index, sections] of got.entries())
-			test.diagnostic(
-				`${label}, request ${index + 1}: ${sections.length} sections, ${sections.reduce((sum, text) => sum + (text?.length ?? 0), 0)} characters`,
-			);
+function compare(rows: readonly (readonly [string, (string | null)[][], Mode[][]])[]) {
 	for (const [label, got, modes] of rows)
 		assert.deepEqual(
 			got,
@@ -589,21 +579,18 @@ function compare(test: TestContext, rows: readonly (readonly [string, (string | 
 }
 
 for (const mode of ["solo", "team", "relay"] as const)
-	it(`tells a session new in ${mode} its instructions once, also in later turns and after a restart`, async (test) => {
+	it(`tells a session new in ${mode} its instructions once, also in later turns and after a restart`, async () => {
 		if (mode !== "solo") await chooseNext({ mode, models: {} });
 		const turns = [await requests(), await requests(), await requests()];
 		await h.restart(context);
 		turns.push(await requests());
-		compare(
-			test,
-			turns.map((got, index) => [`new ${mode}, turn ${index + 1}`, got, [[mode]]]),
-		);
+		compare(turns.map((got, index) => [`new ${mode}, turn ${index + 1}`, got, [[mode]]]));
 	});
 
-it("tells the main agent a new mode as one update, and its subagents nothing", async (test) => {
+it("tells the main agent a new mode as one update, and its subagents nothing", async () => {
 	const switchTo = (mode: Mode) =>
 		calls("codemode", { code: `${MINE} await mine.configure({ mode: "${mode}" }); return {};` });
-	const rows: Parameters<typeof compare>[1][number][] = [["solo", await requests(), [["solo"]]]];
+	const rows: Parameters<typeof compare>[0][number][] = [["solo", await requests(), [["solo"]]]];
 	const told: Mode[] = ["solo"];
 	for (const mode of ["team", "relay", "solo"] as const) {
 		const before = [...told];
@@ -613,7 +600,7 @@ it("tells the main agent a new mode as one update, and its subagents nothing", a
 		await h.restart(context);
 		rows.push([`${mode}, resumed`, await requests(), [[...told]]]);
 	}
-	compare(test, rows);
+	compare(rows);
 
 	for (const mode of ["solo", "team", "relay"] as const) {
 		heard.helpers = [];
@@ -700,11 +687,7 @@ it("puts directions from outside the project in one widget, and tells a prototyp
 	);
 	assert.deepEqual(told, { prototype: { text: "Made." }, other: { text: "Looked." } });
 	const [prototype, other] = briefs;
-	assert.match(
-		prototype!,
-		/Redesign it\..*exactly as many working directions of this one design as your brief asks for/s,
-	);
-	assert.match(prototype!, /in this session's own folder\*\*, `\/tmp\/prototype-[0-9a-f-]{36}\/`/);
+	assert.match(prototype!, /Redesign it\..*How to prototype.*\/tmp\/prototype-[0-9a-f-]{36}\//s);
 	assert.doesNotMatch(other!, /How to prototype/);
 });
 

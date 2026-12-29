@@ -130,10 +130,9 @@ it(
 		await reads(CARD, hostname());
 		await reads(CARD, "+1−1");
 		await reads(NEXT, "Commit…");
-		// The message box names no machine, and the header has no second button for the changes.
+		// The message box names no machine.
 		await has("[data-composer] [data-gd-tray]");
 		assert.equal(await count("[data-composer] [data-gd-run-on]"), 0);
-		assert.equal(await count("[data-gd-changes]"), 0);
 		await shot("1-closed");
 
 		await browser().click(NEXT);

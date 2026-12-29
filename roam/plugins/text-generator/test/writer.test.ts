@@ -166,19 +166,7 @@ it("names with the chosen model and suggests with the session's own", async () =
 	assert.equal((await suggested(session))?.text, "Run the tests");
 });
 
-it("keeps the suggestion after the session's worker stopped", async () => {
-	const session = await newSession("Answered.", "Run the tests");
-	await say(session, FIRST);
-	const shown = await suggested(session);
-	t = await t.restart(context);
-	await asOwner(async (ctx) => {
-		const made = withTicks(await ctx.get(SessionText, { session }), "send")!;
-		assert.deepEqual(await made.current({}, ctx), shown);
-		assert.deepEqual(made.suggestion.value, shown);
-	});
-});
-
-it("keeps the stored suggestion after a non-turn entry, and clears it on a new turn", async () => {
+it("keeps the suggestion after the worker stopped and after a non-turn entry, and clears it on a new turn", async () => {
 	const session = await newSession("Answered.", "Run the tests", "");
 	await say(session, FIRST);
 	const shown = await suggested(session);

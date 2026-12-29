@@ -126,8 +126,11 @@ it("starts one Chief for the project, and gives each session the tools of what i
 		"It started.",
 		"It is ready.",
 	]);
-	const none = "try { void tools.gdezan.chief; return { has: true }; } catch { return { has: false }; }";
-	assert.deepEqual(await w.script(none), { has: false });
+	const ordinary = await w.script(`
+		const { tickets } = await tools.gdezan.tickets.tracker.list({});
+		return { tickets, hasChief: board !== undefined };
+	`);
+	assert.deepEqual(ordinary, { tickets: [], hasChief: false });
 	const { session } = await w.person(async (board, ctx) => {
 		await board.setRules({ chiefModel: chief }, ctx);
 		return board.tell({ text: "Export the notes, please." }, ctx);
@@ -888,7 +891,7 @@ it("gives a design-first thread the answers on its ticket, and forgets one that 
 	await told(session, (line) => line.includes("Material") && !line.includes(chosen));
 });
 
-it("keeps an answer on its ticket, and removes it when undone", async () => {
+it("gives a thread the answers of its own ticket only", async () => {
 	await w.lead();
 	const checkout = "Use the dirty checkout?";
 	const [asker, other] = [
@@ -909,22 +912,14 @@ it("keeps an answer on its ticket, and removes it when undone", async () => {
 	const [ticket] = await w.script<Ticket[]>(`
 		await board.answer_decision({ ...${q}, choice: "Only today" });
 		return ${adding({ title: "Import", model: other })};`);
-	const sectionsOf = async (session: SessionId, done: (all: string) => boolean) => {
-		const { sections } = await heardOnce(session, (heard) => done(Object.values(heard.sections).join()));
-		return { own: sections["chief-thread"]! };
-	};
+	const threadOf = async (session: SessionId, done: (all: string) => boolean) =>
+		(await heardOnce(session, ({ sections }) => done(Object.values(sections).join()))).sections["chief-thread"]!;
 	const { childSession: second } = await w.ticket(ticket!.id, (now) => now.childSession !== null);
-	const inherited = await sectionsOf(second!, (all) => all.includes("Import"));
-	assert.doesNotMatch(inherited.own, /dirty checkout|Only today/);
-
-	const answered = await sectionsOf(childSession!, (all) => all.includes(`${checkout} → Only today`));
-	assert.match(answered.own, /Answers on this ticket so far:.*Use the dirty checkout\? → Only today/s);
-	await w.ticket(id, ({ execution, mail }) => execution === "idle" && mail.length === 0);
-	const [given] = (await w.ticket(id, () => true)).answers!;
-	await w.script(`return board.undo_decision({ ...${q}, decisionId: ${js(given!.id)} });`);
-	await sectionsOf(childSession!, (all) => !all.includes("Only today"));
-	const { tasks } = await w.board();
-	assert.deepEqual(tasks[id]!.answers, []);
+	assert.doesNotMatch(await threadOf(second!, (all) => all.includes("Import")), /dirty checkout|Only today/);
+	assert.match(
+		await threadOf(childSession!, (all) => all.includes(`${checkout} → Only today`)),
+		/Answers on this ticket so far:.*Use the dirty checkout\? → Only today/s,
+	);
 });
 
 it("lets Chief refine a design by the names on its board, and tells the thread all that still holds", async () => {

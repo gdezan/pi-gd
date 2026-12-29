@@ -50,10 +50,6 @@ Sessions share the machines they work on. Reserve before you start one of these,
 
 Call ${tool("release")} once everything you started for it has stopped. When you have to wait, a message wakes you at your turn: do other work or end your turn. Each subagent reserves for its own commands.
 
-**Android builds** outside a device session queue in \`heavy\`, which also stops and cleans up a build that hangs: run \`heavy auto <command>\`, or \`heavy run --wait <command>\` to stay on this machine, without a reservation. Reserve \`build\` for them only on a machine that has no \`heavy\`.
+**Android builds** outside a device session queue locally with \`heavy run --wait <command>\`, without a reservation. Reserve \`build\` for them only on a machine that has no \`heavy\`.
 
-**Which machine**: the one the command runs on. You choose it, and name it as \`machine\` when it is not the one you work on.
-
-- \`heavy auto\` chooses by itself: the remote builder when it answers, else this machine's queue.
-- \`heavy remote <command>\` is for Android builds on the builder (\`HEAVY_REMOTE\`, else \`iss-wsl\`) and queues there by itself.
-- \`heavy remote --no-slot <command>\` is for all other work on the builder, and queues nowhere: first reserve what it uses with the builder as \`machine\`. Exit code 69 means the builder is off: release, and reserve on another machine.`;
+**Which machine**: run jobs locally. Only when the person asks for another machine, name it as \`machine\` and reserve resources there.`;

@@ -16,7 +16,6 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { callAnswer, within } from "@earendil-works/pi-roam/v1/testing";
-import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import {
 	byColumnOrder,
 	type TicketStatus,
@@ -94,31 +93,6 @@ const addHere = async (title: string, more: { holdQueue?: boolean } = {}): Promi
 	await trackerBoard((now) => now.tickets[id] !== undefined);
 	return id;
 };
-
-it("keeps normal sessions free of Chief tools while providing Linear-style Tickets tools", async () => {
-	// `w.h` is a normal (non-Chief) session in the project.
-	w.h.respond([
-		fauxAssistantMessage(
-			[
-				fauxToolCall("codemode", {
-					code: `
-						let chiefError = "";
-						try { void tools.gdezan.chief; } catch (e) { chiefError = String(e); }
-						const listed = await tools.gdezan.tickets.tracker.list({});
-						return { chiefError, hasTickets: Array.isArray(listed.tickets) };
-					`,
-				}),
-			],
-			{ stopReason: "toolUse" },
-		),
-		fauxAssistantMessage([fauxText("Checked.")]),
-	]);
-	assert.equal((await w.h.ask("Inspect tools.", context)).status, "done");
-	const text = w.h.results()[0]!.text;
-	const parsed = JSON.parse(text.slice(text.indexOf("{"))) as { chiefError: string; hasTickets: boolean };
-	assert.match(parsed.chiefError, /does not exist/, "normal session must not receive Chief tools");
-	assert.equal(parsed.hasTickets, true, "normal session must receive Tickets tools");
-});
 
 it("picks up todo tickets by priority first, ignores backlog and person-assigned ones, and stops one moved to backlog", async () => {
 	await w.lead();

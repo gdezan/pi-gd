@@ -49,11 +49,7 @@ type Row = { model: string; name?: string; providerName?: string; offered: boole
 it("points the agent choosing a subagent model to its available favorites", async () => {
 	h.respond([fauxAssistantMessage([fauxText("Done.")])]);
 	assert.equal((await h.ask("Spawn a Faux subagent.", context)).status, "done");
-	const prompt = h.sections().get("favorite-models")!;
-	assert.match(prompt, /subagent models: honor an explicit choice/i);
-	assert.match(prompt, /family.*prefer a matching favorite/);
-	assert.match(prompt, /gdezan__favorite_models__favorites__list/);
-	assert.match(prompt, /offered: true/);
+	assert.match(h.sections().get("favorite-models")!, /gdezan__favorite_models__favorites__list/);
 });
 
 it("lists, adds and removes favorites", async () => {

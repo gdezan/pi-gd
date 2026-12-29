@@ -97,7 +97,7 @@ export function ship(ticket: Ticket): void {
 }
 
 const AFTER_CONFLICT =
-	"Check in proportion: after a trivial conflict (a changelog, a README, lines that don't overlap) run the project's quick check, such as `npm run check`, and the tests that cover the files in conflict. Your work was verified before, so don't run the whole browser or test suite again. If the merge changed how your code behaves, run the suites it touches, on a remote host if the machine's instructions name one that is on. Name each earlier required check that you don't run again in `stillApplies`, with why the merge doesn't touch it.";
+	"Check in proportion: after a trivial conflict (a changelog, a README, lines that don't overlap) run the project's quick check, such as `npm run check`, and the tests that cover the files in conflict. Your work was verified before, so don't run the whole browser or test suite again. If the merge changed how your code behaves, verify the changed behavior and affected callers locally. Use the project's verification skill where available. Name each earlier required check that you don't run again in `stillApplies`, with why the merge doesn't touch it.";
 
 const conflictText = (
 	stands: string,

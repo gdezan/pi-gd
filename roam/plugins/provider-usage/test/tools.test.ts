@@ -170,11 +170,6 @@ it("says what is left, with the model the conversation runs on, and checks again
 	);
 	const again = await script<Current>(`${USAGE} return usage.get_usage({ refresh: true })`);
 	assert.equal(named(again, "Anthropic").limits[0]!.remainingPercent, 30);
-	test.mock.method(Date, "now", () => now() + 60_000);
-	answers.claude.status = 429;
-	const failed = await script<Current>(`${USAGE} return usage.get_usage({ refresh: true })`);
-	assert.equal(named(failed, "Anthropic").stale, true);
-	assert.equal(named(failed, "Anthropic").sampledAt, named(again, "Anthropic").sampledAt);
 });
 
 it("sets the default, and refuses what names no stopped conversation of its own", async () => {

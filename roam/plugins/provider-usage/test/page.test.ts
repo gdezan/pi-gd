@@ -40,8 +40,8 @@ afterEach(async () => {
 	answers.restore();
 });
 
-async function opened(viewport: Viewport, colorScheme: "light" | "dark"): Promise<void> {
-	page = await openPage({ plugins: [PLUGIN, GD_UI, TEST_LOGINS], as: owner, viewport, colorScheme }, context);
+async function opened(viewport: Viewport): Promise<void> {
+	page = await openPage({ plugins: [PLUGIN, GD_UI, TEST_LOGINS], as: owner, viewport, colorScheme: "dark" }, context);
 	await signIn(page.server, page.as, context);
 	await page.open("/?app=pi.coding.app");
 }
@@ -62,35 +62,31 @@ const turn = (change: LookChange) =>
 		await withTicks(look, "edit")!.change(change, ctx);
 	}, context);
 
-for (const scheme of ["dark", "light"] as const)
-	it(`shows every limit on hover, ${scheme}`, { skip: BROWSER_SKIP }, async () => {
-		await opened(DESKTOP, scheme);
-		const { browser } = page;
-		await browser.wait(`document.querySelector('${BUTTON}')?.ariaLabel?.includes("Fable, 88% used")`);
-		const order = `[...document.querySelectorAll('[data-coding-rail-foot] button')].map((each) => ["usage", "inbox"].find((name) => each.matches(name === "usage" ? "[data-provider-usage]" : "[data-coding-inbox-entry]"))).filter(Boolean).join()`;
-		assert.equal(await browser.evaluate(order), "usage,inbox");
-		await browser.wait(onlyButtonIn("[data-coding-rail-foot]"));
-		await shot(`1-rest-${scheme}`);
+it("shows every limit on hover", { skip: BROWSER_SKIP }, async () => {
+	await opened(DESKTOP);
+	const { browser } = page;
+	await browser.wait(`document.querySelector('${BUTTON}')?.ariaLabel?.includes("Fable, 88% used")`);
+	const order = `[...document.querySelectorAll('[data-coding-rail-foot] button')].map((each) => ["usage", "inbox"].find((name) => each.matches(name === "usage" ? "[data-provider-usage]" : "[data-coding-inbox-entry]"))).filter(Boolean).join()`;
+	assert.equal(await browser.evaluate(order), "usage,inbox");
+	await browser.wait(onlyButtonIn("[data-coding-rail-foot]"));
+	await shot("1-rest");
 
-		await hover(BUTTON);
-		await browser.wait(shown(CARD));
-		await browser.wait(`document.querySelectorAll('${CARD} [data-provider-usage-limit]').length === 10`);
-		assert.equal(
-			await browser.evaluate(`document.querySelectorAll('${CARD} [data-provider-usage-limit] u').length`),
-			9,
-		);
-		await new Promise((resolve) => setTimeout(resolve, 400));
-		await shot(`2-card-${scheme}`);
+	await hover(BUTTON);
+	await browser.wait(shown(CARD));
+	await browser.wait(`document.querySelectorAll('${CARD} [data-provider-usage-limit]').length === 10`);
+	assert.equal(await browser.evaluate(`document.querySelectorAll('${CARD} [data-provider-usage-limit] u').length`), 9);
+	await new Promise((resolve) => setTimeout(resolve, 400));
+	await shot("2-card");
 
-		await hover(`${CARD} [data-provider-usage-refresh]`);
-		assert.equal(await browser.evaluate(shown(CARD)), true, "the pointer may cross into the card");
-		await hover("main");
-		await browser.wait(`document.querySelector('${CARD}') === null`);
-		assert.deepEqual(browser.errors, []);
-	});
+	await hover(`${CARD} [data-provider-usage-refresh]`);
+	assert.equal(await browser.evaluate(shown(CARD)), true, "the pointer may cross into the card");
+	await hover("main");
+	await browser.wait(`document.querySelector('${CARD}') === null`);
+	assert.deepEqual(browser.errors, []);
+});
 
 it("shows the age of stale limits after a failed check", { skip: BROWSER_SKIP }, async (test) => {
-	await opened(DESKTOP, "dark");
+	await opened(DESKTOP);
 	const { browser } = page;
 	await browser.wait(`document.querySelector('${BUTTON}')?.ariaLabel?.includes("Fable, 88% used")`);
 	const { now } = Date;
@@ -105,17 +101,12 @@ it("shows the age of stale limits after a failed check", { skip: BROWSER_SKIP },
 	await browser.wait(`${text("Anthropic")}.includes("limited for now")`);
 	assert.match(await browser.evaluate<string>(text("Anthropic")), /Stale · sampled 7m ago/);
 	assert.doesNotMatch(await browser.evaluate<string>(text("OpenCode Go")), /Stale/);
-	await shot("stale-dark");
-	await browser.call("Emulation.setEmulatedMedia", {
-		features: [{ name: "prefers-color-scheme", value: "light" }],
-	});
-	await browser.settled(CARD);
-	await shot("stale-light");
+	await shot("stale");
 	assert.deepEqual(browser.errors, []);
 });
 
 it("moves to the title bar while gd-ui's sidebar is off", { skip: BROWSER_SKIP }, async () => {
-	await opened(DESKTOP, "dark");
+	await opened(DESKTOP);
 	const { browser } = page;
 	await browser.wait(onlyButtonIn("[data-coding-rail-foot]"));
 	await turn({ sidebar: false });
@@ -127,7 +118,7 @@ it("moves to the title bar while gd-ui's sidebar is off", { skip: BROWSER_SKIP }
 });
 
 it("opens on a tap in a phone's drawer", { skip: BROWSER_SKIP }, async () => {
-	await opened(PHONE, "dark");
+	await opened(PHONE);
 	const { browser } = page;
 	await browser.settled("[data-coding-drawer]");
 	await tapInGear(browser, "[data-provider-usage]");

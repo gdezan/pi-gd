@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { type EpochMs, NO_TIME } from "@earendil-works/pi-roam/v1";
 import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import type { Line } from "../contract.ts";
-import { type ArmedWait, armedKeyOf, resetTimeOf, stateOf, waitingOf } from "../usage.ts";
+import { type ArmedWait, resetTimeOf, stateOf, waitingOf } from "../usage.ts";
 
 const armed = (blocked = false): ArmedWait => ({
 	session: "s" as never,
@@ -40,12 +40,9 @@ it("keeps the working, asking, stopped and idle states", () => {
 	assert.equal(stateOf(row({ kind: "idle" }), undefined, undefined), "done");
 });
 
-it("keys waits by session and conversation and formats reset times", () => {
-	assert.equal(armedKeyOf("session", "conversation" as never), "session:conversation");
-	const at = Date.now() + 60 * 60_000;
-	const short = resetTimeOf(at, "en-US", false);
-	const long = resetTimeOf(at, "en-US", true);
-	assert.equal(short, new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }));
-	assert.match(long, /^[A-Z][a-z]{2} \d{1,2}:\d{2}/);
-	assert.notEqual(long, short);
+it("tells a reset today by its time, and a long wait or another day with the weekday", () => {
+	const today = new Date().setHours(14, 5, 0, 0);
+	assert.match(resetTimeOf(today, "en-US"), /^2:05\sPM$/);
+	assert.match(resetTimeOf(today, "en-US", true), /^[A-Z][a-z]{2} 2:05\sPM$/);
+	assert.match(resetTimeOf(new Date(2001, 0, 6, 14, 5).getTime(), "en-US"), /^Sat 2:05\sPM$/);
 });

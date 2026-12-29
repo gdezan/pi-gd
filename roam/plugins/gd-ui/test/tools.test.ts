@@ -26,8 +26,8 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { IdentityKind } from "../identity.ts";
-import { type Look, lookOf } from "../pieces.ts";
-import { type Sizes, sizesOf } from "../sizes.ts";
+import type { Look } from "../pieces.ts";
+import type { Sizes } from "../sizes.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
 let t: TestServer;
@@ -73,9 +73,8 @@ it("reads the look and turns pieces on and off", async () => {
 		const reset = await look.configure({ archive: false, box: true });
 		return { before, changed, after, reset, refusal };
 	`);
-	const sizes = sizesOf({});
-	assert.deepEqual(before, { ...lookOf({}), sizes });
-	assert.deepEqual(changed, { ...lookOf({ archive: true, box: false }), sizes });
+	assert.deepEqual([before.archive, before.box], [false, true]);
+	assert.deepEqual(changed, { ...before, archive: true, box: false });
 	assert.deepEqual(after, changed);
 	assert.deepEqual(reset, before);
 	assert.match(refusal, /at least one piece/);
@@ -100,12 +99,15 @@ it("sets a text size for one screen, within its limits, and resets it", async ()
 		});
 		return { before, changed, after, reset, refusal };
 	`);
-	assert.deepEqual(before.sizes, sizesOf({}));
-	const set = sizesOf({ conversation: { phone: 18 }, code: { computer: 11 }, interface: { computer: 16 } });
+	const set = {
+		interface: { ...before.sizes.interface, computer: 16 },
+		conversation: { ...before.sizes.conversation, phone: 18 },
+		code: { ...before.sizes.code, computer: 11 },
+	};
 	assert.deepEqual(changed.sizes, set);
 	assert.equal(changed.chat, true, "the pieces stay");
 	assert.deepEqual(after.sizes, set);
-	assert.deepEqual(reset.sizes, sizesOf({}));
+	assert.deepEqual(reset.sizes, before.sizes);
 	assert.notEqual(refusal, "none", "19 px is over code's limit");
 });
 
