@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Chief’s messages now reach a thread at work at its next step, once the call it runs has ended, not after its turn.
+  What you send from the ticket still waits for the turn to end. Agent tools: `send_to_child` takes `steer: false` to wait.
 - A deployment of merged work no longer waits for a place among **Threads at once**, nor takes one from other work. One runs at
   a time, and the next one says which it waits for. Each names its target, and projects take turns on one target. Holds, **Waits on**, your start rule, review and reports work as before.
   Agent tools: `queue` and `set_ticket` take `deploy`, and `overview` gives it.

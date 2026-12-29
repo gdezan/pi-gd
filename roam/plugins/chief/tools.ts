@@ -352,10 +352,10 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 				ticketTool(here, {
 					name: "send-to-child",
 					description:
-						"Sends a message to a ticket's thread, which keeps its context. A thread at work gets it after its turn, or " +
-						`with \`steer: true\` at its next step, once the call it runs has ended. ${TICKET}`,
+						"Sends a message to a ticket's thread, which keeps its context. A thread at work gets it at its next step, " +
+						`once the call it runs has ended, or with \`steer: false\` after its turn. ${TICKET}`,
 					parameters: obj({ taskId: str(), text: str({ min: 1 }), steer: opt(bool()) }),
-					act: (board, args, ctx) => board.sendToChild(args, ctx),
+					act: (board, args, ctx) => board.sendToChild({ steer: true, ...args }, ctx),
 				}),
 				checkIn(here),
 				inspectThread(here),

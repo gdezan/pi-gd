@@ -1390,8 +1390,8 @@ it("steers a thread inside its turn, or tells it after", async () => {
 		sessions.push(childSession!);
 	}
 	await w.script(`
-		await board.send_to_child({ taskId: ${js(steered!.id)}, text: "Stop waiting.", steer: true });
-		return board.send_to_child({ taskId: ${js(after!.id)}, text: "Now this." });`);
+		await board.send_to_child({ taskId: ${js(steered!.id)}, text: "Stop waiting." });
+		return board.send_to_child({ taskId: ${js(after!.id)}, text: "Now this.", steer: false });`);
 	const rolesOf = async (session: SessionId, answers: number) =>
 		(await heardOnce(session, (heard) => heard.answers.filter(Boolean).length === answers)).roles;
 	assert.deepEqual(await rolesOf(sessions[0]!, 1), ["user", "assistant", "toolResult", "user", "assistant"]);

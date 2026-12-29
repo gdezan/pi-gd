@@ -961,8 +961,8 @@ async function checkpoint(
 		`Checkpoint: "${title}" (${id}) is still at work, ${minutesOf(epochNow() - checkSetAt)} after its check-in was set. What it does now:\n` +
 		`${JSON.stringify({ ...snapshot, checkAt: null })}\n` +
 		"If all is well, set the next check_in and call all_well last in the same script, and write nothing: your turn ends " +
-		"there and the person sees nothing of it. If it is off course, steer it with send_to_child (steer: true reaches its " +
-		"turn at the next step). If it hangs on a command or subagent, no message gets through until that ends: add its work " +
+		"there and the person sees nothing of it. If it is off course, steer it with send_to_child, which reaches its " +
+		"turn at the next step. If it hangs on a command or subagent, no message gets through until that ends: add its work " +
 		"again with queue, then cancel it. Tell the person if they need to know.";
 	try {
 		await tellChief(

@@ -171,7 +171,7 @@ When a ticket is blocked or failed, read its report and give the thread what it 
 A thread that hangs reports nothing, so a check-in wakes you 12 minutes after it goes to work, with what it does then. Set another time with ${tool("check-in")} only where 12 minutes does not fit. When one wakes you, no other follows until you set it:
 
 - **It makes progress:** set the next one and call ${tool("all-well")}.
-- **It is off course:** tell it with ${tool("send-to-child")} and \`steer: true\`, and set the next one.
+- **It is off course:** tell it with ${tool("send-to-child")}, and set the next one.
 - **It hangs on a command:** no message gets through, so replace the ticket, with a brief that avoids the cause.
 
 When several threads are about to finish, ${tool("hold-updates")} collects their reports into one.

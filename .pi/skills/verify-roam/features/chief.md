@@ -13,6 +13,7 @@ Chief picks eligible work, coordinates threads and asks for decisions before shi
 - `storage`: Check the active storage contract.
 - `cooldown`: Show why a ready thread is waiting.
 - `conflict`: Recover a merge after approval.
+- `steer`: Reach a thread at work inside its turn unless Chief asks to wait.
 
 ## How to get to it (user POV)
 
@@ -31,6 +32,7 @@ Preconditions: The fixtures create a Chief project with test workers. For histor
 - **storage.** `"$v" run chief/one-chief "keeps the exact schemas"` — Compare the saved schema fingerprints with the shipped versions.
 - **cooldown.** `"$v" ui chief/conditions "says that a thread whose turn came"` — Check the provider and reset time in the sidebar and Chief tools. The wait clears after reset.
 - **conflict.** `"$v" run chief/board "has a thread resolve a conflict"` — Change the base after review. Check the conflict stops shipping and the corrected work ships after a fresh review without a second approval.
+- **steer.** `"$v" run chief/agent "steers a thread inside its turn"` — Send one busy thread a message without `steer` and one with `steer: false`. The first is heard before the turn's next answer, the second after the turn.
 
 ## Gotchas
 

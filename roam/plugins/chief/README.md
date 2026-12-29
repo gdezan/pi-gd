@@ -798,7 +798,7 @@ Chief and its threads call `gdezan__chief__board__` tools. A thread reads its ow
 | **Try again**, **Merge it instead**, **Open a pull request instead** | `ship_as` | Chief |
 | **Take it back** | `take_back` | Chief |
 | **Stop thread**, **Close ticket** | `cancel` | Chief |
-| **Tell the thread what to do** | `send_to_child`. `steer: true` also reaches a turn that still runs | Chief |
+| **Tell the thread what to do** | `send_to_child`. It reaches a running turn at its next step; `steer: false` waits for the turn to end, as this control does | Chief |
 | **Get updates now** | `hold_updates` with `minutes: null` | Chief |
 | The search field, its tickets and **Show more** | `search`, with `next` as the next `cursor` | Chief |
 | A message of a conversation, and its words | `read_conversation`, with a `query`, and `more` or `from` to read on. The text stands under the script's result, not in it | Chief and threads, with access to that session |
