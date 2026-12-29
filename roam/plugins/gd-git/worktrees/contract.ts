@@ -226,7 +226,7 @@ export type CleanupResult = Static<typeof CleanupResult>;
 export const ShipHow = oneOf("merge", "pull");
 export type ShipHow = Static<typeof ShipHow>;
 
-/** Why work can't ship. `moved`: the branch is no longer at the commit. `base-in-use`: a checkout has changes on the base. */
+/** Why work can't ship. `moved`: the branch is no longer at the commit. `base-in-use`: see `BlockedBase`. */
 export const ShipRefusal = oneOf(
 	"dirty",
 	"moved",
@@ -246,6 +246,8 @@ export const ShipWork = obj({
 	how: ShipHow,
 	/** The branch it goes into; left out: the repository's default branch. */
 	base: opt(str()),
+	/** Refused where the repository has a remote by now, to which the work would go. */
+	local: opt(bool()),
 	/** Written in the merge commit, by which a call made again finds its merge. */
 	ticket: str(),
 	title: str({ min: 1 }),
@@ -255,8 +257,8 @@ export type ShipWork = Static<typeof ShipWork>;
 
 /** `tip`: the commit of the base that it conflicts with. */
 const Conflict = obj({ kind: lit("conflict"), files: arr(str()), tip: str() });
-/** `said`: git's or GitHub's own words. */
-const Refused = obj({ kind: lit("refused"), reason: ShipRefusal, said: str() });
+/** `said`: git's or GitHub's own words. `base`: for `base-in-use`, the local branch it was to go into. */
+const Refused = obj({ kind: lit("refused"), reason: ShipRefusal, said: str(), base: opt(str()) });
 
 export const ShipResult = union([
 	obj({ kind: lit("merged"), commit: str(), base: str() }),
@@ -274,6 +276,20 @@ export const MergeCheck = union([
 	Refused,
 ]);
 export type MergeCheck = Static<typeof MergeCheck>;
+
+/** Changes in the base's own checkout that keep a merge without a remote out: `base-in-use`. Whose they are, git can't say. */
+export const BlockedBase = obj({
+	/** The checkout, which is never the worktree that ships. */
+	path: str(),
+	base: str(),
+	/** All files there that are in the way, and how many of them the merge changes too. */
+	count: int(),
+	overlapping: int(),
+	/** The first of each, by name. */
+	overlaps: arr(str()),
+	others: arr(str()),
+});
+export type BlockedBase = Static<typeof BlockedBase>;
 
 export const IntegrateResult = union([
 	/** `commit`: where the checkout is now. `kept`: why the worktree stays; left out, it and its branch are gone. */
@@ -459,7 +475,7 @@ const WorktreesKindV6 = WorktreesKindV5.evolve((e) =>
 );
 
 /** A worktree can be asked for again by whoever does not know whether it was made. */
-export const WorktreesKind = WorktreesKindV6.evolve((e) =>
+const WorktreesKindV7 = WorktreesKindV6.evolve((e) =>
 	e
 		/**
 		 * `create` for whoever chose the worktree's `id` and saved it first: however often it is asked for, one is made.
@@ -480,6 +496,30 @@ export const WorktreesKind = WorktreesKindV6.evolve((e) =>
 				"syncSession",
 				"restore",
 				"markRenamed",
+			],
+		}),
+);
+
+export const WorktreesKind = WorktreesKindV7.evolve((e) =>
+	e
+		/**
+		 * What `ship` would refuse with `base-in-use` for now where the work is to go into the local `base`. It only reads.
+		 * `null`: the base's checkout is not in the way, which says nothing of a conflict or another refusal. It fails once
+		 * the repository has a remote.
+		 */
+		.addMethod("blockedBase", obj({ worktreeId: str(), commit: str(), base: str() }), union([BlockedBase, nul()]))
+		.changeTick("read", {
+			gives: [
+				"settings",
+				"worktrees",
+				"lastSweepAt",
+				"revision",
+				"branches",
+				"list",
+				"canShip",
+				"hasWork",
+				"baseNews",
+				"blockedBase",
 			],
 		}),
 );

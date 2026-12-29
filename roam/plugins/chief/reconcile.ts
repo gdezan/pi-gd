@@ -27,6 +27,7 @@ import { CheckSchedule } from "@earendil-works/pi-roam/v1/server/providers";
 import type { ConversationInfo } from "@earendil-works/pi-roam/v1/sessions";
 import { type Condition, SessionConditions, type SessionNow, wholeOf } from "../orchestrate/condition.ts";
 import { baseKey, hearsOfBase, tellOfBase } from "./base-news.ts";
+import { BLOCKED_MS, BLOCKED_TRIES, blockedNews, lookAtBlocked } from "./blocked.ts";
 import { checksOf, heldUpBy, saidOf } from "./checks.ts";
 import { isParked, mailToSend, resumingIn } from "./claims.ts";
 import { conditionOf, isUnexplained, withConditions } from "./condition.ts";
@@ -71,7 +72,7 @@ import { isAtWork, outageOf, queuedIn, startableIn } from "./queue.ts";
 import { isUnkept, keepFailures } from "./repairs.ts";
 import { checkMerge, shipOut } from "./shipping.ts";
 import { labelled } from "./short.ts";
-import { awaitsMergeCheck, isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
+import { awaitsMergeCheck, isBlocked, isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
 import { DeployTargets, endedClaims, releaseTarget } from "./targets.ts";
 import {
 	ARCHIVED,
@@ -370,6 +371,29 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			if (baseAt > Date.now()) dueBy(baseAt);
 		};
 
+		/** When each blocked merge is looked at next; one not looked at yet, also since a restart, at once. */
+		const blockedAt = new Map<string, { readonly at: number; readonly failed: number }>();
+		const lookAtBlocks = (tasks: readonly Ticket[], context: Context) => {
+			const blocked = tasks.filter(isBlocked);
+			for (const id of blockedAt.keys()) if (!blocked.some((ticket) => ticket.id === id)) blockedAt.delete(id);
+			for (const { id } of blocked) {
+				const { at, failed } = blockedAt.get(id) ?? { at: 0, failed: 0 };
+				if (at > Date.now()) dueBy(at);
+				else
+					runThere(
+						`look at what blocks ${id}`,
+						async (root) => {
+							const next = Date.now() + BLOCKED_MS;
+							blockedAt.set(id, { at: next, failed: failed + 1 });
+							const reached = await lookAtBlocked(side, id, failed + 1 === BLOCKED_TRIES, root);
+							blockedAt.set(id, { at: next, failed: 0 });
+							return reached;
+						},
+						context,
+					);
+			}
+		};
+
 		let linesAt = 0;
 		/** Writes what the threads do now, and answers the threads to remind. */
 		const settle = async (context: Context): Promise<Ticket[]> => {
@@ -483,6 +507,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				run(`release ${ended.target}`, (root) => releaseTarget(side, ended, root), context);
 			lookAtTheirMachines(tasks, usage.providers, context);
 			lookAtBase(tasks, context);
+			lookAtBlocks(tasks, context);
 			if (isUnkept(board.value.value, restsNow))
 				run(
 					"pass failures on",
@@ -738,7 +763,10 @@ export function nextStep(
 }
 
 const isUrgent = (task: Ticket) =>
-	task.workState === "needs_you" || task.workState === "failed" || task.shipProblem !== undefined || isStalled(task);
+	task.workState === "needs_you" ||
+	task.workState === "failed" ||
+	(task.shipProblem !== undefined && (!isBlocked(task) || task.shipProblem.blockedBy !== undefined)) ||
+	isStalled(task);
 const isNews = (task: Ticket) =>
 	isUrgent(task) ||
 	(isShipped(task) && task.untold !== undefined) ||
@@ -1005,6 +1033,7 @@ function newsOf(task: Ticket): string {
 	const isReport = open.every(({ at }) => at <= (task.latestReport?.at ?? 0));
 	const report = isReport ? task.latestReport : null;
 	const named = `"${title}" (ticket ${id})`;
+	if (shipProblem?.blockedBy !== undefined) return blockedNews(named, shipProblem);
 	if (shipProblem !== undefined)
 		return labelled(
 			[

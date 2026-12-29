@@ -203,6 +203,14 @@ export const messages = chiefPlugin.messages({
 		refusalOldGit: "Git on the project's machine is too old for this.",
 		refusalBaseInUse: "The branch is open in a folder with unsaved changes.",
 		refusalFailed: "Git could not do it.",
+		keepWaiting: "Keep waiting",
+		waitsToMerge: "Waits to merge",
+		waitsForChanges: "Waits to merge until other unsaved changes are out of the way",
+		blockedWhy: (base: string, path: string, count: number) =>
+			`The work passed review. It can't merge yet, because ${base} is open in ${path} with unsaved changes in ${counted(count, "file", "files")}. Pi leaves those alone and merges by itself once they are out of the way.`,
+		blockedOverlaps: (files: string, more: number) =>
+			`This ticket changes some of them too: ${files}${more === 0 ? "" : ` and ${more} more`}.`,
+		blockedSessions: (names: string) => `Sessions that use that folder: ${names}.`,
 		shipAgain: "Try again",
 		mergeInstead: "Merge it instead",
 		pullInstead: "Open a pull request instead",

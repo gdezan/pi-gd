@@ -1,7 +1,8 @@
-// The schemas of the board as versions up to 22 stored it, made from today's.
+// The schemas of the board as versions up to 23 stored it, made from today's.
 import { arr, EpochMs, map, nul, obj, opt, type Schema, str, union } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { BaseTold } from "../../gd-git/contract.ts";
+import { ShipRefusal } from "../../gd-git/worktrees/contract.ts";
 import { BOARD, StoredTicket } from "../contract.ts";
 
 export const without = (
@@ -39,9 +40,13 @@ export const LegacyDecision = obj({
 });
 const LegacyDocLink = obj({ thingId: str(), title: str(), note: opt(str()), addedAt: EpochMs });
 
+/** Until version 24: a refused merge had only its reason. */
+const beforeBlocked = without(StoredTicket, ["shipProblem", "landsOn"], {
+	shipProblem: opt(obj({ reason: ShipRefusal, said: str() })),
+});
 /** Until version 23: a ticket that was not kept in step with Tickets. */
 const beforeTickets = without(
-	StoredTicket,
+	beforeBlocked,
 	["priority", "syncedTicketAt", "syncedToTrackerAt", "syncedTrackerStatus", "stoppedInTodo", "externallyOwned"],
 	{},
 );
@@ -52,11 +57,10 @@ const { failures: _failures, migratedToTickets: _migrated, externalDone: _done, 
 /** The fields of a version 20 board, beside its tickets. */
 export const BOARD_20 = { ...kept, decisions: arr(LegacyDecision), docs: arr(LegacyDocLink) };
 
-const project = (ticket: Schema, shared: boolean) =>
+const project = (ticket: Schema, board: Parameters<typeof obj>[0]) =>
 	union([
 		obj({
-			...BOARD_20,
-			...(shared ? { failures: BOARD.failures } : {}),
+			...board,
 			tasks: map(ticket),
 			before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
 			baseTold: opt(map(BaseTold)),
@@ -64,6 +68,7 @@ const project = (ticket: Schema, shared: boolean) =>
 		nul(),
 	]);
 
-export const PROJECT_20 = project(unsyncedTicket, false);
-export const PROJECT_21 = project(beforeDeploy, true);
-export const PROJECT_22 = project(beforeTickets, true);
+export const PROJECT_20 = project(unsyncedTicket, BOARD_20);
+export const PROJECT_21 = project(beforeDeploy, { ...BOARD_20, failures: BOARD.failures });
+export const PROJECT_22 = project(beforeTickets, { ...BOARD_20, failures: BOARD.failures });
+export const PROJECT_23 = project(beforeBlocked, BOARD);

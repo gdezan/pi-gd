@@ -35,6 +35,7 @@ import {
 import {
 	Act,
 	Fold,
+	isStopped,
 	Pop,
 	passesFocus,
 	Sign,
@@ -47,6 +48,7 @@ import {
 	useTicketLine,
 } from "./parts.tsx";
 import { namedModel } from "./rules.ts";
+import { isBlocked } from "./standing.ts";
 import {
 	Ask,
 	Reported,
@@ -314,7 +316,7 @@ export function Row({
 	const { condition } = ticket;
 	// Its place in the line says nothing where a usage limit holds the line up.
 	const limited = condition?.kind === "waiting" && condition.on === "provider" ? condition : undefined;
-	const calls = group === "needs" || group === "asks" || ticket.shipProblem !== undefined;
+	const calls = isStopped(ticket, group);
 	const unfolds = children !== undefined;
 	return (
 		<article
@@ -343,7 +345,7 @@ export function Row({
 					))}
 				<strong>{ticket.title}</strong>
 				{end ?? (standing === undefined ? <TicketTime group={group} ticket={ticket} /> : <span />)}
-				{open && group === "needs" && ticket.workState === "needs_you" ? null : (
+				{open && ((group === "needs" && ticket.workState === "needs_you") || isBlocked(ticket)) ? null : (
 					<span className={styles.ticketFact} data-warm={calls ? "" : undefined}>
 						{standing === undefined
 							? line(ticket, group, outage)

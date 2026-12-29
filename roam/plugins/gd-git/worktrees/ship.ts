@@ -1,10 +1,11 @@
 // Work that goes from a worktree into its base: a merge or a pull request, and taking a merge back. A merge is one
 // commit made from git's objects alone and pushed, so no checkout is touched. Without a remote the repository pushes to
-// itself, which brings a clean checkout of the base along and refuses one with changes.
+// itself, which brings a clean checkout of the base along. One with changes keeps the merge out, and stays as it is.
 import { BACKGROUND_CONTEXT, type Context, invalid, sleep } from "@earendil-works/pi-roam/v1";
 import { CommandFailed, LONG_S, Machine, type Output } from "../git.ts";
 import { openPull, wrapped } from "../run.ts";
 import type {
+	BlockedBase,
 	IntegrateResult,
 	MergeCheck,
 	RevertResult,
@@ -38,10 +39,14 @@ const RETRIES = 3;
 /** GitHub shows a push in its pull request a moment later. */
 const SHOWS_AFTER_MS = [0, 500, 1000, 2000];
 const SAID_LINES = 40;
+/** Most paths one git command is given, and one answer names. */
+const PATHS_AT_ONCE = 200;
+const NAMED_MAX = 20;
 /** The remote's name for the repository itself. */
 export const ITSELF = ".";
 
 const refused = (reason: ShipRefusal, said: string): Refused => ({ kind: "refused", reason, said });
+const goesTo = (remote: string) => `The repository has a remote now, ${remote}, so the work would be pushed there.`;
 
 /** The words `git revert` writes, so that one made by hand counts too. */
 const reverts = (commit: string) => `This reverts commit ${commit}.`;
@@ -56,6 +61,7 @@ export function shipWork(
 		const repo = await repositoryIn(host, record.repoRoot, context);
 		const { at, there } = await placeOf(host, record, repo.root, context);
 		const onto = { remote: await remoteOf(at, context), base: work.base ?? repo.defaultBranch };
+		if (work.local && onto.remote !== ITSELF) return refused("failed", goesTo(onto.remote));
 		const commit = await commitIn(at, work.commit, context);
 		if (typeof commit !== "string") return commit;
 		/** Asked only after an earlier call's result was looked for: the worktree may have changed since. */
@@ -84,7 +90,7 @@ export function shipWork(
 		const problem = await unready();
 		if (problem !== undefined) return problem;
 		const message = [work.title.trim(), wrapped(work.body), marks.join("\n")];
-		const made = await commitOnto(at, onto, tip, { theirs: commit, message }, context);
+		const made = await commitOnto(host, at, onto, tip, { theirs: commit, message }, context);
 		return typeof made === "string" ? { kind: "merged", commit: made, base: onto.base } : made;
 	});
 }
@@ -109,6 +115,84 @@ export function checkMerge(
 		return typeof merged === "string" ? { kind: "clean", base: onto.base, tip } : merged;
 	});
 }
+
+/**
+ * What keeps the merge that `shipWork` would make now out of the checkout of `base`; `null`: nothing there does. It
+ * fails where that merge would go to a remote.
+ */
+export function blockedBase(
+	host: Host,
+	record: Pick<WorktreeRecord, "repoRoot" | "path">,
+	{ commit, base }: { readonly commit: string; readonly base: string },
+	context: Context,
+): Promise<BlockedBase | null> {
+	return turnIn(record.repoRoot, async () => {
+		const repo = await repositoryIn(host, record.repoRoot, context);
+		const { at } = await placeOf(host, record, repo.root, context);
+		const onto = { remote: await remoteOf(at, context), base };
+		if (onto.remote !== ITSELF) throw new Error(goesTo(onto.remote));
+		const theirs = await commitIn(at, commit, context);
+		if (typeof theirs !== "string") return null;
+		const tip = await tipOf(at, onto, context);
+		const tree = await mergeTree(at, { tip, theirs }, context);
+		// Shipping answers a conflict before it comes to the checkout.
+		return typeof tree === "string" ? inTheWay(host, at, base, { tip, tree }, context) : null;
+	});
+}
+
+/**
+ * The changes in the base's checkout that git would refuse to bring along to `tree`, or would overwrite, as it does with an
+ * ignored file that `tree` has too.
+ */
+async function inTheWay(
+	host: Host,
+	at: Machine,
+	base: string,
+	{ tip, tree }: { readonly tip: string; readonly tree: string },
+	context: Context,
+): Promise<BlockedBase | null> {
+	const checkout = (await worktreesIn(host, at.folder, context)).find(({ branch }) => branch === base);
+	if (checkout === undefined || !(await isCheckedOut(host.env, checkout.path, context))) return null;
+	const { path } = checkout;
+	const there = at.in(path);
+	const names = async (args: readonly string[]) => (await must(there, args, context)).split("\0").filter(Boolean);
+	const compare = ["diff", "--name-only", "--no-renames", "-z"];
+	const incoming = new Set(await names([...compare, tip, tree]));
+	const status = await names([
+		// Whoever works there may need the lock of its index.
+		...["--no-optional-locks", "status", "--porcelain", "-z", "--no-renames"],
+		...["--untracked-files=all", "--ignore-submodules=all"],
+	]);
+	const changed = status.filter((row) => !row.startsWith("??")).map((row) => row.slice(3));
+	const untracked = status.filter((row) => row.startsWith("??")).map((row) => row.slice(3));
+	const added = await names([...compare, "--diff-filter=A", tip, tree]);
+	const folders = new Set(added.flatMap((file) => [...file.matchAll(/\//g)].map(({ index }) => file.slice(0, index))));
+	// A new file can take the place of an ignored one, and so can a new folder.
+	for (const [paths, whole] of [
+		[added, []],
+		[[...folders], ["--directory"]],
+	] as const)
+		for (let from = 0; from < paths.length; from += PATHS_AT_ONCE) {
+			const ignored = ["--literal-pathspecs", "ls-files", "--others", "--ignored", "--exclude-standard", "-z"];
+			untracked.push(...(await names([...ignored, ...whole, "--", ...paths.slice(from, from + PATHS_AT_ONCE)])));
+		}
+	const overlaps = [
+		...changed.filter((file) => incoming.has(file)),
+		...[...new Set(untracked)].filter((file) =>
+			added.some((each) => each === file || each.startsWith(`${file}/`) || file.startsWith(`${each}/`)),
+		),
+	];
+	const others = changed.filter((file) => !incoming.has(file));
+	const count = overlaps.length + others.length;
+	if (count === 0) return null;
+	return {
+		...{ path, base, count, overlapping: overlaps.length },
+		...{ overlaps: overlaps.slice(0, NAMED_MAX), others: others.slice(0, NAMED_MAX) },
+	};
+}
+
+const blockedSaid = ({ path, base, count, overlaps, others }: BlockedBase) =>
+	`${base} is checked out in ${path}, with changes that are not committed (${count}): ${[...overlaps, ...others].slice(0, NAMED_MAX).join(", ")}`;
 
 type OwnWorktree = Pick<WorktreeRecord, "repoRoot" | "path" | "branch"> & { readonly base: string };
 type Integration = {
@@ -259,7 +343,7 @@ export async function revertWork(
 		const message = [title.trim(), reverts(merge)];
 		const made =
 			(await commitSaying(at, [reverts(merge)], `${merge}..${tip}`, context)) ??
-			(await commitOnto(at, onto, tip, { from: merge, theirs: `${merge}^1`, message }, context));
+			(await commitOnto(host, at, onto, tip, { from: merge, theirs: `${merge}^1`, message }, context));
 		return typeof made === "string" ? { kind: "reverted", commit: made } : made;
 	});
 }
@@ -385,6 +469,7 @@ async function mergeTree(
 
 /** One commit on `base` with what changed between `from` (left out: where the two parted) and `theirs`. */
 async function commitOnto(
+	host: Host,
 	at: Machine,
 	onto: Onto,
 	first: string,
@@ -397,15 +482,17 @@ async function commitOnto(
 	for (let tip = first, retries = 0; ; tip = await tipOf(at, onto, context), retries++) {
 		const tree = await mergeTree(at, { from, tip, theirs }, context);
 		if (typeof tree !== "string") return tree;
+		const blocked = onto.remote === ITSELF ? await inTheWay(host, at, onto.base, { tip, tree }, context) : null;
+		if (blocked !== null) return { ...refused("base-in-use", blockedSaid(blocked)), base: onto.base };
 		const commit = (await must(at, ["commit-tree", tree, "-p", tip, ...paragraphs], context)).trim();
 		const problem = await push(at, onto.remote, commit, onto.base, context);
 		if (problem === undefined) return commit;
-		if (!problem.behind || retries === RETRIES) return problem.refusal;
+		if (!problem.changed || retries === RETRIES) return problem.refusal;
 	}
 }
 
 /**
- * Pushes without force; `behind`: the branch has commits that `commit` lacks, `isSure`: git or the remote refused the
+ * Pushes without force; `changed`: the branch, or the checkout of it here, is not as it was just before, `isSure`: git or the remote refused the
  * branch in so many words. Without that the remote may have taken the commit: a connection that ended after it did can
  * look like a `pre-push` hook that refused.
  */
@@ -419,15 +506,17 @@ async function push(at: Machine, remote: string, commit: string, branch: string,
 	const { said } = new CommandFailed(argv, output);
 	// The remote's own words when another push arrives at the same moment.
 	const behind = /\[rejected\]|cannot lock ref|failed to update ref|incorrect old value/.test(said);
+	const changed =
+		behind || (itself && /\[remote rejected\] \((Working directory has |Could not update working tree)/.test(said));
 	const forbidden = /\[remote rejected\]|permission to \S+ denied|error: 403|write access|read.only/i.test(said);
-	const reason = behind || !forbidden ? "failed" : itself ? "base-in-use" : "protected";
+	const reason = behind || !forbidden || itself ? "failed" : "protected";
 	const isSure = output.stdout
 		.split(/\r?\n/)
 		.some(
 			(row) =>
 				row.startsWith("!\t") && /\t\[(remote )?rejected\]/.test(row) && row.includes(`:refs/heads/${branch}\t`),
 		);
-	return { behind, isSure, refusal: refused(reason, said) };
+	return { changed, isSure, refusal: refused(reason, said) };
 }
 
 /** Where the remote takes pushes, which can be another place than the one it fetches from. */

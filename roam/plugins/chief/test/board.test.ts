@@ -1006,6 +1006,275 @@ it("has a thread resolve a conflict before Chief reviews its work, and stops one
 	assert.equal(onRemote("show", "main:care.txt"), "water, feed");
 });
 
+describe("a merge that changes in the base's own checkout keep out", () => {
+	const DIRTY = "water, half written\n";
+	/** A reviewed ticket whose merge is kept out by changes that nobody committed, in a project without a remote. */
+	async function blocked(
+		options: Parameters<typeof world>[0] = {},
+		{ base = "main", isRead = true, turns = false, hook = false } = {},
+	) {
+		await w.close();
+		w = await world({ blockedMs: 300, ...options });
+		w.git(w.repo, "remote", "remove", "origin");
+		w.git(w.repo, "branch", "-m", base);
+		w.save(w.repo, "notes.txt", "one\n");
+		const gardener = await w.session("Gardener");
+		await w.person((board, ctx) => board.setRules({ threads: 1 }, ctx));
+		const ticket = await started({ ship: "merge" });
+		if (!isRead) w.git(w.repo, "remote", "add", "origin", join(w.base, "nowhere.git"));
+		const commit = await reported(ticket, "water daily\n");
+		const { mergeCheck } = await w.ticket(ticket.id, isChecked);
+		assert.equal(mergeCheck!.result, isRead ? "clean" : "unknown");
+		if (!isRead) w.git(w.repo, "remote", "remove", "origin");
+		if (turns) w.git(w.repo, "switch", "--quiet", "-c", "side");
+		if (hook)
+			writeFileSync(
+				join(w.repo, ".git/hooks/pre-receive"),
+				`#!/bin/sh\necho x >> '${join(w.base, "calls")}'\nexit 1\n`,
+				{ mode: 0o755 },
+			);
+		else {
+			writeFileSync(join(w.repo, "care.txt"), DIRTY);
+			writeFileSync(join(w.repo, "notes.txt"), "two\n");
+		}
+		const head = w.git(w.repo, "rev-parse", base);
+		await passed(ticket, commit);
+		return { id: ticket.id, thread: ticket.childSession!, worktree: ticket.worktreePath!, commit, gardener, head };
+	}
+	const isFound = ({ shipProblem }: Ticket) => shipProblem?.blockedBy !== undefined;
+	const isShippedNow = ({ workState }: Ticket) => workState === "resolved";
+	/** How often the ticket's work is on the base. */
+	const landings = (id: string) =>
+		w.git(w.repo, "log", "--format=%H", `--grep=Ticket: ${id}`, "main").split("\n").filter(Boolean);
+	const toldOf = async (words: string) =>
+		(await w.heard(await w.chief(), words)).filter((text) => text.includes(words)).length;
+
+	it("is Chief's to look into, takes no thread's place, and lands once when they are gone, also past a restart", async () => {
+		const { id, commit, gardener, head, worktree } = await blocked();
+		const found = await w.ticket(id, isFound);
+		assert.equal(w.git(worktree, "status", "--short"), "", "its own worktree is clean");
+		assert.deepEqual(found.shipProblem, {
+			reason: "base-in-use",
+			said: found.shipProblem!.said,
+			blockedBy: {
+				...{ path: w.repo, base: "main", count: 2, overlapping: 1 },
+				...{ overlaps: ["care.txt"], others: ["notes.txt"] },
+			},
+			sessions: [{ session: gardener, name: "Gardener", busy: false }],
+		});
+		assert.deepEqual([found.workState, found.condition], ["ready", { kind: "waiting", on: "chief" }]);
+		assert.equal((await w.lead(() => true)).waiting, 0, "nothing asks the person");
+		const [news] = (await w.heard(await w.chief(), "waits to merge")).filter((text) =>
+			text.includes("waits to merge"),
+		);
+		for (const words of [w.repo, "care.txt", "Gardener", gardener, "The person was not asked"])
+			assert.ok(news!.includes(words), words);
+		await started({ title: "Next" });
+
+		// Their work goes on, and nobody is woken for it.
+		w.git(w.repo, "add", "care.txt");
+		writeFileSync(join(w.repo, "notes.txt"), "one\n");
+		const later = await w.ticket(id, ({ shipProblem }) => shipProblem?.blockedBy?.count === 1);
+		assert.equal(later.updatedAt, found.updatedAt);
+		await w.restart();
+		await sleep(1_500, context);
+		assert.deepEqual([w.git(w.repo, "rev-parse", "main"), landings(id)], [head, []]);
+		assert.equal(readFileSync(join(w.repo, "care.txt"), "utf8"), DIRTY);
+		assert.equal(w.git(w.repo, "status", "--short"), "M  care.txt".trim());
+		assert.equal(await toldOf("waits to merge"), 1);
+
+		// They commit what is theirs, so the base is another one than at the review.
+		w.git(w.repo, "restore", "--staged", "--worktree", "care.txt");
+		const theirs = w.save(w.repo, "notes.txt", "three\n");
+		const { shipped, shipProblem, history } = await w.ticket(id, isShippedNow);
+		assert.ok(shipped?.how === "merge");
+		assert.equal(shipProblem, undefined);
+		assert.deepEqual(landings(id), [shipped.commit]);
+		assert.equal(w.git(w.repo, "rev-parse", "main^"), theirs);
+		assert.equal(w.git(w.repo, "status", "--short"), "");
+		assert.deepEqual(
+			["care.txt", "notes.txt"].map((file) => readFileSync(join(w.repo, file), "utf8")),
+			["water daily\n", "three\n"],
+		);
+		assert.equal(history!.filter(({ kind }) => kind === "refused").length, 1, "it was tried only when it could work");
+		assert.equal(await toldOf("Shipped: "), 1);
+		await w.restart();
+		await sleep(1_000, context);
+		assert.equal(landings(id).length, 1);
+		assert.equal(w.git(w.repo, "log", "-1", "--format=%B").includes(commit), true);
+		assert.deepEqual(w.errors(), []);
+	});
+
+	it("asks the person only what Chief asks, and gives a new conflict to the thread", async () => {
+		const { id, thread, gardener } = await blocked();
+		await w.ticket(id, isFound);
+		const question = "Nobody knows the half-written care plan in the project folder. Should it stay?";
+		const asks = { taskId: id, question };
+		await assert.rejects(
+			w.agent(gardener, (board, ctx) => board.askAboutMerge(asks, ctx)),
+			(error) => isChordError(error, "forbidden"),
+		);
+		await w.asChief((board, ctx) => board.askAboutMerge(asks, ctx));
+		assert.equal((await w.lead(({ waiting }) => waiting === 1)).waiting, 1);
+		await assert.rejects(
+			w.asChief((board, ctx) => board.askAboutMerge(asks, ctx)),
+			refusal("errorAsked"),
+		);
+		await assert.rejects(
+			w.asChief((board, ctx) => board.shipAs({ taskId: id, how: "merge" }, ctx)),
+			refusal("errorNotReady"),
+		);
+		await w.person((board, ctx) => board.askAboutMerge({ taskId: id, question: null }, ctx));
+		await w.lead(({ waiting }) => waiting === 0);
+		await sleep(1_000, context);
+		const settled = await w.ticket(id, () => true);
+		assert.ok(isFound(settled) && settled.shipProblem!.decision === undefined, "it waits on");
+		assert.equal(await toldOf("waits to merge"), 1, "and nobody hears of the same changes again");
+		await w.asChief((board, ctx) => board.askAboutMerge(asks, ctx));
+		await sleep(1_000, context);
+		const asked = await w.ticket(id, () => true);
+		assert.deepEqual([asked.shipProblem?.decision, asked.condition], [question, { kind: "waiting", on: "person" }]);
+		assert.equal(readFileSync(join(w.repo, "care.txt"), "utf8"), DIRTY);
+
+		w.git(w.repo, "commit", "--quiet", "-m", "My care plan", "care.txt");
+		const back = await w.ticket(id, isAtWork);
+		assert.deepEqual([back.shipProblem, back.review], [undefined, undefined]);
+		await w.heard(thread, "Your work passed review, but it can't merge");
+		await w.lead(({ waiting }) => waiting === 0);
+		assert.equal(w.git(w.repo, "show", "main:care.txt"), DIRTY.trim());
+		assert.equal(w.git(w.repo, "status", "--short"), "M notes.txt");
+		await assert.rejects(
+			w.asChief((board, ctx) => board.askAboutMerge(asks, ctx)),
+			refusal("errorNotReady"),
+		);
+	});
+
+	it("lands on the branch it was reviewed for, also when the project's folder went to another one", async () => {
+		const { id, head } = await blocked({}, { base: "trunk" });
+		await w.ticket(id, isFound);
+		w.git(w.repo, "switch", "--quiet", "-c", "side");
+		const { shipped } = await w.ticket(id, isShippedNow);
+		assert.ok(shipped?.how === "merge" && shipped.base === "trunk", JSON.stringify(shipped));
+		assert.equal(w.git(w.repo, "show", "trunk:care.txt"), "water daily");
+		assert.deepEqual(
+			[w.git(w.repo, "rev-parse", "side"), w.git(w.repo, "status", "--short")],
+			[head, "M care.txt\n M notes.txt"],
+		);
+		assert.equal(readFileSync(join(w.repo, "care.txt"), "utf8"), DIRTY);
+	});
+
+	it("never goes to a remote that came up meanwhile, and says so once the wait can't end", async () => {
+		const { id, head } = await blocked();
+		await w.ticket(id, isFound);
+		w.git(w.repo, "remote", "add", "origin", w.remote);
+		const before = onRemote("rev-parse", "main");
+		const over = await w.ticket(id, ({ shipProblem }) => shipProblem?.reason === "failed");
+		assert.match(over.shipProblem!.said, /has a remote now/);
+		assert.deepEqual([over.shipProblem!.blockedBy, over.landsOn], [undefined, "main"]);
+		await w.heard(await w.chief(), "could not ship");
+		await w.lead(({ waiting }) => waiting === 1);
+		await sleep(1_000, context);
+		assert.deepEqual([onRemote("rev-parse", "main"), w.git(w.repo, "rev-parse", "main")], [before, head]);
+		assert.equal(await toldOf("could not ship"), 1);
+		assert.equal(readFileSync(join(w.repo, "care.txt"), "utf8"), DIRTY);
+	});
+
+	it("is no wait where git refuses for another reason: the person hears at once", async () => {
+		const hook = join(w.repo, ".git/hooks/pre-receive");
+		w.git(w.repo, "remote", "remove", "origin");
+		writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+		const ticket = await started({ ship: "merge" });
+		await passed(ticket, await reported(ticket, "water daily\n"));
+		const stuck = await w.ticket(
+			ticket.id,
+			({ condition }) => condition?.kind === "waiting" && condition.on === "person",
+		);
+		assert.deepEqual([stuck.shipProblem!.reason, stuck.condition], ["failed", { kind: "waiting", on: "person" }]);
+		await w.heard(await w.chief(), "could not ship");
+	});
+
+	const SHIPPED = "ad94a1265076ca4725f384cb73e57574c8ea9b69";
+	const [last, lastGit] = [earlierChief(SHIPPED), earlierChief(SHIPPED, "gd-git")];
+	/** `blocked` in an installation as it was before this could wait; `upgrade` updates it. */
+	async function blockedBefore(how: Parameters<typeof blocked>[1] = {}) {
+		const [from, fromGit] = [last!(), lastGit!()];
+		try {
+			return await blocked({ from, fromGit }, how);
+		} finally {
+			for (const folder of [from, fromGit]) rmSync(folder, { recursive: true });
+		}
+	}
+	it("goes on by itself where the last Chief had put it before the person", { skip: !last }, async () => {
+		const { id } = await blockedBefore();
+		const old = await w.ticket(id, ({ condition }) => condition?.kind === "waiting" && condition.on === "person");
+		assert.deepEqual([old.shipProblem!.reason, old.condition], ["base-in-use", { kind: "waiting", on: "person" }]);
+		await w.lead(({ waiting }) => waiting === 1);
+
+		await w.upgrade();
+		await w.ticket(id, isFound);
+		await w.lead(({ waiting }) => waiting === 0);
+		assert.equal(await toldOf("waits to merge"), 1);
+		assert.equal(readFileSync(join(w.repo, "care.txt"), "utf8"), DIRTY);
+		w.git(w.repo, "restore", ".");
+		await w.ticket(id, isShippedNow);
+		assert.equal(landings(id).length, 1);
+		assert.deepEqual(w.errors(), []);
+	});
+
+	it(
+		"keeps a new refusal's branch, and guesses none where the last Chief's refusal was on another one than its review",
+		{ skip: !last },
+		async () => {
+			const now = await blocked({}, { base: "trunk", isRead: false });
+			assert.equal((await w.ticket(now.id, isFound)).landsOn, "trunk");
+			w.git(w.repo, "switch", "--quiet", "-c", "side");
+			const { shipped } = await w.ticket(now.id, isShippedNow);
+			assert.ok(shipped?.how === "merge" && shipped.base === "trunk", JSON.stringify(shipped));
+
+			const { id, head } = await blockedBefore({ base: "trunk", turns: true });
+			await w.ticket(id, ({ shipProblem }) => shipProblem !== undefined);
+			w.git(w.repo, "restore", ".");
+			await w.upgrade();
+			const over = await w.ticket(id, ({ shipProblem }) => shipProblem?.reason === "failed");
+			assert.match(over.shipProblem!.said, /can't tell that this may merge/);
+			await w.heard(await w.chief(), "could not ship");
+			await w.restart();
+			await sleep(1_000, context);
+			assert.deepEqual(
+				["trunk", "side"].map((branch) => w.git(w.repo, "rev-parse", branch)),
+				[head, head],
+			);
+		},
+	);
+
+	it("asks no hook again that the last Chief took for changes in the way", { skip: !last }, async () => {
+		const { id, head } = await blockedBefore({ isRead: false, hook: true });
+		const old = await w.ticket(id, ({ shipProblem }) => shipProblem !== undefined);
+		assert.equal(old.shipProblem!.reason, "base-in-use");
+		await w.upgrade();
+		const over = await w.ticket(id, ({ shipProblem }) => shipProblem?.reason === "failed");
+		assert.match(over.shipProblem!.said, /pre-receive hook declined/);
+		await sleep(1_000, context);
+		assert.equal(w.git(w.repo, "rev-parse", "main"), head);
+		assert.equal(readFileSync(join(w.base, "calls"), "utf8"), "x\n");
+	});
+
+	it(
+		"holds what the last Chief had stopped to its own branch, also where nothing is in the way any more",
+		{ skip: !last },
+		async () => {
+			const { id } = await blockedBefore({ isRead: false });
+			await w.ticket(id, ({ shipProblem }) => shipProblem !== undefined);
+			w.git(w.repo, "restore", ".");
+			await w.upgrade();
+			assert.equal((await w.ticket(id, isShippedNow)).landsOn, "main");
+			assert.equal(landings(id).length, 1);
+			const told = await w.heard(await w.chief(), "Shipped: ");
+			assert.ok(!told.some((text) => text.includes("waits to merge")), "nothing was left to look into");
+		},
+	);
+});
+
 it("tries the merge again before it tells Chief of work that waited out a hold", async () => {
 	w.ageMergeChecks();
 	const ticket = await started({ ship: "merge" });
@@ -3779,10 +4048,10 @@ it("keeps the files of a report that goes on past a new version of Chief", async
 });
 
 /** The Chief of an earlier commit in a folder of its own, for `world`; `undefined` where a shallow clone lacks it. */
-function earlierChief(commit: string): (() => string) | undefined {
+function earlierChief(commit: string, plugin = "chief"): (() => string) | undefined {
 	const git = (...args: string[]) =>
 		execFileSync("git", args, {
-			cwd: join(import.meta.dirname, ".."),
+			cwd: join(import.meta.dirname, "..", "..", plugin),
 			maxBuffer: 2 ** 28,
 			stdio: ["ignore", "pipe", "ignore"],
 		});

@@ -45,7 +45,7 @@ import { chooserOf, designRulesOf } from "./design-rules.ts";
 import { messages } from "./messages.ts";
 import { attemptOf, type Group, openThreadOf, questionOf, type Standing, useSeconds } from "./page-state.ts";
 import { BoardProject, WhileReadable } from "./readable.tsx";
-import { awaitsMergeCheck, choosesNow } from "./standing.ts";
+import { awaitsMergeCheck, choosesNow, isBlocked } from "./standing.ts";
 import { mainOf, preholdSession, useRows } from "./warm.tsx";
 
 // Named here, not imported from provider-usage's web code: Chief works with provider-usage uninstalled, and the slot
@@ -233,10 +233,12 @@ export function StateSign({
 			case "asks":
 				return "needs";
 			case "ready":
-				return ticket.shipProblem === undefined ? "ready" : "failed";
+				if (ticket.shipProblem === undefined) return "ready";
+				return isBlocked(ticket) ? "needs" : "failed";
 			case "queued":
 				return "queued";
 			case "working":
+				if (isBlocked(ticket)) return "waiting";
 				if (workState !== "working") return "working";
 				// Its turn may still run, with a machine that is out of reach.
 				return (execution === "busy" || execution === "subagents_working") &&
@@ -249,9 +251,12 @@ export function StateSign({
 				return workState === "cancelled" ? "cancelled" : "resolved";
 		}
 	};
-	const asks = group === "needs" || group === "asks" || ticket.shipProblem !== undefined;
-	return <Sign name={name()} warm={asks} />;
+	return <Sign name={name()} warm={isStopped(ticket, group)} />;
 }
+
+/** Whether a ticket stopped short of the person's part: they have to do more than say yes to finished work. */
+export const isStopped = ({ shipProblem }: Ticket, group: Group) =>
+	group === "needs" || group === "asks" || (group === "ready" && shipProblem !== undefined);
 
 const STANDING_SIGN = {
 	line: "queued",
@@ -367,6 +372,7 @@ export function useTicketLine(): (ticket: Ticket, group: Group, outage: Outage |
 				case "failed":
 					return latestReport?.outcome ?? activityLine ?? t("errorLaunch");
 				case "ready":
+					if (isBlocked(ticket)) return shipProblem?.decision ?? t("waitsForChanges");
 					if (shipProblem !== undefined) return t(REFUSAL_WORDS[shipProblem.reason]);
 					if (awaitsMergeCheck(ticket)) return t("checksMerge");
 					return t(group === "ready" ? "readyForReview" : "chiefReviews");

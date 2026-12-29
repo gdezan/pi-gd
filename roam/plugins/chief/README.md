@@ -110,8 +110,8 @@ These are the board's own controls, so the agent tools for the board cover them.
 
 | Section | What it has |
 | --- | --- |
-| **For you** | Questions that Chief brings you, failures, work that waits for your yes, and work that could not ship. It shows only when it has something |
-| **At work** | Threads that start or work, tickets that Chief reviews or whose question it settles, and tickets that ship |
+| **For you** | Questions that Chief brings you, failures, work that waits for your yes, work that could not ship, and what Chief asks about a merge that waits for changes in the way. It shows only when it has something |
+| **At work** | Threads that start or work, tickets that Chief reviews or whose question it settles, tickets that ship, and reviewed work that waits to merge |
 | **Waits on: …**, on a ticket with a thread | The thread rests until that ticket has changed what both claim |
 | **Queued for a free place**, on a ticket with a thread | It is its turn to change what it claimed, and it goes on once fewer threads work. While its provider's usage limit holds it up, that is named instead |
 | **Next** | The queue, in the order in which it starts: by priority, and within one priority in the order you gave it |
@@ -568,8 +568,19 @@ commit on the base, and no checkout is touched.
   The thread is told, fixes it and reports a new commit. Chief reviews that. Your yes stays. After a trivial
   conflict the thread runs only the checks of what it touched, not whole suites again.
 - **The base moves while a thread works**: see "When the base moves".
-- **Refused**: the ticket says why. **Try again** once the cause is gone, or choose the other way. **Rules** says beforehand
+- **Refused** for another reason: the ticket says why. **Try again** once the cause is gone, or choose the other way. **Rules** says beforehand
   which ways can't work in the project.
+- **Changes in the way**: in a repository without a remote, a merge also updates the folder where the base is checked out. If
+  that folder has changes that nobody committed, the merge waits, and Pi never touches those changes. The ticket stays under
+  **At work** and says which folder it is, how many files, which of them the ticket changes too, and which sessions use that
+  folder. Git can't say whose changes they are. Chief is told once and looks for the owner. Pi looks once a minute without
+  waking an agent or taking a thread's place, and merges once by itself when the way is clear, also after a restart. If the
+  base changed meanwhile, a conflict goes to the thread as always. You are asked only when Chief has a concrete question; the
+  ticket then stands under **For you** with it. Answer Chief in the conversation, or press **Keep waiting** to let the
+  merge wait on. If three looks in a row fail, or the repository got a remote meanwhile, the wait
+  ends and the ticket says why. So does one from before an update that a hook refused, or
+  that was refused on another branch than it was reviewed for. Pi merges by itself only
+  into the local branch that the work was held up on. Tickets that this had stopped before an update go on the same way.
 - **Building on a pull request**: a ticket that waited on one which went out as a pull request starts from that branch, and
   goes out as a pull request too. A merge would bring the other one's work along. If it waited on several tickets, it
   starts from the first pull request, and its brief tells the thread to merge the others and the default branch first.
@@ -794,6 +805,8 @@ Chief and its threads call `gdezan__chief__board__` tools. A thread reads its ow
 | **Undo** | `undo_decision`, for an answer that an agent gave | Chief |
 | **Accept**, **Accept and merge** | `accept`, with the person's own words | Chief |
 | **Return for fixes** | `return_for_fixes` | Chief |
+| What keeps a merge waiting: the folder, the files and the sessions that use it, and what Chief asks about it | `overview`, in `shipProblem` | Chief |
+| Bring you that question, and **Keep waiting** (`question: null`) | `ask_about_merge` | Chief |
 | **Try again**, **Merge it instead**, **Open a pull request instead** | `ship_as` | Chief |
 | **Take it back** | `take_back` | Chief |
 | **Stop thread**, **Close ticket** | `cancel` | Chief |

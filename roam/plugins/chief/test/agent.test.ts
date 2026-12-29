@@ -386,6 +386,32 @@ it("ships the other way where the first is refused", async () => {
 	assert.equal(shipped!.how, "merge");
 });
 
+it("tells Chief what is in the way of a merge, and lets only it bring the person a question about that", async () => {
+	w.git(w.folder, "remote", "remove", "origin");
+	await w.lead();
+	const model = await w.model("Doer", [commits("notes.csv"), "Reported."]);
+	const [{ id } = { id: "" }] = await w.script<Ticket[]>(
+		`return ${adding({ title: "Export notes", useWorktree: true, slot: "worker", ship: "merge", model })};`,
+	);
+	const { latestReport } = await w.ticket(id, ({ workState }) => workState === "ready");
+	assert.match((await told(1))[0]!, /Ready for review: "Export notes"/);
+	writeFileSync(join(w.folder, "notes.csv"), "someone's\n");
+	const review = { taskId: id, revision: latestReport!.revision, commit: latestReport!.commit, pass: true };
+	await w.script(`return board.review(${js(review)});`);
+	await w.ticket(id, ({ shipProblem }) => shipProblem?.blockedBy !== undefined);
+	assert.match((await told(2))[1]!, /Passed review, and waits to merge: "Export notes".*notes\.csv/s);
+	const question = "Is the half-made notes.csv yours?";
+	const [seen, asked, twice, settled] = await w.script<[string, Ticket, string, Ticket]>(`
+		const ask = (question) => board.ask_about_merge({ taskId: ${js(id)}, question });
+		const seen = JSON.stringify(await board.overview({ taskId: ${js(id)} }));
+		return [seen, await ask(${js(question)}), await failed(ask("Again?")), await ask(null)];`);
+	assert.match(seen, /"blockedBy":\{[^}]*"overlaps":\["notes\.csv"\]/);
+	assert.equal(asked.shipProblem!.decision, question);
+	assert.match(twice, /has a question about this merge already/);
+	assert.ok(settled.shipProblem!.blockedBy !== undefined && settled.shipProblem!.decision === undefined);
+	assert.equal(readFileSync(join(w.folder, "notes.csv"), "utf8"), "someone's\n");
+});
+
 it("reads and saves rules while the project's machine is out, and says what it could not check", async () => {
 	await w.close();
 	w = await world({ desk: true });

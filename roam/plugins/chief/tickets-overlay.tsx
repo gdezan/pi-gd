@@ -22,7 +22,7 @@ import { groupOf, type HeldChief, READ, useThingInEffect } from "./page-state.ts
 import { Act, followsHere, StateSign } from "./parts.tsx";
 import { chiefPlugin } from "./plugin.ts";
 import { BoardProject } from "./readable.tsx";
-import { isShipped, waitsForYou } from "./standing.ts";
+import { isBlocked, isShipped, waitsForYou } from "./standing.ts";
 import { useSetup } from "./ticket.tsx";
 import { Answer, isAnswered, Receipt, Todo, UndoBar } from "./tickets.tsx";
 import { useChiefPress } from "./warm.tsx";
@@ -46,6 +46,7 @@ function useRun(workspace: WorkspaceId, id: string) {
 /** How its run stands in a word, and the sign for that; none while it waits in line, or once closed with nothing shipped. */
 function standsAt(task: Ticket) {
 	if (waitsForYou(task)) return ["needs", "needsYou"] as const;
+	if (isBlocked(task)) return ["working", "waitsToMerge"] as const;
 	switch (task.workState) {
 		case "launching":
 		case "working":

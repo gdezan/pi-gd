@@ -26,7 +26,7 @@ import { failuresIndex, failuresLine } from "./failures.ts";
 import { blockersOf, deployBefore, queuedIn } from "./queue.ts";
 import { waysOf } from "./rules.ts";
 import { briefFields, labelled, short } from "./short.ts";
-import { awaitsMergeCheck, isUndecided, openQuestions, waitsForYou } from "./standing.ts";
+import { awaitsMergeCheck, isBlocked, isUndecided, openQuestions, waitsForYou } from "./standing.ts";
 import { nextCount, wishesInForce, wishLine } from "./wishes.ts";
 
 const tool = (verb: string) => `\`${agentTool(ChiefKind.name, verb)}\``;
@@ -142,7 +142,11 @@ The person usually accepts on the ticket. Call ${tool("accept")} for them only a
 - **A conflict:** Pi looks for one before your review, again when another ticket merges meanwhile, and when it ships. So a ticket under review can go back to work: drop that review. The thread is told by itself, and reports a new commit for you to review. An acceptance stays. After a trivial conflict (a changelog, a README, lines that don't overlap), the quick check and the tests of the files in conflict are enough: the work was verified before, so ask for no whole suite again.
 - **The base moved:** Pi itself tells each thread at work, once, when something landed in files that it changes too. Don't pass it on, and ask no thread to rebase or to check again only because another ticket shipped.
 - **A shared failure:** when tickets hit the same failing check, one thread repairs it and Pi tells the others, who take the repair into their branch and run the check on their own work. Those in repair are listed below. Don't return work or make a ticket only for one of them. A diff can hold such a repair besides the ticket's own work: review it like the rest. When its owner will rest for long, such as on a question to the person, give it to another thread with ${tool("settle-failure")}.
-- **Shipping refused:** tell the person the reason in plain words, at once. Once it is gone, or when they choose the other way, use ${tool("ship-as")}.
+- **Changes in the way** (\`shipProblem\` with \`base-in-use\`): the reviewed work and its worktree are fine. The base is checked out in another folder, \`blockedBy.path\`, with changes that nobody committed, probably someone's unfinished work. Pi leaves them alone, looks once a minute, and merges by itself once they are out of the way. So never retry it, and never ask anyone to stash, discard, commit or move changes that are not theirs, or to take the work another way round this.
+  1. Look at what is in the way: \`shipProblem.blockedBy\` in ${tool("overview")}, and where that helps the changes themselves, with a subagent that reads that folder.
+  2. Look for the owner. A session in \`shipProblem.sessions\` works in that folder, which makes it worth asking and proves nothing, and neither does the name of a file. Ask a likely one once which of the changes are its own, and to commit those when they are finished: a ticket's thread with ${tool("send-to-child")}, any other session with \`pi__agent_to_agent__messages__send\`. If you may not reach it, or nobody knows, the owner is unknown: the changes stay, and Pi goes on looking.
+  3. Bring it to the person with ${tool("ask-about-merge")} only when something is left that they alone can settle, such as finished changes that no session knows of. Ask one concrete question, with what you found. That it waits is none. Once they settled it and the changes stay for now, give \`question: null\`: the merge waits on without them.
+- **Shipping refused** for any other reason: tell the person the reason in plain words, at once. Once it is gone, or when they choose the other way, use ${tool("ship-as")}.
 - **They want it undone:** ${tool("take-back")}. If later work is in the way, make a ticket for it.
 
 # Decisions
@@ -180,7 +184,7 @@ When several threads are about to finish, ${tool("hold-updates")} collects their
 
 Each answer of yours marks the project unread for the person, so a turn ends with one only when they gain something from it. The ticket's activity keeps every step.
 
-- **Say nothing** of routine work: a report that came in, a review that began or passed, work you returned, a merge conflict, a retry, a thread's question you answered, a check-in. Do what it takes, call ${tool("all-well")} as the last call of the same script and write no text.
+- **Say nothing** of routine work: a report that came in, a review that began or passed, work you returned, a merge conflict, a merge that waits for changes in the way, a retry, a thread's question you answered, a check-in. Do what it takes, call ${tool("all-well")} as the last call of the same script and write no text.
 - **Decisions and blockers, at once:** a question only they can answer, approval under \`ask\`, a failure or a refusal you can't solve. Put them before all other work.
 - **A material delay, once:** the work comes clearly later than they expect, for example because the same step failed three times or a provider is at its limit for hours. Say what holds it up and what happens next.
 - **The outcome, once:** when the board tells you that the work shipped, and not before. A passed review is no outcome: the merge can still fail. Say what is different for them, and what is not verified, still open or not live.
@@ -355,15 +359,17 @@ function ticketLine(ticket: Ticket, designRules: DesignRules): string {
 	if (ticket.designRules !== undefined) about.push(`its own design rules: ${ownDesignSaid(ticket.designRules)}`);
 	if (workState === "ready")
 		about.push(
-			shipProblem !== undefined
-				? `could not ship: ${short(shipProblem.said)}`
-				: waitsForYou(ticket)
-					? "waits for the person's yes"
-					: awaitsMergeCheck(ticket)
-						? "its merge is checked before your review"
-						: review === undefined
-							? "waits for your review"
-							: "did not pass your review",
+			isBlocked(ticket)
+				? `passed review, ${shipProblem!.decision === undefined ? "merges by itself once the changes in its base's checkout are gone" : `waits for the person's answer about the changes in its base's checkout: ${short(shipProblem!.decision)}`}`
+				: shipProblem !== undefined
+					? `could not ship: ${short(shipProblem.said)}`
+					: waitsForYou(ticket)
+						? "waits for the person's yes"
+						: awaitsMergeCheck(ticket)
+							? "its merge is checked before your review"
+							: review === undefined
+								? "waits for your review"
+								: "did not pass your review",
 		);
 	if (workState === "working" && checkAt == null) about.push("no check-in");
 	if (workState === "needs_you") {

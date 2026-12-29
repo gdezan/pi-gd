@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A merge without a remote no longer writes over an ignored file in the base's checkout, and a hook that declines it is no
+  longer taken for changes there. Chief can ask what is in the way with `blockedBase`.
+
 - Shipping a pull request again after a lost answer finds the push and the pull request that were made. It opens no other
   one for work whose pull request was closed, whatever became of its commits and branch, and pushes nothing over a branch
   that changed. It takes a pull request only for the same repository, branch, base and commit, and says so where it can't

@@ -12,16 +12,21 @@ export const openQuestions = ({ questions }: Pick<Ticket, "questions">): TicketQ
 		.filter(isOpen)
 		.sort((a, b) => Number(b.waitsFor === "person") - Number(a.waitsFor === "person") || a.at - b.at);
 
+/** Whether its reviewed work waits for changes in the base's own checkout, and ships by itself once they are gone. */
+export const isBlocked = ({ workState, shipProblem }: Ticket) =>
+	workState === "ready" && shipProblem?.reason === "base-in-use";
+
 /**
  * Whether a ticket stands under For you. A question is Chief's to settle first. One that is `ready` is Chief's to review
- * first, and ships by itself unless its rule is `ask`.
+ * first, and ships by itself unless its rule is `ask`. A blocked one is Chief's until it has a question for the person.
  */
 export function waitsForYou(ticket: Ticket): boolean {
 	const { workState, shipAs, review, approval, shipProblem } = ticket;
 	if (workState === "needs_you") return openQuestions(ticket)[0]?.waitsFor === "person";
 	if (workState === "failed") return true;
 	if (workState !== "ready") return false;
-	return shipProblem !== undefined || (shipAs === "ask" && review?.pass === true && approval === undefined);
+	if (shipProblem !== undefined) return !isBlocked(ticket) || shipProblem.decision !== undefined;
+	return shipAs === "ask" && review?.pass === true && approval === undefined;
 }
 
 /** Whether `commit` names one commit for good. A name such as `HEAD` or a short id can be another one elsewhere or later. */

@@ -1,7 +1,7 @@
 // How reported work leaves its thread: what a review must find before it passes, the merge or pull request the server
 // makes of passed work, and taking it back. No agent ships anything itself.
 import { epochNow, invalid, until } from "@earendil-works/pi-roam/v1";
-import type { MergeCheck, ShipResult } from "../gd-git/contract.ts";
+import type { MergeCheck, ShipResult, ShipWork } from "../gd-git/contract.ts";
 import { heldUpBy } from "./checks.ts";
 import { freeClaims } from "./claim-order.ts";
 import { BOARD_NAME, type Board, type ReviewTask, type Ticket } from "./contract.ts";
@@ -25,7 +25,7 @@ import {
 	touch,
 } from "./project-board.ts";
 import { tell } from "./questions.ts";
-import { awaitsMergeCheck, isFullId } from "./standing.ts";
+import { awaitsMergeCheck, isBlocked, isFullId } from "./standing.ts";
 import { archiveSession, sendTo, within } from "./thread.ts";
 
 const gitIsOff = () => invalid("args", "chief: the Git plugin is off");
@@ -185,7 +185,14 @@ function recheckMerges({ tasks }: Board): void {
 		if (ticket.workState === "ready" && ticket.review === undefined) delete ticket.mergeCheck;
 }
 
-const failedWith = (error: unknown) =>
+/** Where it goes: also after the default branch changed, the one that its merge was tried on for the review. */
+export const landingOf = ({ baseBranch, landsOn, mergeCheck }: Ticket): Pick<ShipWork, "base" | "local"> => {
+	if (landsOn !== undefined) return { base: landsOn, local: true };
+	const base = baseBranch ?? (mergeCheck?.result === "clean" ? mergeCheck.base : undefined);
+	return base === undefined ? {} : { base };
+};
+
+export const failedWith = (error: unknown) =>
 	({
 		kind: "refused",
 		reason: "failed",
@@ -193,7 +200,7 @@ const failedWith = (error: unknown) =>
 	}) as const;
 
 /** Whether git failed because its machine went away, which says nothing about the work. */
-const isLost = async (side: BoardSide, ticket: Ticket, result: ShipResult | MergeCheck, root: Call) =>
+export const isLost = async (side: BoardSide, ticket: Ticket, result: ShipResult | MergeCheck, root: Call) =>
 	result.kind === "refused" &&
 	result.reason === "failed" &&
 	!(await isReached(side, ticket, root, epochNow()).catch(() => true));
@@ -204,14 +211,15 @@ const isLost = async (side: BoardSide, ticket: Ticket, result: ShipResult | Merg
  */
 export async function shipOut(side: BoardSide, id: string, root: Call): Promise<boolean> {
 	const ticket = ticketIn(side.board.value.value, id);
-	const { worktreeId, latestReport, shipAs, title, baseBranch, childSession, review } = ticket;
+	const { worktreeId, latestReport, shipAs, title, childSession, review } = ticket;
 	const commit = latestReport?.commit;
 	const settle = (edit: (now: Ticket, board: StoredBoard) => void) =>
 		side.board.change((board) => {
 			const now = ticketIn(board, id);
 			if (now.workState !== "shipping") return null;
 			edit(now, board);
-			if (now.shipProblem !== undefined || now.shipped !== undefined) tellOf(board, now);
+			// Chief is told of a blocked one once Pi knows what is in the way.
+			if ((now.shipProblem !== undefined && !isBlocked(now)) || now.shipped !== undefined) tellOf(board, now);
 			touch(now);
 			return null;
 		}, root);
@@ -234,8 +242,15 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 		const worktrees = await worktreesAt(await projectOf(side, root), root);
 		if (worktrees === undefined) throw gitIsOff();
 		const how = shipAs === "pull" ? "pull" : "merge";
-		const base = baseBranch === undefined ? {} : { base: baseBranch };
-		const work = { worktreeId, commit, how, ...base, ticket: id, title, body: latestReport!.outcome } as const;
+		const work = {
+			worktreeId,
+			commit,
+			how,
+			...landingOf(ticket),
+			ticket: id,
+			title,
+			body: latestReport!.outcome,
+		} as const;
 		result = await worktrees.ship(work, root);
 		if (result.kind === "conflict") {
 			const text = conflictText("Your work passed review, but it can't merge", ticket, result);
@@ -267,9 +282,10 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 			break;
 		}
 		case "refused": {
-			const { reason, said } = result;
+			const { reason, said, base } = result;
 			await settle((now) => {
 				Object.assign(now, { workState: "ready", shipProblem: { reason, said } });
+				if (base !== undefined) now.landsOn = base;
 				log(now, "refused", said);
 			});
 		}

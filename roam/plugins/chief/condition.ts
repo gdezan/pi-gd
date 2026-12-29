@@ -7,7 +7,7 @@ import type { Board, Rules, Ticket } from "./contract.ts";
 import { awaitedBy } from "./failures.ts";
 import { blockersOf, deployBefore, isAtWork, isHeld } from "./queue.ts";
 import { cooldownOf } from "./rules.ts";
-import { awaitsMergeCheck, isStalled, openQuestions, waitsForYou } from "./standing.ts";
+import { awaitsMergeCheck, isBlocked, isStalled, openQuestions, waitsForYou } from "./standing.ts";
 import type { Thread } from "./thread.ts";
 
 export type Known = {
@@ -47,7 +47,8 @@ export function conditionOf(board: Board, ticket: Ticket, known: Known): Conditi
 			return { kind: "waiting", on: "person" };
 		case "ready":
 			if (awaitsMergeCheck(ticket)) return outage ?? { kind: "active" };
-			return { kind: "waiting", on: waitsForYou(ticket) ? "person" : "chief" };
+			if (waitsForYou(ticket)) return { kind: "waiting", on: "person" };
+			return (isBlocked(ticket) ? outage : undefined) ?? { kind: "waiting", on: "chief" };
 		case "working":
 			return working(board, ticket, known, outage);
 	}

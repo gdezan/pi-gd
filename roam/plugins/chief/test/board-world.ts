@@ -83,24 +83,29 @@ export type World = Awaited<ReturnType<typeof world>>;
 
 /**
  * `workers`: the sessions run Chief's own worker code too, so their calls ask Chief. `from`: the folder of an older
- * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`, and only one that holds no uploads has that. `baseMs`: how often a base is
+ * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`, and only one that holds no uploads has that. `fromGit`: the same for Git's plugin. `baseMs`: how often a base is
  * asked for what others pushed, which is minutes otherwise. `hosts`: there are machines to lose, each asked for again
- * after `retryMs`. `stallMs`: how long a thread may rest without a report, which is minutes otherwise.
+ * after `retryMs`. `stallMs`: how long a thread may rest without a report, which is minutes otherwise. `blockedMs`: how
+ * often a merge that waits for changes in the way is looked at, which is a minute otherwise.
  */
 export async function world({
 	workers = false,
 	from,
+	fromGit,
 	baseMs,
 	hosts = false,
 	retryMs = HOST_RETRY_MS,
 	stallMs,
+	blockedMs,
 }: {
 	readonly workers?: boolean;
 	readonly from?: string;
+	readonly fromGit?: string;
 	readonly baseMs?: number;
 	readonly hosts?: boolean;
 	readonly retryMs?: number;
 	readonly stallMs?: number;
+	readonly blockedMs?: number;
 } = {}) {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "chief-board-")));
 	const repo = join(base, "plants");
@@ -136,6 +141,10 @@ export async function world({
 	addOldBoards(plugins[0]!);
 	if (baseMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "BASE_MS = 5 * MINUTE", `BASE_MS = ${baseMs}`);
 	if (stallMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "STALL_MS = 2 * MINUTE", `STALL_MS = ${stallMs}`);
+	if (blockedMs !== undefined) {
+		changeCopy(plugins[0]!, "blocked.ts", "BLOCKED_MS = 60_000", `BLOCKED_MS = ${blockedMs}`);
+		changeCopy(plugins[3]!, "machines.server.ts", "RETRY_MS = 30_000", `RETRY_MS = ${blockedMs}`);
+	}
 	if (hosts) {
 		changeCopy(plugins[3]!, "machines.server.ts", "RETRY_MS = 30_000", `RETRY_MS = ${retryMs}`);
 		changeCopy(plugins[3]!, "machines.server.ts", "FRESH_MS = 60_000", "FRESH_MS = 500");
@@ -249,6 +258,14 @@ export async function world({
 			const dies = `if (existsSync(${JSON.stringify(upload("drop", "held"))})) return;`;
 			changeCopy(plugins[0]!, "server.ts", drops, `${drops}\n${dies}`);
 		}
+	}
+	const nextGit = join(base, "next-git");
+	if (fromGit !== undefined) {
+		renameSync(plugins[1]!, nextGit);
+		cpSync(fromGit, plugins[1]!, {
+			recursive: true,
+			filter: (path) => basename(path) !== "test" && !LEFT_OUT["gd-git"]!.includes(basename(path)),
+		});
 	}
 	const options = { plugins: [...plugins, TEST_MODEL_PROVIDER] };
 	let server: TestServer = await testServer(options, context);
@@ -462,6 +479,10 @@ export async function world({
 		upgrade: async () => {
 			rmSync(plugins[0]!, { recursive: true });
 			cpSync(next, plugins[0]!, { recursive: true });
+			if (fromGit !== undefined) {
+				rmSync(plugins[1]!, { recursive: true });
+				cpSync(nextGit, plugins[1]!, { recursive: true });
+			}
 			await server.apply(context);
 			kind = ChiefKind;
 		},

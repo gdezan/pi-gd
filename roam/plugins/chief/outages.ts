@@ -12,14 +12,15 @@ import { chiefPlugin } from "./plugin.ts";
 import { type BoardSide, type Call, log, plain, projectOf, touch } from "./project-board.ts";
 import { dropUnsent, tell } from "./questions.ts";
 import { isAtWork, startableIn } from "./queue.ts";
-import { awaitsMergeCheck } from "./standing.ts";
+import { awaitsMergeCheck, isBlocked } from "./standing.ts";
 
 /** Whether a started ticket has a step on its machine before it. */
 const needsItsMachine = (ticket: Ticket) =>
 	ticket.workState === "launching" ||
 	ticket.workState === "working" ||
 	ticket.workState === "shipping" ||
-	awaitsMergeCheck(ticket);
+	awaitsMergeCheck(ticket) ||
+	isBlocked(ticket);
 
 /** A look is due before its time when this changes: a ticket came to need its machine, or its thread went to work. */
 export const machinesKey = (tickets: readonly Ticket[]): string =>

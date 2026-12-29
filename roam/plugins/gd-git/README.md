@@ -148,7 +148,7 @@ there is more by the time you confirm, it asks again. A worktree that can't be c
 
 ### Shipping
 
-Chief ships a finished ticket's worktree with `checkMerge`, `ship`, `revert`, `canShip`, `hasWork` and `baseNews` of the worktrees
+Chief ships a finished ticket's worktree with `checkMerge`, `ship`, `revert`, `canShip`, `hasWork`, `baseNews` and `blockedBase` of the worktrees
 thing (`worktrees/ship.ts`, `worktrees/upstream.ts`). They run on the machine that holds the repository. They have no control and no agent tool here:
 Chief checks the work first, and its own page and tools are the way in.
 
@@ -165,7 +165,8 @@ Chief checks the work first, and its own page and tools are the way in.
   branch can also ship again afterwards; after a reverted merge commit, git would take its commits for merged and leave
   them out. The ticket's own commits stay on its branch.
 - **Without a remote** the merge is local. A checkout of the base without changes is brought along; one with changes to
-  tracked files, or with an untracked file in the way, refuses it.
+  tracked files, or with an untracked or ignored file in the way, stays as it is and the answer is `base-in-use`.
+  `blockedBase` says which files those are, and only reads.
 - **Pull request** pushes the branch without force and opens one, or answers the one that is open. It opens no other one for
   work whose pull request was closed. New work after a merged one gets a new one.
 - **An answer that was lost** is never taken for a no. Before each push and before a pull request is asked for, a note goes

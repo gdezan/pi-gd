@@ -87,7 +87,7 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 23,
+	version: 24,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -106,6 +106,7 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// Until version 23 the board kept the project's `decisions` and `docs`, which are dropped. Version 22 lacks only the
 	// optional fields of the sync with Tickets: `migratedToTickets`, `externalDone` and a ticket's `priority`,
 	// `syncedTicketAt`, `syncedToTrackerAt`, `syncedTrackerStatus`, `stoppedInTodo` and `externallyOwned`.
+	// Version 23 lacks only a ticket's optional `landsOn`, and `blockedBy`, `sessions` and `decision` of its `shipProblem`.
 	migrate: (old, from) => {
 		if (old === null) return null;
 		const dropKnowledge = (value: Record<string, unknown>) => {
@@ -318,6 +319,7 @@ function forgetVerdict(ticket: Ticket): void {
 	delete ticket.review;
 	delete ticket.mergeCheck;
 	delete ticket.shipProblem;
+	delete ticket.landsOn;
 }
 
 /** Takes up reported work again once there is room for its thread, which is at rest. Until then it gets no message. */

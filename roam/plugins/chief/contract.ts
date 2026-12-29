@@ -26,7 +26,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ConversationKey, type InputAuthor, Location, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { WidgetId, WidgetVersion } from "@earendil-works/pi-roam/v1/html-widgets";
-import { ShipHow, ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { BlockedBase, ShipHow, ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
 import { Condition } from "../orchestrate/condition.ts";
 import { DIRECTIONS, Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
 import { TicketPriority, TicketStatus } from "../tickets/contract.ts";
@@ -680,6 +681,19 @@ export const TicketEvent = obj({
 });
 export type TicketEvent = Static<typeof TicketEvent>;
 
+/** Why reviewed work did not ship. `said`: in git's or GitHub's words, or Pi's. */
+export const ShipProblem = obj({
+	reason: ShipRefusal,
+	said: str(),
+	/** For `base-in-use`, as Pi saw it last; left out: it has not looked yet. It ships by itself once that is gone. */
+	blockedBy: opt(BlockedBase),
+	/** Those that worked in that folder when it was found; left out: Pi could not find out. That is no proof of whose changes those are. */
+	sessions: opt(arr(obj({ session: SessionId, name: str(), busy: bool(), taskId: opt(str()) }))),
+	/** What only the person can settle about that, in Chief's words. Until then the wait is Chief's. */
+	decision: opt(str()),
+});
+export type ShipProblem = Static<typeof ShipProblem>;
+
 const TICKET = {
 	id: str(),
 	title: str(),
@@ -746,8 +760,9 @@ const TICKET = {
 	mergeCheck: opt(TicketMergeCheck),
 	review: opt(TicketReview),
 	approval: opt(Approval),
-	/** Why shipping stopped, with what git or GitHub said. */
-	shipProblem: opt(obj({ reason: ShipRefusal, said: str() })),
+	shipProblem: opt(ShipProblem),
+	/** The local branch whose checkout held its merge up. It merges there or nowhere, until someone ships it again. */
+	landsOn: opt(str()),
 	shipped: opt(Shipped),
 	/** What to fix, from the last return. */
 	reviewNote: opt(str()),
@@ -1070,7 +1085,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 30,
+	version: 31,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -1112,7 +1127,12 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		 * accept it first. It waits for the ticket's `mergeCheck`, and is refused where that finds a conflict.
 		 */
 		review: method(ReviewTask, Ticket),
-		/** Ships again after `shipProblem`, or in the other way. */
+		/**
+		 * Shows the person a question about a merge that waits for changes in its base's checkout (`blockedBy`); null: it is
+		 * settled, and the merge waits on. It also goes away with those changes, when the work ships by itself.
+		 */
+		askAboutMerge: method(obj({ taskId: str(), question: union([str({ min: 1, max: 1_000 }), nul()]) }), Ticket),
+		/** Ships again after `shipProblem`, or in the other way. One that waits for changes in the way ships by itself. */
 		shipAs: method(obj({ taskId: str(), how: ShipHow }), Ticket),
 		/** Reverts a merge. Where Chief merged nothing, the ticket goes back to review; a pull request is refused. */
 		takeBack: method(Task, Ticket),
@@ -1251,6 +1271,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 				"add",
 				"setTicket",
 				"review",
+				"askAboutMerge",
 				"shipAs",
 				"takeBack",
 				"hold",
@@ -1308,6 +1329,13 @@ export const ALL_WELL = agentTool(ChiefKind.name, "all-well");
 
 /** The tool that shows the person messages as links. */
 export const CITE = agentTool(ChiefKind.name, "cite");
+
+/** The project's sessions, the one last worked in first. */
+export const ProjectSessions = chiefPlugin.selection("project-sessions", {
+	kinds: [SessionWorkspace],
+	depth: "everything",
+	sort: [{ by: "touchedAt", dir: "desc" }],
+});
 
 /** Every board, which the server follows to reconcile it. */
 export const ProjectChiefThings = chiefPlugin.selection("project-chief", {

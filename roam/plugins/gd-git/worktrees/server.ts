@@ -69,7 +69,7 @@ import {
 	removeWorktree,
 	restoreWorktree,
 } from "./git-ops.ts";
-import { checkMerge, hasWork, integrateWork, revertWork, shipWays, shipWork, turnIn } from "./ship.ts";
+import { blockedBase, checkMerge, hasWork, integrateWork, revertWork, shipWays, shipWork, turnIn } from "./ship.ts";
 import { forgetIfGone, removeAbandoned, sessionsOf, sweep, worktreeInfo } from "./sweep.ts";
 import { type Asked, baseNews } from "./upstream.ts";
 
@@ -517,6 +517,11 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 					const record = await recordOf(worktreeId, ctx);
 					return checkMerge(await on(record.machine, ctx), record, work, ctx);
 				},
+				blockedBase: ({ worktreeId, ...work }, ctx) =>
+					said(async () => {
+						const record = await recordOf(worktreeId, ctx);
+						return blockedBase(await on(record.machine, ctx), record, work, ctx);
+					}),
 				ship: async (work, ctx) => {
 					const record = await recordOf(work.worktreeId, ctx);
 					const result = await shipWork(await on(record.machine, ctx), record, work, ctx);

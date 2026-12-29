@@ -36,6 +36,7 @@ import type {
 	OwnDesignRules,
 	Rules,
 	Ship,
+	ShipProblem,
 	Ticket,
 	TicketCheck,
 	TicketQuestion,
@@ -92,7 +93,7 @@ import {
 import { Prototype } from "./prototype.tsx";
 import { queuedIn, wouldCycle } from "./queue.ts";
 import { modelOf, namedModel } from "./rules.ts";
-import { isUndecided, openQuestions } from "./standing.ts";
+import { isBlocked, isUndecided, openQuestions } from "./standing.ts";
 import { Visuals } from "./visuals.tsx";
 import { wishesInForce } from "./wishes.ts";
 
@@ -349,13 +350,38 @@ export function Reported({ ticket, held, inPopup }: TicketProps & { readonly inP
 					ticket={ticket}
 				/>
 			)}
-			{shipProblem === undefined ? null : (
+			{shipProblem === undefined ? null : isBlocked(ticket) ? (
+				<Blocked problem={shipProblem} />
+			) : (
 				<p data-chief-ship-problem={shipProblem.reason} data-warm="">
 					{t(REFUSAL_WORDS[shipProblem.reason])} <span className={styles.fact}>{shipProblem.said}</span>
 				</p>
 			)}
 			<DesignRounds held={held} inPopup={inPopup} ticket={ticket} />
 			<Activity ticket={ticket} />
+		</div>
+	);
+}
+
+/** A merge that waits for changes in its base's own checkout: what the person has to settle about it, if anything, and why. */
+function Blocked({ problem: { reason, blockedBy, sessions = [], decision } }: { readonly problem: ShipProblem }) {
+	const { t } = useMessages(messages);
+	return (
+		<div data-chief-ship-problem={reason} data-selectable="">
+			{decision === undefined ? null : <h4>{decision}</h4>}
+			<p className={styles.quiet}>
+				{blockedBy === undefined
+					? t("waitsForChanges")
+					: t("blockedWhy", blockedBy.base, blockedBy.path, blockedBy.count)}
+			</p>
+			{blockedBy === undefined || blockedBy.overlapping === 0 ? null : (
+				<p className={styles.quiet}>
+					{t("blockedOverlaps", blockedBy.overlaps.join(", "), blockedBy.overlapping - blockedBy.overlaps.length)}
+				</p>
+			)}
+			{sessions.length === 0 ? null : (
+				<p className={styles.quiet}>{t("blockedSessions", sessions.map(({ name }) => name).join(", "))}</p>
+			)}
 		</div>
 	);
 }
@@ -596,6 +622,16 @@ function Review({ ticket, held }: TicketProps) {
 							>
 								{t(ticket.latestReport?.commit === undefined ? "accept" : "acceptAndMerge")}
 							</Main>
+						) : isBlocked(ticket) ? (
+							<Main
+								data-chief-keep-waiting=""
+								onClick={() =>
+									void action.run((ctx) => use.askAboutMerge({ taskId: ticket.id, question: null }, ctx))
+								}
+								pending={action.pending}
+							>
+								{t("keepWaiting")}
+							</Main>
 						) : (
 							<>
 								<Main data-chief-ship-again="" onClick={shipIn(how)} pending={action.pending}>
@@ -680,6 +716,7 @@ export function Work({ ticket, held, setup }: TicketProps & { readonly setup: Se
 	};
 	return (
 		<>
+			{isBlocked(ticket) ? <Blocked problem={ticket.shipProblem!} /> : null}
 			<Brief ticket={ticket} />
 			{failed ? <Visuals held={held} ticket={ticket} /> : null}
 			{ticket.reviewNote === undefined ? null : (

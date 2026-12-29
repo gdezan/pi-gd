@@ -19,6 +19,7 @@ import {
 } from "./page-state.ts";
 import { useOpenThread } from "./parts.tsx";
 import { BoardProject, IfReadable } from "./readable.tsx";
+import { isBlocked } from "./standing.ts";
 import { useSetup, useTicketExit } from "./ticket.tsx";
 import { Answer, isAnswered, Row, Todo, UndoBar } from "./tickets.tsx";
 
@@ -73,8 +74,8 @@ function Tickets({ held, project, Machine, threads }: ListProps) {
 	};
 	const drawn = (group: Group, ticket: Ticket, thread: SessionId | null) => {
 		const waits = group === "needs" || group === "asks" || group === "ready";
-		const failed = ticket.workState === "failed" || ticket.shipProblem !== undefined;
-		const word = failed ? "stoppedShort" : group === "ready" ? "ready" : "question";
+		const failed = ticket.workState === "failed" || (ticket.shipProblem !== undefined && !isBlocked(ticket));
+		const word = failed ? "stoppedShort" : group === "ready" && !isBlocked(ticket) ? "ready" : "question";
 		const common = {
 			beside: thread === null ? null : <Machine session={thread} />,
 			group,

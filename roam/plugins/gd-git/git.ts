@@ -36,11 +36,11 @@ export class CommandFailed extends Error {
 
 export class Machine {
 	readonly #env: ExecutionEnv;
-	readonly #folder: string;
+	readonly folder: string;
 
 	constructor(env: ExecutionEnv, folder: string) {
 		this.#env = env;
-		this.#folder = folder;
+		this.folder = folder;
 	}
 
 	in(folder: string): Machine {
@@ -57,7 +57,7 @@ export class Machine {
 		const result = await this.#env.exec(
 			argv,
 			{
-				cwd: this.#folder,
+				cwd: this.folder,
 				timeout,
 				env: { ...QUIET, ...env },
 				onOutput: (text, _context, { stream }) => {

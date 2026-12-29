@@ -73,7 +73,16 @@ import server from "../server.ts";
 import { checkVerdict, ship, shipIfCleared } from "../shipping.ts";
 import { awaitsMergeCheck } from "../standing.ts";
 import { boardAsKept } from "./copied.ts";
-import { BOARD_20, LegacyDecision, PROJECT_20, PROJECT_21, PROJECT_22, unsyncedTicket, without } from "./legacy.ts";
+import {
+	BOARD_20,
+	LegacyDecision,
+	PROJECT_20,
+	PROJECT_21,
+	PROJECT_22,
+	PROJECT_23,
+	unsyncedTicket,
+	without,
+} from "./legacy.ts";
 
 /** Chief reads the machines that Orchestrate's server part tries. */
 const BESIDE = [{ name: orchestratePlugin.name, facet: defineFacet((host) => serveMachines(host)) }];
@@ -1562,6 +1571,7 @@ for (const [version, schema, fingerprint] of [
 	[20, PROJECT_20, "ba500c1cc209417d"],
 	[21, PROJECT_21, "d65b031685952c8f"],
 	[22, PROJECT_22, "f49fd8fa018d0739"],
+	[23, PROJECT_23, "0c21e37b327ee3ca"],
 ] as const) {
 	const previous = chiefOf(version, schema as unknown as Schema<Board | null>);
 	it(`keeps a version ${version} board's claims, repairs and deployments when moving its tickets`, async () => {
@@ -1598,7 +1608,13 @@ for (const [version, schema, fingerprint] of [
 			outages: { [machine]: out },
 			baseTold: { t: { commit: "4c1d2e", files: ["care.txt"] } },
 			tasks: {
-				t: { ...task, claims: ["notes format"], resumes: at, ...(version >= 21 ? { restsForRepair: true } : {}) },
+				t: {
+					...task,
+					...(version >= 23 ? { shipProblem: { reason: "base-in-use", said: "It has changes" } } : {}),
+					claims: ["notes format"],
+					resumes: at,
+					...(version >= 21 ? { restsForRepair: true } : {}),
+				},
 				next: {
 					...task,
 					id: "next",
@@ -1618,7 +1634,10 @@ for (const [version, schema, fingerprint] of [
 		);
 		try {
 			const thing = await k.thingIn(await k.workspace(ids.session("project")));
-			await k.host.root((ctx) => previous.value.start(thing, withKnowledge(stored), ctx), context);
+			await k.host.root(
+				(ctx) => previous.value.start(thing, version > 22 ? stored : withKnowledge(stored), ctx),
+				context,
+			);
 			await k.world.reload(chiefPlugin.name, context, inspectable);
 			await k.host.root(async (ctx) => {
 				assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);

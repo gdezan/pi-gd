@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Reviewed work no longer asks you to act when someone's uncommitted changes in the project folder keep it from merging. It
+  says what is in the way, Chief looks into it, and Pi merges it by itself once the way is clear. The changes are never
+  touched. You are asked only when Chief has a question for you. Tickets that were stopped by this already go on too. Agent
+  tools: `ask_about_merge`, and `shipProblem` in `overview` has `blockedBy`, `sessions` and `decision`. Update Git first.
+
 - Chief's page, the threads you are likely to open from it, and what you just left now open faster. They load before you
   tap them, without marking anything read or showing you as present.
 

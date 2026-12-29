@@ -22,7 +22,7 @@ import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { NodeExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import type { ShipWork } from "../contract.ts";
 import { createWorktree } from "../worktrees/git-ops.ts";
-import { checkMerge, revertWork, shipWays, shipWork } from "../worktrees/ship.ts";
+import { blockedBase, checkMerge, revertWork, shipWays, shipWork } from "../worktrees/ship.ts";
 import { baseNews } from "../worktrees/upstream.ts";
 import { GH, onGitHub, showsOnly } from "./fake-gh.ts";
 import { world } from "./worktrees-world.ts";
@@ -313,6 +313,84 @@ it("merges locally without a remote, bringing a clean checkout along and leaving
 	const again = await merged(from, commit);
 	assert.equal(git(repo, "rev-parse", "main"), again);
 	assert.equal(existsSync(join(repo, "ferns.txt")), false, "another branch's checkout stays");
+});
+
+it("says which changes in the base's checkout keep a merge out, and takes nobody else's file or refusal for one", async () => {
+	git(repo, "remote", "remove", "origin");
+	writeFileSync(join(repo, ".gitignore"), "local.txt\nout\n");
+	save(repo, "notes.txt", "one\n");
+	const from = await worktree();
+	save(from.path, "care.txt", "water less\n");
+	writeFileSync(join(from.path, "local.txt"), "shared\n");
+	mkdirSync(join(from.path, "out"));
+	writeFileSync(join(from.path, "out/list.txt"), "shared\n");
+	git(from.path, "add", "--force", "local.txt", "out/list.txt");
+	mkdirSync(join(from.path, "beds"));
+	const commit = save(from.path, "beds/ferns.txt", "shade\n");
+	const head = git(repo, "rev-parse", "HEAD");
+	const blocked = () => blockedBase(host, from, { commit, base: "main" }, context);
+	const refused = async () => {
+		const result = await ship(from, commit);
+		assert.ok(result.kind === "refused", JSON.stringify(result));
+		assert.deepEqual([result.reason, result.base], ["base-in-use", "main"]);
+		assert.equal(git(repo, "rev-parse", "main"), head);
+	};
+	assert.equal(await blocked(), null);
+
+	writeFileSync(join(repo, "care.txt"), "being edited\n");
+	writeFileSync(join(repo, "notes.txt"), "two\n");
+	git(repo, "add", "notes.txt");
+	writeFileSync(join(repo, "beds"), "a file where a folder is to come\n");
+	writeFileSync(join(repo, "local.txt"), "mine\n");
+	writeFileSync(join(repo, "aside.txt"), "in nobody's way\n");
+	const status = git(repo, "status", "--short");
+	assert.deepEqual(await blocked(), {
+		path: repo,
+		base: "main",
+		count: 4,
+		overlapping: 3,
+		overlaps: ["care.txt", "beds", "local.txt"],
+		others: ["notes.txt"],
+	});
+	await refused();
+	assert.equal(git(repo, "status", "--short"), status);
+	assert.equal(git(from.path, "status", "--short"), "", "the worktree that ships was clean all along");
+
+	git(repo, "restore", "--staged", "--worktree", ".");
+	rmSync(join(repo, "beds"));
+	assert.deepEqual((await blocked())?.overlaps, ["local.txt"], "git itself would write over an ignored file");
+	await refused();
+	assert.equal(readFileSync(join(repo, "local.txt"), "utf8"), "mine\n");
+
+	rmSync(join(repo, "local.txt"));
+	writeFileSync(join(repo, "out"), "mine\n");
+	assert.deepEqual((await blocked())?.overlaps, ["out"], "also where a folder is to come");
+	await refused();
+	assert.equal(readFileSync(join(repo, "out"), "utf8"), "mine\n");
+
+	rmSync(join(repo, "out"));
+	const calls = join(base, "hook-calls");
+	const words = "Working directory has a rule against this";
+	hook(join(repo, ".git/hooks/pre-receive"), `echo x >> '${calls}'\necho '${words}' >&2\nexit 1`);
+	assert.equal(await blocked(), null);
+	const declined = await ship(from, commit);
+	assert.equal(declined.kind === "refused" && declined.reason, "failed", JSON.stringify(declined));
+	assert.equal(readFileSync(calls, "utf8"), "x\n", "a hook's no is not asked for again");
+	rmSync(join(repo, ".git/hooks/pre-receive"));
+
+	writeFileSync(join(repo, "care.txt"), "never\n");
+	save(repo, "care.txt", "never water\n");
+	writeFileSync(join(repo, "notes.txt"), "three\n");
+	assert.equal(await blocked(), null, "a conflict comes first");
+	assert.equal((await ship(from, commit)).kind, "conflict");
+	assert.equal(readFileSync(join(repo, "notes.txt"), "utf8"), "three\n");
+
+	const landed = git(remote, "rev-parse", "main");
+	git(repo, "remote", "add", "origin", remote);
+	await assert.rejects(blocked(), /has a remote now/);
+	const elsewhere = await ship(from, commit, { local: true });
+	assert.match(elsewhere.kind === "refused" ? elsewhere.said : "", /has a remote now/);
+	assert.equal(git(remote, "rev-parse", "main"), landed);
 });
 
 it("keeps a branch another writer created during the worktree fetch", async () => {

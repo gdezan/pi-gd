@@ -13,6 +13,7 @@ Chief picks eligible work, coordinates threads and asks for decisions before shi
 - `storage`: Check the active storage contract.
 - `cooldown`: Show why a ready thread is waiting.
 - `conflict`: Recover a merge after approval.
+- `blocked`: Wait for others' uncommitted changes in the base's checkout, and merge once they are gone.
 - `steer`: Reach a thread at work inside its turn unless Chief asks to wait.
 - `preload`: Load Chief and likely threads before a tap, and keep what was just left.
 
@@ -33,6 +34,7 @@ Preconditions: The fixtures create a Chief project with test workers. For histor
 - **storage.** `"$v" run chief/one-chief "keeps the exact schemas"` — Compare the saved schema fingerprints with the shipped versions.
 - **cooldown.** `"$v" ui chief/conditions "says that a thread whose turn came"` — Check the provider and reset time in the sidebar and Chief tools. The wait clears after reset.
 - **conflict.** `"$v" run chief/board "has a thread resolve a conflict"` — Change the base after review. Check the conflict stops shipping and the corrected work ships after a fresh review without a second approval.
+- **blocked.** `"$v" run chief/board "merge that changes in the base"` — Leave uncommitted changes in a repository without a remote. Check that they stay, that nobody asks the person, and that the work lands once after a restart. A new conflict goes to the thread, and a ticket which the last Chief had stopped goes on after the update. `"$v" run chief/agent "tells Chief what is in the way"` covers the tools, `"$v" ui chief/page "others' changes hold up"` the phone, up to **Keep waiting**. For a picture of the landing, set `BLOCKED_MS` in `blocked.ts` to 1,500 for one run, and at the end of that case restore the shop's files, wait for `resolved` and take a shot.
 - **steer.** `"$v" run chief/agent "steers a thread inside its turn"` — Send one busy thread a message without `steer` and one with `steer: false`. The first is heard before the turn's next answer, the second after the turn.
 
 - **history.** `"$v" ui chief/page "finds earlier tickets and messages"` — Also hold requests while pressing a found and a cited message of a thread not loaded ahead. Its name and the shapes replace Chief's page, and the first requests ask for its conversation.

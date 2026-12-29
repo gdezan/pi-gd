@@ -32,6 +32,7 @@ import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { directionsIn } from "../orchestrate/prototype-page.ts";
 import { refusal } from "../questions/contract.ts";
 import { PRIORITY_RANK, type TicketPriority } from "../tickets/contract.ts";
+import { askOfBlocked } from "./blocked.ts";
 import { OldValue } from "./board-store.ts";
 import { applyChecks, keptChecks, linkChecks } from "./checks.ts";
 import { applyAnswer, checkClaims, claimAgain, claimState, freeClaims, gaveUp, setClaims } from "./claim-order.ts";
@@ -43,6 +44,7 @@ import {
 	type DesignRound,
 	type Live,
 	ProjectChiefThings,
+	ProjectSessions,
 	type ReportTask,
 	type Ticket,
 	type TicketEvent,
@@ -118,6 +120,7 @@ import { checkReviewed } from "./reviews.ts";
 import { checkNothingLeft, checkVerdict, inReview, ship, shipIfCleared, takeBack } from "./shipping.ts";
 import {
 	awaitsMergeCheck,
+	isBlocked,
 	isFullId,
 	isStalled,
 	isUndecided,
@@ -440,14 +443,25 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				shipIfCleared(ticket);
 			});
 		},
+		askAboutMerge: async ({ taskId, question }, ctx) => {
+			checkSteers();
+			const by = (await authorOf(ctx)).name;
+			return direct(taskId, ctx, (ticket) => {
+				askOfBlocked(ticket, question);
+				log(ticket, question === null ? "answered" : "asked", question ?? undefined, by);
+			});
+		},
 		shipAs: ({ taskId, how }, ctx) =>
 			direct(taskId, ctx, (ticket, draft) => {
 				inReview(ticket);
 				if (ticket.shipProblem === undefined) throw refused("the ticket has no shipping problem", "errorNotReady");
+				if (isBlocked(ticket))
+					throw refused("it ships by itself once the changes in its way are gone", "errorNotReady");
 				if (how === "merge" && buildsOnPull(draft, ticket))
 					throw refused("it builds on a pull request, so it ships as one too", "errorOnPull");
 				// Under `ask` it merges already.
 				if (how === "pull" || ticket.shipAs === "pull") ticket.shipAs = how;
+				delete ticket.landsOn;
 				ship(ticket);
 			}),
 		takeBack: async ({ taskId }, ctx) => {
@@ -1010,7 +1024,7 @@ const makerOf = ({ principal }: Call): Source =>
 
 /** Each board's reconciler, held for as long as the server runs. */
 function keepBoards(host: FacetHost<PiRoamPrincipal>) {
-	serveSelections(host, [ProjectChiefThings]);
+	serveSelections(host, [ProjectChiefThings, ProjectSessions]);
 	contribute(host, chiefPlugin.id("keeper"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		const held = new Map<ChiefThingId, Reference<typeof Reconciler>>();

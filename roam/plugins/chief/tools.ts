@@ -38,7 +38,7 @@ import {
 	ROLE_FIX,
 	type SessionObjects,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { ShipHow, ShipRefusal, type ShipWays } from "../gd-git/worktrees/contract.ts";
+import { ShipHow, type ShipRefusal, type ShipWays } from "../gd-git/worktrees/contract.ts";
 import { CONDITION_SAYS } from "../orchestrate/condition.ts";
 import { Mode, OrchestrationKind, type SlotModelsChange } from "../orchestrate/contract.ts";
 import {
@@ -77,6 +77,7 @@ import {
 	SettleFailure,
 	SharedFailure,
 	Ship,
+	ShipProblem,
 	Shipped,
 	ThreadSnapshot,
 	Ticket,
@@ -163,7 +164,12 @@ const NOW = {
 		),
 	),
 	shipAs: opt(Ship),
-	shipProblem: opt(obj({ reason: ShipRefusal, said: str() })),
+	shipProblem: opt(
+		described(
+			ShipProblem,
+			"Why reviewed work did not ship. `blockedBy`, for `base-in-use`: the changes that are in the way in the base's own checkout. Pi merges by itself once they are gone. `sessions` worked in that folder, which proves nothing about whose the changes are. `decision`: what the person was asked about that",
+		),
+	),
 	shipped: opt(Shipped),
 };
 const TicketNow = obj(NOW);
@@ -240,10 +246,20 @@ function chiefTools(here: Here): readonly KindTool[] {
 			act: (board, args, ctx) => board.returnForFixes(args, ctx),
 		}),
 		ticketTool(here, {
+			name: "ask-about-merge",
+			description:
+				"Brings the person one question about a merge that waits for changes in its base's checkout " +
+				"(`shipProblem.blockedBy`), and puts the ticket under For you with it; null once they settled it and the merge is to wait on. Only for what they alone can settle, " +
+				"after you looked into it: a wait alone is no question. Say what is in the way, what you found out and what you " +
+				`recommend. Once for each block. Pi still merges by itself once the changes are gone. ${TICKET}`,
+			parameters: obj({ taskId: str(), question: union([str({ min: 1, max: 1_000 }), nul()]) }),
+			act: (board, args, ctx) => board.askAboutMerge(args, ctx),
+		}),
+		ticketTool(here, {
 			name: "ship-as",
 			description:
 				"Ships a reviewed ticket again after a `shipProblem`: the same way once its cause is gone, or the other way, such " +
-				`as a pull request where a merge is refused. Change the way only when the person agrees. ${TICKET}`,
+				`as a pull request where a merge is refused. Change the way only when the person agrees. Refused for \`base-in-use\`: Pi merges that by itself. ${TICKET}`,
 			parameters: obj({ taskId: str(), how: ShipHow }),
 			act: (board, args, ctx) => board.shipAs(args, ctx),
 		}),

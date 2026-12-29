@@ -1662,6 +1662,55 @@ it("shows which checks count, and what a rerun replaced", { skip: BROWSER_SKIP }
 	assertNoErrors();
 });
 
+it(
+	"keeps a merge that others' changes hold up with Chief, until it asks, on a phone",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		const ticket = await atWork(PHONE);
+		const { browser } = shop.page;
+		git(shop.folder, "remote", "remove", "origin");
+		const mine = "half of an idea\n";
+		writeFileSync(join(shop.folder, "store.ts"), mine);
+		await asOwner((chief, ctx) => chief.setRules({ ship: "merge" }, ctx));
+		await finish(ticket, "Readings stay available offline for seven days.");
+		const { chief } = await boardWhen(({ tasks }) => tasks[ticket.id]!.shipProblem?.blockedBy !== undefined);
+		const row = rowOf(ticket);
+		await turnTickets();
+		await says(row, "Waits to merge until other unsaved changes are out of the way");
+		await gone(`${SIDE} [data-chief-section="for-you"]`);
+		await shot("blocked-row-phone-dark");
+		const open = async () => {
+			await middle(`${row} [data-chief-unfold]`);
+			await tap(browser, `${row} [data-chief-unfold]`);
+			await shows(`${row} [data-chief-ship-problem="base-in-use"]`);
+			await still();
+		};
+		await open();
+		await says(row, `main is open in ${shop.folder} with unsaved changes in 1 file.`);
+		await gone(`${row} [data-chief-ship-again]`);
+		await bothThemes("blocked-phone");
+
+		const question =
+			"Nobody knows the half-finished store.ts in the project folder. Is it yours to finish, or may it go?";
+		await asAgent(chief.session!, (held, ctx) => held.askAboutMerge({ taskId: ticket.id, question }, ctx));
+		await says(`${SIDE} [data-chief-section="for-you"]`, question);
+		if ((await browser.evaluate(`document.querySelector(${js(`${row}[data-open]`)}) === null`)) === true)
+			await open();
+		await gone(`${row} [data-chief-ship-again]`);
+		await gone(`${row} [data-chief-ship-other]`);
+		await assertButtonsReached(browser, row, ["[data-chief-keep-waiting]", "[data-chief-return]"]);
+		await bothThemes("blocked-asked-phone");
+		assert.equal(readFileSync(join(shop.folder, "store.ts"), "utf8"), mine);
+
+		await middle(`${row} [data-chief-keep-waiting]`);
+		await tap(browser, `${row} [data-chief-keep-waiting]`);
+		await gone(`${SIDE} [data-chief-section="for-you"]`);
+		await shows(row);
+		assert.equal(readFileSync(join(shop.folder, "store.ts"), "utf8"), mine);
+		assertNoErrors();
+	},
+);
+
 it("briefs the person on a phone", { skip: BROWSER_SKIP }, async () => {
 	const ticket = await atWork(PHONE);
 	const { browser } = shop.page;
