@@ -5,6 +5,7 @@ import { type Context, Pi, type SelectionRow, type SessionId, type WorkspaceId }
 import {
 	AddIcon,
 	ArchiveIcon,
+	createPortal,
 	ErrorLine,
 	KeyboardArrowDownIcon,
 	useMessages,
@@ -15,7 +16,18 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { type HeldLevel, type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
+import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
+import {
+	type MouseEvent,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { cell, put } from "./cell.ts";
 import { PINNED, PinnedSessions, RecentSessions } from "./contract.ts";
 import { CloneSign, needsSight } from "./folders/clone-body.tsx";
@@ -201,6 +213,28 @@ export function SessionList({ root, model }: SectionProps) {
 
 const NO_ROWS: readonly RailRow[] = [];
 
+/**
+ * Pi Roam keeps the previous page mounted until it resolves a row's arrival address. `follow` keeps the name of the
+ * session whose link is pressed: its row may leave the list meanwhile.
+ */
+function useOpeningSession() {
+	const route = useRoute();
+	const to = route.kind === "at" && route.target.kind === "workspace" ? route.target.workspace : undefined;
+	const [pressed, setPressed] = useState<{ readonly id: string; readonly name: string }>();
+	useEffect(() => setPressed((kept) => (kept?.id === to ? kept : undefined)), [to]);
+	const follow = (event: MouseEvent) => {
+		// The presses the page does not follow either.
+		if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		const row = (event.target as Element).closest("a[href]")?.closest<HTMLElement>("[data-gd-session]");
+		if (!row) return;
+		setPressed({ id: row.dataset.gdSession!, name: row.querySelector("[data-coding-row-name]")!.textContent! });
+	};
+	const main = document.querySelector("[data-coding-app] > main");
+	const shown = main?.firstElementChild?.getAttribute("data-coding-session");
+	const opening = main && pressed && pressed.id === to && shown !== to ? { ...pressed, main } : undefined;
+	return { opening, follow };
+}
+
 function Projects({ root, model }: SectionProps) {
 	const { t } = useMessages(messages);
 	const list = useRef<HTMLElement>(null);
@@ -212,7 +246,8 @@ function Projects({ root, model }: SectionProps) {
 	const rows = useListed(recent.kind === "ready" ? recent.rows : NONE);
 	const pins = useSelection(PinnedSessions, { workspace: root, screen: PAGE });
 	const pinned = useListed(pins.kind === "ready" ? pins.rows : NONE);
-	const drawn = useMemo(() => sessionModel(model), [model]);
+	const { opening, follow } = useOpeningSession();
+	const drawn = useMemo(() => sessionModel(model, opening?.id), [model, opening?.id]);
 	useWakeOnUse(rows, pinned, acts);
 	useLayoutEffect(() => {
 		listed.set(true);
@@ -223,7 +258,16 @@ function Projects({ root, model }: SectionProps) {
 	useKeptScroll(list, touch);
 	const shared = { acts, drawn, model, recent: rows };
 	return (
-		<nav aria-label={t("sessions")} className={styles.list} data-gd-sessions="" ref={list}>
+		// biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a link inside clicks it.
+		<nav aria-label={t("sessions")} className={styles.list} data-gd-sessions="" onClick={follow} ref={list}>
+			{opening &&
+				createPortal(
+					<output className={styles.opening}>
+						<WorkingMark working />
+						<span data-selectable="">{opening.name}</span>
+					</output>,
+					opening.main,
+				)}
 			<MachinesFeed root={root} />
 			{touch ? <SpreadFeed place={root} sessions={sessions.map(({ workspace }) => workspace as SessionId)} /> : null}
 			<ErrorLine text={acts.error} />

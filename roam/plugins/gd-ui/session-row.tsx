@@ -12,10 +12,21 @@ import {
 	RowSheet,
 	SheetFrame,
 	useMessages,
+	usePreHold,
 } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ComponentProps, createContext, memo, type ReactNode, useContext, useMemo, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	createContext,
+	memo,
+	type ReactNode,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { AlarmIcon, AlarmOffIcon, ClockIcon, HelpIcon, SnoozeIcon } from "./icons.tsx";
 import { useTouch } from "./layout.ts";
 import { snoozing } from "./look.tsx";
@@ -167,8 +178,15 @@ function RowCorner({ row }: { readonly row: RailRow }) {
 }
 
 /** `model` with a session's row starting at its name, its state and time in the top-right corner. */
-export const sessionModel = (model: RailModel): RailModel => ({
+export const sessionModel = (model: RailModel, opening: string | undefined): RailModel => ({
 	...model,
+	state: {
+		...model.state,
+		useSelected(row) {
+			const selected = model.state.useSelected(row);
+			return opening === undefined ? selected : row.workspace === opening;
+		},
+	},
 	look: () => ({ lead: "none", icon: { kind: "kind", component: ForumIcon }, mark: RowCorner, line: undefined }),
 });
 
@@ -197,6 +215,9 @@ export const SessionItem = memo(function SessionItem({
 }) {
 	const { t, locale } = useMessages(messages);
 	const { id, row, standing } = session;
+	const preHold = usePreHold();
+	const hover = useRef<ReturnType<typeof setTimeout>>(undefined);
+	useEffect(() => () => clearTimeout(hover.current), []);
 	const ask = asks.use().get(id);
 	const { edit, snoozes } = snoozing.use();
 	const limitWait = useLimitWaits()[id];
@@ -250,12 +271,24 @@ export const SessionItem = memo(function SessionItem({
 			data-gd-standing={standing}
 			data-gd-thread={thread ? "" : undefined}
 			data-gd-waits={waits ? "" : undefined}
+			onPointerEnter={(event) => {
+				if (event.pointerType === "mouse") hover.current = setTimeout(() => model.press(row, preHold), 150);
+			}}
+			onPointerLeave={() => clearTimeout(hover.current)}
+			onPointerDownCapture={() => clearTimeout(hover.current)}
 		>
 			<Corner value={corner}>
 				<RailRowView model={menu} row={row} />
 			</Corner>
 			{thread ? null : (
-				<a className={styles.facts} href={model.linkOf(row)} tabIndex={-1}>
+				<a
+					className={styles.facts}
+					href={model.linkOf(row)}
+					tabIndex={-1}
+					onPointerDown={(event) => {
+						if (event.button === 0) model.press(row, preHold);
+					}}
+				>
 					{place === undefined ? null : (
 						<span className={`${styles.fact} ${styles.cut} ${styles.from}`} data-gd-place-of="" title={place}>
 							{place}

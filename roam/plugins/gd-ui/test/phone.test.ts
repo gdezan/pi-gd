@@ -323,6 +323,48 @@ it(
 	},
 );
 
+it("opens a session from either line on a slow link", { skip: BROWSER_SKIP }, async () => {
+	await world();
+	const { browser } = page;
+	await open(at(GAPS));
+	await says("[data-transcript-answer]", "Done.");
+	for (const [name, link, answer] of [
+		[OUTAGES, "a:not([data-coding-row])", "Fixed."],
+		[CERTIFICATES, "[data-coding-row]", "Rotated."],
+	] as const) {
+		await openDrawer();
+		// Keep the connection open but hold requests until we can see what the tap alone did.
+		await browser.evaluate(`{
+			const send = WebSocket.prototype.send;
+			const held = [];
+			WebSocket.prototype.send = function(data) { held.push(() => send.call(this, data)); };
+			window.deliver = () => { for (const send of held.splice(0)) send(); };
+			window.resume = () => { WebSocket.prototype.send = send; deliver(); };
+		}`);
+		await press(`${row(name)} ${link}`);
+		await gone("[data-coding-drawer-kept]");
+		const previous = `[data-transcript], ${FIELD}, ${NAME}`;
+		const visible = await browser.evaluate<string[]>(`[...document.querySelectorAll('${previous}')]
+			.filter(e => e.checkVisibility({visibilityProperty:true})).map(e => e.textContent)`);
+		assert.deepEqual(visible, [], "no previous messages, title or composer");
+		await says("main output", name);
+		assert.equal(
+			await browser.evaluate(
+				`document.querySelector('[data-gd-session] [data-active]')?.closest('[data-gd-session]').dataset.gdSession`,
+			),
+			opens.sessions[name],
+		);
+		await shot(`opening-${name === OUTAGES ? "preview" : "title"}`);
+		// The first requests must include the conversation, not just the address.
+		await browser.evaluate("deliver()");
+		await says("[data-transcript-answer]", answer);
+		await browser.evaluate("resume()");
+		await titled(name);
+		await there(FIELD);
+	}
+	await shot("opened");
+});
+
 it("returns to the sessions list on Back in the phone PWA", { skip: BROWSER_SKIP }, async () => {
 	await world();
 	const { browser } = page;

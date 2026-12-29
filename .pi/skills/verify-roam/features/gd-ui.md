@@ -23,6 +23,7 @@ Preconditions: The shop seeds active, quiet and shared sessions. Phone and deskt
 
 - **sidebar.** `"$v" ui gd-ui/sessions "keeps every row"` — Move across each row. Check hit targets, including More, beside Shared and New.
 - **phone.** `"$v" ui gd-ui/phone "archives and snoozes a row"` — Swipe and long press; check list membership and the row menu.
+- **phone.** `"$v" ui gd-ui/phone "opens a session from either line"` — Hold requests while tapping the preview or title. Only the selected name should show. The first requests must fetch the conversation.
 - **project.** `"$v" ui gd-ui/identity "chooses project icons independently on desktop"` — Check the other project keeps its own icon.
 - **type.** `"$v" ui gd-ui/settings "sets each text size"` — Change each screen size separately and inspect the preview.
 - **favorites.** `"$v" ui gd-ui/favorite-models/picker "lists the favorites alone"` — Compare the initial favorites with typed search results.
