@@ -15,8 +15,8 @@
 	line-height: calc(20 * var(--gd-u));
 }
 .action.action {
-	padding: var(--gd-space-1) var(--gd-gap-fused);
-	border-radius: 9px;
+	padding: var(--gd-space-1) var(--gd-gap-atomic);
+	border-radius: var(--gd-radius-control);
 }
 .action svg,
 .chip svg {
@@ -26,7 +26,7 @@
 }
 .panel.panel {
 	padding: var(--gd-pad-panel);
-	border-radius: 14px;
+	border-radius: var(--gd-radius-panel);
 	inline-size: min(368px, 100vw - 24px);
 	max-block-size: min(75dvh, var(--available-height));
 	overflow: auto;
@@ -87,7 +87,7 @@
 	vertical-align: middle;
 	align-items: center;
 	max-inline-size: min(100%, 250px);
-	border-radius: 5px;
+	border-radius: var(--gd-radius-chip);
 	background: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
 	color: var(--gd-text, var(--semantic-color-text-primary));
 	font: inherit;
@@ -96,7 +96,7 @@
 	overflow: hidden;
 }
 .chip[data-cite-chip="transcript"] {
-	padding: var(--gd-gap-fused) var(--gd-pad-chip);
+	padding: var(--gd-gap-atomic) var(--gd-pad-chip);
 	gap: var(--gd-gap-atomic);
 }
 .chip button {
@@ -108,7 +108,7 @@
 	color: inherit;
 	font: inherit;
 	cursor: pointer;
-	padding: var(--gd-gap-fused) var(--gd-pad-chip);
+	padding: var(--gd-gap-atomic) var(--gd-pad-chip);
 	min-width: 0;
 	height: 23px;
 }
@@ -154,7 +154,7 @@
 	font-size: calc(13 * var(--gd-u));
 	line-height: calc(20 * var(--gd-u));
 	min-height: 27px;
-	border-radius: 7px;
+	border-radius: var(--gd-radius-control);
 	padding-inline: var(--gd-pad-control);
 }
 .action button,

@@ -3,14 +3,14 @@
 :root[data-gd-ui~="sidebar"]
 	[data-coding-app="desktop"]
 	[data-coding-sidebar][data-coding-sidebar][data-coding-sidebar] {
-	--semantic-dimension-radius-small: 8px;
+	--semantic-dimension-radius-small: var(--gd-radius-control);
 	--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
-	--row-font: calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	--row-font: var(--gd-type-body);
 	padding-block-end: 0;
 }
 
 :root[data-gd-ui~="sidebar"] [data-coding-sidebar]:not([data-collapsed], [style*="--rail-width"]) {
-	--rail-width: 272px;
+	--rail-width: 304px;
 }
 
 /* Collapsed, New and Search keep one place whether or not the screen beside them has a head. */
@@ -33,7 +33,7 @@
 
 :root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-rail-actions] {
 	position: sticky;
-	inset-block-start: -4px;
+	inset-block-start: calc(-1 * var(--gd-space-1));
 	z-index: 3;
 	background: var(--semantic-color-background-canvas);
 	padding-block-end: var(--gd-space-2);
@@ -48,7 +48,7 @@
 	align-items: center;
 	gap: var(--gd-gap-related);
 	block-size: 52px;
-	padding-inline: var(--gd-space-2) var(--gd-space-half);
+	padding-inline: var(--gd-space-2) var(--gd-space-1);
 }
 
 .gap {
@@ -63,15 +63,15 @@
 	inline-size: var(--semantic-dimension-size-small);
 	block-size: var(--semantic-dimension-size-small);
 	margin: 0;
-	border-radius: 6px;
+	border-radius: var(--gd-radius-control);
 	color: var(--semantic-color-icon-secondary);
 }
 
 .top svg,
 .line svg,
 .foot svg {
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: var(--gd-icon);
+	block-size: var(--gd-icon);
 }
 
 .mark:focus-visible,
@@ -84,13 +84,14 @@
 .new {
 	display: flex;
 	align-items: center;
-	gap: var(--gd-gap-atomic);
-	block-size: calc(34 * var(--gd-u));
+	gap: var(--gd-gap-related);
+	block-size: max(36px, calc(36 * var(--gd-u)));
 	padding-inline: var(--gd-pad-control);
-	border-radius: 9px;
-	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	border-radius: var(--gd-radius-control);
+	background: var(--gd-panel);
+	box-shadow: inset 0 0 0 1px var(--gd-line-strong);
 	color: var(--gd-text);
-	font: 500 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 500 var(--gd-type-body);
 	text-decoration: none;
 	touch-action: manipulation;
 	-webkit-tap-highlight-color: transparent;
@@ -98,9 +99,9 @@
 }
 
 .new > svg {
-	inline-size: 18px;
-	block-size: 18px;
-	color: var(--semantic-color-icon-secondary);
+	inline-size: var(--gd-icon);
+	block-size: var(--gd-icon);
+	color: inherit;
 }
 
 /* One line for a finger. */
@@ -108,7 +109,7 @@
 	container-type: inline-size;
 	display: flex;
 	align-items: center;
-	gap: var(--gd-gap-fused);
+	gap: var(--gd-gap-atomic);
 	block-size: max(52px, calc(52 * var(--gd-u)));
 	padding-inline: var(--gd-space-4) var(--gd-space-1);
 }
@@ -119,7 +120,7 @@
 	overflow: hidden;
 	margin: 0;
 	color: var(--gd-text);
-	font: 500 calc(22 * var(--gd-u)) / calc(30 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 500 var(--gd-type-page);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -129,10 +130,10 @@
 	min-block-size: max(40px, calc(36 * var(--gd-u)));
 	padding-inline: var(--gd-pad-control);
 	border: 0;
-	border-radius: 1000px;
+	border-radius: var(--gd-radius-pill);
 	background: var(--gd-ask-tint);
 	color: var(--semantic-color-icon-information);
-	font: 500 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 500 var(--gd-type-body);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	touch-action: manipulation;
@@ -167,8 +168,8 @@
 }
 
 .line > button svg {
-	inline-size: 22px;
-	block-size: 22px;
+	inline-size: var(--gd-icon-touch);
+	block-size: var(--gd-icon-touch);
 }
 
 /* The sidebar's own inset comes first. */
@@ -177,7 +178,7 @@
 }
 
 :root[data-gd-ui~="newMenu"] .line {
-	padding-inline-end: 40px;
+	padding-inline-end: calc(var(--gd-space-8) + var(--gd-gap-related));
 }
 
 /* Behind the gear: each control is as wide as its line, and its name lies over it. */
@@ -210,7 +211,7 @@
 	inline-size: 100%;
 	block-size: 100%;
 	padding-inline: var(--gd-pad-row);
-	border-radius: 8px;
+	border-radius: var(--gd-radius-control);
 	background: none;
 }
 
@@ -221,15 +222,15 @@
 .menu > li > :is(a, button) > :first-child,
 .menu > li > :is(a, button) svg {
 	flex: none;
-	inline-size: 20px;
-	block-size: 20px;
+	inline-size: var(--gd-icon);
+	block-size: var(--gd-icon);
 }
 
 .menu > li > span {
 	position: relative;
-	padding-inline: 44px var(--gd-pad-row);
+	padding-inline: calc(var(--gd-pad-row) + var(--gd-icon) + var(--gd-gap-section)) var(--gd-pad-row);
 	color: var(--gd-text);
-	font: 400 calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-message);
 	pointer-events: none;
 }
 
@@ -279,7 +280,7 @@
 	[data-coding-rail-actions]
 	> :has(> [data-coding-new]) {
 	position: absolute;
-	inset-block-end: 11px;
+	inset-block-end: var(--gd-space-3);
 	inset-inline-end: 0;
 }
 
@@ -342,7 +343,7 @@
 	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-item-of="place"]
 	> div:first-child:has(> [data-coding-fold]) {
-	grid-template-columns: fit-content(calc(100% - 5rem)) minmax(0, 1fr) auto;
+	grid-template-columns: fit-content(calc(100% - 2 * var(--gd-space-12))) minmax(0, 1fr) auto;
 	column-gap: 0;
 	min-block-size: calc(28 * var(--gd-u));
 }
@@ -352,7 +353,7 @@
 	[data-coding-item-of="place"]
 	> div:first-child
 	> a {
-	font: 400 calc(12.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-control);
 }
 
 :root[data-gd-ui~="sidebar"]
@@ -397,24 +398,13 @@
 	scale: 0.75;
 }
 
-@media (hover: hover) {
-	:root[data-gd-ui~="sidebar"]
-		:is([data-coding-sidebar], [data-coding-drawer-kept])
-		[data-coding-item-of="place"]
-		> div:first-child:not(:hover)
-		> [data-coding-fold][aria-expanded="true"]:not(:focus-visible)
-		> span[aria-hidden] {
-		opacity: 0;
-	}
-}
-
 :root[data-gd-ui~="sidebar"]
 	:is([data-coding-sidebar], [data-coding-drawer-kept])
 	[data-coding-item]
 	> div:first-child:has([data-session-mark="unread"])
 	> a {
 	color: var(--gd-text);
-	font-weight: 550;
+	font-weight: 600;
 }
 
 /* A failed session is a sign, not one more dot. */
@@ -434,7 +424,7 @@
 :root[data-gd-ui~="sidebar"] :is([data-coding-sidebar], [data-coding-drawer-kept]) [data-coding-rail-scroll] {
 	display: flex;
 	flex-direction: column;
-	scroll-padding-block-start: calc(52px + 34 * var(--gd-u) + var(--gd-gap-related));
+	scroll-padding-block-start: calc(52px + 36 * var(--gd-u) + var(--gd-gap-related));
 }
 
 :root[data-gd-ui~="sidebar"]
@@ -528,9 +518,9 @@
 	gap: var(--gd-gap-related);
 	min-inline-size: 0;
 	min-block-size: var(--semantic-dimension-size-medium);
-	border-radius: 6px;
-	color: var(--semantic-color-text-secondary);
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	border-radius: var(--gd-radius-control);
+	color: var(--gd-text-quiet);
+	font: 400 var(--gd-type-control);
 	text-decoration: none;
 	transition: color 120ms ease;
 }
@@ -538,10 +528,10 @@
 .account > span:first-child {
 	inline-size: 22px;
 	block-size: 22px;
-	background: rgb(234 182 93);
-	color: oklch(25% 0.04 80);
-	font-size: calc(11 * var(--gd-u));
-	font-weight: 700;
+	background: var(--gd-selected);
+	color: var(--gd-text);
+	font-size: calc(12 * var(--gd-u));
+	font-weight: 600;
 }
 
 .account > span:last-child:not(:first-child) {

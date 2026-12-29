@@ -450,7 +450,7 @@ function Elsewhere() {
 	return (
 		<section>
 			<h3 className={styles.heading}>{t("screenElsewhere")}</h3>
-			<div className={styles.chips}>
+			<div className={styles.links}>
 				<RowList data={{ "data-gd-settings-elsewhere": "" }}>
 					{mine.map(([id, words, section]) => (
 						<ValueRow

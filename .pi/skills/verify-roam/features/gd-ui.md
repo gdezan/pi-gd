@@ -5,6 +5,9 @@ People manage projects and sessions from the sidebar, phone drawer, composer and
 ## Sub-features
 
 - `sidebar`: Reach session and project actions.
+- `composer`: Keep a draft, selection and message actions in reach.
+- `menu`: Search for commands and sessions.
+- `settings`: Navigate sections and follow links to separate screens.
 - `phone`: Manage sessions by touch.
 - `project`: Change an icon for one project.
 - `type`: Preview text sizes.
@@ -21,6 +24,12 @@ Open Coding. Use the session row, project heading or ⋯ menu. Settings contains
 
 Preconditions: The shop seeds active, quiet and shared sessions. Phone and desktop cases use different viewports.
 
+- **composer.** `"$v" ui gd-ui/gd-ui "keeps the focused draft"` — Switch light/dark with a backward selection. Check the desktop frame and the phone draft both change, and typing replaces only the selection.
+- **composer.** `"$v" ui gd-ui/phone "keeps the composer controls"` — At 320 and 390 px, check the long draft scrolls independently, the model fits, and Attach, Stop and Send stay reachable over the keyboard.
+- **menu.** `"$v" ui gd-ui/gd-ui "opens the command menu"` — Click the visible Close button. Reopen with Ctrl+K, change pages and open a recent session with Enter.
+- **sidebar.** `"$v" ui gd-ui/sessions "tells which machine"` — Compare the shop in light and dark. Check the badges, shared file list and project-specific New action.
+- **sidebar.** `"$v" ui gd-ui/phone "shows a finger the phone"` — Check touch targets with the sidebar beside the chat at default size and 14 px. Switch back to mouse.
+- **settings.** `"$v" ui gd-ui/screen "opens on Common"` — Inspect the section labels and related links. Open two entries and return without losing the navigation or pinned sessions.
 - **sidebar.** `"$v" ui gd-ui/sessions "keeps every row"` — Move across each row. Check hit targets, including More, beside Shared and New.
 - **phone.** `"$v" ui gd-ui/phone "archives and snoozes a row"` — Swipe and long press; check list membership and the row menu.
 - **phone.** `"$v" ui gd-ui/phone "opens a session from either line"` — Hold requests while tapping the preview or title. The new name and project replace the previous title, messages and message box. Message shapes wait 150 ms, "Still loading messages" 4 s, and the sweep stops with motion off or reduced motion. The first requests must fetch the conversation.

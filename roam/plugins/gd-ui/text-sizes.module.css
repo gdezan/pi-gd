@@ -86,8 +86,8 @@ th.device {
 }
 
 .reset svg {
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 .px {
@@ -115,7 +115,7 @@ th.device {
 .preview > .session {
 	overflow: hidden;
 	padding: var(--gd-space-1) var(--gd-pad-control);
-	border-radius: 8px;
+	border-radius: var(--gd-radius-control);
 	background: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -125,7 +125,7 @@ th.device {
 	overflow-x: auto;
 	padding: var(--gd-space-2) var(--gd-space-3);
 	border: 1px solid var(--line);
-	border-radius: 8px;
+	border-radius: var(--gd-radius-control);
 	font-family: var(--semantic-font-family-code);
 }
 

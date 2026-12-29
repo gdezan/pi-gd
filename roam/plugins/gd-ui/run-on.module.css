@@ -2,7 +2,7 @@
 .start {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--gd-gap-fused);
+	gap: var(--gd-gap-atomic);
 	min-inline-size: 0;
 	color: var(--semantic-color-text-secondary);
 	white-space: nowrap;
@@ -16,7 +16,7 @@
 	min-block-size: max(26px, calc(26 * var(--gd-u, 1px)));
 	padding-inline: var(--gd-pad-chip);
 	border: 0;
-	border-radius: 6px;
+	border-radius: var(--gd-radius-control);
 	background: none;
 	color: var(--semantic-color-text-primary);
 	font: inherit;
@@ -27,8 +27,8 @@
 
 .word > svg {
 	flex: none;
-	inline-size: 15px;
-	block-size: 15px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 .word > svg:last-child {
@@ -101,7 +101,7 @@
 	padding: var(--gd-space-2) var(--gd-pad-row) var(--gd-space-1);
 	overflow: hidden;
 	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
-	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-meta);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -123,7 +123,7 @@
 	gap: var(--gd-gap-section);
 	min-inline-size: 0;
 	padding-block: var(--gd-space-1);
-	font: 500 calc(13 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 500 var(--gd-type-control);
 }
 
 .words {
@@ -164,7 +164,7 @@
 	margin: 0;
 	padding: var(--gd-gap-related) var(--gd-pad-row);
 	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
-	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-meta);
 }
 
 /* Where a new session runs shows once the machine in use is known, so that no other one shows first. */

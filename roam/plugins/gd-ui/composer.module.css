@@ -1,7 +1,6 @@
-/* Keep the controls in Pi Roam's input group, but frame only the scrolling draft. */
+/* The input group owns the frame. On touch only the draft and its two overlaid buttons share it. */
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer] {
-	--gd-box: light-dark(oklch(100% 0 0), oklch(26% 0 0));
 	--gd-composer-button: 28px;
 }
 
@@ -18,26 +17,27 @@
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer] [data-composer-field] {
 	gap: var(--gd-gap-atomic);
-	padding-block-start: 0;
-	border: 0;
-	background: transparent;
+	padding: 0;
+	border: 1px solid var(--gd-line-strong);
+	border-radius: var(--gd-radius-panel);
+	background: var(--gd-panel);
+	box-shadow: var(--gd-shadow-low);
+}
+
+:root[data-gd-ui~="box"] [data-coding-app] [data-composer] [data-composer-field]:focus-within {
+	border-color: var(--gd-field-edge);
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] > :has([data-message]) {
-	--composer-prompt-padding: var(--gd-pad-panel);
-	border: 1px solid var(--gd-line);
-	border-radius: 15px;
-	background: var(--gd-box);
-	box-shadow: 0 6px 20px -12px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.45));
-}
-
-:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] > :has([data-message]):focus-within {
-	border-color: var(--gd-line-strong);
+	--composer-prompt-padding: var(--gd-space-1);
+	--composer-padding: 0px;
+	--composer-indent: var(--gd-pad-dialog);
+	margin: var(--gd-space-2) 0;
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-message] {
 	--gd-message: calc(15 * var(--gd-u));
-	font: 400 var(--gd-message) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-message) / calc(24 * var(--gd-u)) var(--semantic-font-family-ui);
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-message]::before {
@@ -48,7 +48,7 @@
 	--semantic-dimension-size-medium: var(--gd-composer-button);
 	--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
 	gap: var(--gd-gap-atomic);
-	padding: 0 var(--gd-pad-chip) var(--gd-pad-chip);
+	padding: 0 var(--gd-pad-control) var(--gd-pad-control);
 }
 
 :root[data-gd-ui~="box"]
@@ -57,8 +57,8 @@
 	> :has(> [data-composer-attach])
 	> :is([data-composer-attach], [data-composer-stop]) {
 	gap: var(--gd-gap-atomic);
-	border-radius: 7px;
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	border-radius: var(--gd-radius-control);
+	font: 400 var(--gd-type-control);
 }
 
 @container (inline-size >= 32rem) {
@@ -111,7 +111,7 @@
 		white-space: nowrap;
 		padding-inline: var(--gd-pad-chip);
 		border: 1px solid var(--gd-line-strong);
-		border-radius: 5px;
+		border-radius: var(--gd-radius-chip);
 		color: var(--gd-text-quiet);
 		font-size: calc(12 * var(--gd-u));
 		line-height: calc(16 * var(--gd-u));
@@ -120,9 +120,7 @@
 
 @container (inline-size < 22rem) {
 	:root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] > :has(> [data-composer-attach]) {
-		gap: var(--gd-gap-fused);
-		margin-inline: calc(-1 * var(--composer-padding));
-		padding-inline: 0;
+		padding-inline: var(--gd-space-1);
 	}
 }
 
@@ -146,8 +144,8 @@
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-composer-send] svg {
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: var(--gd-icon);
+	block-size: var(--gd-icon);
 	color: inherit;
 }
 
@@ -170,7 +168,7 @@
 	display: flex;
 	flex: 1 1 0;
 	align-items: center;
-	gap: var(--gd-gap-fused);
+	gap: var(--gd-gap-atomic);
 	min-inline-size: 0;
 }
 
@@ -194,6 +192,10 @@
 	flex: none;
 	order: 1;
 	margin-inline-start: var(--gd-gap-related);
+
+	@container (inline-size < 22rem) {
+		margin-inline-start: 0;
+	}
 }
 
 .besideModel:empty {
@@ -202,7 +204,7 @@
 
 .details {
 	flex: none;
-	gap: var(--gd-gap-fused);
+	gap: var(--gd-gap-atomic);
 	margin-inline-start: auto;
 }
 
@@ -210,9 +212,9 @@
 :root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-picker] {
 	block-size: max(var(--gd-composer-button), calc(28 * var(--gd-u)));
 	padding-inline: var(--gd-pad-chip);
-	border-radius: 7px;
+	border-radius: var(--gd-radius-control);
 	color: var(--semantic-color-text-secondary);
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-control);
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-picker] * {
@@ -234,10 +236,14 @@
 	text-transform: capitalize;
 }
 
-:root[data-gd-ui~="box"] [data-coding-app] [data-gd-tray] [data-providers-thinking] > span::after {
+:root[data-gd-ui~="box"]
+	[data-coding-app]
+	[data-gd-tray]
+	:where([data-providers-thinking], [data-providers-model-trigger]:not(:has(~ [data-providers-thinking])))
+	> span::after {
 	content: "";
-	inline-size: 14px;
-	block-size: 14px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 	margin-inline-start: var(--gd-gap-atomic);
 	background: currentcolor;
 	mask: url("./chevron.svg") center / contain no-repeat;
@@ -279,7 +285,7 @@
 	min-inline-size: var(--gd-composer-button);
 	block-size: max(var(--gd-composer-button), calc(28 * var(--gd-u)));
 	padding-inline: var(--gd-pad-control);
-	border-radius: 7px;
+	border-radius: var(--gd-radius-control);
 }
 
 .details [data-figure="cache"],
@@ -311,7 +317,7 @@
 			min-inline-size: var(--gd-composer-button);
 			padding-inline: var(--gd-pad-chip);
 
-			&[data-providers-thinking] > span::after {
+			& > span::after {
 				content: none;
 			}
 		}
@@ -371,39 +377,33 @@
 	--gd-pill-inset: calc(var(--gd-pad-panel) + var(--gd-pill-line) / 2 - 21px);
 
 	[data-composer-field] {
-		gap: var(--gd-gap-atomic);
-		padding: 0;
+		border: 0;
+		background: none;
+		box-shadow: none;
 		border-radius: 0;
 		scale: none;
 
 		> :has([data-message]) {
 			--composer-prompt-padding: var(--gd-pad-panel);
-			box-sizing: border-box;
+			--composer-indent: 0px;
 			margin: 0;
-			padding: 0 46px;
+			box-sizing: border-box;
+			padding: 0 var(--gd-space-12);
+			background: var(--gd-panel);
 			border: 1px solid var(--gd-line-strong);
-			border-radius: 24px;
-			box-shadow: none;
+			border-radius: var(--gd-radius-composer);
 		}
 
 		> :has([data-message]):focus-within {
-			border-color: var(--semantic-color-icon-information);
-		}
-
-		[data-message] {
-			padding-inline-start: var(--gd-space-half);
-		}
-
-		[data-message]::before {
-			inset-inline: 2px 4px;
+			border-color: var(--gd-field-edge);
 		}
 
 		[data-next-prompt-accept] {
 			inset-block-start: calc(var(--gd-pad-panel) + var(--gd-pill-line) / 2 - 15px);
-			inset-inline-end: 49px;
+			inset-inline-end: var(--gd-space-12);
 			block-size: 32px;
 			margin: 0;
-			border-radius: 10px;
+			border-radius: var(--gd-radius-card);
 		}
 
 		> :has(> [data-composer-attach]) {
@@ -416,7 +416,7 @@
 			overflow-x: auto;
 			scrollbar-width: none;
 			color: var(--gd-text-quiet);
-			font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+			font: 400 var(--gd-type-control);
 
 			:focus-visible {
 				outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
@@ -435,8 +435,8 @@
 		}
 
 		[data-composer-attach] {
-			inset-inline-start: clamp(1px, var(--gd-pill-inset), 6px);
-			border-radius: 12px;
+			inset-inline-start: var(--gd-space-1);
+			border-radius: var(--gd-radius-card);
 			color: var(--semantic-color-icon-primary);
 
 			&::before {
@@ -449,13 +449,13 @@
 			}
 
 			svg {
-				inline-size: 22px;
-				block-size: 22px;
+				inline-size: var(--gd-icon-touch);
+				block-size: var(--gd-icon-touch);
 			}
 		}
 
 		:is([data-composer-send], [data-composer-stop])[class] {
-			inset-inline-end: clamp(1px, var(--gd-pill-inset), 6px);
+			inset-inline-end: var(--gd-space-1);
 			border-radius: 50%;
 			background: transparent;
 			color: var(--semantic-color-background-canvas);
@@ -480,8 +480,8 @@
 			}
 
 			svg {
-				inline-size: 20px;
-				block-size: 20px;
+				inline-size: var(--gd-icon);
+				block-size: var(--gd-icon);
 				color: inherit;
 			}
 		}
@@ -511,7 +511,7 @@
 	padding-block-end: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
 }
 
-/* The start screen: the mark, the question, the box, then where it works. */
+/* Keep the location outside the draft: it applies to the whole session. */
 :root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] {
 	gap: 0;
 }
@@ -521,12 +521,11 @@
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] > :has(> [data-coding-start-places]) > * {
-	align-self: center;
+	align-self: start;
 }
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-coding-start-composer] > :has(> [data-coding-start-places]) > svg {
-	inline-size: 40px;
-	block-size: 40px;
+	display: none;
 }
 
 :root[data-gd-ui~="box"]
@@ -534,9 +533,8 @@
 	[data-coding-start-composer]
 	> :has(> [data-coding-start-places])
 	> :is(h1, h2, h3) {
-	margin-block: var(--gd-space-4);
-	font-size: calc(21 * var(--gd-u));
-	line-height: calc(28 * var(--gd-u));
+	margin: 0 0 var(--gd-gap-section);
+	font: 600 var(--gd-type-page);
 }
 
 :root[data-gd-ui~="box"]
@@ -544,7 +542,9 @@
 	[data-coding-start-composer]
 	[data-coding-start-places][data-coding-start-places] {
 	order: 1;
-	margin-block-start: calc(-1 * var(--gd-gap-atomic));
+	justify-content: flex-start;
+	gap: var(--gd-gap-atomic);
+	margin-block-start: var(--gd-gap-related);
 	font-size: calc(13 * var(--gd-u));
 }
 

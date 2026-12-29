@@ -46,7 +46,7 @@
 
 .card {
 	border: 1px solid var(--line);
-	border-radius: 12px;
+	border-radius: var(--gd-radius-card);
 	background: var(--gd-panel, var(--semantic-color-background-canvas));
 }
 
@@ -62,7 +62,7 @@
 	min-block-size: 44px;
 	padding-inline: var(--gd-pad-dialog);
 	border: 0;
-	border-radius: 11px;
+	border-radius: var(--gd-radius-card);
 	background: none;
 	color: inherit;
 	font: inherit;
@@ -100,8 +100,8 @@
 
 .head > svg {
 	flex: none;
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: var(--gd-icon);
+	block-size: var(--gd-icon);
 	color: var(--quiet);
 	transition: rotate 200ms var(--ease-out);
 }
@@ -194,13 +194,13 @@
 	min-inline-size: 0;
 	min-block-size: 0;
 	margin-block: calc(-1 * var(--gd-gap-atomic));
-	padding: var(--gd-gap-fused);
+	padding: var(--gd-gap-atomic);
 	color: var(--quiet);
 }
 
 .reset svg {
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 @media (prefers-reduced-motion: reduce) {

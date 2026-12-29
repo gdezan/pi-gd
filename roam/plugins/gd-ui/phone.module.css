@@ -17,7 +17,7 @@
 	flex: 1 1 0;
 	order: 1;
 	min-inline-size: 0;
-	margin-inline: var(--gd-space-half);
+	margin-inline: var(--gd-space-1);
 }
 
 /* Its em is a phone's 16px at the chosen text size, so what gives way follows how much text fits. */
@@ -26,7 +26,7 @@
 	display: flex;
 	flex: 1;
 	align-items: center;
-	gap: var(--gd-gap-fused);
+	gap: var(--gd-gap-atomic);
 	min-inline-size: 0;
 	font-size: calc(16 * var(--gd-u));
 	user-select: none;
@@ -53,7 +53,7 @@
 	min-block-size: 44px;
 	padding: 0 var(--gd-pad-chip);
 	border: 0;
-	border-radius: 10px;
+	border-radius: var(--gd-radius-card);
 	background: none;
 	color: var(--gd-text);
 	font: inherit;
@@ -81,13 +81,13 @@
 }
 
 .first {
-	font: 500 calc(16 * var(--gd-u)) / calc(21 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 500 var(--gd-type-title);
 }
 
 .second {
-	--tile: 15px;
+	--tile: var(--gd-icon-small);
 	color: var(--gd-text-quiet);
-	font: 400 calc(13 * var(--gd-u)) / calc(17 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-control);
 }
 
 .lines :is(.first, .second) > span:not(.mark, [data-gd-project-icon]) {
@@ -99,18 +99,18 @@
 
 .second > svg {
 	flex: none;
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 /* A project's own picture. */
 .second > [data-gd-project-icon]:has(img) {
-	inline-size: 15px;
-	block-size: 15px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 .second > [data-gd-project-icon] img {
-	border-radius: 4px;
+	border-radius: var(--gd-radius-chip);
 }
 
 .tools {
@@ -123,7 +123,7 @@
 	display: flex;
 	flex: none;
 	align-items: center;
-	gap: var(--gd-gap-fused);
+	gap: var(--gd-gap-atomic);
 	min-block-size: max(52px, calc(44 * var(--gd-u)));
 	padding-inline: var(--gd-space-2) var(--gd-space-1);
 }
@@ -168,7 +168,7 @@
 }
 
 :root[data-gd-touch] [data-coding-app="desktop"] [data-gd-band]:has([data-gd-title-lines]) {
-	gap: var(--gd-gap-fused);
+	gap: var(--gd-gap-atomic);
 	min-block-size: max(52px, calc(44 * var(--gd-u)));
 	padding-inline: var(--gd-space-2) var(--gd-space-1);
 	border: 0;
@@ -180,12 +180,12 @@
 	[data-coding-add][data-coding-add] {
 	inline-size: 44px;
 	block-size: 44px;
-	border-radius: 12px;
+	border-radius: var(--gd-radius-card);
 	color: var(--semantic-color-icon-secondary);
 
 	& svg {
-		inline-size: 22px;
-		block-size: 22px;
+		inline-size: var(--gd-icon-touch);
+		block-size: var(--gd-icon-touch);
 	}
 }
 
@@ -207,16 +207,16 @@
 		min-inline-size: 36px;
 		block-size: 44px;
 		padding-block-start: var(--gd-space-1);
-		border-radius: 12px;
+		border-radius: var(--gd-radius-card);
 	}
 
 	header[data-title-bar] [data-gd-waiting][data-gd-waiting] > span {
 		min-inline-size: calc(17 * var(--gd-u));
 		padding-inline: var(--gd-pad-chip);
-		border-radius: 9px;
+		border-radius: var(--gd-radius-control);
 		background: var(--semantic-color-icon-information);
 		color: var(--gd-ground);
-		font: 600 calc(11 * var(--gd-u)) / calc(17 * var(--gd-u)) var(--semantic-font-family-ui);
+		font: 600 var(--gd-type-meta);
 	}
 
 	header[data-title-bar] [data-gd-lead-back] > svg:first-child {
@@ -252,7 +252,7 @@
 		block-size: 44px;
 		/* Centred over the bar's edge line, it would reach half a pixel into the inset above. */
 		margin-block-end: calc(-1 * var(--semantic-dimension-border-width-default));
-		border-radius: 12px;
+		border-radius: var(--gd-radius-card);
 		color: var(--semantic-color-icon-secondary);
 
 		&::before {
@@ -372,9 +372,9 @@
 	[data-coding-app]
 	[data-coding-sidebar][data-coding-sidebar][data-coding-sidebar],
 :root[data-gd-touch][data-gd-ui~="sidebar"] [data-coding-drawer-kept] {
-	--semantic-dimension-radius-small: 9px;
+	--semantic-dimension-radius-small: var(--gd-radius-control);
 	--semantic-color-icon-primary: var(--semantic-color-icon-secondary);
-	--row-font: calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+	--row-font: var(--gd-type-message);
 }
 
 :root[data-gd-touch][data-gd-ui~="sidebar"] [data-coding-sidebar]:not([data-collapsed], [style*="--rail-width"]) {
@@ -400,7 +400,7 @@
 	[data-coding-item-of="place"]
 	> div:first-child
 	> a {
-	font-size: calc(13.5 * var(--gd-u));
+	font-size: calc(14 * var(--gd-u));
 }
 
 :root[data-gd-touch][data-gd-ui~="sidebar"]
@@ -495,10 +495,10 @@
 	margin: 0 var(--gd-gap-group) var(--gd-gap-atomic);
 	padding-inline: var(--gd-pad-control);
 	min-block-size: max(40px, calc(40 * var(--gd-u)));
-	border-radius: 10px;
+	border-radius: var(--gd-radius-card);
 	background: var(--gd-panel-hover);
 	color: var(--gd-text-quiet);
-	font: 400 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-body);
 	text-decoration: none;
 }
 
@@ -508,12 +508,12 @@
 
 .preview > svg {
 	flex: none;
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 .preview strong {
-	font-weight: 550;
+	font-weight: 600;
 }
 
 .preview span {

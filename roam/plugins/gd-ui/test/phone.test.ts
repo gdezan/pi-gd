@@ -1818,6 +1818,11 @@ it("shows a finger the phone's list beside the chat, and a mouse the computer's"
 	);
 	await fits();
 	await shot("21-beside");
+	await turn({ sizes: { interface: { phone: 14 }, conversation: { phone: 14 } } });
+	await browser.wait(`document.documentElement.style.getPropertyValue("--gd-interface-phone") !== ""`);
+	await fits();
+	await assertFingers(`${SIDEBAR} [data-gd-sessions]`);
+	await shot("21-beside-small");
 
 	await browser.evaluate(`document.querySelector("[data-coding-splitter]").focus()`);
 	await browser.call("Input.dispatchKeyEvent", {

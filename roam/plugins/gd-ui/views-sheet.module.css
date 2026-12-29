@@ -5,7 +5,7 @@
 	inline-size: 44px;
 	block-size: 44px;
 	flex: none;
-	border-radius: 12px;
+	border-radius: var(--gd-radius-card);
 	touch-action: manipulation;
 	color: var(--semantic-color-icon-secondary);
 }
@@ -16,8 +16,8 @@
 }
 
 .button.button svg {
-	inline-size: 22px;
-	block-size: 22px;
+	inline-size: var(--gd-icon-touch);
+	block-size: var(--gd-icon-touch);
 }
 
 .button.button[aria-expanded="true"]::before {
@@ -35,8 +35,8 @@
 
 .dot {
 	position: absolute;
-	inset-block-start: 7px;
-	inset-inline-end: 6px;
+	inset-block-start: var(--gd-space-2);
+	inset-inline-end: var(--gd-space-2);
 	box-shadow: 0 0 0 2px var(--semantic-color-background-canvas);
 }
 
@@ -50,7 +50,7 @@
 	padding-left: max(var(--sheet-inline), var(--gd-inset-left, 0px));
 	border-color: var(--gd-line-strong);
 	border-block-end: 0;
-	border-radius: 20px 20px 0 0;
+	border-radius: var(--gd-radius-panel) var(--gd-radius-panel) 0 0;
 	background: var(--gd-panel);
 	color: var(--gd-text);
 }
@@ -81,7 +81,7 @@
 
 .heading {
 	flex: 1 0 auto;
-	font: 600 calc(20 * var(--gd-u)) / calc(25 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 600 var(--gd-type-page);
 	letter-spacing: -0.015em;
 }
 
@@ -89,7 +89,7 @@
 	min-inline-size: 0;
 	overflow: hidden;
 	color: var(--gd-text-quiet);
-	font: 400 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-body);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -115,8 +115,8 @@
 
 .dismiss.dismiss svg,
 .close.close svg {
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: var(--gd-icon);
+	block-size: var(--gd-icon);
 }
 
 .close.close {
@@ -140,7 +140,7 @@
 	margin: 0;
 	padding: var(--gd-space-1) var(--gd-pad-row);
 	color: var(--gd-text-quiet);
-	font: 550 calc(13 * var(--gd-u)) / calc(19 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 600 var(--gd-type-control);
 }
 
 .rows {
@@ -152,7 +152,7 @@
 .row {
 	display: flex;
 	align-items: center;
-	border-radius: 11px;
+	border-radius: var(--gd-radius-card);
 }
 
 .row[data-fresh] {
@@ -177,9 +177,9 @@
 	min-inline-size: 0;
 	min-block-size: 48px;
 	padding: var(--gd-space-2);
-	border-radius: 11px;
+	border-radius: var(--gd-radius-card);
 	color: var(--gd-text);
-	font: 400 calc(16 * var(--gd-u)) / calc(21 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-title);
 	text-align: start;
 }
 
@@ -200,8 +200,8 @@
 
 .row > .show > svg {
 	flex: none;
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: var(--gd-icon);
+	block-size: var(--gd-icon);
 	color: var(--semantic-color-icon-secondary);
 }
 
@@ -212,8 +212,8 @@
 }
 
 .show > .icon svg {
-	inline-size: 22px;
-	block-size: 22px;
+	inline-size: var(--gd-icon-touch);
+	block-size: var(--gd-icon-touch);
 }
 
 .row[data-fresh] .icon {
@@ -240,7 +240,7 @@
 
 .fact,
 .new {
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-control);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -268,7 +268,7 @@
 	align-items: center;
 	gap: var(--gd-gap-atomic);
 	color: var(--semantic-color-text-information, var(--semantic-color-icon-information));
-	font-weight: 550;
+	font-weight: 600;
 }
 
 .waiting {
@@ -276,10 +276,10 @@
 	box-sizing: border-box;
 	min-inline-size: calc(20 * var(--gd-u));
 	padding-inline: var(--gd-pad-chip);
-	border-radius: 10px;
+	border-radius: var(--gd-radius-card);
 	background: color-mix(in oklab, var(--gd-warm) 14%, transparent);
 	color: var(--gd-warm);
-	font: 600 calc(12 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 600 var(--gd-type-meta);
 	font-variant-numeric: tabular-nums;
 	text-align: center;
 }
@@ -289,9 +289,9 @@
 	min-inline-size: 44px;
 	min-block-size: 44px;
 	padding-inline: var(--gd-pad-control);
-	border-radius: 11px;
+	border-radius: var(--gd-radius-card);
 	color: var(--gd-text-quiet);
-	font: 500 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 500 var(--gd-type-body);
 }
 
 .actions {
@@ -322,7 +322,7 @@
 		margin-block-end: var(--sheet-below);
 		padding-block-end: var(--gd-space-3);
 		border-block-end: 1px solid var(--gd-line-strong);
-		border-radius: 18px;
+		border-radius: var(--gd-radius-panel);
 	}
 
 	[data-gd-views-sheet][data-gd-views-sheet]:is([data-starting-style], [data-ending-style]) {

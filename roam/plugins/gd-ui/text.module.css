@@ -36,6 +36,25 @@
 	--gd-u: calc(0.0625rem * var(--gd-conversation));
 }
 
+/* Resolve type where the local unit changes, not only on the page root. */
+:root,
+:where(
+		[data-transcript],
+		[data-composer],
+		[data-coding-start-composer],
+		[data-transcript-steps],
+		header[data-shared-phone-bar]
+	) {
+	--gd-type-meta: calc(12 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--semantic-font-family-ui);
+	--gd-type-code:
+		calc(12 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--semantic-typography-code-secondary-font-family);
+	--gd-type-control: calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	--gd-type-body: calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	--gd-type-message: calc(15 * var(--gd-u)) / calc(24 * var(--gd-u)) var(--semantic-font-family-ui);
+	--gd-type-title: calc(16 * var(--gd-u)) / calc(24 * var(--gd-u)) var(--semantic-font-family-ui);
+	--gd-type-page: calc(20 * var(--gd-u)) / calc(28 * var(--gd-u)) var(--semantic-font-family-ui);
+}
+
 /* Pi Roam's own text there: its type scale again, times the factor. Each shorthand is declared again too, as it was
  * resolved on the root with the root's sizes. */
 :where(

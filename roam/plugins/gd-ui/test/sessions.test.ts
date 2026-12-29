@@ -91,8 +91,12 @@ it("tells which machine a session is on, and what two copies both changed", { sk
 	assert.notEqual(host, "On This device");
 	await shot("1-list");
 	await hover(browser, `[data-gd-project="${shop}"] [data-coding-item-of=place]`);
+	await browser.settled(`[data-gd-project="${shop}"] [data-coding-item-of=place]`);
 	await shot("1-project");
 	await browser.colorScheme("light");
+	await browser.wait(
+		"document.getAnimations().every(a => a.playState !== 'running' || a.effect.getTiming().iterations === Infinity)",
+	);
 	await shot("1-list-light");
 	await browser.colorScheme("dark");
 

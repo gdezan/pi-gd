@@ -29,7 +29,7 @@
 	font-size: calc(13 * var(--gd-u));
 	line-height: calc(20 * var(--gd-u));
 	text-align: start;
-	border-radius: 8px;
+	border-radius: var(--gd-radius-control);
 	scroll-snap-align: start;
 	cursor: pointer;
 }
@@ -38,7 +38,7 @@
 	width: 100%;
 	aspect-ratio: 8 / 5;
 	object-fit: contain;
-	border-radius: 8px;
+	border-radius: var(--gd-radius-control);
 	outline: 1px solid var(--gd-line-strong, var(--semantic-color-border-secondary));
 	outline-offset: -1px;
 	background: var(--gd-ground, var(--semantic-color-background-canvas));

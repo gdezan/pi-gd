@@ -12,7 +12,6 @@
 	--hover: var(--gd-panel-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
 	--active: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
 	--warm: var(--gd-warm, var(--semantic-color-icon-warning));
-	--ui: var(--semantic-font-family-ui);
 	--out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
@@ -35,11 +34,11 @@
 	block-size: max(28px, calc(28 * var(--gd-u)));
 	padding-inline: var(--gd-pad-control);
 	border: 0;
-	border-radius: var(--card-radius, 8px);
+	border-radius: var(--card-radius, var(--gd-radius-control));
 	background: none;
 	box-shadow: inset 0 0 0 1px var(--line);
 	color: var(--text);
-	font: 500 calc(12.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--ui);
+	font: 500 var(--gd-type-control);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	cursor: pointer;
@@ -71,8 +70,8 @@
 .sign svg,
 .down {
 	flex: none;
-	inline-size: 15px;
-	block-size: 15px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 	color: var(--second);
 }
 
@@ -103,7 +102,7 @@
 .commits > span {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--gd-gap-fused);
+	gap: var(--gd-gap-atomic);
 }
 
 .commits {
@@ -135,7 +134,7 @@
 
 /* Three sides: the card's button has the line between them. */
 .joint > .work ~ [data-gd-next] {
-	border-radius: 0 8px 8px 0;
+	border-radius: 0 var(--gd-radius-control) var(--gd-radius-control) 0;
 	box-shadow:
 		inset 0 1px var(--line),
 		inset 0 -1px var(--line),
@@ -147,8 +146,8 @@
 }
 
 .joint > .work ~ [data-gd-next] svg {
-	inline-size: 15px;
-	block-size: 15px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 	color: var(--second);
 }
 
@@ -194,7 +193,7 @@
 	inline-size: 44px;
 	block-size: 44px;
 	padding: 0;
-	border-radius: 12px;
+	border-radius: var(--gd-radius-card);
 	box-shadow: none;
 	transition:
 		background-color 120ms ease,
@@ -224,8 +223,8 @@
 }
 
 :root[data-gd-touch] .joint > .work .sign svg {
-	inline-size: 22px;
-	block-size: 22px;
+	inline-size: var(--gd-icon-touch);
+	block-size: var(--gd-icon-touch);
 }
 
 :root[data-gd-touch] .joint > .work:not([data-warm]) .sign svg {
@@ -261,7 +260,7 @@
 	padding: var(--gd-pad-panel-shell);
 	overflow-y: auto;
 	border: 1px solid var(--line);
-	border-radius: 14px;
+	border-radius: var(--gd-radius-panel);
 	background: var(--panel);
 	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
 	color: var(--text);
@@ -284,7 +283,7 @@
 	gap: var(--gd-gap-related);
 	min-block-size: 40px;
 	padding-inline-end: var(--gd-pad-row);
-	border-radius: 9px;
+	border-radius: var(--gd-radius-control);
 }
 
 .main {
@@ -299,7 +298,7 @@
 	border: 0;
 	background: none;
 	color: var(--text);
-	font: 400 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--ui);
+	font: 400 var(--gd-type-body);
 	text-align: start;
 }
 
@@ -311,7 +310,7 @@ button.main {
 button.main::after {
 	position: absolute;
 	inset: 0;
-	border-radius: 9px;
+	border-radius: var(--gd-radius-control);
 	content: "";
 }
 
@@ -331,8 +330,8 @@ button.main:focus-visible::after {
 
 .main > svg {
 	flex: none;
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: var(--gd-icon);
+	block-size: var(--gd-icon);
 	color: var(--second);
 }
 
@@ -353,7 +352,7 @@ button.main:focus-visible::after {
 	flex: 1 2 0;
 	min-inline-size: 72px;
 	color: var(--quiet);
-	font-size: calc(12.5 * var(--gd-u));
+	font-size: calc(13 * var(--gd-u));
 	font-variant-numeric: tabular-nums;
 }
 
@@ -370,11 +369,11 @@ button.main:focus-visible::after {
 	block-size: max(26px, calc(26 * var(--gd-u)));
 	padding-inline: var(--gd-pad-control);
 	border: 0;
-	border-radius: 7px;
+	border-radius: var(--gd-radius-control);
 	background: var(--panel);
 	box-shadow: inset 0 0 0 1px var(--line);
 	color: var(--text);
-	font: 500 calc(12.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--ui);
+	font: 500 var(--gd-type-control);
 	text-decoration: none;
 	white-space: nowrap;
 	cursor: pointer;
@@ -446,10 +445,10 @@ button.main:focus-visible::after {
 	min-block-size: 30px;
 	padding: var(--gd-space-1) var(--gd-pad-row);
 	border: 0;
-	border-radius: 9px;
+	border-radius: var(--gd-radius-control);
 	background: none;
 	color: var(--text);
-	font: 400 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--ui);
+	font: 400 var(--gd-type-body);
 	text-align: start;
 	text-decoration: none;
 	cursor: pointer;
@@ -457,8 +456,8 @@ button.main:focus-visible::after {
 
 .item > svg {
 	flex: none;
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: var(--gd-icon);
+	block-size: var(--gd-icon);
 	color: var(--second);
 }
 
@@ -481,7 +480,7 @@ button.main:focus-visible::after {
 
 .sub {
 	min-block-size: 28px;
-	padding-block: var(--gd-gap-fused);
+	padding-block: var(--gd-gap-atomic);
 	padding-inline-start: calc(var(--gd-pad-row) + var(--gd-space-6));
 	color: var(--second);
 	font-size: calc(13 * var(--gd-u));
@@ -509,15 +508,15 @@ button.main:focus-visible::after {
 
 .note {
 	margin: 0;
-	padding: var(--gd-space-1) var(--gd-pad-row) var(--gd-gap-fused) calc(var(--gd-pad-row) + var(--gd-space-6));
+	padding: var(--gd-space-1) var(--gd-pad-row) var(--gd-gap-atomic) calc(var(--gd-pad-row) + var(--gd-space-6));
 	color: var(--quiet);
-	font: 400 calc(12 * var(--gd-u)) / calc(18 * var(--gd-u)) var(--ui);
+	font: 400 var(--gd-type-meta);
 }
 
 .links {
 	display: flex;
 	flex-wrap: wrap;
-	gap: var(--gd-gap-fused);
+	gap: var(--gd-gap-atomic);
 	padding-inline-start: calc(var(--gd-pad-row) + var(--gd-space-4));
 }
 
@@ -525,10 +524,10 @@ button.main:focus-visible::after {
 	min-block-size: max(28px, calc(28 * var(--gd-u)));
 	padding-inline: var(--gd-pad-control);
 	border: 0;
-	border-radius: 7px;
+	border-radius: var(--gd-radius-control);
 	background: none;
 	color: var(--text);
-	font: 500 calc(12.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--ui);
+	font: 500 var(--gd-type-control);
 	cursor: pointer;
 }
 
@@ -557,7 +556,7 @@ button.main:focus-visible::after {
 }
 
 [data-gd-card-sheet] .facts {
-	font-size: calc(13.5 * var(--gd-u));
+	font-size: calc(14 * var(--gd-u));
 }
 
 [data-gd-card-sheet] .action {

@@ -42,7 +42,7 @@
 .list {
 	flex: none;
 	flex-wrap: nowrap;
-	gap: var(--gd-gap-fused);
+	gap: var(--gd-gap-atomic);
 	max-inline-size: 100%;
 	border: 0;
 }
@@ -55,7 +55,7 @@
 	align-items: center;
 	block-size: max(30px, calc(30 * var(--gd-u)));
 	max-inline-size: 15rem;
-	border-radius: 8px;
+	border-radius: var(--gd-radius-control);
 	color: var(--semantic-color-text-secondary);
 	touch-action: none;
 	transition:
@@ -96,7 +96,7 @@
 	outline: none;
 	color: inherit;
 	cursor: pointer;
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-control);
 }
 
 .tabButton.tabButton::after {
@@ -114,8 +114,8 @@
 }
 
 .icon svg {
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 .crumbs {
@@ -128,16 +128,16 @@
 .crumb {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--gd-gap-fused);
+	gap: var(--gd-gap-atomic);
 	flex: 0 1 auto;
 	min-inline-size: 0;
 	block-size: max(28px, calc(28 * var(--gd-u)));
 	padding: 0 var(--gd-pad-control);
 	border: 0;
-	border-radius: 7px;
+	border-radius: var(--gd-radius-control);
 	background: none;
 	color: var(--gd-text);
-	font: 550 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 600 var(--gd-type-body);
 	white-space: nowrap;
 	cursor: pointer;
 }
@@ -163,8 +163,8 @@
 
 .crumb > svg {
 	flex: none;
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 	color: var(--gd-text-quiet);
 	opacity: 0;
 }
@@ -207,7 +207,7 @@
 	justify-items: start;
 	gap: var(--gd-gap-related);
 	min-inline-size: 12rem;
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-control);
 }
 
 .facts [data-sessions-location] {
@@ -216,7 +216,7 @@
 
 .factsTitle {
 	color: var(--gd-text-quiet);
-	font: 400 calc(12 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-meta);
 }
 
 .branch {
@@ -227,8 +227,8 @@
 }
 
 .branch svg {
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 .title {
@@ -298,7 +298,7 @@
 	flex: none;
 	inline-size: 2px;
 	block-size: 20px;
-	border-radius: 2px;
+	border-radius: var(--gd-radius-chip);
 	background: var(--semantic-color-border-primary);
 }
 
@@ -311,8 +311,8 @@
 }
 
 .tools > :not([data-gd-joint]) svg {
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: var(--gd-icon);
+	block-size: var(--gd-icon);
 	color: var(--semantic-color-icon-secondary);
 }
 

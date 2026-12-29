@@ -5,7 +5,7 @@
 }
 
 :root:not([data-gd-touch])[data-gd-ui~="chat"] [data-coding-app="desktop"] [data-transcript] {
-	--semantic-typography-primary: 400 calc(15 * var(--gd-u)) / calc(24 * var(--gd-u)) var(--semantic-font-family-ui);
+	--semantic-typography-primary: 400 var(--gd-type-message);
 	--semantic-typography-primary-font-size: calc(15 * var(--gd-u));
 	--semantic-typography-primary-line-height: calc(24 * var(--gd-u));
 	--semantic-typography-prose-primary:
@@ -16,10 +16,10 @@
 
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-user] > div:first-child {
 	padding: var(--gd-space-2) var(--gd-pad-panel);
-	border-radius: 14px;
+	border-radius: var(--gd-radius-panel);
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 	color: var(--gd-text);
-	font: 400 calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-message);
 }
 
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-user] > div:first-child p {
@@ -38,10 +38,10 @@
 	> div:first-child:not(:has(> [data-transcript-drawn])) {
 	max-inline-size: none;
 	padding: var(--gd-gap-group) var(--gd-pad-panel);
-	border-radius: 18px;
-	border-end-end-radius: 6px;
+	border-radius: var(--gd-radius-panel);
+	border-end-end-radius: var(--gd-radius-control);
 	background: var(--gd-panel-active);
-	font: 400 calc(16 * var(--gd-u)) / calc(24 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-title);
 }
 
 /* Pi Roam's container of the conversation, whose name its module hashes. */
@@ -74,18 +74,18 @@
 
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-answer] [data-code-snippet][data-variant="block"] {
 	border: 1px solid var(--gd-line);
-	border-radius: 10px;
+	border-radius: var(--gd-radius-card);
 	background: transparent;
 }
 
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-activity] {
 	margin-block: calc(-1 * var(--gd-space-1));
 	color: var(--semantic-color-text-secondary);
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-control);
 }
 
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-activity]::before {
-	border-radius: 10px;
+	border-radius: var(--gd-radius-card);
 }
 
 /* Keep the completed run's own counts in front of its duration. */
@@ -186,7 +186,7 @@
 .steps [data-transcript-steps] {
 	--semantic-typography-ui-primary-font-size: calc(13 * var(--gd-u));
 	--semantic-typography-ui-secondary-font-size: calc(13 * var(--gd-u));
-	margin-block: var(--gd-gap-fused) var(--gd-space-2);
+	margin-block: var(--gd-gap-atomic) var(--gd-space-2);
 	padding: 0 0 0 var(--gd-space-3);
 	border-inline-start: 1px solid var(--gd-line-strong);
 }

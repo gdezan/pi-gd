@@ -358,7 +358,7 @@ export const messages = gdUiPlugin.messages({
 		screenChanged: "Changed from the default",
 		screenReset: "Reset",
 		screenResetNamed: (name: string) => `Reset ${name}`,
-		screenElsewhere: "On their own screens",
+		screenElsewhere: "Related settings",
 		screenProfile: "Profile",
 		screenPreferences: "Preferences",
 		screenKeys: "Keyboard shortcuts",

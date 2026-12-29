@@ -10,9 +10,9 @@
 	max-inline-size: 40%;
 	block-size: max(28px, calc(28 * var(--gd-u)));
 	padding: 0 var(--gd-pad-control);
-	border-radius: 7px;
+	border-radius: var(--gd-radius-control);
 	color: var(--gd-text-quiet);
-	font: 400 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-body);
 	text-decoration: none;
 	white-space: nowrap;
 }
@@ -20,8 +20,8 @@
 .crumb svg,
 .titleIcon > svg {
 	flex: none;
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 .crumbName {
@@ -35,10 +35,10 @@
 	box-sizing: border-box;
 	min-inline-size: 16px;
 	padding-inline: var(--gd-pad-chip);
-	border-radius: 8px;
+	border-radius: var(--gd-radius-control);
 	background: color-mix(in oklab, var(--gd-warm) 14%, transparent);
 	color: var(--gd-warm);
-	font: 600 calc(11 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 600 var(--gd-type-meta);
 	font-variant-numeric: tabular-nums;
 	text-align: center;
 }
@@ -66,7 +66,7 @@
 	align-items: center;
 	justify-content: center;
 	block-size: 40px;
-	border-radius: 9px;
+	border-radius: var(--gd-radius-control);
 	color: var(--gd-text-quiet);
 	touch-action: manipulation;
 	inline-size: 44px;
@@ -74,8 +74,8 @@
 }
 
 .back svg {
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: var(--gd-icon);
+	block-size: var(--gd-icon);
 }
 
 .titleIcon {
@@ -106,10 +106,10 @@
 .unread::after,
 [data-gd-lead-unread] [data-gd-project-icon]::after {
 	position: absolute;
-	inset-block-start: -3px;
-	inset-inline-end: -4px;
-	inline-size: 9px;
-	block-size: 9px;
+	inset-block-start: calc(-1 * var(--gd-space-1));
+	inset-inline-end: calc(-1 * var(--gd-space-1));
+	inline-size: 8px;
+	block-size: 8px;
 	border-radius: 50%;
 	background: var(--gd-update);
 	box-shadow: 0 0 0 2px var(--gd-ground);

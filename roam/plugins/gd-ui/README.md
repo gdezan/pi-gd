@@ -5,8 +5,8 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 
 - **Sheets on a ground**: each view of a session (the chat, Changes, Files, a terminal) is a rounded sheet on a darker
   ground. Drag the gap between two sheets to resize them.
-- **Sidebar as a list**: New session, then projects as labels with their sessions under them, and you, the Inbox and
-  Settings at the foot.
+- **Sidebar as a list**: 304 px on desktop until you resize it. New session comes first. Each project heads its list of sessions.
+  Your account, Inbox and Settings stay at the foot.
 - **Project icons**: open ⋯ beside a project and choose **Project icon…**. Pick a built-in icon, **From project…**
   or **Choose image…**. Check the preview and press **Save icon**. Select **Use folder** and save to clear the choice.
   Cancel or Close discards the preview.
@@ -67,13 +67,14 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
 - **Session header**: the project and the session's name. The project opens where the session works and its branch; the
   name opens Rename, Share, Settings and Archive. At the header's end, the card's button, and what other plugins add to
   a session's header.
-- **One message box**: the model, its thinking level and the context ring sit below the draft, beside Attach.
+- **One message box**: on desktop, the draft, Attach, model, thinking level, context ring and Send share a frame.
+  On the start screen the location sits below it. A chevron marks the picker when there is room.
   While Pi works, the empty draft says “Steer the agent…” and Stop shows its shortcut. Type to bring back Send.
 - **Quieter conversation**: A finished run shows its step and failure totals and duration, with its steps unfolding under it.
 - **Pictures in a step**: scroll sideways through one result in order. Press any picture to inspect it full screen.
   Previous and Next stay in this result. Close, Escape or Back returns to the strip. Single pictures work as before.
 - **Command menu**: Ctrl+K opens a compact panel with the sessions you last worked in, then the commands in groups.
-  Typing searches sessions, projects and commands together.
+  Typing searches sessions, projects and commands together. Close or Escape returns to the page.
 - **[Favorite models](docs/favorite-models.md)**: the model picker lists your starred models until you search.
   When choosing a subagent model, agents follow your explicit choice and keep defaults when no choice is needed.
   For an open choice or a model family, they prefer an available favorite from `gdezan__favorite_models__favorites__list`.
@@ -187,7 +188,8 @@ entry, in Coding, in a session's tab and on a phone. Off, Pi Roam's own screen i
 - **Common:** in Global, what shows beside the navigation before you open an entry. It has Theme, Language and Detail
   level, the model for new sessions, the conversation's text size on this screen, and, where those plugins are on, Suggest
   the next prompt, Name new sessions and what Commit's main button does. A model provider that needs a sign-in stands on
-  top, and the folded Models group has a dot. **Changed from the default** lists what differs, each with Reset. Below are the screens kept elsewhere.
+  top, and the folded Models group has a dot. **Changed from the default** lists what differs, each with Reset.
+  **Related settings** links to screens that open separately.
 - **Search:** "/" goes to the box. It finds entries, groups, the pieces and text sizes of gd-ui, your preferences and the
   screens elsewhere. Arrows move, Enter opens, Escape clears.
 - **A project or session:** what is set there stands first, then what it inherits. An inherited entry is read only, with
@@ -349,7 +351,7 @@ line, the list of views, its count and new-view dot, and which view is open chan
 - An invite link's sheet has no QR code, and offers no way to make the Pi reachable from another device where a link
   works only on this one: Pi Roam keeps both to its own sheet.
 - Text sizes are the whole Pi's, not one person's or one device's.
-- Home, the Inbox, Settings, Files, Changes, terminals and other plugins' own cards keep their sizes.
+- Home, the Inbox, Files, Changes, terminals and other plugins' own cards keep their sizes.
 - With Quieter conversation or One message box off, that part is Pi Roam's own, on a computer about 1 px larger than
   the Conversation value.
 - Snoozes are the whole Pi's, not one person's: Pi Roam keeps personal marks out of agents' reach. Snooze for yourself

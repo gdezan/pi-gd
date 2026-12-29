@@ -185,6 +185,11 @@ it(
 		}
 		await chosen("Water the plants");
 		await shot("6-menu");
+		await assertButtonsReached(browser, `${menu} form`, ["[data-command-close]"]);
+		await browser.click(`${menu} [data-command-close]`);
+		await browser.wait(`!document.querySelector('${menu}')`);
+		await press("k", 75, 2);
+		await chosen("Water the plants");
 		await press("Backspace", 8);
 		assert.equal(await visible(menu), 1, "Backspace in the empty field leaves the menu open");
 
@@ -243,12 +248,13 @@ for (const [width, viewport] of [
 			})()`);
 			const before = await writing();
 			assert.partialDeepStrictEqual(before, { focused: true, draft, selected });
-			const frame = `${box} > :has([data-message])`;
+			const frame = width === "wide" ? box : `${box} > :has([data-message])`;
+			const surround = width === "wide" ? "[data-composer]" : box;
 			const background = `getComputedStyle(document.querySelector('${frame}')).backgroundColor`;
 			const dark = await browser.evaluate<string>(background);
 			assert.notEqual(
 				dark,
-				await browser.evaluate(`getComputedStyle(document.querySelector('${box}')).backgroundColor`),
+				await browser.evaluate(`getComputedStyle(document.querySelector('${surround}')).backgroundColor`),
 			);
 			for (const scheme of ["light", "dark"] as const) {
 				await browser.colorScheme(scheme);

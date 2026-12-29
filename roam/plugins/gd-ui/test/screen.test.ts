@@ -101,7 +101,11 @@ it("opens on Common beside the navigation, and each entry keeps the navigation",
 	await has("[data-gd-settings-preferences]");
 	await has(`${NAV} ${item("common")}[aria-current="page"]`);
 	await has(link("profile"));
-	for (const id of ["preferences", "keys", "sign-ins"]) await has(link(id));
+	await assertButtonsReached(
+		page.browser,
+		"[data-gd-settings-elsewhere]",
+		["profile", "preferences", "keys", "sign-ins"].map(link),
+	);
 	await shot("common");
 
 	await has("[data-gd-pinned]");

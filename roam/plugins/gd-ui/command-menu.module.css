@@ -16,7 +16,7 @@
 }
 
 :root[data-gd-ui~="menu"] .line > [data-command-row]:has(~ .end:not(:empty)) {
-	padding-inline-end: 76px;
+	padding-inline-end: calc(var(--gd-space-12) + var(--gd-space-8));
 }
 
 .lead,
@@ -27,15 +27,15 @@
 .lead {
 	display: grid;
 	place-items: center;
-	inline-size: 16px;
+	inline-size: var(--gd-icon-small);
 	margin-inline-start: var(--gd-gap-related);
 }
 
 .end {
 	justify-self: end;
-	margin-inline-end: var(--gd-gap-group);
+	margin-inline-end: var(--gd-pad-row);
 	color: var(--gd-text-quiet);
-	font: 400 calc(12 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-meta);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -54,9 +54,10 @@
 	max-inline-size: 600px;
 	max-block-size: min(480px, 72vh);
 	border-color: var(--gd-line-strong);
-	border-radius: 14px;
+	border-radius: var(--gd-radius-panel);
 	background: var(--gd-panel);
-	font: 400 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	box-shadow: var(--gd-panel-shadow);
+	font: 400 var(--gd-type-body);
 	transition: none;
 }
 
@@ -67,45 +68,35 @@
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) form {
 	position: relative;
 	gap: var(--gd-gap-related);
-	min-block-size: calc(46 * var(--gd-u));
+	min-block-size: calc(48 * var(--gd-u));
 	padding: 0 var(--gd-pad-dialog);
 	border-color: var(--gd-line);
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) form svg {
-	inline-size: 18px;
-	block-size: 18px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) input {
-	font: 400 calc(15 * var(--gd-u)) / calc(22 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-message);
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) input::placeholder {
 	color: var(--gd-text-quiet);
 }
 
-/* On a computer Escape and a press beside the panel close it. Keep Close in the tab order. */
-@media (pointer: fine) {
-	:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-close]:not(:focus-visible) {
-		position: absolute;
-		inset-inline-end: 12px;
-		opacity: 0;
-		pointer-events: none;
-	}
-}
-
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-chip] {
 	block-size: calc(24 * var(--gd-u));
 	border-color: transparent;
-	border-radius: 7px;
+	border-radius: var(--gd-radius-control);
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-control);
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [role="listbox"] {
 	gap: 0;
-	padding: var(--gd-pad-panel-shell);
+	padding: 0 var(--gd-pad-control) var(--gd-pad-control);
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-group] {
@@ -116,17 +107,22 @@
 	[data-command-menu]:not([data-swipe-direction])
 	[data-command-group]
 	> :first-child:not([data-command-row]) {
-	padding: var(--gd-space-3) var(--gd-pad-row) var(--gd-space-1);
+	padding: var(--gd-space-4) var(--gd-pad-row) var(--gd-space-1);
 	color: var(--gd-text-quiet);
-	font: 400 calc(12 * var(--gd-u)) / calc(16 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 600 var(--gd-type-meta);
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [role="option"] {
-	min-block-size: calc(34 * var(--gd-u));
+	min-block-size: calc(36 * var(--gd-u));
 	padding: var(--gd-space-2) var(--gd-pad-row);
-	border-radius: 8px;
+	border-radius: var(--gd-radius-control);
 	color: var(--gd-text);
-	font: 400 calc(13.5 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-body);
+
+	&[data-highlighted] {
+		background: var(--gd-selected);
+		font-weight: 500;
+	}
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-row] {
@@ -134,16 +130,16 @@
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-row] svg {
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 :root[data-gd-ui~="menu"]
 	[data-command-menu]:not([data-swipe-direction])
 	[data-command-row]
 	> [aria-hidden="true"]:first-child {
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 :root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [data-command-hint] {
@@ -162,18 +158,18 @@
 	}
 
 	:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) [role="option"] {
-		min-block-size: max(36px, calc(34 * var(--gd-u)));
+		min-block-size: max(36px, calc(36 * var(--gd-u)));
 	}
 }
 
 @media (pointer: coarse) and (height < 32rem) {
 	:root[data-gd-ui~="menu"] [data-command-menu]:not([data-swipe-direction]) {
-		--gd-menu-top: max(6px, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+		--gd-menu-top: max(var(--gd-space-2), var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
 		inset-block-start: var(--gd-menu-top);
 		max-block-size: calc(
 			100dvh -
 			var(--gd-menu-top) -
-			max(6px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))
+			max(var(--gd-space-2), var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))
 		);
 	}
 
@@ -181,6 +177,6 @@
 		[data-command-menu]:not([data-swipe-direction])
 		[data-command-group]
 		> :first-child:not([data-command-row]) {
-		padding-block: var(--gd-space-1) var(--gd-gap-fused);
+		padding-block: var(--gd-gap-atomic);
 	}
 }

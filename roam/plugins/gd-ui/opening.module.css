@@ -42,20 +42,20 @@
 	min-block-size: var(--gd-head);
 	padding-inline: var(--gd-pad-dialog);
 	color: var(--gd-text-quiet);
-	font: 400 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-body);
 	white-space: nowrap;
 }
 
 .crumbs > svg {
 	flex: none;
-	inline-size: 16px;
-	block-size: 16px;
+	inline-size: var(--gd-icon-small);
+	block-size: var(--gd-icon-small);
 }
 
 .crumbs > strong {
 	overflow: hidden;
 	color: var(--gd-text);
-	font-weight: 550;
+	font-weight: 600;
 	text-overflow: ellipsis;
 }
 
@@ -128,7 +128,7 @@ div:has(> [data-gd-shapes]) {
 :is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > div p > span > span > span {
 	inline-size: 94%;
 	block-size: 10px;
-	border-radius: 5px;
+	border-radius: var(--gd-radius-chip);
 	background: var(--gd-shape);
 }
 
@@ -154,7 +154,7 @@ div:has(> [data-gd-shapes]) {
 	max-inline-size: none;
 	block-size: 42px;
 	padding: 0;
-	border-radius: 12px 12px 4px;
+	border-radius: var(--gd-radius-card) var(--gd-radius-card) var(--gd-radius-chip);
 	background: var(--gd-shape);
 }
 
@@ -168,7 +168,7 @@ div:has(> [data-gd-shapes]) {
 
 :root[data-gd-touch] :is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > article > div {
 	block-size: 48px;
-	border-radius: 16px 16px 4px;
+	border-radius: var(--gd-radius-panel) var(--gd-radius-panel) var(--gd-radius-chip);
 }
 
 :is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > article > div > * {
@@ -191,10 +191,10 @@ div:has(> [data-gd-shapes]) {
 	order: 2;
 	flex: none;
 	box-sizing: border-box;
-	block-size: 48px;
-	margin: var(--gd-space-2) calc(-1 * var(--gd-space-3)) var(--gd-space-12);
+	block-size: 90px;
+	margin: var(--gd-space-2) calc(-1 * var(--gd-space-4)) var(--gd-space-2);
 	border: 1px solid var(--gd-line-strong);
-	border-radius: 14px;
+	border-radius: var(--gd-radius-panel);
 }
 
 :root[data-gd-touch]
@@ -205,8 +205,8 @@ div:has(> [data-gd-shapes]) {
 		[data-gd-shapes]
 	)::after {
 	block-size: 50px;
-	margin-inline: calc(-1 * var(--gd-space-1));
-	border-radius: 25px;
+	margin: var(--gd-space-2) calc(-1 * var(--gd-space-1)) var(--gd-space-12);
+	border-radius: var(--gd-radius-composer);
 }
 
 /* A lead's page ends in its tickets: two cards, each with two lines. */
@@ -239,7 +239,7 @@ div:has(> [data-gd-shapes])::after,
 	inset-block-end: var(--gd-space-3);
 	inset-inline: var(--gd-space-6);
 	color: var(--gd-text-quiet);
-	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	font: 400 var(--gd-type-control);
 	animation: appear 150ms ease calc(4s - var(--gd-waited, 0ms)) both;
 }
 
