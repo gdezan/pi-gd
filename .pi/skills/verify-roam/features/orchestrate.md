@@ -30,4 +30,4 @@ Preconditions: The session fixture supplies models and subagents. Writer cases n
 
 ## Gotchas
 
-The start-screen choice is consumed by a new session, not an existing one. Use [Resources](resources.md) for a machine queue, not a provider limit.
+The start-screen choice is consumed by a new session, not an existing one.

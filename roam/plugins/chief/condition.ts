@@ -79,7 +79,7 @@ function queued(board: Board, ticket: Ticket, known: Known): Condition {
 	const first = deployFirst(board, ticket);
 	if (first !== undefined) return first;
 	if (isHeld(ticket) || known.rules?.start === "hand") return { kind: "waiting", on: "start" };
-	return cooling(ticket, known) ?? offline(board, ticket) ?? { kind: "queued", for: "place" };
+	return cooling(ticket, known) ?? offline(board, ticket) ?? { kind: "queued" };
 }
 
 /** The deployment that has to be over before this one starts. */
@@ -108,7 +108,7 @@ function parked(board: Board, ticket: Ticket, thread: Thread, known: Known): Con
 			cancelled: false,
 		};
 	if (ticket.resumes === undefined || isAtWork(thread)) return undefined;
-	return cooling(ticket, known) ?? { kind: "queued", for: "place" };
+	return cooling(ticket, known) ?? { kind: "queued" };
 }
 
 function working(board: Board, ticket: Ticket, known: Known, outage: Condition | undefined): Condition {
@@ -132,7 +132,6 @@ function working(board: Board, ticket: Ticket, known: Known, outage: Condition |
 		case "subagents_working":
 			return { kind: "active" };
 		case "idle":
-			if (held !== undefined) return held;
 			// Only an unanswered reminder tells a stall from a pause.
 			return isStalled(ticket) ? { kind: "stalled", why: "silent" } : { kind: "unknown", of: "report" };
 	}

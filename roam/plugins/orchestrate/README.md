@@ -99,9 +99,8 @@ In a team and in a relay, a subagent whose provider is on a known cooldown waits
 ## Why an agent waits
 
 The server follows each session that somebody looks at (`conditions.server.ts`) and says why its agents go on or don't: at
-work, queued, waiting, out of reach or unknown. It takes this from the reservations of the
-[Machine resources](../resources/README.md) plugin, the usage limits, the machines that it tried (`machines.server.ts`, once a minute, or 30 seconds after a failure, for all
-sessions and Chief together), and the
+work, queued for a free place, waiting, out of reach or unknown. It takes this from the usage limits, the machines that it
+tried (`machines.server.ts`, once a minute, or 30 seconds after a failure, for all sessions and Chief together), and the
 agents' own runs. How long a command takes is no reason. The menu, the subagents' lines, Chief and `status` read the same
 value, and it goes when its cause does.
 
@@ -151,7 +150,7 @@ In a session's scripts, under `gdezan__orchestrate__mode__`:
 | --- | --- |
 | The mode, the models, the defaults, the presets and which one is used | `status` |
 | The subagents that wait for a provider, and until when | `status`, as `paused` |
-| What holds up a subagent, such as a queue for a machine | `status`, as `conditions` |
+| What holds up a subagent, such as a machine out of reach | `status`, as `conditions` |
 | **Solo**, **Team**, **Relay** | `configure` with `mode` |
 | Press a preset | `configure` with `preset` |
 | Choose a model | `configure` with `models` |
@@ -193,7 +192,6 @@ it. T3 Code leaves taking the work over to the agent. Here one tool merges it an
 ## Limits
 
 - This plugin's folder needs `gd-git`'s beside it, whose contract it imports.
-- Without the Machine resources plugin no queue is known, so nothing is said to queue for a resource.
 - Without the Provider usage plugin no cooldown is known, and nothing waits. A limit that nobody has run into yet is not known
   either: the first request that is refused fails as before.
 - A subagent that is at work when the limit comes is not paused here. Provider usage's own rules hold for it.

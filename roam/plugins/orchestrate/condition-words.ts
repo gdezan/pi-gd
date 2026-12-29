@@ -9,9 +9,7 @@ export function conditionWords(condition: Condition, clock: (at: number) => stri
 		case "active":
 			return messages.message("isActive");
 		case "queued":
-			return condition.for === "place"
-				? messages.message("queuedForPlace")
-				: messages.message("queuedForResource", condition.resources.join(", "), condition.machine.name);
+			return messages.message("queuedForPlace");
 		case "waiting":
 			switch (condition.on) {
 				case "provider":

@@ -265,8 +265,7 @@ describe("with this Chief", () => {
 		await w.restart();
 		await w.ticket(next, isAtWork);
 		assert.deepEqual(await places(), ["Three", "Four"], "the place of a deployment is for deployments");
-		for (const id of [claimed, failing])
-			await w.ticket(id, ({ condition }) => condition?.kind === "queued" && condition.for === "place");
+		for (const id of [claimed, failing]) await w.ticket(id, ({ condition }) => condition?.kind === "queued");
 
 		await resolve(three);
 		await resolve(four);

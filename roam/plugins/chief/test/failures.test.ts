@@ -305,7 +305,7 @@ it("brings reported work back only once there is room among the threads", async 
 	await settles(water, { failureId, outcome: "repaired", commit, note: "The day was missing." });
 	for (const ticket of [feed, prune]) {
 		const waits = await w.ticket(ticket.id, ({ condition }) => condition?.kind === "queued");
-		assert.deepEqual(waits.condition, { kind: "queued", for: "place" });
+		assert.deepEqual(waits.condition, { kind: "queued" });
 	}
 	await w.restart();
 	await sleep(1_500, context);
@@ -541,7 +541,7 @@ for (const by of ["its thread", "Chief"])
 		const commit = w.save(feed.worktreePath!, "care.txt", "water daily\nsun\nsoil\n");
 		await settles(feed, { failureId, outcome: "repaired", commit, note: "The day was missing." });
 		const queued = await w.ticket(water.id, ({ condition }) => condition?.kind === "queued");
-		assert.deepEqual(queued.condition, { kind: "queued", for: "place" });
+		assert.deepEqual(queued.condition, { kind: "queued" });
 		await sleep(1_000, context);
 		assert.equal(await told(water, REPAIRED), 0, "its owner has the place");
 		assert.deepEqual(await withPlaces(), ["Feed"]);

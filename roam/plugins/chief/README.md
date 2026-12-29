@@ -509,14 +509,13 @@ the agents' tools read that one value. It is never stored, so it goes when its c
 | It says | When |
 | --- | --- |
 | **At work** | A turn runs, also in a command that takes long |
-| **Queued for** a resource **on** a machine | Its reservation in the Machine resources plugin waits |
 | **Queued for a free place** | All threads that the rules allow are at work |
 | **Waits on** tickets | Those are not resolved yet, or one was cancelled. Or one of them repairs a failure that both hit |
 | **Waits for** a provider **until** a time | Its usage limit was reached |
 | **Waits for you**, **Waits for Chief**, **Waits to be started by hand** | A question, a review, a hold or your rule |
 | **Waits for** a machine, **which can't be reached** | Pi tried it and failed. See "When a machine can't be reached" |
 | **Stalled** | It stopped without a report and a reminder changed nothing, its turn failed, or it was stopped or archived |
-| **Unknown** | Its session, the reservations or the usage limits can't be read, or it rests and has not said why yet |
+| **Unknown** | Its session or the usage limits can't be read, or it rests and has not said why yet |
 
 The same reason decides on reminders. A thread is reminded to report, and called stalled after that, only once all of this
 could be read and nothing of it explains why it rests. When a wait ends, or can be read again, it first has the usual time.
@@ -913,7 +912,7 @@ PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=<chrome> npm test -- "plugins/chief/test/*.
 - `claims.test.ts`: tickets that change the same thing, with real git: their order, the turn of each, and cancellation.
 - `agent.test.ts`: every tool, called from an agent's script. Chief and its threads are real sessions on models that follow
   a script. The test runner keeps scratch files on the checkout’s filesystem for the stand-in `gh`.
-- `conditions.test.ts`: a queue for a resource, a wait on another ticket, a machine out of reach, a long command and a stall,
+- `conditions.test.ts`: a wait on another ticket, a machine out of reach, a long command and a stall,
   each on the page and through the agents' tools, before and after it ends.
 - `tickets-sync.test.ts`: normal-session tool isolation, priority-ordered pickup from Tickets, what each change in Tickets
   does to Chief's run, deletions, reopening, and migration of a version 20 board with its proof.

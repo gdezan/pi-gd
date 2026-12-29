@@ -151,7 +151,6 @@ them.
 | [`orchestrate`](roam/plugins/orchestrate/README.md)           | A mode in which the agent briefs subagents by role, each role on a model you choose                |
 | [`antigravity`](roam/plugins/antigravity/README.md)           | Gemini through Google's own Antigravity CLI and your Google plan                                   |
 | [`compaction`](roam/plugins/compaction/README.md)             | Summarizes long conversations at a context size you choose, on models with a larger window         |
-| [`resources`](roam/plugins/resources/README.md)               | Builds, browser tests, GPU jobs and emulators of all sessions take turns on each machine           |
 
 The plugins share one `package.json`, lockfile, TypeScript and Biome setup, all in `roam/`. Every
 folder in `roam/plugins/` with a `plugin.json` is a plugin, so a new one needs no setup of its own.

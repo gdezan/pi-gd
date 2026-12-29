@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
-import { ResourcesKind } from "../../orchestrate/resources-contract.ts";
 import { ProviderUsageKind } from "../../orchestrate/usage-contract.ts";
 import { ProviderUsageKind as ServedUsageKind } from "../../provider-usage/contract.ts";
-import { ResourcesKind as ServedResourcesKind } from "../../resources/contract.ts";
 import { addTicket } from "../launch.ts";
 import { EMPTY_OLD_BOARD, fromOld } from "../migrate.ts";
 import { nextStep } from "../reconcile.ts";
@@ -67,9 +65,7 @@ it("collects active provider limits from cooldowns and armed waits", () => {
 	assert.deepEqual(activeLimits(undefined, 1_000), []);
 });
 
-it("keeps the copies of other plugins' contracts at the served fingerprints", () => {
+it("keeps the copy of Provider usage's contract at the served fingerprint", () => {
 	assert.equal(ProviderUsageKind.name, ServedUsageKind.name);
 	assert.equal(ProviderUsageKind.contract.fingerprint, ServedUsageKind.contract.fingerprint);
-	assert.equal(ResourcesKind.name, ServedResourcesKind.name);
-	assert.equal(ResourcesKind.contract.fingerprint, ServedResourcesKind.contract.fingerprint);
 });

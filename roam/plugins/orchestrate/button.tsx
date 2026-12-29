@@ -164,8 +164,7 @@ const SUBAGENTS = ["subagents"] as const;
 
 /** A wait for a usage limit or for the place after it, which the page draws with its time from `PausedSlot`. */
 const isPause = (condition: Condition) =>
-	(condition.kind === "waiting" && condition.on === "provider") ||
-	(condition.kind === "queued" && condition.for === "place");
+	(condition.kind === "waiting" && condition.on === "provider") || condition.kind === "queued";
 
 /** A session's orchestration and its subagents at work, where the person is shown it. */
 function useSessionMode(session: SessionId) {

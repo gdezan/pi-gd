@@ -321,7 +321,7 @@ export async function snapshotOf(
 	if (lead === undefined) return atRest("idle");
 	const conditionOf = (row: SubagentRow) =>
 		held?.workers.find(({ conversation }) => conversation === row.conversation)?.condition;
-	/** Those that wait are why someone looks, and one in a queue may rest as one that is done does. */
+	/** Those that wait are why someone looks, and one at its usage limit rests as one that is done does. */
 	const rankOf = (row: SubagentRow) => {
 		const now = conditionOf(row);
 		return now !== undefined && now.kind !== "active" ? 0 : row.run.kind === "busy" ? 1 : 2;

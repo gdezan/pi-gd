@@ -18,7 +18,7 @@ Use the checkout's pinned Node, Git and local Chrome. No production login, serve
 Each `ui` or `run` command below launches its own disposable instance through `roam/package.json`.
 Pi's harness opens the project, runs migrations and seeds that journey's data. The first expected
 screen or tool result in the map proves readiness. A listening socket does not. Never point a test
-at the person's Pi. Reserve `browser` locally and check `free -h` before UI work; release it after exit.
+at the person's Pi. Check `free -h` before UI work.
 
 ## Doctor
 

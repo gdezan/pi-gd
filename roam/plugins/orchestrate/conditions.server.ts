@@ -1,17 +1,14 @@
-// Follows why the agents of a session go on or don't, from what holds them up itself: the reservations, the usage limits,
-// a connection to their machine that was tried now, and their own runs. What can't be read is unknown, never a guess.
+// Follows why the agents of a session go on or don't, from what holds them up itself: the usage limits, a connection
+// to their machine that was tried now, and their own runs. What can't be read is unknown, never a guess.
 import {
 	type Admit,
 	allow,
-	arr,
-	type Context,
 	type Ctx,
 	constant,
 	deny,
 	epochNow,
 	type FacetHost,
 	isChordError,
-	type KindName,
 	map,
 	nul,
 	PI_WORKSPACE,
@@ -37,7 +34,6 @@ import { SessionConditions, SessionNow, sessionNow } from "./condition.ts";
 import { type Paused, SessionOrchestration } from "./contract.ts";
 import { MachineHealth } from "./machines.server.ts";
 import { orchestratePlugin } from "./plugin.ts";
-import { Reservation, ResourcesKind } from "./resources-contract.ts";
 import { agentOf, callsOf, questionOf, slotsOf } from "./session-agent.ts";
 import { ArmedResume, ProviderUsageKind } from "./usage-contract.ts";
 
@@ -49,14 +45,12 @@ const RETRY_MS = 30_000;
 
 type Call = Ctx<PiRoamPrincipal>;
 
-/** Pi's reservations and usage limits, followed once for every session. */
+/** Pi's usage limits, followed once for every session. */
 const WaitSources = orchestratePlugin.local("wait-sources", {
 	version: 1,
 	params: {},
 	members: {
 		/** `null`: not read yet, or they can't be read. None where the plugin isn't installed. */
-		reservations: union([arr(Reservation), nul()]),
-		/** As `reservations`. */
 		armed: union([map(ArmedResume), nul()]),
 		providerNames: map(str()),
 	},
@@ -71,76 +65,45 @@ const Conditions = orchestratePlugin.local("session-conditions", {
 export function serveConditions(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(WaitSources, (_params, self) => {
 		const runtime = self.registry(ServerRuntime);
-		const reservations = self.writable<Reservation[] | null>(null);
 		const armed = self.writable<Record<string, ArmedResume> | null>(null);
 		const providerNames = self.writable<Record<string, string>>({});
 
-		/** Runs `follow` with Pi's thing of `kind` for as long as it is that one, `undefined` where there is none. */
-		const followThing = async (
-			kind: KindName,
-			follow: (thing: string | undefined, root: Call) => Promise<void>,
-			lost: () => void,
-			context: Context,
-		) => {
+		self.onLive(async (context) => {
 			for (;;) {
 				try {
 					await runtime.value.host.root(async (root) => {
+						const kind = ProviderUsageKind.name;
 						const { list } = await root.get(ThingsList, { workspace: PI_WORKSPACE, kind, from: "" });
 						const thingIn = ({ rows }: typeof list.value) =>
 							rows.find((row) => row.available && !row.hidden)?.thing;
 						const thing = thingIn(await until(list, () => true, root));
-						await follow(thing, root);
+						if (thing === undefined) armed.set({});
+						else {
+							const at = { workspace: PI_WORKSPACE, thing: thing as never };
+							const read = withTicks(await root.get(ProviderUsageKind.contract, at), "read")!;
+							const waits = await read.armed.watch(root);
+							const usage = await read.usage.watch(root);
+							const publish = async () => {
+								armed.set({ ...waits.value });
+								providerNames.set(
+									Object.fromEntries(usage.value.accounts.map(({ provider, name }) => [provider, name])),
+								);
+							};
+							waits.start(publish);
+							usage.start(publish);
+							await publish();
+						}
 						await until(list, (now) => thingIn(now) !== thing, root);
 					}, context);
 				} catch (error) {
 					context.abortSignal?.throwIfAborted();
-					lost();
-					reportError(`orchestrate: following ${kind}`, error, context);
+					armed.set(null);
+					reportError("orchestrate: following the usage limits", error, context);
 					await sleep(RETRY_MS, context);
 				}
 			}
-		};
-		self.onLive((context) =>
-			followThing(
-				ResourcesKind.name,
-				async (thing, root) => {
-					if (thing === undefined) return void reservations.set([]);
-					const at = { workspace: PI_WORKSPACE, thing: thing as never };
-					const read = withTicks(await root.get(ResourcesKind.contract, at), "read")!;
-					const watched = await read.reservations.watch(root);
-					const publish = async () => reservations.set([...watched.value]);
-					watched.start(publish);
-					await publish();
-				},
-				() => reservations.set(null),
-				context,
-			),
-		);
-		self.onLive((context) =>
-			followThing(
-				ProviderUsageKind.name,
-				async (thing, root) => {
-					if (thing === undefined) return void armed.set({});
-					const at = { workspace: PI_WORKSPACE, thing: thing as never };
-					const read = withTicks(await root.get(ProviderUsageKind.contract, at), "read")!;
-					const waits = await read.armed.watch(root);
-					const usage = await read.usage.watch(root);
-					const publish = async () => {
-						armed.set({ ...waits.value });
-						providerNames.set(
-							Object.fromEntries(usage.value.accounts.map(({ provider, name }) => [provider, name])),
-						);
-					};
-					waits.start(publish);
-					usage.start(publish);
-					await publish();
-				},
-				() => armed.set(null),
-				context,
-			),
-		);
+		});
 		return {
-			reservations: self.derive([reservations], ([now]) => now),
 			armed: self.derive([armed], ([now]) => now),
 			providerNames: self.derive([providerNames], ([now]) => now),
 		};
@@ -211,7 +174,6 @@ function follow(session: SessionId, self: Self<PiRoamPrincipal>) {
 					? null
 					: sessionNow(lead, subagents.value.rows, {
 							session,
-							reservations: sources.reservations.value,
 							armed: sources.armed.value,
 							providerNames: sources.providerNames.value,
 							paused,
@@ -224,12 +186,8 @@ function follow(session: SessionId, self: Self<PiRoamPrincipal>) {
 
 		const tryMachines = async () => {
 			const rows = all();
-			const waits = (sources.reservations.value ?? []).filter(
-				(each) => each.session === session && (each.state === "waiting" || each.state === "checking"),
-			);
 			const used = new Set([
 				...rows.flatMap(({ run, location }) => (run.kind === "busy" && location ? [location.machine] : [])),
-				...waits.map(({ machine }) => machine),
 				...rows.flatMap(({ location }) => (location && isOffline(location.machine) ? [location.machine] : [])),
 			]);
 			await Promise.all(
@@ -305,7 +263,6 @@ function follow(session: SessionId, self: Self<PiRoamPrincipal>) {
 			main,
 			conversations,
 			subagents,
-			await sources.reservations.watch(root),
 			await sources.armed.watch(root),
 			await sources.providerNames.watch(root),
 			await connections.watch(root),

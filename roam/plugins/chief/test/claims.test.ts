@@ -320,7 +320,7 @@ it("lets no more threads go on at once than may work, also through a restart", a
 	assert.deepEqual(await atWork(...all), ["B", "D", "E"]);
 	assert.doesNotMatch(await toldOf(c), /It is your turn/);
 	assert.match(await mailOf(c), /It is your turn/, "it is kept for when there is room");
-	assert.deepEqual(await because(c, "queued"), { kind: "queued", for: "place" });
+	assert.deepEqual(await because(c, "queued"), { kind: "queued" });
 	assert.equal((await now(f.id)).workState, "queued", "work that started goes on first");
 
 	await finishes(d);

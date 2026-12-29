@@ -27,7 +27,7 @@
   (one with a thread stays cancelled, and the thread is archived). A taken ticket can't be started in Chief.
   Priority orders the queue, and **Expedite** raises the priority where it has to. Older boards move over with their proof
   and history. The project's decisions and documents are dropped.
-- Each open ticket says why its work goes on or doesn't: at work, queued for a resource and on which machine, waiting on other
+- Each open ticket says why its work goes on or doesn't: at work, queued for a free place, waiting on other
   tickets, a usage limit, you or Chief, a machine Pi can't reach, or stalled. Where the evidence is missing it says **Unknown**.
   The words go as soon as the cause is gone. A long command is never called a stall, and a thread that waits, or whose
   reason can't be read, is not reminded to report. `inspect_thread` lists the subagents that wait first. The thread's words in the sidebar are

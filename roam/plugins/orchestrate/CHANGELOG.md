@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The Machine resources plugin is gone, and so are its queues: no agent, ticket or subagent waits for a build, browser, GPU or
+  emulator any more. In `conditions`, `queued` is always for a free place and has no `for`, and `unknown` is never `of` a `queue`.
 - Team and Relay now delegate as their names say. A team gives every independent part to a subagent, also a small one, and
   does a question or a single part itself. A relay splits the work into stages before it starts, and gives each stage to a
   fresh subagent, the first and the last too. Before, both were told to do small work alone.
@@ -11,8 +13,7 @@
   or nesting. Only a team's main agent had it before. Solo sessions, relays and the briefs of workers and designers have it
   too, and reviewers flag needless pass-through modules and bloated interfaces that a change brings in. A relay also has the
   repo's lint, format and type checks run before a review.
-- The menu says what holds up a subagent beside a usage limit: a queue for a build, browser, GPU or emulator and its machine,
-  a machine Pi can't reach, or your answer. Agent tools: `conditions` in `status`, for the main agent and each subagent that is not done.
+- The menu says what holds up a subagent beside a usage limit: a machine Pi can't reach, or your answer. Agent tools: `conditions` in `status`, for the main agent and each subagent that is not done.
 - In a team and in a relay, a subagent whose provider has reached its usage limit waits for the reset instead of failing. It
   keeps its model, takes no place among the three at work, and goes on once by itself. Subagents on other providers go on.
   The menu says who waits, for which provider and until when. Agent tools: `status` gives it as `paused`.

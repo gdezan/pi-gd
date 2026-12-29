@@ -54,7 +54,6 @@ const NEEDED = [
 	"subagent-threads",
 	"gd-git",
 	"text-generator",
-	"resources",
 	"provider-usage",
 ];
 /** A thread that rests this long is reminded, and called stalled after as long again. */
@@ -65,7 +64,6 @@ type Call = Ctx<PiRoamPrincipal>;
 /** What the copies let a test take away, since no plugin's failure can be had on demand. */
 type Taken = {
 	silent?: boolean;
-	reservations?: (now: null | []) => void;
 	/** Each thread's own end of its connection. */
 	lost?: Map<SessionId, () => void>;
 	found?: Map<SessionId, () => void>;
@@ -93,13 +91,6 @@ beforeEach(async () => {
 	const server = "conditions.server.ts";
 	changeCopy(orchestrate, server, "LOOK_MS = 10_000", "LOOK_MS = 1_000");
 	changeCopy(orchestrate, server, "if (!looked) return;", `if (!looked || ${TAKEN}.silent) return;`);
-	const reservations = "const reservations = self.writable<Reservation[] | null>(null);";
-	changeCopy(
-		orchestrate,
-		server,
-		reservations,
-		`${reservations}\n${TAKEN}.reservations = (now: any) => reservations.set(now);`,
-	);
 	changeCopy(
 		copies[0]!,
 		"reconcile.ts",
@@ -275,72 +266,6 @@ it("tells a stall from a long command, and a ticket that waits on another", { sk
 	assert.deepEqual(await seen(waits.id, "active", "At work"), { kind: "active" });
 });
 
-it(
-	"names the resource and machine a thread and a subagent queue for, until their turn",
-	{ skip: BROWSER_SKIP },
-	async () => {
-		const reserve =
-			'return tools.gdezan.resources.machines.reserve({ resources: ["gpu"], minutes: 5, why: "Model" });';
-		const holder = await session("Holder");
-		assert.equal((await run<{ state: string }>(holder, reserve)).state, "held");
-		const queued = await add("Train the model", scripted({ code: reserve }));
-		await openPage();
-		const told = await seen(queued.id, "queued", "Queued for gpu on");
-		assert.ok(told.kind === "queued" && told.for === "resource");
-		assert.deepEqual(told.resources, ["gpu"]);
-		assert.ok(told.machine.name.length > 0);
-		await sleep(3 * STALL_MS, context);
-		const { stalledNudges } = await ticketWhen(queued.id, "the queue", () => true);
-		assert.equal(stalledNudges, 0, "one in a queue is not reminded");
-		await shot("queued");
-
-		const lead = await session("Lead");
-		const task = scripted({ code: reserve });
-		await run(lead, `return tools.pi__subagents__tools__spawn({ name: "worker-train", task: ${js(task)} });`);
-		const status = "return (await tools.gdezan.orchestrate.mode.status({})).conditions;";
-		const workersOf = (now: SessionNow | null) => now?.workers.map(({ name, condition }) => [name, condition.kind]);
-		const statusWhen = async (done: (now: SessionNow | null) => boolean) => {
-			for (;;) {
-				const now = await run<SessionNow | null>(lead, status);
-				if (done(now)) return now;
-				await sleep(200, within("the subagent's condition", context));
-			}
-		};
-		const held = await statusWhen((now) => now?.workers[0]?.condition.kind === "queued");
-		assert.deepEqual(workersOf(held), [["worker-train", "queued"]]);
-		const { browser } = shop.page;
-		await shop.page.open(`/w/${shop.pi}/${shop.shop}/${lead}?app=pi.coding.app`);
-		await browser.wait(`document.querySelector("[data-subagents-pill]")?.innerText.includes("1 waiting")`);
-		await browser.click("[data-subagents-pill]");
-		const isQueued = `document.querySelector("[data-subagents-list]")?.innerText.includes("Queued for gpu on") === true`;
-		await browser.wait(isQueued);
-		await browser.settled("[data-subagents-list]");
-		await shot("subagent-queued");
-
-		await asOwner((chief, ctx) => chief.cancel({ taskId: queued.id }, ctx));
-		await run(holder, "return tools.gdezan.resources.machines.release({});");
-		await statusWhen((now) => now !== null && !now.workers.some(({ condition }) => condition.kind === "queued"));
-		await browser.wait(`!(${isQueued})`);
-	},
-);
-
-it("keeps the place of a thread that queues for a machine beside a repair", { skip: BROWSER_SKIP }, async () => {
-	const reserve = 'return tools.gdezan.resources.machines.reserve({ resources: ["gpu"], minutes: 5, why: "Model" });';
-	const holder = await session("Holder");
-	await run(holder, reserve);
-	const claim = `const { ticket } = await tools.gdezan.chief.board.status({});
-		return tools.gdezan.chief.board.claim_failure({ taskId: ticket.taskId, command: "npm test", test: "tides", error: "none", base: "${"a".repeat(40)}" });`;
-	const repairs = await add("Repair the tides", scripted({ code: claim }));
-	await ticketWhen(repairs.id, "its rest", ({ condition }) => condition?.kind === "unknown");
-	const trains = await add("Train the model", scripted({ code: `await (async () => { ${reserve} })(); ${claim}` }));
-	await ticketWhen(trains.id, "the queue", ({ condition }) => condition?.kind === "queued");
-	await sleep(2_000, context);
-	const queued = await ticketWhen(trains.id, "the queue", ({ condition }) => condition?.kind === "queued");
-	assert.deepEqual([queued.execution, queued.restsForRepair], ["idle", undefined]);
-	await run(holder, "return tools.gdezan.resources.machines.release({});");
-	await ticketWhen(trains.id, "the repair alone", ({ restsForRepair }) => restsForRepair === true);
-});
-
 it("names a machine that can't be reached, until it answers again", { skip: BROWSER_SKIP }, async () => {
 	const ticket = await add("Read the tide stations", RESTS);
 	const { childSession } = await ticketWhen(ticket.id, "its rest", (now) => now.condition?.kind === "unknown");
@@ -395,38 +320,12 @@ it("reminds nobody before anything was read, however long that takes", { skip: B
 	);
 });
 
-it("takes no lost evidence for a stall, and finds a real one once it is back", { skip: BROWSER_SKIP }, async () => {
-	taken.reservations!(null);
-	const ticket = await add("Export the notes", RESTS);
-	await openPage();
-	const unread = "the machine reservations can't be read";
-	assert.deepEqual(await seen(ticket.id, "unknown", unread), { kind: "unknown", of: "queue" });
-	await pastStall();
-	assert.equal(await nudgesOf(ticket.id), 0);
-
-	const { childSession } = await ticketWhen(ticket.id, "the ticket", () => true);
-	taken.lost!.get(childSession!)!();
-	taken.reservations!([]);
-	assert.deepEqual(await seen(ticket.id, "unknown", "its session can't be read"), { kind: "unknown", of: "worker" });
-	await pastStall();
-	assert.equal(await nudgesOf(ticket.id), 0);
-
-	const back = Date.now();
-	taken.found!.get(childSession!)!();
-	await ticketWhen(ticket.id, "the reminder", ({ stalledNudges }) => stalledNudges === 1);
-	assert.ok(Date.now() - back >= STALL_MS, "it has the usual time once everything can be read");
-	assert.deepEqual(await seen(ticket.id, "stalled", "stopped without a report"), STALLED);
-});
-
 it("starts the time of a rest anew once its thread was out of sight", { skip: BROWSER_SKIP }, async () => {
-	taken.reservations!(null);
+	await openPage();
 	const ticket = await add("Export the notes", RESTS);
-	const { childSession } = await ticketWhen(ticket.id, "its rest", isOf("queue"));
-	taken.reservations!([]);
-	await ticketWhen(ticket.id, "a rest that nothing explains", isOf("report"));
-	await sleep(STALL_MS / 4, context);
+	const { childSession } = await ticketWhen(ticket.id, "a rest that nothing explains", isOf("report"));
 	taken.lost!.get(childSession!)!();
-	await ticketWhen(ticket.id, "the loss", isOf("worker"));
+	assert.deepEqual(await seen(ticket.id, "unknown", "its session can't be read"), { kind: "unknown", of: "worker" });
 	assert.equal(await nudgesOf(ticket.id), 0, "it was lost before its first reminder");
 	await pastStall();
 	assert.equal(await nudgesOf(ticket.id), 0);
@@ -435,35 +334,8 @@ it("starts the time of a rest anew once its thread was out of sight", { skip: BR
 	taken.found!.get(childSession!)!();
 	await ticketWhen(ticket.id, "the reminder", ({ stalledNudges }) => stalledNudges === 1);
 	assert.ok(Date.now() - back >= STALL_MS, "what passed before and during the loss does not count");
-	assert.deepEqual(
-		(await ticketWhen(ticket.id, "the stall", (now) => now.condition?.kind === "stalled")).condition,
-		STALLED,
-	);
+	assert.deepEqual(await seen(ticket.id, "stalled", "stopped without a report"), STALLED);
 });
-
-it(
-	"names the machine a thread queues for once that is out, though its own is there",
-	{ skip: BROWSER_SKIP },
-	async () => {
-		const desk = await asServer(deskOf);
-		const reserve = `return tools.gdezan.resources.machines.reserve({ resources: ["gpu"], minutes: 5, why: "Model", machine: ${js(desk)} });`;
-		const holder = await session("Holder");
-		assert.equal((await run<{ state: string }>(holder, reserve)).state, "held");
-		const ticket = await add("Train the model", scripted({ code: reserve }));
-		await openPage();
-		await seen(ticket.id, "queued", `Queued for gpu on ${DESK}`);
-		await shop.deskOff();
-		const told = await seen(ticket.id, "offline", `Waits for ${DESK}, which can't be reached`);
-		assert.ok(told.kind === "offline" && told.machine.id === desk);
-		await pastStall();
-		assert.equal(await nudgesOf(ticket.id), 0);
-		delete process.env[DESK_OFF];
-		await seen(ticket.id, "queued", `Queued for gpu on ${DESK}`);
-		assert.equal(await nudgesOf(ticket.id), 0);
-		await run(holder, "return tools.gdezan.resources.machines.release({});");
-		assert.deepEqual(await seen(ticket.id, "stalled", "stopped without a report"), STALLED);
-	},
-);
 
 it("says that a thread whose turn came waits for its provider, not for a place", { skip: BROWSER_SKIP }, async () => {
 	const first = await add("Run the long import", slow(50));
@@ -509,13 +381,10 @@ it("says that a thread whose turn came waits for its provider, not for a place",
 });
 
 it("shows a thread's waiting helper before the many that are done", { skip: BROWSER_SKIP }, async () => {
-	const reserve = 'return tools.gdezan.resources.machines.reserve({ resources: ["gpu"], minutes: 5, why: "Model" });';
-	const holder = await session("Holder");
-	await run(holder, reserve);
 	const code = `
 		for (let at = 0; at < 13; at++)
 			await tools.pi__subagents__tools__spawn({ name: "look-" + at, task: ${js(RESTS)} });
-		return tools.pi__subagents__tools__spawn({ name: "train", task: ${js(scripted({ code: reserve }))} });`;
+		return tools.pi__subagents__tools__spawn({ name: "train", task: ${js(scripted({ resetsIn: 3_600_000 }))} });`;
 	const ticket = await add("Train the model", scripted({ code }));
 	const looks = async (done: (subagents: Awaited<ReturnType<Held["inspectThread"]>>["subagents"]) => boolean) => {
 		for (;;) {
@@ -524,12 +393,11 @@ it("shows a thread's waiting helper before the many that are done", { skip: BROW
 			await sleep(300, within("the helpers", context));
 		}
 	};
-	const isQueued = ({ condition }: { readonly condition?: Condition }) => condition?.kind === "queued";
-	const shown = await looks((all) => all.some(isQueued) && all.every(({ state }) => state === "idle"));
+	const shown = await looks(
+		(all) => all.some(({ condition }) => condition?.kind === "waiting") && all.every(({ state }) => state !== "busy"),
+	);
 	assert.equal(shown.length, 12);
-	assert.equal(shown[0]!.name, "train");
-	await run(holder, "return tools.gdezan.resources.machines.release({});");
-	assert.equal((await looks((all) => all.length === 12 && !all.some(isQueued))).length, 12);
+	assert.deepEqual([shown[0]!.name, shown[0]!.state], ["train", "failed"]);
 });
 
 it("gives a helper's nearest reason on the page and to its agent alike", { skip: BROWSER_SKIP }, async () => {

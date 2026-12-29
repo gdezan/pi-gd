@@ -45,7 +45,6 @@ export const messages = orchestratePlugin.messages({
 		pausedForPlace: "Waits for a free place",
 		isActive: "At work",
 		queuedForPlace: "Queued for a free place",
-		queuedForResource: (resources: string, machine: string) => `Queued for ${resources} on ${machine}`,
 		waitsOnTickets: (titles: string) => `Waits on: ${titles}`,
 		waitsOnCancelled: (titles: string) => `Can't start, as a ticket was cancelled. Waits on: ${titles}`,
 		waitsForPerson: "Waits for you",
@@ -60,10 +59,9 @@ export const messages = orchestratePlugin.messages({
 				stopped: "Stalled: it was stopped",
 				archived: "Stalled: its thread is archived",
 			})[why],
-		isUnknown: (of: "worker" | "queue" | "limits" | "report") =>
+		isUnknown: (of: "worker" | "limits" | "report") =>
 			({
 				worker: "Unknown: its session can't be read now",
-				queue: "Unknown: the machine reservations can't be read now",
 				limits: "Unknown: the usage limits can't be read now",
 				report: "Unknown: it rests and has not reported why",
 			})[of],

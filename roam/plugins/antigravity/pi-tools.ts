@@ -69,7 +69,6 @@ export const FREE_TOOLS: ReadonlySet<string> = new Set([
 	...under("gdezan__git__worktrees", "list config branches"),
 	...under("gdezan__orchestrate__mode", "status"),
 	...under("gdezan__provider_usage__usage", "limits get_usage recovery_status"),
-	...under("gdezan__resources__machines", "status"),
 	...under("gdezan__subagent_threads__lines", "activity"),
 	...under("gdezan__text_generator__settings", "config suggestion"),
 ]);

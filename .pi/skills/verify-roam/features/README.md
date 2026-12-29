@@ -16,7 +16,6 @@ for the changed path. Cover each affected entry point. A server call does not pr
 | Astra reasoning level or turn deadline | [Persistent](persistent.md) |
 | Usage display, reset or model recovery | [Provider usage](provider-usage.md) |
 | Decision card, keyboard answers or dismissal | [Questions](questions.md) |
-| Capacity, queues, release or emulator slot | [Resources](resources.md) |
 | Agent progress, questions or review findings | [Subagent threads](subagent-threads.md) |
 | Automatic titles, next prompt or writer choice | [Text generator](text-generator.md) |
 | Board, sessions, proof or handing work to Chief | [Tickets](tickets.md) |

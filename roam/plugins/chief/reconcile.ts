@@ -182,7 +182,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				limited: paused(session) !== undefined,
 			});
 		};
-		/** Whether a thread's session was read, and nothing in it is at work, asks or waits for a machine. */
+		/** Whether a thread's session was read, and nothing in it is at work, asks or waits. */
 		const restsNow = (task: Ticket) => {
 			const session = task.childSession;
 			const thread = session === null || unread.has(session) ? undefined : threads.get(session);

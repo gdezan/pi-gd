@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- A subagent that queues for a machine's resource, or whose machine can't be reached, says so in the list above the message
+- A subagent whose machine can't be reached says so in the list above the message
   box, instead of "Done" or what it did last. While it works, its line says so too. Orchestrate finds the reason. A machine that can't be reached goes before
   a usage limit. Agent tools: `conditions` in Orchestrate's `status`.
 - A subagent that Orchestrate paused for its provider's usage limit says when the limit resets, instead of "Thinking". Its Stop
