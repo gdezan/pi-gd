@@ -22,6 +22,7 @@ import {
 import {
 	admitBySessionAccess,
 	CompactionTask,
+	type Cursor,
 	chord,
 	defineDoc,
 	defineExtension,
@@ -29,7 +30,6 @@ import {
 	type HookApi,
 	hook,
 	LiveDoc,
-	type Message,
 	type ToolHookCall,
 	ToolTask,
 	WorkerRuntime,
@@ -136,18 +136,12 @@ export default defineFacet((host, facet) => {
 			const now = settings.value;
 			return now?.known === true && !now.ended ? now.main : undefined;
 		};
-		const load = async (context: Context) => {
-			const open = harness.value;
-			if (open === undefined || open.closing) return;
-			const kept = await open.durable.snapshot(ChosenDoc, context);
+		const load = async (from: Pick<HookApi, "snapshot">, context: Context) => {
+			const kept = await from.snapshot(ChosenDoc, context);
 			untouched = kept === undefined;
 			chosen.set(kept === undefined ? NOTHING_CHOSEN : { mode: kept.mode, models: { ...kept.models } });
 		};
-		/** What the main agent is told; `undefined` for a subagent, and until the choice is read. */
-		const instructionsIn = (conversation: HookApi["conversationId"]) =>
-			chosen.value !== null && conversationKey(conversation) === main()
-				? INSTRUCTIONS[chosen.value.mode]
-				: undefined;
+		const isMain = (conversation: HookApi["conversationId"]) => conversationKey(conversation) === main();
 		const modelOf = (slot: Slot): ModelChoice => {
 			const model = chosen.value?.models[slot] ?? defaults()?.[slot];
 			if (model === undefined) throw invalid("args", "orchestrate: the models are not known yet");
@@ -227,7 +221,7 @@ export default defineFacet((host, facet) => {
 			const name = String(call.name === SPAWN ? args.name : args.to);
 			const busy = await inTurn(async () => {
 				const { busy: now, taken } = await count(undefined, api, context);
-				if (conversationKey(api.conversationId) !== main()) return now;
+				if (!isMain(api.conversationId)) return now;
 				const takesPlace = !now.has(name) && !pauses.isForPaused(api.taskId);
 				if (takesPlace && taken.size >= AT_ONCE) return undefined;
 				admitted.set(api.taskId, name);
@@ -281,9 +275,22 @@ export default defineFacet((host, facet) => {
 				context,
 			);
 		};
-		const takeOver = async (api: HookApi, context: Context) => {
-			const { items } = await api.entries({ order: "ascending" }, FIRST_ENTRIES, undefined, context);
-			const author = items.map((entry) => inputAuthor(entry)).find((each) => each !== undefined);
+		/** Before the main agent's first answer, takes what its person chose on the start screen. */
+		const takeOver = async (context: Context) => {
+			const conversation = await harness.value!.durable.conversation(conversationId(main()!), context);
+			let author: ReturnType<typeof inputAuthor>;
+			let cursor: Cursor | undefined;
+			do {
+				const page = await conversation!.entries({ order: "ascending" }, ENTRIES_PAGE, cursor, context);
+				for (const entry of page.items) {
+					if (entry.model?.some(({ role }) => role === "assistant")) {
+						untouched = false;
+						return;
+					}
+					author ??= inputAuthor(entry);
+				}
+				cursor = page.next;
+			} while (cursor !== undefined);
 			const next = author?.kind === "person" ? await takeNext?.(author.person, context) : undefined;
 			if (next) await change(() => next, context);
 		};
@@ -310,39 +317,33 @@ export default defineFacet((host, facet) => {
 				sections: [
 					{
 						key: SECTION,
-						render: ({ conversationId: at }) => instructionsIn(at),
+						render: async ({ conversationId: at, read }, context) => {
+							if (!isMain(at)) return undefined;
+							if (chosen.value === null) await load(read, context);
+							if (untouched)
+								await takeOver(context).catch((error: unknown) =>
+									reportError("orchestrate: taking over the start screen's choice", error, context),
+								);
+							return INSTRUCTIONS[chosen.value!.mode];
+						},
 					},
 					{
 						key: PAUSED_SECTION,
-						render: ({ conversationId: at }) =>
-							conversationKey(at) === main() ? pausesSection(pauses.paused.value) : undefined,
+						render: ({ conversationId: at }) => (isMain(at) ? pausesSection(pauses.paused.value) : undefined),
 					},
 				],
 				hooks: [
 					hook(GenerationTask, {
-						// The sections are rendered before this, so a mode that came on since is told here.
-						beforeRequest: async ({ messages }, api, context) => {
-							if (chosen.value === null) await load(context);
-							if (conversationKey(api.conversationId) !== main()) {
-								await pauses.hold(isOn(), api, context);
-								return undefined;
-							}
-							if (untouched && !messages.some(({ role }) => role === "assistant"))
-								await takeOver(api, context).catch((error: unknown) =>
-									reportError("orchestrate: taking over the start screen's choice", error, context),
-								);
-							const instructions = instructionsIn(api.conversationId);
-							if (instructions === undefined || told(messages) === instructions) return undefined;
-							const sections = { [SECTION]: instructions };
-							return {
-								messages: [...messages, { role: "system", content: "", sections, timestamp: api.now() }],
-							};
+						beforeRequest: async (_request, api, context) => {
+							if (chosen.value === null) await load(api, context);
+							if (!isMain(api.conversationId)) await pauses.hold(isOn(), api, context);
+							return undefined;
 						},
 						onRunEnd: (_end, { conversationId: at }) => pauses.ended(conversationKey(at)),
 					}),
 					hook(CompactionTask, {
 						beforeCompact: async (_compaction, api, context) => {
-							if (chosen.value === null) await load(context);
+							if (chosen.value === null) await load(api, context);
 							await pauses.hold(isOn(), api, context);
 							return undefined;
 						},
@@ -350,7 +351,7 @@ export default defineFacet((host, facet) => {
 					hook(ToolTask, {
 						beforeTool: async (call, api, context) => {
 							// After a restart, a subagent can go on before the main agent does.
-							if (chosen.value === null) await load(context);
+							if (chosen.value === null) await load(api, context);
 							// A design ticket is prototyped the same way, however its thread works.
 							if (!isOn())
 								return call.name === SPAWN && isPrototyper(call.arguments.name)
@@ -366,7 +367,7 @@ export default defineFacet((host, facet) => {
 								? await places.refusal(call, api, () => atWork(api, context), context)
 								: undefined;
 							if (block !== undefined) return { block };
-							if (instructionsIn(api.conversationId) === undefined)
+							if (!isMain(api.conversationId))
 								return isTeam && call.name === SEND
 									? admit(
 											{ name: SEND, arguments: call.arguments as Parameters<typeof asHelper>[0] },
@@ -414,11 +415,14 @@ export default defineFacet((host, facet) => {
 			}),
 		]);
 		self.onLive(async (ctx) => {
-			const follow = () =>
-				load(ctx).catch((error: unknown) => {
+			const follow = async () => {
+				const open = harness.value;
+				if (open === undefined || open.closing) return;
+				await load(open.durable, ctx).catch((error: unknown) => {
 					if (harness.value?.closing !== true)
 						reportError("orchestrate: reading the session's choice", error, ctx);
 				});
+			};
 			const opened = await harness.watch(ctx);
 			try {
 				opened.start(follow);
@@ -431,7 +435,7 @@ export default defineFacet((host, facet) => {
 	});
 });
 
-const FIRST_ENTRIES = 10;
+const ENTRIES_PAGE = 50;
 
 const AT_ONCE = 3;
 const FULL = `${AT_ONCE} subagents work already, and no more may work at once. Go on with other work, or end your turn: the next answer wakes you, and then there is room.`;
@@ -447,12 +451,6 @@ async function carriedTo(durable: OpenHarness["durable"], context: Context): Pro
 		}),
 	);
 }
-
-const told = (messages: readonly Message[]): string | undefined =>
-	messages.reduce<string | undefined>((before, message) => {
-		const section = message.role === "system" ? message.sections?.[SECTION] : undefined;
-		return section === undefined ? before : (section ?? undefined);
-	}, undefined);
 
 /** A spawn with its role's model and tools, whatever the call named, never a fork, and what every brief says. */
 function briefed(

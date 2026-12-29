@@ -38,8 +38,8 @@ interfaces, no needless helpers, checks or nesting, and the `codebase-design` an
 
 Solo, nothing else changes but the brief of a prototype. In a team and in a relay:
 
-- The main agent gets the mode's instructions (`instructions.ts`) with every request, a new session's first one included,
-  so a compaction or handoff doesn't lose them.
+- The main agent gets the mode's instructions (`instructions.ts`) as one section of its system prompt, from a new session's
+  first request on. A new mode comes as one update of it, and a compaction or handoff doesn't lose it.
 - A subagent's name begins with its role. Another name is refused. The role decides its model and its tools, whatever the
   call asks for, also when the call is `pi__subagents__tools__update`.
 - `specialist`, `researcher` and `reviewer` only read. They get `read`, web search and this plugin's reading

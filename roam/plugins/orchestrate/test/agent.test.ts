@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, afterEach, beforeEach, it } from "node:test";
+import { after, afterEach, beforeEach, it, type TestContext } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
 	idOf,
@@ -27,7 +27,9 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { defineDoc, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { ARCHITECTURE, SHALLOW } from "../architecture.ts";
-import { type Chosen, OrchestrationKind } from "../contract.ts";
+import { type Chosen, type Mode, OrchestrationKind } from "../contract.ts";
+import { Switched } from "../entry.ts";
+import { INSTRUCTIONS } from "../instructions.ts";
 import { orchestratePlugin } from "../plugin.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -101,6 +103,7 @@ async function script(code: string, ...then: Parameters<TestHarness["respond"]>[
 	return JSON.parse(text.slice(text.indexOf("Output:") + 7)) as Record<string, unknown>;
 }
 const instructed = () => h.sections().get("orchestration");
+const tagged = (mode: Mode) => `<orchestration>\n${INSTRUCTIONS[mode]}\n</orchestration>`;
 /** Text as it stands in a request written as JSON. */
 const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
 const MINE =
@@ -119,7 +122,7 @@ it("delegates by role in a team, and gives it only the architecture standard whi
 		same: true,
 		worker: "deepseek-v4.1-flash",
 	});
-	assert.equal(instructed(), ARCHITECTURE);
+	assert.equal(instructed(), tagged("solo"));
 
 	const refused = await script(`${MINE}
 		await mine.configure({ mode: "team" });
@@ -166,7 +169,7 @@ it("delegates by role in a team, and gives it only the architecture standard whi
 		assert.ok(lead.includes(`Flag ${SHALLOW}.`), "its reviewers look for it too");
 	}
 	await script(`${MINE} await mine.configure({ mode: "solo" }); return {};`);
-	assert.equal(instructed(), ARCHITECTURE);
+	assert.equal(instructed(), tagged("solo"));
 });
 
 it("saves, uses and deletes a preset, for the session or as the default", async () => {
@@ -509,7 +512,121 @@ it("has the instructions in a new session's first request, and takes the choice 
 	await chooseNext({ mode: "team", models: {} });
 	h.respond([says("Fine.")]);
 	await h.ask("Still there?", context);
-	assert.equal(instructed(), ARCHITECTURE, "a session under way leaves the next one's choice alone");
+	assert.equal(instructed(), tagged("solo"), "a session under way leaves the next one's choice alone");
+});
+
+it("leaves the next session's choice alone once it has answered, also without a choice of its own", async () => {
+	h.respond([says("Hello.")]);
+	await h.ask("Hello?", context);
+	await chooseNext({ mode: "team", models: {} });
+	await h.restart(context);
+	h.respond([says("Again.")]);
+	await h.ask("And now?", context);
+	assert.equal(instructed(), tagged("solo"));
+});
+
+it("leaves the next session's choice alone after a restart, also when much came before its first answer", async () => {
+	const root = async () => (await h.harness(context)).durable.root(context);
+	h.respond([
+		async () => {
+			const conversation = await root();
+			for (let written = 0; written < 60; written++)
+				await conversation.submit(
+					{ type: "write", entry: { kind: Switched.kind, data: { on: false, mode: "solo" } } },
+					context,
+				);
+			return says("Hello.");
+		},
+	]);
+	await h.ask("Hello?", context);
+	const { items } = await (await root()).entries({ order: "ascending" }, 60, undefined, context);
+	assert.equal(items.length, 60);
+	assert.ok(!items.some(({ model }) => model?.some(({ role }) => role === "assistant")), "the answer comes later");
+
+	await chooseNext({ mode: "team", models: {} });
+	await h.restart(context);
+	h.respond([listens("main", says("Again."))]);
+	heard.main = [];
+	await h.ask("And now?", context);
+	assert.deepEqual(heard.main, [[tagged("solo")]]);
+});
+
+/** The orchestration sections that each request of the main agent and of its subagents carried, removals as `null`. */
+const heard = { main: [] as (string | null)[][], helpers: [] as (string | null)[][] };
+const listens =
+	(who: keyof typeof heard, answer: ReturnType<typeof says>): Parameters<TestHarness["respond"]>[0][number] =>
+	({ messages }) => {
+		heard[who].push(
+			messages.flatMap((message) =>
+				message.role === "system" && message.sections?.orchestration !== undefined
+					? [message.sections.orchestration]
+					: [],
+			),
+		);
+		return answer;
+	};
+
+/** Asks once and gives the orchestration sections of each request it took. */
+async function requests(...steps: ReturnType<typeof says>[]) {
+	heard.main = [];
+	h.respond([...steps, says("Done.")].map((step) => listens("main", step)));
+	assert.equal((await h.ask("Go on.", context)).status, "done");
+	return heard.main;
+}
+/** Prints what each request carried before it compares them, so that a run on older code gives its numbers too. */
+function compare(test: TestContext, rows: readonly (readonly [string, (string | null)[][], Mode[][]])[]) {
+	for (const [label, got] of rows)
+		for (const [index, sections] of got.entries())
+			test.diagnostic(
+				`${label}, request ${index + 1}: ${sections.length} sections, ${sections.reduce((sum, text) => sum + (text?.length ?? 0), 0)} characters`,
+			);
+	for (const [label, got, modes] of rows)
+		assert.deepEqual(
+			got,
+			modes.map((each) => each.map(tagged)),
+			label,
+		);
+}
+
+for (const mode of ["solo", "team", "relay"] as const)
+	it(`tells a session new in ${mode} its instructions once, also in later turns and after a restart`, async (test) => {
+		if (mode !== "solo") await chooseNext({ mode, models: {} });
+		const turns = [await requests(), await requests(), await requests()];
+		await h.restart(context);
+		turns.push(await requests());
+		compare(
+			test,
+			turns.map((got, index) => [`new ${mode}, turn ${index + 1}`, got, [[mode]]]),
+		);
+	});
+
+it("tells the main agent a new mode as one update, and its subagents nothing", async (test) => {
+	const switchTo = (mode: Mode) =>
+		calls("codemode", { code: `${MINE} await mine.configure({ mode: "${mode}" }); return {};` });
+	const rows: Parameters<typeof compare>[1][number][] = [["solo", await requests(), [["solo"]]]];
+	const told: Mode[] = ["solo"];
+	for (const mode of ["team", "relay", "solo"] as const) {
+		const before = [...told];
+		told.push(mode);
+		rows.push([`to ${mode}`, await requests(switchTo(mode)), [before, [...told]]]);
+		rows.push([`${mode}, again`, await requests(), [[...told]]]);
+		await h.restart(context);
+		rows.push([`${mode}, resumed`, await requests(), [[...told]]]);
+	}
+	compare(test, rows);
+
+	for (const mode of ["solo", "team", "relay"] as const) {
+		heard.helpers = [];
+		// Only Solo may fork, and a fork starts with what the main agent was told.
+		const code = `${MINE} ${OFFERED}
+			await mine.configure({ mode: "${mode}", models: { lead: model, worker: model, reviewer: model } });
+			await spawn({ name: "researcher-${mode}", task: "Read it.", context: "fork", wait: true });
+			return {};`;
+		h.respond([calls("codemode", { code }), listens("helpers", says("Read it.")), says("Done.")]);
+		assert.equal((await h.ask("Go on.", context)).status, "done");
+		assert.equal(heard.helpers.length, 1, mode);
+		assert.equal(heard.helpers[0]!.at(-1) ?? null, null, `${mode}: a subagent has none in effect`);
+	}
 });
 
 /** The pixels of a PNG. */

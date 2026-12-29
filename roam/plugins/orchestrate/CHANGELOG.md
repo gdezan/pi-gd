@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The main agent gets its mode's instructions once instead of again at the end of every request, and a new mode as one update.
+  A session that starts in Team or Relay no longer hears Solo's instructions first.
 - One standard for the design of code now holds in every mode: deep modules with simple interfaces, and no needless helpers, checks
   or nesting. Only a team's main agent had it before. Solo sessions, relays and the briefs of workers and designers have it
   too, and reviewers flag needless pass-through modules and bloated interfaces that a change brings in. A relay also has the
