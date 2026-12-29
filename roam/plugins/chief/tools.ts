@@ -1,5 +1,4 @@
-// The agents' side of everything a project's Chief shows: its tickets, its rules, and the decisions and documents
-// its threads share. Which tools a session gets depends on what it is to the project's Chief.
+// The agents' side of everything a project's Chief shows: its tickets and its rules. Which tools a session gets depends on what it is to the project's Chief.
 import {
 	agentTool,
 	arr,
@@ -36,7 +35,6 @@ import {
 	answered,
 	defineTool,
 	type KindTool,
-	type KindToolsDeclaration,
 	ROLE_FIX,
 	type SessionObjects,
 } from "@earendil-works/pi-roam/v1/worker/harness";
@@ -70,8 +68,6 @@ import {
 	Outage,
 	OwnDesignRules,
 	OwnRules,
-	ProjectDecision,
-	ProjectDocLink,
 	QueuedTicket,
 	Refining,
 	ReportTask,
@@ -116,7 +112,7 @@ const BRIEF =
 	"Honor the person's choice. Otherwise `team` only for two or more truly independent parts, named in the brief, and " +
 	"`relay` for work that is stuck, has phases or needs many tries. " +
 	"`design`, for a ticket that changes what people see or how they use it, says whether its layout or interaction is still " +
-	"open, whatever its slot and mode. `first: true`: the brief, a supplied or approved design and the decisions in force " +
+	"open, whatever its slot and mode. `first: true`: the brief and a supplied or approved design " +
 	"leave that choice open, so its thread explores it before it builds. `first: false`: a routine fix, or a design that is " +
 	"settled. `why`: the reason in a few words, never empty. `asked: true` only when the person said which: their word goes " +
 	"over your own view. `major: false`: a small change, for the approver `major`; left out, it counts as a major one. " +
@@ -178,11 +174,9 @@ const nowOf = (ticket: Ticket) =>
 		),
 	) as Static<typeof TicketNow>;
 
-/** What every session has. */
-export const SHARED_TOOLS: KindToolsDeclaration = {
-	description:
-		"Chief: the project's lead agent. Its tickets, threads, rules, decisions and documents; tell it what to do, or read and change them.",
-	tools: ({ here }) => [
+/** Tools for Chief's own session (`role === "chief"`). Normal sessions (`role === "session"`) receive no Chief tools. */
+function chiefTools(here: Here): readonly KindTool[] {
+	return [
 		status(here),
 		overview(here),
 		search(here),
@@ -214,8 +208,9 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 			name: "expedite",
 			description:
 				"Puts a queued ticket first, so that it starts at the next free slot: for a small independent request that would " +
-				"wait behind larger work or cleanup. It interrupts no thread, and still waits for its hold, its dependencies, room, " +
-				`and the person where they start tickets. ${TICKET}`,
+				"wait behind larger work or cleanup. Priority orders the queue before anything else, so where the first ticket has " +
+				"a higher priority, this one gets that priority too. It interrupts no thread, and still waits for its hold, its " +
+				`dependencies, room, and the person where they start tickets. ${TICKET}`,
 			parameters: TaskId,
 			act: (board, args, ctx) => board.expedite(args, ctx),
 		}),
@@ -225,7 +220,7 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 			description:
 				"Starts one ticket's thread now, whatever the rules say: a queued one, also on hold, or a failed one again. Only " +
 				"when the person asks for it, since queued tickets start by themselves as the rules allow. Refused while it " +
-				"waits on another, also on a cancelled one, and for a deployment while another one of the project or to its target is in progress. " +
+				"waits on another, also on a cancelled one, while someone else owns it in Tickets, and for a deployment while another one of the project or to its target is in progress. " +
 				`${TICKET} ${REVISION}`,
 			parameters: obj(QueuedTicket),
 			act: (board, args, ctx) => board.startQueued(args, ctx),
@@ -275,15 +270,14 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 			parameters: obj({ taskId: str(), reason: opt(str()) }),
 			act: (board, args, ctx) => board.cancel(args, ctx),
 		}),
-		decisions(here),
-		docs(here),
-	],
-};
+	];
+}
 
-/** What a session has besides, by what it is to the project's Chief. */
+/** Chief tools granted strictly by role: Chief gets orchestration tools, threads get reporting tools, normal sessions get none. */
 export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 	(role === "chief"
 		? [
+				...chiefTools(here),
 				ticketTool(here, {
 					name: "review",
 					description:
@@ -309,7 +303,7 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 					description:
 						"Answers a question that waits for you, and its thread goes on. `choice` is the `label` of one of its options, " +
 						"or empty with the whole answer in `customText`. The thread is told that no person gave the answer. It counts on " +
-						`this ticket only: ${named("decisions")} records what is to last for all. A prototype whose design the rules leave to you is chosen the same way, ` +
+						`this ticket only. A prototype whose design the rules leave to you is chosen the same way, ` +
 						`which approves no shipping. Refused for a question that is the person's: only their own answer on its card counts. ${QUESTION}`,
 					parameters: obj({ taskId: str(), questionId: str(), choice: str(), customText: opt(str()) }),
 					act: (board, args, ctx) => board.answerDecision(args, ctx),
@@ -369,59 +363,62 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 				allWell(),
 				holdUpdates(here),
 			]
-		: [
-				tell(here),
-				...(role === "thread"
-					? [
-							claim(here),
-							claimFailure(here),
-							settleFailure(here),
-							ticketTool(here, {
-								name: "report",
-								description:
-									"Reports to Chief on the ticket your session works on, which wakes it. `taskId` and `attemptId` are in " +
-									`your instructions and in ${named("status")}. \`done\`: give \`briefing\`, \`visuals\`, \`outcome\`, ` +
-									"`evidence`, `notVerified`, " +
-									"the `commit` that holds all the work, as its full id from `git rev-parse HEAD` (left out only if you changed no files), and `checks`: each with its `command`, " +
-									"its `result` on that commit (`skipped`: not run, with the reason in `detail`) and its `purpose`. Only `required` ones, " +
-									"which is the default, decide whether the work can pass review: each has to pass, and work with a commit needs one. " +
-									"`optional` and `informational` ones (a comparison) are only shown. A rerun names the `command` of the run it replaces, " +
-									"above it or in an earlier report, as `rerunOf`; otherwise the same `command` in a later report is a rerun by itself. One run replaces one check. A required " +
-									"check that failed or was skipped counts until a rerun passes, also if later reports leave it out. One that passed on an earlier commit counts for " +
-									"the new one only if you run it again, or name it in `stillApplies` with `why` the changes since don't touch it. One reported without a commit has to run again. `needs_decision`: also `question`, `options` (each `label` once), " +
-									"`recommendedOption` (an option's `label`), `reason` and `holdsUp`, and `approval: true` where you need a yes to a " +
-									"destructive, costly or risky step, which only the person may give. To build something else than an approved design shows, give " +
-									"`designChange` in place of `options`: the `side` (`sizes`, `states` or `interactions`), in `differs` the one exact " +
-									"difference in words the person understands, and the `round` where several are approved. Pi asks the person to agree to it or to keep the design. For a design with a prototype, leave out " +
-									`\`recommendedOption\` and \`reason\`, and give its widget as \`prototype\`, from ${agentTool(OrchestrationKind.name, "make-prototype")}: the person ` +
-									"opens it from the ticket, or Chief where the design rules say so, and chooses. Each option's `label` is a direction's name. Where the design comes first, `done` is refused until then. `blocked` or `failed`: say in " +
-									`\`outcome\` what you tried and what you need. \`briefing\` is for the person, at most ${BRIEFING_MAX} ` +
-									"characters: what the whole ticket changed for them, in plain words. It stands alone: no commits, " +
-									`files, commands or test counts, and nothing about an earlier report. \`visuals\`, up to ${VISUALS_MAX}: ` +
-									"each a `caption`, the `path` of a PNG, JPEG, GIF, WebP, AVIF (10 MB), MP4 or WebM (25 MB) that shows " +
-									"the work as it is now, and in `before` the path of the same view before it. Where a design is " +
-									"approved, other entries have `design` in place of `before`: the `path` of the same view of that design, " +
-									"the `width` and `height` of the window of both, the `state` both show, for an interaction the `steps` " +
-									"pressed in both, and the `round` where several are approved. A PNG or GIF whose pixels don't have the size of the other one is refused (Pi reads no " +
-									"other format's size), and " +
-									"without such a view the work can't pass review. Paths start from your " +
-									"folder. The files are copied, 60 MB at most in one report. Each report replaces the last one whole, " +
-									"so give both again.",
-								parameters: ReportTask,
-								act: (board, args, ctx) => {
-									if (args.status === "needs_decision" && args.question === undefined)
-										throw invalid("args", "chief: `needs_decision` needs a `question`");
-									if (args.status === "done" && args.briefing === undefined)
-										throw invalid(
-											"args",
-											"chief: `done` needs a `briefing`: what the whole ticket changed for the person, in plain words",
-										);
-									return board.report(args, ctx);
-								},
-							}),
-						]
-					: []),
-			]
+		: role === "thread"
+			? [
+					status(here),
+					readConversation(here),
+					cite(here),
+					saveProof(here),
+					saveDesign(here),
+					tell(here),
+					claim(here),
+					claimFailure(here),
+					settleFailure(here),
+					ticketTool(here, {
+						name: "report",
+						description:
+							"Reports to Chief on the ticket your session works on, which wakes it. `taskId` and `attemptId` are in " +
+							`your instructions and in ${named("status")}. \`done\`: give \`briefing\`, \`visuals\`, \`outcome\`, ` +
+							"`evidence`, `notVerified`, " +
+							"the `commit` that holds all the work, as its full id from `git rev-parse HEAD` (left out only if you changed no files), and `checks`: each with its `command`, " +
+							"its `result` on that commit (`skipped`: not run, with the reason in `detail`) and its `purpose`. Only `required` ones, " +
+							"which is the default, decide whether the work can pass review: each has to pass, and work with a commit needs one. " +
+							"`optional` and `informational` ones (a comparison) are only shown. A rerun names the `command` of the run it replaces, " +
+							"above it or in an earlier report, as `rerunOf`; otherwise the same `command` in a later report is a rerun by itself. One run replaces one check. A required " +
+							"check that failed or was skipped counts until a rerun passes, also if later reports leave it out. One that passed on an earlier commit counts for " +
+							"the new one only if you run it again, or name it in `stillApplies` with `why` the changes since don't touch it. One reported without a commit has to run again. `needs_decision`: also `question`, `options` (each `label` once), " +
+							"`recommendedOption` (an option's `label`), `reason` and `holdsUp`, and `approval: true` where you need a yes to a " +
+							"destructive, costly or risky step, which only the person may give. To build something else than an approved design shows, give " +
+							"`designChange` in place of `options`: the `side` (`sizes`, `states` or `interactions`), in `differs` the one exact " +
+							"difference in words the person understands, and the `round` where several are approved. Pi asks the person to agree to it or to keep the design. For a design with a prototype, leave out " +
+							`\`recommendedOption\` and \`reason\`, and give its widget as \`prototype\`, from ${agentTool(OrchestrationKind.name, "make-prototype")}: the person ` +
+							"opens it from the ticket, or Chief where the design rules say so, and chooses. Each option's `label` is a direction's name. Where the design comes first, `done` is refused until then. `blocked` or `failed`: say in " +
+							`\`outcome\` what you tried and what you need. \`briefing\` is for the person, at most ${BRIEFING_MAX} ` +
+							"characters: what the whole ticket changed for them, in plain words. It stands alone: no commits, " +
+							`files, commands or test counts, and nothing about an earlier report. \`visuals\`, up to ${VISUALS_MAX}: ` +
+							"each a `caption`, the `path` of a PNG, JPEG, GIF, WebP, AVIF (10 MB), MP4 or WebM (25 MB) that shows " +
+							"the work as it is now, and in `before` the path of the same view before it. Where a design is " +
+							"approved, other entries have `design` in place of `before`: the `path` of the same view of that design, " +
+							"the `width` and `height` of the window of both, the `state` both show, for an interaction the `steps` " +
+							"pressed in both, and the `round` where several are approved. A PNG or GIF whose pixels don't have the size of the other one is refused (Pi reads no " +
+							"other format's size), and " +
+							"without such a view the work can't pass review. Paths start from your " +
+							"folder. The files are copied, 60 MB at most in one report. Each report replaces the last one whole, " +
+							"so give both again.",
+						parameters: ReportTask,
+						act: (board, args, ctx) => {
+							if (args.status === "needs_decision" && args.question === undefined)
+								throw invalid("args", "chief: `needs_decision` needs a `question`");
+							if (args.status === "done" && args.briefing === undefined)
+								throw invalid(
+									"args",
+									"chief: `done` needs a `briefing`: what the whole ticket changed for the person, in plain words",
+								);
+							return board.report(args, ctx);
+						},
+					}),
+				]
+			: []
 	).map((tool) => ({ ...tool, name: named(tool.name) }));
 
 const Status = obj({
@@ -430,7 +427,7 @@ const Status = obj({
 		"`chief`: your session is the project's Chief. `thread`: it works on `ticket`. `session`: any other",
 	),
 	ticket: described(
-		union([obj({ taskId: str(), attemptId: str(), title: str() }), nul()]),
+		union([obj({ taskId: str(), attemptId: str(), childSession: SessionId, title: str() }), nul()]),
 		"The ticket your session works on",
 	),
 	used: described(bool(), "Chief was used in this project"),
@@ -467,6 +464,7 @@ function status(here: Here) {
 						past: past.map((each) => each.session),
 						ticket: ticket && {
 							taskId: ticket.id,
+							childSession: own,
 							attemptId: ticket.attempts.at(-1)!.id,
 							title: ticket.title,
 						},
@@ -512,8 +510,6 @@ const Overview = obj({
 		),
 		"The design rules that apply to each ticket now, by its `id`: its own over the project's",
 	),
-	decisions: described(arr(ProjectDecision), "One with `supersededBy` is no longer in force"),
-	docs: arr(ProjectDocLink),
 	outages: described(
 		map(Outage),
 		"The machines that can't be reached, by id. What is `waiting` goes on by itself once its machine is back: don't try the machine, start the work again or move it",
@@ -528,8 +524,7 @@ function overview(here: Here) {
 	return defineTool({
 		name: "overview",
 		description:
-			"Reads the project's tickets, each with its brief, slot, mode, design, design rules, thread, attempts, latest report, questions, `answers`, review, `history`, how it shipped and `condition`, " +
-			"and the project's decisions and linked documents. " +
+			"Reads the project's tickets, each with its brief, slot, mode, design, design rules, thread, attempts, latest report, questions, `answers`, review, `history`, how it shipped and `condition`. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
 			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
 			"`latestReport.revision` is that report's number on the ticket: a higher one was sent later, and a review names the one it judged. " +
@@ -583,8 +578,6 @@ function overview(here: Here) {
 								},
 							]),
 						),
-						decisions: board.decisions,
-						docs: board.docs,
 						outages: board.outages ?? {},
 						failures: board.failures ?? [],
 					};
@@ -682,8 +675,8 @@ function startFresh(here: Here) {
 		name: "start-fresh",
 		scope: "main",
 		description:
-			"Ends Chief's conversation and stops its turn; the next message or report starts a new one. Tickets, threads, " +
-			"rules, decisions and documents stay. Only when the person asks.",
+			"Ends Chief's conversation and stops its turn; the next message or report starts a new one. Tickets, threads " +
+			"and rules stay. Only when the person asks.",
 		parameters: obj({}),
 		structuredOutputSchema: obj({}),
 		execute: async (_args, _api, context) => {
@@ -825,7 +818,9 @@ function reorderQueue(here: Here) {
 		name: "reorder-queue",
 		scope: "main",
 		description:
-			"Puts the queued tickets in the order of `taskIds`; those you leave out come after, in the order they had.",
+			"Puts the queued tickets in the order of `taskIds`; those you leave out come after, in the order they had. Priority " +
+			"comes first: a ticket of a higher priority starts before one of a lower priority wherever you put it. The order " +
+			"of Todo in Tickets follows.",
 		parameters: obj({ taskIds: arr(str(), { min: 1 }) }),
 		structuredOutputSchema: QueueNow,
 		execute: async (args, _api, context) =>
@@ -837,7 +832,7 @@ function deleteQueued(here: Here) {
 	return defineTool({
 		name: "delete-queued",
 		scope: "main",
-		description: `Deletes a queued ticket for good. Where another ticket waits on it, it stays on the board as cancelled instead, and that one does not start until its \`dependsOn\` changes. ${TICKET}`,
+		description: `Deletes a queued ticket for good. One with a thread or a worktree stays on the board as cancelled, and those are put away. So does one that another ticket waits on, which does not start until its \`dependsOn\` changes. ${TICKET}`,
 		parameters: TaskId,
 		structuredOutputSchema: QueueNow,
 		execute: async (args, _api, context) =>
@@ -858,7 +853,7 @@ function saveProof(here: Here) {
 		name: "save-proof",
 		description:
 			"Saves a copy of a picture or video from a ticket's latest report on your machine, and answers its `path`. Look at " +
-			`a picture with \`read\`, and at a video by its frames. ${TICKET} \`file\`: the \`id\` of a \`file\`, a \`before\` or a \`design\` in its ` +
+			`a picture with \`read\`, and at a video by its frames. A thread gets \`taskId\` from ${named("status")}. Chief: ${TICKET} \`file\`: the \`id\` of a \`file\`, a \`before\` or a \`design\` in its ` +
 			"`latestReport.visuals`.",
 		parameters: obj({ taskId: str(), file: str() }),
 		structuredOutputSchema: obj({ path: str(), mime: str() }),
@@ -892,7 +887,7 @@ function saveDesign(here: Here) {
 		name: "save-design",
 		description:
 			"Saves a round of a ticket's design on your machine, exactly as the person saw it, also once the thread, its " +
-			`widget and its folder are gone. ${TICKET} \`round\`: the \`id\` of one of its \`designRounds\` in ` +
+			`widget and its folder are gone. A thread gets \`taskId\` from ${named("status")}. Chief: ${TICKET} \`round\`: the \`id\` of one of its \`designRounds\` in ` +
 			`${named("overview")}; left out: the newest approved one. Answers the \`round\` with its options and \`feedback\`: all ` +
 			"that was said of it, the last one without `takenBack` counts, and its `choice` is empty where another round was asked for. Also `approved` (the rounds whose choice counts now), `page` and `pictures`. Try " +
 			`\`page\` with ${agentTool(OrchestrationKind.name, "try-prototype")} and this \`direction\`, the place of the chosen one in it, and look at ` +
@@ -1081,7 +1076,7 @@ function settleFailure(here: Here) {
 		name: "settle-failure",
 		scope: "main",
 		description:
-			`Ends a ticket's ownership of a failure from \`failures\` in ${named("overview")}. \`repaired\`: \`commit\` is the full ` +
+			`Ends a ticket's ownership of a shared failure. The thread gets its id from ${named("claim-failure")} or its instructions, Chief from ${named("overview")}. \`repaired\`: \`commit\` is the full ` +
 			"id of the commit that holds only the repair; the other tickets that hit it are told to take it and to check it on their own work. " +
 			"`own_change`: it passes on the base without the ticket's changes, so they cause it. `passed_on`: another thread " +
 			"that hit it goes on. Chief gives only `passed_on`, with the owner's `taskId`. `note`: the cause and what was " +
@@ -1143,82 +1138,6 @@ function holdUpdates(here: Here) {
 			return answered({ holdUntil: until });
 		},
 	});
-}
-
-function decisions(here: Here) {
-	return defineTool({
-		name: "decisions",
-		description:
-			"The project's decisions, which Chief and every thread is given. `list` (when left out) answers all of them; one " +
-			"with `supersededBy` is no longer in force. `record` takes `question` and `choice`; `supersede` replaces " +
-			"`decisionId` with a new `choice` (and `question`, when it changed). Both answer the new decision. Record only " +
-			"what was really decided, by the person or inside your authority, and is meant to last for later tickets: an " +
-			"answer to a thread's question stays on its ticket.",
-		parameters: obj({
-			action: opt(oneOf("list", "record", "supersede")),
-			decisionId: opt(described(str(), "The `id` of a listed one")),
-			question: opt(str({ min: 1 })),
-			choice: opt(str({ min: 1 })),
-			reason: opt(str()),
-			sourceTaskId: opt(described(str(), "The ticket it was decided in")),
-		}),
-		structuredOutputSchema: obj({ decisions: arr(ProjectDecision) }),
-		execute: async ({ action = "list", decisionId, question, choice, ...about }, _api, context) =>
-			answered(
-				await chord(async (ctx) => {
-					if (action === "list")
-						return { decisions: (await opened(here, "read", "any", ctx)).project.value.decisions };
-					const board = await opened(here, "edit", "project", ctx);
-					const chosen = { choice: needed({ choice }), ...about };
-					if (action === "record")
-						return {
-							decisions: [await board.recordDecision({ question: needed({ question }), ...chosen }, ctx)],
-						};
-					const what = {
-						decisionId: needed({ decisionId }),
-						...chosen,
-						...(question === undefined ? {} : { question }),
-					};
-					return { decisions: [await board.supersedeDecision(what, ctx)] };
-				}, context),
-			),
-	});
-}
-
-function docs(here: Here) {
-	return defineTool({
-		name: "docs",
-		description:
-			"The documents linked to the project, which Chief and every thread is told of. `list` (when left out) answers " +
-			"them. `attach` takes `thingId`, `title` and a `note` on when to read it; attaching one again changes its title " +
-			"and note. `detach` unlinks `thingId`; the document itself stays.",
-		parameters: obj({
-			action: opt(oneOf("list", "attach", "detach")),
-			thingId: opt(described(str(), `A document's id, from ${agentTool(Workspace.name, "things")}`)),
-			title: opt(str({ min: 1 })),
-			note: opt(str()),
-		}),
-		structuredOutputSchema: obj({ docs: arr(ProjectDocLink) }),
-		execute: async ({ action = "list", thingId, title, ...note }, _api, context) =>
-			answered(
-				await chord(async (ctx) => {
-					if (action === "list") return { docs: (await opened(here, "read", "any", ctx)).project.value.docs };
-					const board = await opened(here, "edit", "project", ctx);
-					const which = { thingId: needed({ thingId }) };
-					if (action === "attach")
-						return { docs: [await board.attachDoc({ ...which, title: needed({ title }), ...note }, ctx)] };
-					await board.detachDoc(which, ctx);
-					return { docs: [] };
-				}, context),
-			),
-	});
-}
-
-/** The one field of `field`, which the action can't do without. */
-function needed(field: Readonly<Record<string, string | undefined>>): string {
-	const [[name, value]] = Object.entries(field) as [[string, string | undefined]];
-	if (value === undefined) throw invalid("args", `chief: this action needs \`${name}\``);
-	return value;
 }
 
 /**

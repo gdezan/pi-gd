@@ -51,6 +51,7 @@ const holdsOn = (board: Board, ticket: Ticket) =>
 	!restsForClaim(board, ticket) &&
 	!isClosed(ticket) &&
 	ticket.workState !== "failed" &&
+	ticket.workState !== "queued" &&
 	ticket.execution !== "archived" &&
 	!isStalled(ticket);
 

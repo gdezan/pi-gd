@@ -48,7 +48,7 @@ import {
 import { PAGE_FRAME } from "../design-page.ts";
 import { answerOf, approvedRounds, placeOf } from "../design-rounds.ts";
 import { CHANGE_OPTIONS, unfounded } from "../fidelity.ts";
-import { threadContext, threadInstructions } from "../instructions.ts";
+import { threadInstructions } from "../instructions.ts";
 import { EMPTY_OLD_BOARD, type OldChief, type OldTask } from "../migrate.ts";
 import { ProofStore } from "../proof.ts";
 import { Reconciler } from "../reconcile.ts";
@@ -1149,7 +1149,7 @@ it("tells Chief that a base could not be read, and tries it again when the work 
 /** What the ticket's thread is told before each request, of itself and of the project. */
 const promptOf = async (taskId: string) => {
 	const board = await w.board();
-	return `${threadInstructions(board.tasks[taskId]!, board)}\n${threadContext(board)}`;
+	return threadInstructions(board.tasks[taskId]!, board);
 };
 /** Which answers it is told are in force on its ticket, in any order. */
 const toldNow = async (taskId: string, answers: readonly string[]) => {
@@ -1237,10 +1237,7 @@ it("holds a design ticket until a person chooses, gives its place to another, an
 			ctx,
 		),
 	);
-	await w.person((board, ctx) =>
-		board.recordDecision({ question: "Which dates?", choice: "UTC", sourceTaskId: taskId }, ctx),
-	);
-	const LASTING = ["Which icons? → Material", "Which dates? → UTC"];
+	const LASTING = ["Which icons? → Material"];
 	await toldNow(taskId, LASTING);
 	const wide = await w.ticket(taskId, () => true);
 	await answer("", "Wider columns", questionIn(wide, "Which direction?").id);
@@ -2359,7 +2356,6 @@ it("refines a design on the same ticket from what the person tells Chief, and bu
 	assert.match(fresh, /repeat none of the earlier ones/);
 	assert.doesNotMatch(fresh, /only while unread/, "a restart sets the earlier wishes aside");
 	await toldNow(taskId, []);
-	assert.deepEqual((await w.board()).decisions, []);
 	await untouched();
 	await assert.rejects(reported(ticket, "too early\n"), refusal("errorDesignChoice"));
 	w.git(worktreePath!, "reset", "--quiet", "--hard", before[0]!);
@@ -2444,7 +2440,6 @@ it("lets an Undo of an earlier design leave the newer one, its message and its w
 	await undo();
 	await choose("Columns");
 	const before = await w.ticket(taskId, ({ mail, halt }) => mail.length === 0 && halt === undefined);
-	const { decisions } = await w.board();
 	await assert.rejects(
 		w.person((board, ctx) => board.undoDecision(stale, ctx)),
 		refusal("errorNoUndo"),
@@ -2453,7 +2448,6 @@ it("lets an Undo of an earlier design leave the newer one, its message and its w
 	for (const what of ["designChoice", "answers", "questions", "mail", "halt", "workState", "history"] as const)
 		assert.deepEqual(after[what], before[what], what);
 	assert.deepEqual([after.workState, after.designChoice!.choice], ["working", "Columns"]);
-	assert.deepEqual((await w.board()).decisions, decisions);
 	assert.equal((await w.heard(own, "Answer: Columns")).filter((each) => each.includes('"Columns" to')).length, 0);
 });
 
@@ -2483,8 +2477,7 @@ describe("with threads that work", () => {
 				const stage = await read(${JSON.stringify(stageFile)});
 				if (stage === undefined) return;
 				const board = tools.gdezan.chief.board;
-				const { ticket: { taskId } } = await board.status({});
-				const { tickets: [{ childSession }] } = await board.overview({ taskId });
+				const { ticket: { taskId, childSession } } = await board.status({});
 				const folder = ${JSON.stringify(tmpdir())} + "/prototype-" + childSession;
 				const log = ${JSON.stringify(who)} + "-" + stage + ".json";
 				if (await read(folder + "/" + log) !== undefined) return;
@@ -2583,8 +2576,7 @@ describe("with threads that work", () => {
 		const doer = await w.model("Doer", [
 			callAnswer("codemode", {
 				code: `const mode = tools.gdezan.orchestrate.mode;
-					const { ticket: { taskId, attemptId } } = await tools.gdezan.chief.board.status({});
-					const { tickets: [{ childSession }] } = await tools.gdezan.chief.board.overview({ taskId });
+					const { ticket: { taskId, attemptId, childSession } } = await tools.gdezan.chief.board.status({});
 					const folder = ${JSON.stringify(tmpdir())} + "/prototype-" + childSession;
 					const directions = [];
 					for (const name of ["Tabs", "Columns"]) {
@@ -2756,12 +2748,11 @@ for (const cut of ["before", "after"] as const)
 			assert.equal(answers.length, 1, title);
 			assert.match(answers[0]!, words);
 		}
-		const { tasks, decisions } = await w.board();
+		const { tasks } = await w.board();
 		assert.deepEqual(
 			[one, two, three].map(({ id }) => tasks[id]!.answers!.map(({ choice }) => choice)),
 			[["Yes, build on it"], ["By phone"], ["Yes"]],
 		);
-		assert.deepEqual(decisions, [], "an answer is no decision of the project");
 		assert.deepEqual(await waits(), []);
 	});
 
@@ -3893,8 +3884,16 @@ describe("a server that runs the last Chief which took a commit by any name", ()
 				await w.heard(childSession!, "Your work was not reviewed yet");
 				assert.equal(w.git(worktreePath!, "rev-parse", "HEAD"), fullIds[at]);
 			}
-			for (const { id } of [done, waits])
-				assert.deepEqual(asKept((await w.board()).tasks[id]!), asKept(before[id]!));
+			for (const { id } of [done, waits]) {
+				// The update also brought the board's tickets into Tickets.
+				const {
+					syncedTicketAt: _read,
+					syncedToTrackerAt: _written,
+					syncedTrackerStatus: _status,
+					...now
+				} = (await w.board()).tasks[id]!;
+				assert.deepEqual(asKept(now), asKept(before[id]!));
+			}
 
 			await w.restart();
 			const commit = fullIds[0]!;

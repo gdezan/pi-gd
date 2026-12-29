@@ -18,6 +18,13 @@
   for it. Pi refuses a report of a passed review unless a reviewer that started in this attempt gave a verdict on that very commit, and a
   review alone doesn't stand for the project's own checks. Agent tools: `report` and `overview` have it as the check
   `independent code review`, and `inspect_thread` gives the whole answers of these reviewers in `said`.
+- Chief's tickets live in Tickets and stay in step with it. Moving a running ticket to Backlog or Todo stops its thread; in
+  Todo it waits until you assign it to Chief or start it. A ticket that a person or a session takes is theirs: Chief stops
+  and leaves its status and assignee alone. A failed or closed ticket moved to Todo is queued again. A ticket done in
+  Tickets no longer blocks what waits on it, a deleted one does not come back, and **Delete ticket** deletes it in both
+  (one with a thread stays cancelled, and the thread is archived). A taken ticket can't be started in Chief.
+  Priority orders the queue, and **Expedite** raises the priority where it has to. Older boards move over with their proof
+  and history. The project's decisions and documents are dropped.
 - Each open ticket says why its work goes on or doesn't: at work, queued for a resource and on which machine, waiting on other
   tickets, a usage limit, you or Chief, a machine Pi can't reach, or stalled. Where the evidence is missing it says **Unknown**.
   The words go as soon as the cause is gone. A long command is never called a stall, and a thread that waits, or whose

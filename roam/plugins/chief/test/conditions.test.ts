@@ -47,6 +47,7 @@ import { changeCopy } from "./copied.ts";
 const PLUGINS = join(import.meta.dirname, "..", "..");
 const NEEDED = [
 	"chief",
+	"tickets",
 	"questions",
 	"orchestrate",
 	"gd-ui",
@@ -76,7 +77,7 @@ let usage: ReturnType<typeof answerUsage> | undefined;
 let base: string;
 let shop: Shop;
 let model: ModelChoice;
-/** A session beside the tickets' threads, whose agent reads the board as any agent does. */
+/** Chief's session: of the sessions beside the tickets' threads, only its agent has the board's tools. */
 let reader: SessionId;
 
 beforeEach(async () => {
@@ -125,7 +126,8 @@ beforeEach(async () => {
 			),
 		shop.pi,
 	);
-	reader = await session("Reader");
+	// Marked, as a conversation on this model with no mark answers that its allowance is spent.
+	reader = (await asOwner((chief, ctx) => chief.tell({ text: RESTS }, ctx))).session;
 });
 afterEach(async () => {
 	delete process.env[DESK_RUNS];

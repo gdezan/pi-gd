@@ -2,10 +2,16 @@
 // heading, a session's header, a phone's bar. Its hook is asked once for each project and answers into a store, so that
 // what draws a project's sessions follows only which of them have no row, and not each change of the lead's words.
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ArrowBackIcon, useLinks, useRegistry } from "@earendil-works/pi-roam/v1/web";
+import { ArrowBackIcon, Menu, useLinks, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 import { cell } from "./cell.ts";
-import { type ProjectLead, type ProjectLeadHook, ProjectLeadHooks } from "./contract.web.ts";
+import {
+	type ProjectLead,
+	type ProjectLeadHook,
+	ProjectLeadHooks,
+	type ProjectQuickLinkHook,
+	ProjectQuickLinks,
+} from "./contract.web.ts";
 import styles from "./project-lead.module.css";
 
 type Known = ProjectLead | null | undefined;
@@ -129,5 +135,76 @@ export function LeadBack({ lead }: { readonly lead: ProjectLead }) {
 			<ArrowBackIcon />
 			<LeadIcon lead={lead} />
 		</a>
+	);
+}
+
+/** Compact project-level quick links (e.g. Tickets) rendered in a project's sidebar header. */
+export function ProjectQuickButtons({
+	place,
+	buttonClass,
+}: {
+	readonly place: WorkspaceId;
+	readonly buttonClass: string;
+}) {
+	const hooks = useRegistry(ProjectQuickLinks) ?? [];
+	if (hooks.length === 0) return null;
+	return (
+		<>
+			{hooks.map((hook) => (
+				<QuickButton buttonClass={buttonClass} hook={hook} key={hook.id} place={place} />
+			))}
+		</>
+	);
+}
+
+function QuickButton({
+	hook,
+	place,
+	buttonClass,
+}: {
+	readonly hook: ProjectQuickLinkHook;
+	readonly place: WorkspaceId;
+	readonly buttonClass: string;
+}) {
+	const link = hook.useLink(place);
+	const links = useLinks();
+	if (link === undefined) return null;
+	const label = link.count ? `${link.title} (${link.count})` : link.title;
+	return (
+		<a
+			aria-current={link.selected ? "page" : undefined}
+			aria-label={label}
+			className={buttonClass}
+			data-gd-quick-link={link.id}
+			href={links.href(link.target)}
+			title={label}
+		>
+			{link.icon}
+		</a>
+	);
+}
+
+/** Menu items for project quick links inside a phone project switcher menu. */
+export function ProjectQuickMenuItems({ place }: { readonly place: WorkspaceId }) {
+	const hooks = useRegistry(ProjectQuickLinks) ?? [];
+	if (hooks.length === 0) return null;
+	return (
+		<>
+			{hooks.map((hook) => (
+				<QuickMenuItem hook={hook} key={hook.id} place={place} />
+			))}
+		</>
+	);
+}
+
+function QuickMenuItem({ hook, place }: { readonly hook: ProjectQuickLinkHook; readonly place: WorkspaceId }) {
+	const link = hook.useLink(place);
+	const links = useLinks();
+	if (link === undefined || link.selected) return null;
+	const label = link.count ? `${link.title} (${link.count})` : link.title;
+	return (
+		<Menu.LinkItem closeOnClick data-gd-quick-menu={link.id} href={links.href(link.target)} icon={link.icon}>
+			{label}
+		</Menu.LinkItem>
 	);
 }

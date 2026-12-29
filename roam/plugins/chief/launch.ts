@@ -55,6 +55,7 @@ import { briefFields, labelled } from "./short.ts";
 import { openQuestions } from "./standing.ts";
 import { claimTarget } from "./targets.ts";
 import { presenceOf, sendTo, within } from "./thread.ts";
+import { takenInTracker, unclaimableInTracker } from "./tickets-sync.ts";
 
 /** A new worktree fetches its base and runs the project's setup, and a new session starts a worker. */
 const START_WITHIN = 15 * 60_000;
@@ -157,7 +158,7 @@ export function checkRevision({ updatedAt }: Ticket, expected: EpochMs | undefin
 
 /** Marks a queued or failed ticket for its start; the reconciler starts it, also after a restart. */
 export function take(board: Board, ticket: Ticket, { designRules }: Pick<Rules, "designRules">): void {
-	if (ticket.workState !== "queued" && ticket.workState !== "failed")
+	if ((ticket.workState !== "queued" && ticket.workState !== "failed") || ticket.halt !== undefined)
 		throw refused("the ticket is not queued", "errorNotQueued");
 	// One that started already keeps what it waited on, also where an older board let it go without that.
 	const blockers = blockersOf(board, ticket).filter(
@@ -166,6 +167,9 @@ export function take(board: Board, ticket: Ticket, { designRules }: Pick<Rules, 
 	if (blockers.length > 0)
 		throw refused(`the ticket waits on one that is not resolved: ${blockers.join(", ")}`, "errorBlocked");
 	checkDeploysAlone(board, ticket);
+	// Someone started it, or it is free to start again: what Tickets held it for is over.
+	delete ticket.stoppedInTodo;
+	delete ticket.externallyOwned;
 	const checks = keptChecks(ticket);
 	if (checks.length > 0) ticket.earlierChecks = checks;
 	if (ticket.childSession === null) {
@@ -186,18 +190,21 @@ export function take(board: Board, ticket: Ticket, { designRules }: Pick<Rules, 
 
 type Cooldowns = Readonly<Record<string, EpochMs>>;
 
+const NONE: ReadonlySet<string> = new Set();
+
 /**
  * What can run now: first the threads that rested for a claim, then the queue in its order. A cooling provider does not
  * hold up the others. One deployment starts beside the threads that the rules allow, and takes none of their places.
  */
-function readyIn(board: Board, rules: Rules, providers: Cooldowns): Ticket[] {
+function readyIn(board: Board, rules: Rules, providers: Cooldowns, unclaimable = NONE): Ticket[] {
 	const resuming = resumingIn(board);
 	// Where a person starts tickets, nothing limits the threads.
 	if (rules.start !== "self") return resuming;
 	const taken = Object.values(board.tasks).filter((ticket) => takesPlace(board, ticket)).length;
 	const now = Date.now();
 	const inPlace = resuming.filter(isAtWork);
-	const waiting = [...resuming.filter((ticket) => !isAtWork(ticket)), ...startableIn(board)].filter(
+	const startable = startableIn(board).filter(({ id }) => !unclaimable.has(id));
+	const waiting = [...resuming.filter((ticket) => !isAtWork(ticket)), ...startable].filter(
 		(ticket) => cooldownOf(ticket, rules, providers, now) === undefined,
 	);
 	const deployment = waiting.find(
@@ -207,8 +214,8 @@ function readyIn(board: Board, rules: Rules, providers: Cooldowns): Ticket[] {
 	return [...inPlace, ...(deployment === undefined ? [] : [deployment]), ...others];
 }
 
-export function takeReady(board: Board, rules: Rules, providers: Cooldowns): void {
-	for (const ticket of readyIn(board, rules, providers))
+export function takeReady(board: Board, rules: Rules, providers: Cooldowns, unclaimable = NONE): void {
+	for (const ticket of readyIn(board, rules, providers, unclaimable))
 		if (ticket.resumes === undefined) take(board, ticket, rules);
 		else {
 			putToWork(ticket);
@@ -217,15 +224,19 @@ export function takeReady(board: Board, rules: Rules, providers: Cooldowns): voi
 }
 
 /** Whether a ticket could start or go on now. */
-export const hasReady = async (side: BoardSide, root: Call, providers: Cooldowns): Promise<boolean> =>
-	readyIn(side.board.value.value, await rulesAt(side, root), providers).length > 0;
+export async function hasReady(side: BoardSide, root: Call, providers: Cooldowns): Promise<boolean> {
+	const rules = await rulesAt(side, root);
+	const unclaimable = await unclaimableInTracker(side, root);
+	return readyIn(side.board.value.value, rules, providers, unclaimable).length > 0;
+}
 
 /** Starts what can start. `false`: the project's machine is out, so all of it stays queued. */
 export async function pullReady(side: BoardSide, root: Call, providers: Cooldowns): Promise<boolean> {
 	if (!(await isReached(side, undefined, root))) return false;
 	const rules = await rulesAt(side, root);
+	const unclaimable = await unclaimableInTracker(side, root);
 	await side.board.change((board) => {
-		takeReady(board, rules, providers);
+		takeReady(board, rules, providers, unclaimable);
 		return null;
 	}, root);
 	return true;
@@ -245,6 +256,9 @@ export async function start(side: BoardSide, id: string, root: Call): Promise<bo
 	try {
 		await side.host.root(
 			async (own) => {
+				const ticket = ticketIn(side.board.value.value, id);
+				if (ticket.syncedTicketAt !== undefined)
+					if (await takenInTracker(side, ticket, own)) return leaveToTracker(side, id, own);
 				await openThread(side, id, own);
 				await deliver(side, id, own);
 			},
@@ -272,6 +286,19 @@ export async function start(side: BoardSide, id: string, root: Call): Promise<bo
 		}, root);
 	}
 	return true;
+}
+
+/** Puts back a taken ticket that someone else got in Tickets before its thread was made. */
+async function leaveToTracker({ board }: BoardSide, id: string, root: Call): Promise<void> {
+	await board.change((draft) => {
+		const ticket = ticketIn(draft, id);
+		if (ticket.workState !== "launching") return null;
+		Object.assign(latestAttempt(ticket), { status: "stopped", endedAt: epochNow() });
+		Object.assign(ticket, { workState: "queued", execution: "idle", externallyOwned: true });
+		log(ticket, "closed", "taken in Tickets before Chief started it");
+		touch(ticket);
+		return null;
+	}, root);
 }
 
 /** Makes the ticket's worktree and session, each recorded as soon as it is there. */

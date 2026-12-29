@@ -26,7 +26,6 @@ import {
 	SessionHarness,
 	SessionSettings,
 	thingHarness,
-	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { NOTHING_CHOSEN, ROLES, SessionOrchestration } from "../orchestrate/contract.ts";
 import {
@@ -56,7 +55,6 @@ import {
 	type Role,
 	reviewTask,
 	roleOf,
-	threadContext,
 	threadInstructions,
 	ticketOf,
 } from "./instructions.ts";
@@ -64,7 +62,7 @@ import { pageHook } from "./pages.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { ANSWER_FOLLOWS, askedInCall, askInCall, type HeldBoard } from "./routed.ts";
 import { rulesOf } from "./rules.ts";
-import { mayBuild, pageReader, roleTools, SHARED_TOOLS, tellingOf } from "./tools.ts";
+import { mayBuild, pageReader, roleTools, tellingOf } from "./tools.ts";
 
 type ProviderLimitState = {
 	readonly armed: Readonly<Record<string, ArmedResume>>;
@@ -94,8 +92,7 @@ const StartedDoc = defineDoc<{ taskIds: string[] }>({
 	checkpointWhen: () => true,
 });
 
-export default defineFacet((host, facet) => {
-	thingTools(facet, ChiefKind, SHARED_TOOLS);
+export default defineFacet((host) => {
 	contribute(host, chiefPlugin.id("engine"), (self) => {
 		const harness = self.registry(SessionHarness);
 		const settings = self.registry(SessionSettings);
@@ -188,8 +185,15 @@ export default defineFacet((host, facet) => {
 				render: ({ conversationId }: Pick<HookApi, "conversationId">) =>
 					isMain(conversationId) ? render(nearest.value) : undefined,
 			});
+			const tools = roleTools(own, here);
 			return {
-				tools: roleTools(own, here),
+				...(tools.length > 0
+					? {
+							description:
+								"Chief: the project's lead agent, its threads, reviews, design rounds, shipping and rules.",
+							tools,
+						}
+					: {}),
 				prompt: [
 					section("chief", () => (own === "chief" ? CHIEF_INSTRUCTIONS : undefined)),
 					section("chief-thread", (board) => {
@@ -198,11 +202,7 @@ export default defineFacet((host, facet) => {
 					}),
 					// Apart from the rest: only it is sent again when a ticket moves.
 					section("chief-context", (board) =>
-						own === "chief"
-							? chiefContext(board, shared.value.rules, currentLimits())
-							: own === "thread"
-								? threadContext(board)
-								: undefined,
+						own === "chief" ? chiefContext(board, shared.value.rules, currentLimits()) : undefined,
 					),
 				],
 				hooks: [

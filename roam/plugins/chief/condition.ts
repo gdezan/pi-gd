@@ -5,7 +5,7 @@ import { type Condition, NO_CONDITION, type SessionNow, wholeOf } from "../orche
 import { holdersOf } from "./claims.ts";
 import type { Board, Rules, Ticket } from "./contract.ts";
 import { awaitedBy } from "./failures.ts";
-import { blockersOf, deployBefore, isAtWork } from "./queue.ts";
+import { blockersOf, deployBefore, isAtWork, isHeld } from "./queue.ts";
 import { cooldownOf } from "./rules.ts";
 import { awaitsMergeCheck, isStalled, openQuestions, waitsForYou } from "./standing.ts";
 import type { Thread } from "./thread.ts";
@@ -74,11 +74,11 @@ function queued(board: Board, ticket: Ticket, known: Known): Condition {
 			kind: "waiting",
 			on: "tickets",
 			tickets: blockers.map((id) => ({ id, title: board.tasks[id]?.title ?? id })),
-			cancelled: blockers.some((id) => (board.tasks[id]?.workState ?? "cancelled") === "cancelled"),
+			cancelled: blockers.some((id) => board.tasks[id]?.workState === "cancelled"),
 		};
 	const first = deployFirst(board, ticket);
 	if (first !== undefined) return first;
-	if (ticket.holdQueue === true || known.rules?.start === "hand") return { kind: "waiting", on: "start" };
+	if (isHeld(ticket) || known.rules?.start === "hand") return { kind: "waiting", on: "start" };
 	return cooling(ticket, known) ?? offline(board, ticket) ?? { kind: "queued", for: "place" };
 }
 

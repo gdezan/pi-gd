@@ -7,6 +7,7 @@ import {
 	defineFacet,
 	EpochMs,
 	int,
+	type JsonValue,
 	map,
 	nul,
 	obj,
@@ -34,10 +35,8 @@ import {
 	type Board,
 	ChiefKind,
 	DesignRound,
-	ProjectDecision,
 	ReportVisual,
 	Ship,
-	StoredTicket,
 	type Ticket,
 	TicketAnswer,
 	type TicketCheck,
@@ -74,6 +73,7 @@ import server from "../server.ts";
 import { checkVerdict, ship, shipIfCleared } from "../shipping.ts";
 import { awaitsMergeCheck } from "../standing.ts";
 import { boardAsKept } from "./copied.ts";
+import { BOARD_20, LegacyDecision, PROJECT_20, PROJECT_21, PROJECT_22, unsyncedTicket, without } from "./legacy.ts";
 
 /** Chief reads the machines that Orchestrate's server part tries. */
 const BESIDE = [{ name: orchestratePlugin.name, facet: defineFacet((host) => serveMachines(host)) }];
@@ -208,16 +208,12 @@ it("opens a version 3 board, keeping archived reports, decisions and docs throug
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			const current = withTicks(ref, "use")!;
 			assert.deepEqual(await until(current.project, () => true, ctx), fromOld(board));
-			await current.attachDoc({ thingId: "next", title: "Next" }, ctx);
+			await current.hold({ until: null }, ctx);
 		});
 		await k.world.reload(chiefPlugin.name, context);
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			const now = await until(withTicks(ref, "read")!.project, () => true, ctx);
-			assert.deepEqual(now, {
-				...fromOld(board),
-				revision: 11,
-				docs: [...board.docs, { thingId: "next", title: "Next", addedAt: now.docs[1]?.addedAt }],
-			});
+			assert.deepEqual(now, { ...fromOld(board), revision: 11 });
 		});
 		await k.host.root(async (ctx) => {
 			const current = await ctx.get(Inspection, { thing });
@@ -238,31 +234,8 @@ it("opens a version 3 board, keeping archived reports, decisions and docs throug
 });
 
 // The board's version 2 schema: three levels of tickets and a model for each helper role.
-const without = (
-	{ properties, required, ...schema }: Schema,
-	gone: readonly string[],
-	added: Parameters<typeof obj>[0],
-) => {
-	const fields = obj(added);
-	const needed = [
-		...((required as string[] | undefined) ?? []).filter((name) => !gone.includes(name)),
-		...((fields.required as string[] | undefined) ?? []),
-	];
-	return {
-		...schema,
-		properties: {
-			...Object.fromEntries(Object.entries(properties as object).filter(([name]) => !gone.includes(name))),
-			...(fields.properties as object),
-		},
-		...(needed.length === 0 ? {} : { required: needed }),
-	} as unknown as Schema;
-};
-/** Until version 22: a ticket that could not be a deployment. */
-const undeployedTicket = without(StoredTicket, ["deploy"], {});
-/** Until version 21: a ticket that kept its place while it waited for a repair. */
-const unfreedTicket = without(undeployedTicket, ["restsForRepair"], {});
 /** Until version 20: a ticket that claimed nothing. */
-const unclaimedTicket = without(unfreedTicket, ["claims", "resumes", "questions"], {
+const unclaimedTicket = without(unsyncedTicket, ["claims", "resumes", "questions"], {
 	questions: arr(without(TicketQuestion, ["claim"], {})),
 });
 /** Until version 19: a ticket that did not say which worktree was being made for it. */
@@ -324,14 +297,12 @@ const unprototyped = reportWithout("prototype");
 /** Until version 14: a design without its `major`, and no design rules. */
 const DESIGN_RULES = ["designRules", "designAs"] as const;
 const unruledDesign = { design: opt(without(TicketDesign, ["major"], {})) };
-/** Until version 21: a board that knew of no failures that tickets share. */
-const { failures: _failures, ...BEFORE_FAILURES } = BOARD;
 /** Until version 19: a board that said nothing of machines that are out. */
-const { outages: _outages, ...UNLOST } = BEFORE_FAILURES;
+const { outages: _outages, ...UNLOST } = BOARD_20;
 const BEFORE_OUTAGES = { ...UNLOST, tasks: map(unmadeTicket) } as typeof UNLOST;
 const UNRULED = { ...BEFORE_OUTAGES, rules: without(BOARD.rules, ["designRules"], {}) } as typeof BEFORE_OUTAGES;
 /** Until version 7: a decision without what it was `about`. */
-const BEFORE_ABOUT = { ...UNRULED, decisions: arr(without(ProjectDecision, ["about"], {})) };
+const BEFORE_ABOUT = { ...UNRULED, decisions: arr(without(LegacyDecision, ["about"], {})) };
 /** Until version 6: a board without its activity. */
 const BEFORE_HISTORY = { ...BEFORE_ABOUT, chief: without(BOARD.chief, ["sending"], {}) } as typeof BEFORE_ABOUT;
 const ACTIVITY = ["history", "untold"] as const;
@@ -396,15 +367,21 @@ const leveledWith = (ticket: Schema) =>
 		obj({ ...BEFORE_HISTORY, rules: leveledRules, tasks: map(ticket) }),
 		nul(),
 	]) as unknown as Schema<LeveledBoard | null>;
+/** A board as a version up to 20 stored it, beside which stood the project's decisions and documents. */
+const withKnowledge = <T extends object>(value: T) => ({ ...value, decisions: board.decisions, docs: board.docs });
 /** Chief as it was with `project` stored by version `version`, in `schema`. */
 const chiefOf = <T extends LeveledBoard | AnsweredBoard | Board>(version: number, schema: Schema<T | null>) => {
 	const kind = chiefPlugin.thing("board", {
 		version: version + 3,
-		state: { project: schema },
+		state: { project: schema as unknown as Schema<JsonValue> },
 		methods: {},
 		ticks: { read: { label: messages.message("tickRead"), gives: ["project"], atLeast: viewer } },
 	});
-	const value = chiefPlugin.thingValue(kind, "project", { version, schema, empty: null });
+	const value = chiefPlugin.thingValue(kind, "project", {
+		version,
+		schema: schema as unknown as Schema<JsonValue>,
+		empty: null,
+	});
 	const server = defineFacet((host) => {
 		thingServer(host, kind, {
 			values: [value],
@@ -464,12 +441,12 @@ it("opens a board whose reports have only text, and keeps every word of it throu
 		const project = await k.workspace(ids.session("project"));
 		const person = await k.person("Ann", project);
 		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => first.value.start(thing, old, ctx), context);
+		await k.host.root((ctx) => first.value.start(thing, withKnowledge(old), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, server);
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			const current = withTicks(ref, "use")!;
 			assert.deepEqual(await until(current.project, () => true, ctx), stored);
-			await current.attachDoc({ thingId: "next", title: "Next" }, ctx);
+			await current.hold({ until: null }, ctx);
 		});
 		await k.world.reload(chiefPlugin.name, context, server);
 		await k.holding(person, project, thing, async (ref, ctx) => {
@@ -516,7 +493,7 @@ it("moves levels and helper roles to the three models, and keeps what two of the
 		const project = await k.workspace(ids.session("project"));
 		const person = await k.person("Ann", project);
 		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => second.value.start(thing, old, ctx), context);
+		await k.host.root((ctx) => second.value.start(thing, withKnowledge(old), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			const now = (await until(withTicks(ref, "read")!.project, () => true, ctx))!;
@@ -545,7 +522,7 @@ it("moves levels and helper roles to the three models, and keeps what two of the
 			const inherited = rulesOf(STARTING_MODELS, now.rules, {});
 			assert.equal(modelOf(now.tasks.heavy!, inherited).model, "heavy", "also where only the shared rules named it");
 			assert.equal("before" in now, false);
-			await withTicks(ref, "use")!.attachDoc({ thingId: "next", title: "Next" }, ctx);
+			await withTicks(ref, "use")!.hold({ until: null }, ctx);
 		});
 		await k.host.root(async (ctx) => {
 			const { project: stored } = await ctx.get(Inspection, { thing });
@@ -627,12 +604,12 @@ for (const [version, gone, less, fingerprint, chosen, tried] of [
 			const project = await k.workspace(ids.session("project"));
 			const person = await k.person("Ann", project);
 			const thing = await k.thingIn(project);
-			await k.host.root((ctx) => before.value.start(thing, { ...old, chief, tasks }, ctx), context);
+			await k.host.root((ctx) => before.value.start(thing, withKnowledge({ ...old, chief, tasks }), ctx), context);
 			await k.world.reload(chiefPlugin.name, context, server);
 			await k.holding(person, project, thing, async (ref, ctx) => {
 				const held = withTicks(ref, "use")!;
 				const { tasks: now, ...rest } = await until(held.project, () => true, ctx);
-				assert.deepEqual([rest.chief, rest.decisions], [chief, old.decisions]);
+				assert.deepEqual(rest.chief, chief);
 				assert.deepEqual(now.t, { ...kept, questions: [], mail: [] });
 				const [open] = now.open!.questions;
 				assert.partialDeepStrictEqual(open, { waitsFor: "person", question: "Which format?", ...tried });
@@ -694,10 +671,7 @@ it("opens a version 7 board with its questions, letters, activity and news, and 
 		other: { ...kept, id: "other", questions: [{ ...asks, options, answer: given("Drawer") }] },
 		named: { ...kept, id: "named", questions: [{ ...asks, id: `named:${at}`, options, answer: given("Tabs") }] },
 	};
-	const decision = { by: "Ann", at, sourceTaskId: "dropped", question: "Which one?", choice: "Tabs: Small" };
-	const about = `Prototype: ${prototype}\nWhat "Tabs" said: A quick look`;
-	const decisions = [...old.decisions, { id: "d2", ...decision, about }];
-	const stored = JSON.parse(JSON.stringify({ ...old, chief: { ...old.chief, sending }, tasks, decisions })) as Board;
+	const stored = JSON.parse(JSON.stringify({ ...old, chief: { ...old.chief, sending }, tasks })) as Board;
 	const k = await kindServer(
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: seventh.server },
 		ChiefKind,
@@ -708,7 +682,7 @@ it("opens a version 7 board with its questions, letters, activity and news, and 
 		const project = await k.workspace(ids.session("project"));
 		const person = await k.person("Ann", project);
 		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => seventh.value.start(thing, stored, ctx), context);
+		await k.host.root((ctx) => seventh.value.start(thing, withKnowledge(stored), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		const choice = { by: "Ann", at, prototype };
 		const expected = {
@@ -719,9 +693,7 @@ it("opens a version 7 board with its questions, letters, activity and news, and 
 			const { project: now } = await ctx.get(Inspection, { thing });
 			assert.deepEqual(now.value, { ...stored, tasks: expected });
 		}, context);
-		await k.holding(person, project, thing, (ref, ctx) =>
-			withTicks(ref, "use")!.attachDoc({ thingId: "next", title: "Next" }, ctx),
-		);
+		await k.holding(person, project, thing, (ref, ctx) => withTicks(ref, "use")!.hold({ until: null }, ctx));
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			const { project: now } = await ctx.get(Inspection, { thing });
@@ -771,15 +743,6 @@ it("keeps every decision and design choice of a version 8 board, and undoes an a
 			},
 		],
 	});
-	const decisionOf = (id: string) => ({
-		id: `${id}-decision`,
-		question: `Which ${id}?`,
-		choice: "This",
-		sourceTaskId: id,
-		by: "Ann",
-		at,
-	});
-	const lasting = { id: "lasting", question: "Which dates?", choice: "UTC", by: "Ann", at };
 	const folder = answered("folder", "resolved");
 	const picked = {
 		...folder.questions[0]!,
@@ -796,7 +759,6 @@ it("keeps every decision and design choice of a version 8 board, and undoes an a
 			folder: { ...folder, design, designChoice, questions: [picked] },
 			reopened: { ...folder, id: "reopened", design, questions: [picked] },
 		},
-		decisions: [decisionOf("branch"), lasting, decisionOf("folder")],
 	};
 	const k = await kindServer(
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: before.server },
@@ -808,7 +770,7 @@ it("keeps every decision and design choice of a version 8 board, and undoes an a
 		const project = await k.workspace(ids.session("project"));
 		const person = await k.person("Ann", project);
 		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => before.value.start(thing, old, ctx), context);
+		await k.host.root((ctx) => before.value.start(thing, withKnowledge(old), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, server);
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			const held = withTicks(ref, "use")!;
@@ -822,7 +784,6 @@ it("keeps every decision and design choice of a version 8 board, and undoes an a
 		await k.world.reload(chiefPlugin.name, context, server);
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			const now = await until(withTicks(ref, "read")!.project, () => true, ctx);
-			assert.deepEqual(now.decisions, [lasting, decisionOf("folder")]);
 			assert.deepEqual(now.tasks.folder, old.tasks.folder);
 			assert.deepEqual(now.tasks.reopened, old.tasks.reopened, "a choice that was dropped stays so");
 		});
@@ -886,7 +847,7 @@ it("opens a version 9 board with each check as a required one, and leaves its an
 	try {
 		const project = await k.workspace(ids.session("project"));
 		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => ninth.value.start(thing, stored, ctx), context);
+		await k.host.root((ctx) => ninth.value.start(thing, withKnowledge(stored), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			const now = (await ctx.get(Inspection, { thing })).project.value!;
@@ -961,7 +922,7 @@ it("keeps the checks, answers and design choice of a version 10 board, and refin
 		const project = await k.workspace(ids.session("project"));
 		const person = await k.person("Ann", project);
 		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => before.value.start(thing, old, ctx), context);
+		await k.host.root((ctx) => before.value.start(thing, withKnowledge(old), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, server);
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			assert.deepEqual(
@@ -974,7 +935,6 @@ it("keeps the checks, answers and design choice of a version 10 board, and refin
 		await k.close();
 	}
 	refineDesign(
-		old,
 		task,
 		"asks",
 		{
@@ -1034,7 +994,7 @@ it("opens a version 11 board as it was, and makes a round of directions that are
 		const project = await k.workspace(ids.session("project"));
 		const person = await k.person("Ann", project);
 		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => before.value.start(thing, old, ctx), context);
+		await k.host.root((ctx) => before.value.start(thing, withKnowledge(old), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, server);
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			assert.deepEqual(
@@ -1054,7 +1014,7 @@ it("opens a version 11 board as it was, and makes a round of directions that are
 		byPerson: false,
 		decisionId: "d2",
 	} as const;
-	refineDesign(old, t, "q", wish, 2);
+	refineDesign(t, "q", wish, 2);
 	assert.deepEqual(
 		t.designRounds!.map(({ feedback }) => feedback.map((said) => [said.how ?? said.choice, said.takenBack === true])),
 		[
@@ -1127,13 +1087,11 @@ it("keeps the rounds, wishes, choice, approval and checks of a version 12 board,
 		const project = await k.workspace(ids.session("project"));
 		const person = await k.person("Ann", project);
 		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => before.value.start(thing, stored, ctx), context);
+		await k.host.root((ctx) => before.value.start(thing, withKnowledge(stored), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		const now = () => k.host.root(async (ctx) => (await ctx.get(Inspection, { thing })).project.value!, context);
 		assert.deepEqual(await now(), stored, "it opens as it was");
-		await k.holding(person, project, thing, (ref, ctx) =>
-			withTicks(ref, "use")!.attachDoc({ thingId: "next", title: "Next" }, ctx),
-		);
+		await k.holding(person, project, thing, (ref, ctx) => withTicks(ref, "use")!.hold({ until: null }, ctx));
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		assert.deepEqual((await now()).tasks, stored.tasks, "the next write keeps it");
 	} finally {
@@ -1224,7 +1182,7 @@ it("opens a version 13 board with its design rounds, their files, wishes and cho
 	try {
 		const project = await k.workspace(ids.session("project"));
 		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => thirteenth.value.start(thing, stored, ctx), context);
+		await k.host.root((ctx) => thirteenth.value.start(thing, withKnowledge(stored), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			const now = (await ctx.get(Inspection, { thing })).project.value!;
@@ -1318,7 +1276,7 @@ for (const [version, before] of [
 			const project = await k.workspace(ids.session("project"));
 			const person = await k.person("Ann", project);
 			const thing = await k.thingIn(project);
-			await k.host.root((ctx) => before.value.start(thing, stored, ctx), context);
+			await k.host.root((ctx) => before.value.start(thing, withKnowledge(stored), ctx), context);
 			await k.world.reload(chiefPlugin.name, context, inspectable);
 			const now = () => k.host.root(async (ctx) => (await ctx.get(Inspection, { thing })).project.value!, context);
 			assert.deepEqual(await now(), expected);
@@ -1381,7 +1339,7 @@ it("opens a version 15 board, and leaves its reviewed work, design rules and act
 	);
 	try {
 		const thing = await k.thingIn(await k.workspace(ids.session("project")));
-		await k.host.root((ctx) => fifteenth.value.start(thing, stored, ctx), context);
+		await k.host.root((ctx) => fifteenth.value.start(thing, withKnowledge(stored), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
@@ -1430,7 +1388,7 @@ it("opens a version 16 board as it was, and has only the work that waits for its
 	try {
 		const project = await k.workspace(ids.session("project"));
 		const thing = await k.thingIn(project);
-		await k.host.root((ctx) => sixteenth.value.start(thing, stored, ctx), context);
+		await k.host.root((ctx) => sixteenth.value.start(thing, withKnowledge(stored), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			const now = (await ctx.get(Inspection, { thing })).project.value!;
@@ -1488,7 +1446,7 @@ it("keeps what each ticket of a version 17 board waits on, also a cancelled one,
 	);
 	try {
 		const thing = await k.thingIn(await k.workspace(ids.session("project")));
-		await k.host.root((ctx) => seventeenth.value.start(thing, stored, ctx), context);
+		await k.host.root((ctx) => seventeenth.value.start(thing, withKnowledge(stored), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			const now = (await ctx.get(Inspection, { thing })).project.value!;
@@ -1538,7 +1496,7 @@ it("keeps a version 18 board as it is, also the list of what a ticket waits on",
 	);
 	try {
 		const thing = await k.thingIn(await k.workspace(ids.session("project")));
-		await k.host.root((ctx) => eighteenth.value.start(thing, stored, ctx), context);
+		await k.host.root((ctx) => eighteenth.value.start(thing, withKnowledge(stored), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
@@ -1551,7 +1509,7 @@ it("keeps a version 18 board as it is, also the list of what a ticket waits on",
 /** The board of version 19, whose tickets claimed nothing. */
 const nineteenthProject = union([
 	obj({
-		...BEFORE_FAILURES,
+		...BOARD_20,
 		tasks: map(unclaimedTicket),
 		baseTold: opt(map(BaseTold)),
 		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
@@ -1590,7 +1548,7 @@ it("keeps a version 19 board as it is, also the machines that are out and a work
 	);
 	try {
 		const thing = await k.thingIn(await k.workspace(ids.session("project")));
-		await k.host.root((ctx) => nineteenth.value.start(thing, stored, ctx), context);
+		await k.host.root((ctx) => nineteenth.value.start(thing, withKnowledge(stored), ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
@@ -1600,113 +1558,73 @@ it("keeps a version 19 board as it is, also the machines that are out and a work
 	}
 });
 
-/** The board of version 20, which knew of no failures that tickets share. */
-const twentiethProject = union([
-	obj({
-		...BEFORE_FAILURES,
-		tasks: map(unfreedTicket),
-		baseTold: opt(map(BaseTold)),
-		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
-	}),
-	nul(),
-]) as unknown as Schema<Board | null>;
-const twentieth = chiefOf(20, twentiethProject);
-
-it("keeps a version 20 board as it is, also what its tickets claim", async () => {
-	assert.equal(schemaFingerprint(twentiethProject, "project"), "ba500c1cc209417d", "as it shipped");
-	const old = fromOld(board);
-	const task = old.tasks.t!;
-	const machine = "11111111-1111-4111-8111-111111111111";
-	const making = { id: "tree", location: { machine, folder: "/plants" } };
-	const out = {
-		name: "Laptop",
-		since: at,
-		said: "It does not answer",
-		waiting: ["next"],
-		told: ["t"],
-		chiefTold: true,
-	};
-	const stored = {
-		...old,
-		outages: { [machine]: out },
-		baseTold: { t: { commit: "4c1d2e", files: ["care.txt"] } },
-		tasks: {
-			t: { ...task, claims: ["notes format"], resumes: at },
-			next: {
-				...task,
-				id: "next",
-				workState: "queued",
-				holdQueue: true,
-				dependsOn: ["t", "u"],
-				making,
-				claims: ["notes format"],
+for (const [version, schema, fingerprint] of [
+	[20, PROJECT_20, "ba500c1cc209417d"],
+	[21, PROJECT_21, "d65b031685952c8f"],
+	[22, PROJECT_22, "f49fd8fa018d0739"],
+] as const) {
+	const previous = chiefOf(version, schema as unknown as Schema<Board | null>);
+	it(`keeps a version ${version} board's claims, repairs and deployments when moving its tickets`, async () => {
+		assert.equal(schemaFingerprint(schema, "project"), fingerprint, "as it shipped");
+		const old = fromOld(board);
+		const task = old.tasks.t!;
+		const machine = "11111111-1111-4111-8111-111111111111";
+		const making = { id: "tree", location: { machine, folder: "/plants" } };
+		const out = {
+			name: "Laptop",
+			since: at,
+			said: "It does not answer",
+			waiting: ["next"],
+			told: ["t"],
+			chiefTold: true,
+		};
+		const stored = {
+			...old,
+			...(version >= 21
+				? {
+						failures: [
+							{
+								id: "f",
+								test: "format",
+								error: "missing",
+								base: "a".repeat(40),
+								at,
+								owner: "t",
+								members: [{ taskId: "t", attemptId: "a", checks: [{ command: "npm test", checkId: "c" }] }],
+							},
+						],
+					}
+				: {}),
+			outages: { [machine]: out },
+			baseTold: { t: { commit: "4c1d2e", files: ["care.txt"] } },
+			tasks: {
+				t: { ...task, claims: ["notes format"], resumes: at, ...(version >= 21 ? { restsForRepair: true } : {}) },
+				next: {
+					...task,
+					id: "next",
+					workState: "queued",
+					holdQueue: true,
+					dependsOn: ["t", "u"],
+					...(version >= 22 ? { deploy: "artemis" } : {}),
+					making,
+					claims: ["notes format"],
+				},
 			},
-		},
-	} as unknown as Board;
-	const k = await kindServer(
-		{ name: chiefPlugin.name, root: import.meta.dirname, server: twentieth.server },
-		ChiefKind,
-		context,
-	);
-	try {
-		const thing = await k.thingIn(await k.workspace(ids.session("project")));
-		await k.host.root((ctx) => twentieth.value.start(thing, stored, ctx), context);
-		await k.world.reload(chiefPlugin.name, context, inspectable);
-		await k.host.root(async (ctx) => {
-			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
-		}, context);
-	} finally {
-		await k.close();
-	}
-});
-
-/** The board of version 21, whose tickets could not be deployments. */
-const twentyFirstProject = union([
-	obj({
-		...BOARD,
-		tasks: map(undeployedTicket),
-		baseTold: opt(map(BaseTold)),
-		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
-	}),
-	nul(),
-]) as unknown as Schema<Board | null>;
-const twentyFirst = chiefOf(21, twentyFirstProject);
-
-it("keeps a version 21 board as it is, also a thread that rests for a repair, and takes no ticket for a deployment", async () => {
-	assert.equal(schemaFingerprint(twentyFirstProject, "project"), "d65b031685952c8f", "as it shipped");
-	const old = fromOld(board);
-	const task = old.tasks.t!;
-	const stored = {
-		...old,
-		failures: [
-			{
-				id: "shared",
-				test: "waters the plants",
-				error: "It is dry",
-				base: "4c1d2e",
-				at,
-				owner: "t",
-				members: [{ taskId: "next", attemptId: "a", checks: [{ command: "npm test", checkId: "c" }] }],
-			},
-		],
-		tasks: {
-			t: { ...task, restsForRepair: true, claims: ["notes format"] },
-			next: { ...task, id: "next", title: "Deploy", workState: "queued", holdQueue: true, dependsOn: ["t", "u"] },
-		},
-	} as unknown as Board;
-	const k = await kindServer(
-		{ name: chiefPlugin.name, root: import.meta.dirname, server: twentyFirst.server },
-		ChiefKind,
-		context,
-	);
-	try {
-		const thing = await k.thingIn(await k.workspace(ids.session("project")));
-		await k.host.root((ctx) => twentyFirst.value.start(thing, stored, ctx), context);
-		await k.world.reload(chiefPlugin.name, context, inspectable);
-		await k.host.root(async (ctx) => {
-			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
-		}, context);
-	} finally {
-		await k.close();
-	}
-});
+		} as unknown as Board;
+		const k = await kindServer(
+			{ name: chiefPlugin.name, root: import.meta.dirname, server: previous.server },
+			ChiefKind,
+			context,
+		);
+		try {
+			const thing = await k.thingIn(await k.workspace(ids.session("project")));
+			await k.host.root((ctx) => previous.value.start(thing, withKnowledge(stored), ctx), context);
+			await k.world.reload(chiefPlugin.name, context, inspectable);
+			await k.host.root(async (ctx) => {
+				assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
+			}, context);
+		} finally {
+			await k.close();
+		}
+	});
+}

@@ -9,9 +9,9 @@ const ordinal = (place: number) => `${place}${ENDS[ORDINALS.select(place)] ?? "t
 export const messages = chiefPlugin.messages({
 	en: {
 		kindTitle: "Chief",
-		tickRead: "See the project's threads, decisions and documents",
+		tickRead: "See the project's tickets and threads",
 		tickUse: "Start threads, answer them and review their work",
-		tickEdit: "Choose how Chief works, replace decisions and detach documents",
+		tickEdit: "Choose how Chief works",
 
 		chief: "Chief",
 		conversation: "Conversation",
@@ -20,7 +20,6 @@ export const messages = chiefPlugin.messages({
 		showTickets: "Show tickets",
 		resizeTickets: "Resize tickets",
 		ticketWidth: (width: number) => `${width} pixels`,
-		whatItKnows: "What it knows",
 		startFresh: "Start fresh",
 		searchHint: "Search tickets and messages",
 		clearSearch: "Clear the search",
@@ -65,8 +64,7 @@ export const messages = chiefPlugin.messages({
 
 		freshAsk: "Start a new conversation?",
 		freshLoses: "Chief no longer sees the words of this one. You can still read them.",
-		kept: (tickets: number, decisions: number, docs: number) =>
-			`${counted(tickets, "ticket", "tickets")}, ${counted(decisions, "decision", "decisions")} and ${counted(docs, "document", "documents")}`,
+		kept: (tickets: number) => counted(tickets, "ticket", "tickets"),
 		freshKeeps: (kept: string) => `It keeps ${kept}, and every thread at work.`,
 		keptLine: (kept: string) => `Kept: ${kept}`,
 		newConversation: "New conversation",
@@ -392,23 +390,11 @@ export const messages = chiefPlugin.messages({
 		chiefDoes: "Plans, answers and checks the work",
 
 		delete: "Delete",
-		decisions: "Decisions",
-		noDecisions: "No decisions yet",
-		recordDecision: "Record a decision",
 		question: "Question",
 		choice: "Choice",
 		reason: "Reason",
-		supersede: "Replace",
-		superseded: "Replaced",
-		decidedIn: (source: string) => `Decided in ${source}`,
-		documents: "Documents",
-		noDocuments: "No documents yet",
-		noOtherDocuments: "This project has no other documents.",
-		attachDocument: "Attach a document",
-		detach: "Detach",
 
 		errorNoTask: "That thread is not on this project's board.",
-		errorNoDecision: "That decision is no longer there.",
 		errorNotWaiting: "This thread asks for no decision now.",
 		errorPersons: "Only a person can do that: this question is theirs.",
 		errorAsked: "The person has this question already.",
@@ -422,6 +408,7 @@ export const messages = chiefPlugin.messages({
 		errorDeploying: "Another deployment is in progress. This one can start once that is done.",
 		errorDeployCommit: "A deployment changes no code, so it can't report a commit.",
 		errorNotQueued: "This ticket is no longer in the queue.",
+		errorTaken: "Someone else has this ticket in Tickets. Unassign them there first.",
 		errorTicketTitle: "Write a title first.",
 		errorTicketChanged: "This ticket changed while you were editing it.",
 		errorWaitsCancelled: "A ticket can't wait on a cancelled one, which never brings a result.",

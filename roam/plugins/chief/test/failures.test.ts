@@ -5,8 +5,9 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, sleep } from "@earendil-works/pi-roam/v1";
-import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, idOf, sleep, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
+import { callAnswer, within } from "@earendil-works/pi-roam/v1/testing";
+import { TrackerKind } from "../../tickets/contract.ts";
 import { heldUpBy } from "../checks.ts";
 import { FAILURE_MAIL, mailToSend, takesPlace } from "../claims.ts";
 import type { ClaimFailure, ReportedCheck, SettleFailure, Ticket } from "../contract.ts";
@@ -648,4 +649,21 @@ it("tells a thread of a failure that comes to it while it claims another one", a
 	);
 	const [letter, ...more] = ticket.mail;
 	assert.deepEqual([letter!.text.includes(TEST), letter!.text.includes(YOURS), more.length], [true, true, 0]);
+});
+
+it("passes a failure on when its owner is moved to Backlog in Tickets", async () => {
+	const [water, feed] = [await started("Water"), await started("Feed")];
+	await claims(water);
+	assert.equal((await claims(feed)).state, "covered");
+	await w.ticket(water.id, ({ syncedTrackerStatus }) => syncedTrackerStatus === "in_progress");
+	await w.as(w.owner, async (ctx) => {
+		const things = await ctx.get(ThingsList, { workspace: w.project, kind: TrackerKind.name, from: "" });
+		const { rows } = await until(things.list, (now) => now.rows.length > 0, within("Tickets", ctx));
+		const thing = idOf(TrackerKind, rows.at(-1)!)!;
+		const tracker = await ctx.get(TrackerKind.contract, { workspace: w.project, thing });
+		await withTicks(tracker, "edit")!.update({ ticket: water.id, status: "backlog" }, ctx);
+	});
+	await w.ticket(water.id, ({ workState }) => workState === "queued");
+	await w.board(({ failures }) => failures?.[0]?.owner === feed.id);
+	await w.heard(feed.childSession!, YOURS);
 });

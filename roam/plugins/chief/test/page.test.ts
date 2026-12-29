@@ -51,7 +51,9 @@ import { CHANGE_OPTIONS } from "../fidelity.ts";
 const PLUGIN = join(import.meta.dirname, "..");
 const PLUGINS = [
 	PLUGIN,
-	...["orchestrate", "gd-ui", "subagent-threads", "gd-git", "text-generator"].map((name) => join(PLUGIN, "..", name)),
+	...["tickets", "orchestrate", "gd-ui", "subagent-threads", "gd-git", "text-generator"].map((name) =>
+		join(PLUGIN, "..", name),
+	),
 ];
 const js = JSON.stringify;
 
@@ -371,7 +373,6 @@ it(
 	async () => {
 		const pis = await openFirst(DESKTOP);
 		const { browser } = shop.page;
-		await gone(`${PAGE} [data-chief-knows]`);
 		await shot("1-first-dark");
 		writeFileSync(join(shop.folder, "PLAN.md"), "# The plan\n");
 		await sendFirst();
@@ -407,87 +408,6 @@ it(
 		await pressEscape();
 		await gone(PAGE);
 		await waits(`location.pathname.endsWith(${js(shop.sessions[GAPS])})`);
-		assertNoErrors();
-	},
-);
-
-it("lists a recorded decision under What it knows, and no answer to a thread", { skip: BROWSER_SKIP }, async () => {
-	const { asks } = await withTickets(DESKTOP);
-	const questionId = titled(await boardWhen(() => true), ASKS)!.questions[0]!.id;
-	await asOwner((chief, ctx) => chief.answerDecision({ taskId: asks.id, questionId, choice: "CSV" }, ctx));
-	await asOwner((chief, ctx) => chief.recordDecision({ question: "Which time zone?", choice: "UTC" }, ctx));
-	await click("[data-chief-knows]");
-	await says("[data-chief-shelf]", "Which time zone?");
-	await shot("answer-not-shared-dark");
-	assert.equal(await shop.page.browser.evaluate('document.querySelectorAll("[data-chief-decision]").length'), 1);
-	assertNoErrors();
-});
-
-it(
-	"keeps keyboard focus while recording and replacing decisions and linking documents",
-	{ skip: BROWSER_SKIP },
-	async () => {
-		await openFirst(DESKTOP);
-		const { browser } = shop.page;
-		await shop.page.server.host.root(async (ctx) => {
-			const by = { kind: "person", person: shop.page.as.person } as const;
-			await makeThing(
-				await ctx.get(Things, {}),
-				DocumentKind,
-				{ workspace: shop.shop, name: "Release plan", input: {}, by },
-				ctx,
-			);
-		}, context);
-		await sendFirst();
-		const focus = (selector: string) => waits(`document.activeElement.matches(${js(selector)})`);
-		const opener = "[data-chief-knows]";
-		await click(opener);
-		const decisions = '[data-chief-choice="decisions"]';
-		const documents = '[data-chief-choice="documents"]';
-		await focus(decisions);
-		await still();
-		await assertButtonsReached(browser, '[data-chief-drawer="knowledge"]', [
-			decisions,
-			documents,
-			"[data-chief-add]",
-		]);
-		const fill = async (fields: Readonly<Record<string, string>>) => {
-			for (const [name, words] of Object.entries(fields))
-				await browser.type(`[data-chief-form] [data-chief-field="${name}"]`, words);
-			await click("[data-chief-save]");
-			await gone("[data-chief-form]");
-			await focus("[data-chief-shelf] [data-chief-head]");
-		};
-		await click('[data-chief-add="decision"]');
-		await focus('[data-chief-field="question"]');
-		await fill({ question: "Where do readings live?", choice: "JSON files", reason: "Simple." });
-		await assertButtonsReached(browser, "[data-chief-decision]", ["[data-chief-replace]"]);
-		await click("[data-chief-replace]");
-		await fill({ choice: "SQLite", reason: "One file to back up." });
-		await says("[data-chief-decision]", "SQLite");
-		await click("[data-chief-superseded]");
-		await says("[data-superseded]", "JSON files");
-		await shot("decisions-dark");
-		await click(decisions);
-		for (const type of ["keyDown", "keyUp"] as const)
-			await browser.call("Input.dispatchKeyEvent", { type, key: "ArrowRight", windowsVirtualKeyCode: 39 });
-		await focus(documents);
-		await browser.enter();
-		await click('[data-chief-add="document"]');
-		await focus("[data-chief-form]");
-		await click('[data-chief-attach-pick="Release plan"]');
-		await focus("[data-chief-shelf] [data-chief-head]");
-		await assertButtonsReached(browser, "[data-chief-document]", [
-			"[data-chief-document-open]",
-			"[data-chief-detach]",
-		]);
-		await browser.colorScheme("light");
-		await shot("documents-light");
-		await click("[data-chief-detach]");
-		await gone("[data-chief-document]");
-		await focus("[data-chief-shelf] [data-chief-head]");
-		await pressEscape();
-		await focus(opener);
 		assertNoErrors();
 	},
 );
@@ -897,7 +817,7 @@ it("shows Chief only at the project heading alongside project documents", { skip
 		await browser.evaluate(
 			`[...document.querySelectorAll('${project} [data-coding-item-of=thing] [data-coding-row-name]')].map(row => row.textContent)`,
 		),
-		["Release plan"],
+		["Release plan", "Tickets"],
 	);
 	await tap(browser, chief);
 	await gone("[data-coding-drawer]:not([data-ending-style])");
@@ -920,11 +840,6 @@ it("shows the conversation or the tickets on a phone", { skip: BROWSER_SKIP }, a
 	await shows("[data-chief-menu]");
 	await still();
 	await shot("5-menu-phone-dark");
-	await tap(browser, "[data-chief-knows]");
-	await shows('[data-chief-drawer="knowledge"]');
-	await browser.back();
-	await gone("[data-chief-drawer]");
-	await tap(browser, "[data-chief-more]");
 	await tap(browser, '[data-chief-pop="fresh"]');
 	await shows("[data-chief-fresh-sheet] [data-chief-kept]");
 	await still();
@@ -1252,13 +1167,7 @@ it("toggles the ticket column without disturbing the conversation", { skip: BROW
 	const width = (selector: string) => browser.evaluate<number>(`document.querySelector(${js(selector)}).offsetWidth`);
 	const composer = `${TALK} [data-composer-field]`;
 	const rail = "[data-coding-sidebar]";
-	const header = [
-		"[data-chief-knows]",
-		'[data-chief-pop="fresh"]',
-		"[data-chief-rules-open]",
-		"[data-chief-back]",
-		toggle,
-	];
+	const header = ['[data-chief-pop="fresh"]', "[data-chief-rules-open]", "[data-chief-back]", toggle];
 	await assertButtonsReached(browser, `${PAGE} header`, header);
 	assert.equal(
 		await browser.evaluate(
@@ -1957,8 +1866,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 		const designer = await modelFor("Designer", [
 			callAnswer("codemode", {
 				code: `
-					const { ticket: { taskId } } = await tools.gdezan.chief.board.status({});
-					const { tickets: [{ childSession }] } = await tools.gdezan.chief.board.overview({ taskId });
+					const { ticket: { taskId, childSession } } = await tools.gdezan.chief.board.status({});
 					const directions = [];
 					for (const each of ${js(makes)}) {
 						const file = ${js(join(tmpdir(), "prototype-"))} + childSession + "/" + each.file;
@@ -2140,9 +2048,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 			callAnswer("codemode", {
 				code: `
 					const board = tools.gdezan.chief.board;
-					const { ticket: { taskId, attemptId } } = await board.status({});
-					const overview = async () => (await board.overview({ taskId }));
-					const { tickets: [{ childSession }] } = await overview();
+					const { ticket: { taskId, attemptId, childSession } } = await board.status({});
 					const directions = [];
 					for (const name of ${js(names)}) {
 						const file = ${js(join(tmpdir(), "prototype-"))} + childSession + "/" + name + ".html";
@@ -2157,11 +2063,9 @@ for (const viewport of [DESKTOP, PHONE]) {
 					const refused = await asks(three, widget).then(() => "", String);
 					if (!refused.includes("exactly 4 directions")) throw new Error(refused || "three were taken");
 					await make(directions, { widget });
-					await asks(directions, widget);
-					const first = (await overview()).designs[taskId];
-					await asks(directions, widget, { approval: true });
-					const then = (await overview()).designs[taskId];
-					const chose = [first.byRules, first.chooser, then.byRules, then.chooser].join();
+					const first = await asks(directions, widget);
+					const then = await asks(directions, widget, { approval: true });
+					const chose = [first.designAs.approver, first.questions.at(-1).waitsFor, then.designAs.approver, then.questions.at(-1).waitsFor].join();
 					if (chose !== "chief,chief,chief,person") throw new Error(chose);`,
 			}),
 			"Asked.",
@@ -2280,8 +2184,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 		const round = (at: number) => [
 			callAnswer("codemode", {
 				code: `
-					const { ticket: { taskId, attemptId } } = await tools.gdezan.chief.board.status({});
-					const { tickets: [{ childSession }] } = await tools.gdezan.chief.board.overview({ taskId });
+					const { ticket: { taskId, attemptId, childSession } } = await tools.gdezan.chief.board.status({});
 					while (await tools.read({ path: ${js(`${go}${at}`)} }).then(() => false, () => true)) await tools.read({ path: "package.json" }).catch(() => {});
 					const directions = [];
 					for (const { html, ...each } of ${js(ROUNDS[at])}) {
@@ -2414,9 +2317,8 @@ for (const viewport of [DESKTOP, PHONE]) {
 		await shot(`refine-rounds-${device}-dark`);
 		await middle(`${open} [data-chief-option="2"]`);
 		await press(`${open} [data-chief-option="2"]`);
-		const { decisions, tasks } = await boardWhen(({ tasks }) => tasks[ticket.id]!.designChoice !== undefined);
+		const { tasks } = await boardWhen(({ tasks }) => tasks[ticket.id]!.designChoice !== undefined);
 		assert.equal(tasks[ticket.id]!.designChoice?.choice, "Side bar");
-		assert.deepEqual(decisions, [], "the choice stays on its ticket");
 		assert.equal(tasks[ticket.id]!.attempts.length, 1);
 		assertNoErrors();
 	});

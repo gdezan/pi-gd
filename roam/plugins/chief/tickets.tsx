@@ -15,6 +15,7 @@ import {
 	useState,
 } from "react";
 import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
+import { ProjectTickets } from "../tickets/views.tsx";
 import styles from "./chief.module.css";
 import type { Outage, Ticket, TicketQuestion } from "./contract.ts";
 import { comesFirst } from "./design-rules.ts";
@@ -120,7 +121,12 @@ export function Tickets({ held, workspace, setup, opened, setOpened, toCard }: L
 			)}
 		</Row>
 	);
-	if (!lead.used) return <p className={styles.empty}>{t("ticketsAppear")}</p>;
+	const projectTickets = (
+		<ProjectTickets workspace={workspace} shown={board.tasks} query={query}>
+			{!lead.used && <p className={styles.empty}>{t("ticketsAppear")}</p>}
+		</ProjectTickets>
+	);
+	if (!lead.used) return <div className={styles.tickets}>{projectTickets}</div>;
 	const field = (
 		<SearchField
 			autoFocus={false}
@@ -144,6 +150,7 @@ export function Tickets({ held, workspace, setup, opened, setOpened, toCard }: L
 					}}
 					workspace={workspace}
 				/>
+				{projectTickets}
 			</div>
 		);
 	return (
@@ -171,6 +178,7 @@ export function Tickets({ held, workspace, setup, opened, setOpened, toCard }: L
 				{queued.map((ticket) => rowOf(ticket, "queued"))}
 				<ErrorLine text={error} />
 			</section>
+			{projectTickets}
 			{closed.length === 0 ? null : (
 				<section data-chief-section="shipped">
 					<Head count={closed.length} title={t("shipped")} />

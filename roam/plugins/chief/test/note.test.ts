@@ -36,7 +36,7 @@ import { type Board, ChiefKind, type Ticket } from "../contract.ts";
 const PLUGIN = join(import.meta.dirname, "..");
 const PLUGINS = [
 	PLUGIN,
-	...["orchestrate", "gd-ui", "gd-git", "text-generator"].map((name) => join(PLUGIN, "..", name)),
+	...["tickets", "orchestrate", "gd-ui", "gd-git", "text-generator"].map((name) => join(PLUGIN, "..", name)),
 ];
 const js = JSON.stringify;
 
@@ -461,7 +461,7 @@ it("marks a finished ticket unread until Chief's answer is visible", { skip: BRO
 			browser,
 			head,
 			name === "desktop"
-				? ["[data-gd-lead-fold]", "[data-gd-new-in]", "[data-coding-more]"]
+				? ["[data-gd-lead-fold]", "[data-gd-new-in]", "[data-gd-quick-link]", "[data-coding-more]"]
 				: ["[data-gd-fold]", "[data-gd-new-in]"],
 		);
 	};

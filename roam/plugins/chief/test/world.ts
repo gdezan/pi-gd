@@ -54,12 +54,18 @@ const PLUGINS = join(import.meta.dirname, "..", "..");
 type Call = Ctx<PiRoamPrincipal>;
 export type World = Awaited<ReturnType<typeof world>>;
 
-type Options = { readonly stallMs?: number; readonly usage?: boolean; readonly desk?: boolean };
+type Options = {
+	readonly stallMs?: number;
+	readonly usage?: boolean;
+	readonly desk?: boolean;
+	/** Changes the copy of Chief before the server builds it. */
+	readonly chief?: (copy: string) => void;
+};
 /**
  * `stallMs`: how long a thread may rest without a report, which is minutes otherwise. `desk`: new threads start on a
  * second machine, which `DESK_OFF` takes away.
  */
-export async function world({ stallMs, usage, desk }: Options = {}) {
+export async function world({ stallMs, usage, desk, chief }: Options = {}) {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "chief-")));
 	const folder = join(base, "notes");
 	const remote = join(base, "remote.git");
@@ -80,7 +86,7 @@ export async function world({ stallMs, usage, desk }: Options = {}) {
 
 	const copyOf = (name: string) => join(base, "plugins", name);
 	// Chief's server code imports gd-git's contract, whose plugin needs text-generator.
-	const copied = ["chief", "orchestrate", "gd-git", "text-generator", "questions"].map((name) => {
+	const copied = ["chief", "tickets", "orchestrate", "gd-git", "text-generator", "questions"].map((name) => {
 		cpSync(join(PLUGINS, name), copyOf(name), {
 			recursive: true,
 			filter: (path) => basename(path) !== "test",
@@ -90,6 +96,7 @@ export async function world({ stallMs, usage, desk }: Options = {}) {
 	addOldBoards(copyOf("chief"));
 	if (stallMs !== undefined)
 		changeCopy(copyOf("chief"), "reconcile.ts", "STALL_MS = 2 * MINUTE", `STALL_MS = ${stallMs}`);
+	chief?.(copyOf("chief"));
 
 	const extra = [
 		...(usage ? [join(PLUGINS, "provider-usage"), join(PLUGINS, "../test/limited")] : []),
@@ -122,7 +129,10 @@ export async function world({ stallMs, usage, desk }: Options = {}) {
 	const inPlace = ["subagents", "providers", "tools", "environments"].map(builtInPlugin);
 	const h = await testHarness(
 		server,
-		{ plugins: [copyOf("chief"), copyOf("orchestrate"), ...inPlace, ...extra], settings: "agent thing" },
+		{
+			plugins: [copyOf("chief"), copyOf("tickets"), copyOf("orchestrate"), ...inPlace, ...extra],
+			settings: "agent thing",
+		},
 		context,
 	);
 	await asOwner(async (ctx) => {
@@ -189,8 +199,11 @@ export async function world({ stallMs, usage, desk }: Options = {}) {
 		/** Drops the connection to the desk, so that the next use makes one. */
 		dropDesk: () => asServer((ctx) => reconnectMachine(second!, ctx)),
 		hasBoard,
-		/** Makes the session whose agent runs here the project's Chief, as one that was it before the last update. */
-		lead: () =>
+		/**
+		 * Makes the session whose agent runs here the project's Chief, as one that was it before the last update.
+		 * `storedBoard` is stored as the board of a later version.
+		 */
+		lead: (storedBoard?: object) =>
 			asServer(async (ctx) => {
 				const args = { workspace: project, name: "Chief", input: {}, by };
 				const { thing } = await makeThing(await ctx.get(Things, {}), ChiefKind, args, ctx);
@@ -204,7 +217,9 @@ export async function world({ stallMs, usage, desk }: Options = {}) {
 					lastDigestBatchId: null,
 				};
 				const old: OldBoard = { ...EMPTY_OLD_BOARD, chiefs: { [h.session]: state } };
-				await (await ctx.get(OldBoardStore, { thing })).put({ board: JSON.stringify(old) }, ctx);
+				const store = await ctx.get(OldBoardStore, { thing });
+				await store.put({ board: JSON.stringify(old) }, ctx);
+				if (storedBoard !== undefined) await store.putProject({ board: JSON.stringify(storedBoard) }, ctx);
 			}),
 		/** Ticket `id`, once it is `done`. */
 		ticket: async (id: string, done: (ticket: Ticket) => boolean): Promise<Ticket> =>
@@ -265,7 +280,9 @@ export async function world({ stallMs, usage, desk }: Options = {}) {
 	};
 }
 
-export const BOARD = "const board = tools.gdezan.chief.board; const failed = (call) => call.then(() => '', String);";
+/** Only Chief and its threads have the board's tools, and reading a missing one throws. */
+export const BOARD =
+	"let board; try { board = tools.gdezan.chief.board; } catch {} const failed = (call) => call.then(() => '', String);";
 
 type Heard = {
 	readonly kinds: readonly string[];

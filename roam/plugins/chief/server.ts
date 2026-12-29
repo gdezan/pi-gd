@@ -31,6 +31,7 @@ import { ServerRuntime, serveSelections, thingServer } from "@earendil-works/pi-
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { directionsIn } from "../orchestrate/prototype-page.ts";
 import { refusal } from "../questions/contract.ts";
+import { PRIORITY_RANK, type TicketPriority } from "../tickets/contract.ts";
 import { OldValue } from "./board-store.ts";
 import { applyChecks, keptChecks, linkChecks } from "./checks.ts";
 import { applyAnswer, checkClaims, claimAgain, claimState, freeClaims, gaveUp, setClaims } from "./claim-order.ts";
@@ -42,7 +43,6 @@ import {
 	type DesignRound,
 	type Live,
 	ProjectChiefThings,
-	type ProjectDecision,
 	type ReportTask,
 	type Ticket,
 	type TicketEvent,
@@ -128,6 +128,7 @@ import {
 } from "./standing.ts";
 import { DeployTargets, needsTarget, serveTargets } from "./targets.ts";
 import { ASIDE_WITHIN, agentOf, isArchived, pageHtml, SEND_WITHIN, sendTo, versionOf, within } from "./thread.ts";
+import { deleteInTracker, dropDeleted, isOwnedInTracker, syncQueueOrderToTracker } from "./tickets-sync.ts";
 
 export default defineFacet((host) => {
 	thingServer(host, ChiefKind, {
@@ -213,6 +214,11 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			throw error;
 		}
 	};
+	const mirrorQueue = (
+		ids: readonly string[],
+		promoted: { id: string; priority: TicketPriority } | undefined,
+		ctx: Call,
+	) => host.root((root) => syncQueueOrderToTracker(side, ids, promoted, root), ctx);
 	/** Also after a caller that went away. Where a reload cuts it off, the next reconciler does it as it starts. */
 	const reclaim = () => host.root((root) => reconciler.reclaim({}, root), BACKGROUND_CONTEXT).catch(() => undefined);
 	/** The server's copy of a prototype's version, made for `upload` where the ticket has none. */
@@ -344,7 +350,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				Object.keys(plan).length > 0 || deploy === null || ship !== undefined || dependsOn !== undefined;
 			return direct(taskId, ctx, (ticket, draft) => {
 				checkRevision(ticket, expectedRevision);
-				if (changesPlan && !isNotStarted(ticket))
+				if (changesPlan && (!isNotStarted(ticket) || ticket.halt !== undefined))
 					throw refused(
 						"a thread has the ticket, so only its title, brief, design, design rules and claims can change",
 						"errorStarted",
@@ -460,6 +466,8 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		},
 
 		startQueued: async ({ taskId, expectedRevision }, ctx) => {
+			if (await host.root((root) => isOwnedInTracker(side, taskId, root), ctx))
+				throw refused("a person or a session has the ticket in Tickets; unassign it there first", "errorTaken");
 			const rules = await host.root((root) => rulesAt(side, root), ctx);
 			const ticket = await direct(taskId, ctx, (ticket, draft) => {
 				checkRevision(ticket, expectedRevision);
@@ -468,32 +476,56 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			await reclaim();
 			return ticket;
 		},
-		reorderQueue: ({ taskIds }, ctx) =>
-			board.change((draft) => {
+		reorderQueue: async ({ taskIds }, ctx) => {
+			const order = await board.change((draft) => {
 				const queue = queuedIn(draft);
 				// One that started or was deleted since the caller looked has no place any more.
 				const first = [...new Set(taskIds)].flatMap((id) => queue.find((ticket) => ticket.id === id) ?? []);
-				renumber([...first, ...queue.filter(({ id }) => !taskIds.includes(id))]);
-				return null;
-			}, ctx),
+				const all = [...first, ...queue.filter(({ id }) => !taskIds.includes(id))];
+				renumber(all);
+				return all.map(({ id }) => id);
+			}, ctx);
+			await mirrorQueue(order, undefined, ctx);
+			return null;
+		},
 		// Not a change of the ticket itself: its `updatedAt` stays, so words being written on it can still be saved.
-		expedite: ({ taskId }, ctx) =>
-			board.change((draft) => {
+		expedite: async ({ taskId }, ctx) => {
+			let promoted: { id: string; priority: TicketPriority } | undefined;
+			const { ticket, order } = await board.change((draft) => {
 				const ticket = ticketIn(draft, taskId);
 				if (ticket.workState !== "queued") throw refused("the ticket is not queued", "errorNotQueued");
-				renumber([ticket, ...queuedIn(draft).filter(({ id }) => id !== taskId)]);
+				const queue = queuedIn(draft);
+				// Priority comes before the place in the queue, so the first one's is what puts it first.
+				const top = queue[0]!.priority ?? "none";
+				if (PRIORITY_RANK[top] < PRIORITY_RANK[ticket.priority ?? "none"]) {
+					ticket.priority = top;
+					promoted = { id: taskId, priority: top };
+				}
+				const all = [ticket, ...queue.filter(({ id }) => id !== taskId)];
+				renumber(all);
+				return { ticket, order: all.map(({ id }) => id) };
+			}, ctx);
+			await mirrorQueue(order, promoted, ctx);
+			return ticket;
+		},
+		deleteQueued: async ({ taskId }, ctx) => {
+			const queuedTicket = (board: Pick<Board, "tasks">) => {
+				const ticket = ticketIn(board, taskId);
+				if (ticket.workState !== "queued") throw refused("the ticket is not queued", "errorNotQueued");
 				return ticket;
-			}, ctx),
-		deleteQueued: ({ taskId }, ctx) =>
-			board.change((draft) => {
-				const ticket = ticketIn(draft, taskId);
-				if (ticket.workState !== "queued") throw refused("the ticket is not queued", "errorNotQueued");
-				if (Object.values(draft.tasks).some((each) => isNotStarted(each) && each.dependsOn?.includes(taskId))) {
-					closeAs(ticket, "cancelled", undefined);
-					touch(ticket);
-				} else delete draft.tasks[taskId];
+			};
+			const isWaitedOn = ({ tasks }: Pick<Board, "tasks">) =>
+				Object.values(tasks).some((each) => isNotStarted(each) && each.dependsOn?.includes(taskId));
+			queuedTicket(board.value.value);
+			// Tickets first: a pass in between would otherwise bring it back.
+			if (!isWaitedOn(board.value.value)) await host.root((root) => deleteInTracker(side, taskId, root), ctx);
+			return board.change((draft) => {
+				// That pass may have taken it off or cancelled it already.
+				if ([undefined, "cancelled"].includes(draft.tasks[taskId]?.workState)) return null;
+				dropDeleted(draft, queuedTicket(draft), { isWaitedOn: isWaitedOn(draft) });
 				return null;
-			}, ctx),
+			}, ctx);
+		},
 		sendToChild: async ({ taskId, text, steer = false }, ctx) => {
 			checkSteers();
 			const ticket = ticketIn(board.value.value, taskId);
@@ -779,9 +811,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			const newest = await newestOf(now, questionId, ctx);
 			const given = { ...wished, words, by, byPerson: caller.kind === "person" };
 			return withPage(now, questionId, newest, ctx, (page) =>
-				direct(taskId, ctx, (ticket, draft) => {
+				direct(taskId, ctx, (ticket) => {
 					checkOpen(ticket);
-					refineDesign(draft, ticket, questionId, given, newest, page);
+					refineDesign(ticket, questionId, given, newest, page);
 				}),
 			);
 		},
@@ -795,7 +827,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			checkSteers();
 			return direct(taskId, ctx, (ticket, draft) => {
 				const hadGivenUp = gaveUp(ticket.questions.find(({ id }) => id === undone.questionId));
-				takeBackAnswer(draft, ticket, undone, caller.kind === "person");
+				takeBackAnswer(ticket, undone, caller.kind === "person");
 				if (hadGivenUp) claimAgain(draft, ticket, undone.questionId);
 			});
 		},
@@ -837,55 +869,6 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		},
 		resolve: ({ taskId, reason }, ctx) => close(taskId, "resolved", reason, ctx),
 		cancel: ({ taskId, reason }, ctx) => close(taskId, "cancelled", reason, ctx),
-
-		recordDecision: async ({ sourceTaskId, ...decided }, ctx) => {
-			const by = (await authorOf(ctx)).name;
-			return board.change((draft) => {
-				const source = sourceOf(draft, sourceTaskId);
-				const decision: ProjectDecision = plain({
-					id: uuidv7(),
-					...decided,
-					...source,
-					by,
-					at: epochNow(),
-				});
-				draft.decisions.push(decision);
-				return decision;
-			}, ctx);
-		},
-		supersedeDecision: async ({ decisionId, question, sourceTaskId, ...decided }, ctx) => {
-			const by = (await authorOf(ctx)).name;
-			return board.change((draft) => {
-				const old = draft.decisions.find(({ id }) => id === decisionId);
-				if (old === undefined || old.supersededBy !== undefined)
-					throw refused("there is no such decision, or it is replaced already", "errorNoDecision");
-				const decision: ProjectDecision = plain({
-					id: uuidv7(),
-					question: question ?? old.question,
-					...decided,
-					...sourceOf(draft, sourceTaskId),
-					by,
-					at: epochNow(),
-				});
-				old.supersededBy = decision.id;
-				draft.decisions.push(decision);
-				return decision;
-			}, ctx);
-		},
-
-		attachDoc: ({ thingId, title, note }, ctx) =>
-			board.change((draft) => {
-				const known = draft.docs.find((each) => each.thingId === thingId);
-				const doc = plain({ thingId, title, note, addedAt: known?.addedAt ?? epochNow() });
-				if (known === undefined) draft.docs.push(doc);
-				else draft.docs = draft.docs.map((each) => (each.thingId === thingId ? doc : each));
-				return doc;
-			}, ctx),
-		detachDoc: ({ thingId }, ctx) =>
-			board.change((draft) => {
-				draft.docs = draft.docs.filter((each) => each.thingId !== thingId);
-				return null;
-			}, ctx),
 	} satisfies Members;
 }
 
@@ -942,7 +925,7 @@ function checkDesign(
 	if (status === "done" && lacksDesign(ticket))
 		throw refused(
 			"this ticket's design is not chosen yet. Report `needs_decision` with a `prototype` and wait for the choice; " +
-				"if a decision in force already settles it, report `blocked` and say which",
+				"if an answer on the ticket already settles it, report `blocked` and say which",
 			"errorDesignChoice",
 		);
 }
@@ -1019,9 +1002,6 @@ function waitAgain(ticket: Ticket) {
 	ticket.workState = "ready";
 	Object.assign(latestAttempt(ticket), { status: "reported", endedAt: epochNow() });
 }
-
-const sourceOf = (board: Board, sourceTaskId: string | undefined) =>
-	sourceTaskId === undefined ? {} : { sourceTaskId, sourceTitle: ticketIn(board, sourceTaskId).title };
 
 const makerOf = ({ principal }: Call): Source =>
 	principal?.kind === "person"

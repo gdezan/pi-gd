@@ -5,8 +5,8 @@ is a session of its own. It reviews what comes back, and Pi ships it by the rule
 can't decide itself.
 
 - Chief starts with your first message in a project. Until then nothing is made and nothing costs anything.
-- Chief's conversation is an ordinary session. The tickets, the rules and what Chief knows belong to the project, so they
-  stay when you start a new conversation.
+- Chief's conversation is an ordinary session. The tickets live in [Tickets](../tickets/README.md) (`gdezan.tickets`),
+  and Chief keeps its rules and execution runs on the project, so they stay when you start a new conversation.
 - Chief plans, answers threads and reviews. It never codes, merges or pushes.
 
 With [gd-ui](../gd-ui/README.md), a green dot on the project icon and the first line of Chief's message below the
@@ -46,11 +46,8 @@ says how many wait for you, else how many are open.
 
 The header has:
 
-- **What it knows**: the decisions in force and the linked documents. Every thread gets both. Use the arrow keys and
-  Enter to switch between them. **Replaced** shows earlier decisions. An answer to a thread's question is not added here:
-  use **Record a decision**, or tell Chief, for what is to last. See "Answers and decisions".
-- **Start fresh**: ends the conversation and stops Chief's turn. It keeps the tickets, the threads at work, the rules and
-  what Chief knows. **Read the earlier conversation** opens the last one.
+- **Start fresh**: ends the conversation and stops Chief's turn. It keeps the tickets, the threads at work and the rules.
+  **Read the earlier conversation** opens the last one.
 - **Rules**: a drawer with how Chief works. Beside the button stands how many rules are only this project's.
 - **Back**, or Escape while Chief rests: the session you saw last.
 - **Hide tickets** / **Show tickets**: the panel button at the far right gives the conversation and composer the whole
@@ -117,7 +114,7 @@ These are the board's own controls, so the agent tools for the board cover them.
 | **At work** | Threads that start or work, tickets that Chief reviews or whose question it settles, and tickets that ship |
 | **Waits on: …**, on a ticket with a thread | The thread rests until that ticket has changed what both claim |
 | **Queued for a free place**, on a ticket with a thread | It is its turn to change what it claimed, and it goes on once fewer threads work. While its provider's usage limit holds it up, that is named instead |
-| **Next** | The queue, in the order in which it starts |
+| **Next** | The queue, in the order in which it starts: by priority, and within one priority in the order you gave it |
 | **Shipped** | Closed tickets. Each has a receipt: how it shipped, the checks, the review and who accepted it, with their words |
 
 A queued ticket says where it stands: **Up next**, its place in line, what it waits on, **On hold**, or **Starts when you
@@ -129,8 +126,9 @@ say so**. Open it to change it:
   all of them are resolved. See "When a ticket waits on others".
 - Leaving a field saves it. If a save fails, your words stay until you **Save** them again or **Discard changes**.
 - Move it with its arrows, with Alt and an arrow key, or by dragging it.
-- **Expedite** puts it first, so that it starts at the next free slot. It interrupts no thread. A ticket on hold, one that
-  waits on another, and one that you start by hand still wait. Of two expedited tickets, the last one goes first.
+- **Expedite** puts it first, so that it starts at the next free slot. Where the first ticket has a higher priority, the
+  expedited one gets that priority too. It interrupts no thread. A ticket on hold, one that waits on another, and one
+  that you start by hand still wait. Of two expedited tickets, the last one goes first.
 - **Hold** keeps it from starting by itself. **Start now** starts it whatever the rules say, and so does dragging it to
   **At work**.
 
@@ -382,7 +380,7 @@ not with how the screen looked before.
 | Shipping | Pi merges it or opens its pull request | Wait |
 | Failed | It could not start, or its thread failed | Start it again, write to its thread, or close it |
 | Resolved | It shipped, or it was closed with a reason | Take it back, if it shipped or closed without a commit |
-| Cancelled | Someone stopped it, or deleted it while another ticket waits on it | |
+| Cancelled | Someone stopped it, or deleted it while another ticket waits on it or it had a thread or worktree | |
 
 1. **Queue.** A correction goes to the ticket that has the work. An independent request gets a ticket of its own, also when
    it touches the same file, and Chief expedites a small one that would wait behind larger work or cleanup.
@@ -588,6 +586,8 @@ commit on the base, and no checkout is touched.
 - A cancelled ticket brings no result, so what waits on it does not start, not even by hand. The ticket says so. Take the
   cancelled one off under **Waits on**, or delete the ticket.
 - The same holds for a queued ticket that you delete: while another one waits on it, it stays under **Shipped** as cancelled.
+  One that had a thread or a worktree also stays cancelled: Chief stops and archives the thread, and removes a worktree
+  that no thread got.
 - After the update to this version, a ticket that had not started waits on its cancelled one again, also where that had let
   it go before. One whose other ticket was deleted before the update waits on nothing, since that ticket is gone.
 - Tickets can't wait on each other in a circle. Such a change is refused.
@@ -648,7 +648,7 @@ Chief was a mode of a session, so a project could have several. Its board become
 
 - The Chief that was on leads the project. If several were on, it is the one that was woken last. The others stay ordinary
   sessions.
-- All tickets, decisions and documents come along. Running threads go on and report to the one Chief.
+- All tickets come along. Running threads go on and report to the one Chief.
 - A ticket's Orchestrate becomes a team, and its model is Default. Priorities go, but the order of the queue stays.
 - Auto-pull that was off becomes **When I say so**. The old child lead becomes the project's Default model.
 - Old marks and cards in transcripts still show.
@@ -686,19 +686,15 @@ default. From then on the two are one setting.
 - **An answer** to a thread's question, yours or Chief's, stays on its ticket. That ticket's thread keeps it in its
   instructions, also after a compaction. No other thread is told of it. **Activity** on the ticket shows it, and **Undo**
   removes it there.
-- **A decision** is for the whole project: Chief and every thread get it. It is there only because somebody recorded it,
-  with **Record a decision** or by asking Chief. Chief is told to record only what is meant to last. **Undo** of an
-  answer leaves recorded decisions alone.
 
-Before version 9 of the board each answer became a decision by itself. Those stay in force, since nothing tells which of
-them were meant to last. **Replace** one that no longer holds. **Undo** still removes one whose thread works on it.
+Decisions and documents of the whole project are no longer kept on the board. Those of an older board are dropped when it
+is read.
 
 ## Storage
 
 Everything is in the project's Chief thing, on the server. Pi has one too, which holds only the shared rules.
 
-- `project`: the board. It has Chief's conversation and the earlier ones, the rules of the project, tickets, decisions
-  and documents.
+- `project`: the board. It has Chief's conversation and the earlier ones, the rules of the project and its tickets.
   Version 2 added a report's briefing and proof, version 3 the three models and the modes, version 4 the design step,
   version 5 a report's prototype, version 6 a ticket's activity and what the person was not told yet, version 7 a list
   of questions for each ticket and the messages its thread is still to get, and version 8 the design a person chose, with the
@@ -708,9 +704,11 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   Version 9 added a ticket's own answers, version 10 the result, the purpose and the reruns of checks, version 11 what you
   asked of its design, version 12 the rounds of a design, version 13 the number of a report, version 14 the design rules,
   version 15 the views and the verdict of work beside its design, and version 16 what a thread was told of its base.
-  Version 22 added the mark of a deployment. A report from before version 13 has none until the next one comes. A round from before version 12 is not known. One whose
+  A report from before version 13 has none until the next one comes. A round from before version 12 is not known. One whose
   directions were still there then becomes a round once you answer it or ask for another one.
-  An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
+  Version 21 added shared failures, version 22 deployment targets. Version 23 moves tickets to Tickets and drops the
+  project’s decisions and documents.
+  An older board upgrades when Pi reads it, and keeps the words of its tickets. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report, and of the pictures and pages of its design rounds.
   Those of a report go with the next one, unless a round has them too, and those of a round with the project's Chief.
   Copies that no ticket names, such as those of a report that a restart cut off, go when the project's Chief starts and
@@ -731,12 +729,12 @@ The project's board says what a session is to Chief, so nothing is switched on o
 instructions (`instructions.ts`) with every request, so a compaction doesn't lose them. Only a section that changed is sent
 again.
 
-- **Chief** (`board.chief.session`): the section `chief` says how it works, and `chief-context` has the rules, the open
-  tickets and what the project knows, as they are then. Orchestrate goes off there, whoever turns it on.
-- **A ticket's thread**: `chief-thread` has its ticket's and attempt's ids and how to report, and `chief-context` what the
-  project knows. It can't direct, accept or ship its own ticket. It starts in the ticket's mode, with the project's own
-  models. Its mode's instructions have the standard for the design of code, and `chief-thread` holds the ticket to it.
-- **Every other session**: no instructions, only the tools.
+- **Chief** (`board.chief.session`): the section `chief` says how it works, and `chief-context` has the rules and the open
+  tickets, as they are then. Orchestrate goes off there, whoever turns it on.
+- **A ticket's thread**: `chief-thread` has its ticket's and attempt's ids and how to report. It can't direct, accept or
+  ship its own ticket. It starts in the ticket's mode, with the project's own models. Its mode and `chief-thread` both require
+  the project’s standard for the design of code.
+- **Every other session**: no instructions and no Chief tools.
 
 Four rules hold whatever the instructions say. Chief's own subagents only read, whatever their name. Neither Chief nor a
 thread, in any mode, may run a shell command that sleeps 20 seconds or longer to look again. And what a
@@ -748,75 +746,89 @@ subagents build nothing (`held-to-design.ts`). Each call asks the board first, a
 
 ## Agent tools
 
-In a session's scripts, under `gdezan__chief__board__`. "All" means every session's agent, but the server refuses a thread
-that directs its own ticket.
+Chief and its threads call `gdezan__chief__board__` tools. A thread reads its own `taskId`, `attemptId` and
+`childSession` with `status`, then its brief with `gdezan__tickets__tracker__get({ticket: taskId})`. Only Chief has
+`overview`. Both roles can use `save_design` and `save_proof`.
 
 | On the page | Tool | Who has it |
 | --- | --- | --- |
-| A message to Chief, the first one and its suggestions too | `tell` | All but Chief |
+| A message to Chief, the first one and its suggestions too | `tell` | Threads |
 | Chief’s latest answer | `status` for its session, then `pi__agent_to_agent__messages__answer` | With access to that session |
-| What Chief does, the number that wait for you, a hold and its reason | `status` | All |
+| What Chief does, the number that wait for you, a hold and its reason | `status` | Chief and threads |
 | Chief's subagent names, models, status, times and messages | `pi__subagents__tools__list`, `gdezan__subagent_threads__lines__activity` | Chief |
 | Read a report or write to a subagent | `pi__subagents__tools__answer`, `pi__subagents__tools__send` | Chief |
 | **Stop** or **Clear**, one or all | `pi__subagents__tools__stop` for each name, with `archive: true` to clear | Chief |
-| **Start fresh** | `start_fresh` | All |
-| **Read the earlier conversation** | `status` for its id, then `pi__things__workspace__open` | All |
-| The four sections and their order, and all that a ticket or its receipt shows | `overview` | All |
-| The briefing, the captions of the proof and all of **Technical details** | `overview`, in `latestReport` | All |
-| A picture or video of the proof | `save_proof` puts a copy on the agent's machine | All |
-| **Design rounds**, **Approved**, **Open the chosen design**, **Open the prototype** | `overview`, in `designRounds`. `save_design` answers a round, which ones are approved, and puts copies of its page and pictures on the agent's machine. `gdezan__orchestrate__mode__try_prototype` shows the page, on the `direction` that `save_design` answers. None: the page doesn't have the one that was chosen | All |
-| **Approved design** and **Built**, the size, state and steps of a view, and what the comparison came to | `overview`, in `latestReport` and `review.designs`. `save_design` puts both pictures of each view on the agent's machine, in `compared` | All |
+| **Start fresh** | `start_fresh` | Chief |
+| **Read the earlier conversation** | `status` for its id, then `pi__things__workspace__open` | Chief and threads |
+| The four sections and their order, and all that a ticket or its receipt shows | `overview` | Chief |
+| The briefing, the captions of the proof and all of **Technical details** | `overview`, in `latestReport` | Chief |
+| A picture or video of the proof | `save_proof` puts a copy on the agent's machine | Chief and threads |
+| **Design rounds**, **Approved**, **Open the chosen design**, **Open the prototype** | `overview`, in `designRounds`. `save_design` answers a round, which ones are approved, and puts copies of its page and pictures on the agent's machine. `gdezan__orchestrate__mode__try_prototype` shows the page, on the `direction` that `save_design` answers. None: the page doesn't have the one that was chosen | Chief |
+| **Approved design** and **Built**, the size, state and steps of a view, and what the comparison came to | `overview`, in `latestReport` and `review.designs`. `save_design` puts both pictures of each view on the agent's machine, in `compared` | Chief |
 | **Try the directions** | `pi__things__workspace__open` with the question's `prototype` in `questions` of `overview`. `pi__html_widgets__widget__read` has its source, with the names and trade-offs | With access to the thread |
-| Why a ticket's work goes on or doesn't | `overview`, in `condition`. `inspect_thread` has it for each subagent too | All, and Chief |
-| **Waits for** a machine that can't be reached | `overview`, in `outages` | All |
-| Which failure a ticket shares, and who repairs it | `overview`, in `failures`. Its thread changes them with `claim_failure` and `settle_failure`, and Chief passes one on with `settle_failure` | All |
-| Whether its commit merges into the base, or that this could not be checked | `overview`, in `mergeCheck` and `history` | All |
-| Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | All |
-| Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | All |
-| Press a preset | `rules` with `preset` | All |
+| Why a ticket's work goes on or doesn't | `overview`, in `condition`. `inspect_thread` has it for each subagent too | Chief |
+| **Waits for** a machine that can't be reached | `overview`, in `outages` | Chief |
+| Which failure a ticket shares, and who repairs it | Chief reads `overview`, in `failures`. A thread gets this from its instructions and `claim_failure`. A thread settles its own with `settle_failure`, and Chief passes one on with it | Chief and threads |
+| Whether its commit merges into the base, or that this could not be checked | `overview`, in `mergeCheck` and `history` | Chief |
+| Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | Chief |
+| Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | Chief |
+| Press a preset | `rules` with `preset` | Chief |
 | **Save as preset**, delete a preset | `gdezan__orchestrate__mode__save_preset`, `remove_preset` | All |
-| The shared models | `rules` with `for: "every"`, or `gdezan__orchestrate__mode__configure` with `for: "default"` | All |
+| The shared models | `rules` with `for: "every"`, or `gdezan__orchestrate__mode__configure` with `for: "default"` | Chief |
 | The names of the models to choose from | `pi__providers__model_provider__models` | All |
-| **When to prototype**, **Alternatives** and **Who chooses the design**, of the project or shared | `rules`, in `designRules` | All |
-| The same of one ticket, and **As the project does** (`null`) | `set_ticket` or `queue`, in `designRules`, with your word (`asked: true`) | All |
-| Which of them apply to a ticket, whether its design comes first, whom the rules name to choose, and who chooses now | `overview`, in `designs` (`byRules`, `chooser`) | All |
-| A queued ticket's title, brief, slot, model, mode, design step and its reason, **When done**, **Waits on**, **Hold** and **Release** | `set_ticket` | All |
-| **Deployment**, and the one it waits for | `overview`, in `deploy` and `condition`. `queue` and `set_ticket` take `deploy` | All |
-| The title, brief, design step and design rules of a ticket that started | `set_ticket`. The page only shows them | All |
-| **Move up**, **Move down** and dragging in **Next** | `reorder_queue` | All |
-| **Expedite** | `expedite` | All |
-| **Start now**, **Start again** and dragging to **At work** | `start_queued` | All |
-| **Delete ticket** | `delete_queued` | All |
-| A ticket's questions, their answers and whom each waits for | `overview`, in `questions`. `answers` has all that are in force | All |
-| **Agree to this change**, **Keep the approved design** | `overview`, in `change` of a question, and `change`, `agreed` and `withdrawn` of `answers`. Only you answer it | All |
+| **When to prototype**, **Alternatives** and **Who chooses the design**, of the project or shared | `rules`, in `designRules` | Chief |
+| The same of one ticket, and **As the project does** (`null`) | `set_ticket` or `queue`, in `designRules`, with your word (`asked: true`) | Chief |
+| Which of them apply to a ticket, whether its design comes first, whom the rules name to choose, and who chooses now | `overview`, in `designs` (`byRules`, `chooser`) | Chief |
+| A queued ticket's title, brief, slot, model, mode, design step and its reason, **When done**, **Waits on**, **Hold** and **Release** | `set_ticket` | Chief |
+| **Deployment**, and the one it waits for | `overview`, in `deploy` and `condition`. `queue` and `set_ticket` take `deploy` | Chief |
+| The title, brief, design step and design rules of a ticket that started | `set_ticket`. The page only shows them | Chief |
+| **Move up**, **Move down** and dragging in **Next** | `reorder_queue`. A higher priority still starts first | Chief |
+| **Expedite** | `expedite`, which also raises the priority where a ticket ahead has a higher one | Chief |
+| **Start now**, **Start again** and dragging to **At work** | `start_queued` | Chief |
+| **Delete ticket** | `delete_queued` | Chief |
+| A ticket's questions, their answers and whom each waits for | `overview`, in `questions`. `answers` has all that are in force | Chief |
+| **Agree to this change**, **Keep the approved design** | `overview`, in `change` of a question, and `change`, `agreed` and `withdrawn` of `answers`. Only you answer it | Chief |
 | A choice, or **Answer in words** | `answer_decision`, for a question that waits for Chief. One that is yours only you answer | Chief |
 | **Ask for other directions** | `refine_design`, from what you say. It never chooses a direction | Chief |
-| **Asked for so far** | `overview`, in `designWishes` | All |
-| Which direction was chosen, and by whom | `overview`, in `designChoice` | All |
+| **Asked for so far** | `overview`, in `designWishes` | Chief |
+| Which direction was chosen, and by whom | `overview`, in `designChoice` | Chief |
 | **Undo** | `undo_decision`, for an answer that an agent gave | Chief |
-| **Accept**, **Accept and merge** | `accept`, with the person's own words | All |
-| **Return for fixes** | `return_for_fixes` | All |
-| **Try again**, **Merge it instead**, **Open a pull request instead** | `ship_as` | All |
-| **Take it back** | `take_back` | All |
-| **Stop thread**, **Close ticket** | `cancel` | All |
+| **Accept**, **Accept and merge** | `accept`, with the person's own words | Chief |
+| **Return for fixes** | `return_for_fixes` | Chief |
+| **Try again**, **Merge it instead**, **Open a pull request instead** | `ship_as` | Chief |
+| **Take it back** | `take_back` | Chief |
+| **Stop thread**, **Close ticket** | `cancel` | Chief |
 | **Tell the thread what to do** | `send_to_child`. `steer: true` also reaches a turn that still runs | Chief |
 | **Get updates now** | `hold_updates` with `minutes: null` | Chief |
-| **Decisions**: the list with the replaced ones, **Record a decision**, **Replace** | `decisions` | All |
-| **Documents**: the list, **Attach a document**, **Detach** | `docs` | All |
-| The documents to attach | `pi__things__workspace__things` | All |
-| The search field, its tickets and **Show more** | `search`, with `next` as the next `cursor` | All |
-| A message of a conversation, and its words | `read_conversation`, with a `query`, and `more` or `from` to read on. The text stands under the script's result, not in it | With access to that session |
+| The search field, its tickets and **Show more** | `search`, with `next` as the next `cursor` | Chief |
+| A message of a conversation, and its words | `read_conversation`, with a `query`, and `more` or `from` to read on. The text stands under the script's result, not in it | Chief and threads, with access to that session |
 | **Restore to read it** | `pi__things__workspace__restore` | With the right to move it |
-| **Open thread**, the source of a decision, a linked document | `pi__things__workspace__open` | All |
+| **Open thread** | `pi__things__workspace__open` | Chief and threads |
+
+Regular (non-Chief) sessions receive no `gdezan.chief` tools; they manage project issues through `gdezan.tickets`
+(`gdezan__tickets__tracker__*`). Chief takes unassigned or Chief-assigned `todo` tickets in priority order (`urgent`
+to `none`) and writes its status and proof back to Tickets. What you do in Tickets counts:
+
+| In Tickets | Chief |
+| --- | --- |
+| A running ticket goes to `backlog` | Stops its thread and holds the ticket |
+| A running ticket goes back to `todo` | Stops its thread. The ticket stays in `todo` until you assign it to Chief or start it |
+| You give a ticket to a person, or start a session on it | Stops its own thread, if one runs, and leaves status and assignee alone. It takes the ticket again once it is unassigned in `todo` |
+| A failed, resolved or cancelled ticket goes to `todo` | Queues it again. A closed one gets a new thread |
+| A ticket is `done` or `cancelled` | Closes it. One that was never Chief's and is `done` no longer blocks what waits on it |
+| You delete a ticket | Takes it off the queue, and never makes it again. One with a thread or worktree stays cancelled |
+
+**Delete ticket** in Chief deletes it in Tickets too. Where another ticket depends on it there, it is cancelled instead.
+A ticket that a person or a session has in Tickets can't be started until they are unassigned there.
 
 These have no control on the page:
 
 | Tool | What it does | Who has it |
 | --- | --- | --- |
 | `ask_person` | Brings a thread's question to you, once | Chief |
-| `cite` | Shows the person messages as **Sources**, each a link to the original | All, with access to that session |
-| `queue` | Adds tickets. A person asks Chief for them | All |
-| `resolve` | Closes a ticket that needs no more work, with a reason | All |
+| `cite` | Shows the person messages as **Sources**, each a link to the original | Chief and threads, with access to that session |
+| `queue` | Adds tickets. A person asks Chief for them | Chief |
+| `resolve` | Closes a ticket that needs no more work, with a reason | Chief |
 | `review` with `revision`, `commit` and `designs` | Chief's verdict on the report with that revision, and what each approved design came to | Chief |
 | `check_in`, `all_well` | See "Check-ins" | Chief |
 | `claim_failure` | See "When several tickets hit the same failing check" | Threads |
@@ -824,7 +836,7 @@ These have no control on the page:
 | `inspect_thread` | What a thread and its subagents do now, with the whole answers of a solo thread's own reviewers. A person opens the thread | Chief |
 | `hold_updates` with `minutes` | Collects finished tickets into one message. A question or a failure still comes at once | Chief |
 | `claim` | Says what a ticket changes that no other may change meanwhile, and answers whose turn it is | A ticket's thread |
-| `queue` and `set_ticket` with `claims` | The same, from outside the ticket. `overview` has them, and the page shows them as **Changes alone** | All |
+| `queue` and `set_ticket` with `claims` | The same, from outside the ticket. `overview` has them, and the page shows them as **Changes alone** | Chief |
 | `report` | A thread reports on its own ticket, with a `briefing` for the person, `visuals`, also beside the approved `design`, and, for a design, its `prototype` or a `designChange` to agree to | A ticket's thread |
 
 The ticket column's width and visibility, the tabs, the drawers, **Back**, **Show more** and an open ticket are the
@@ -875,12 +887,12 @@ person's own view, so they have no tool.
   a turn in silence while one of that turn waits for it. One it still leaves without an answer stays under **At work**, where you can open the ticket and answer it.
 - Of the approvals, only a marked one is kept from Chief, and Antigravity's question tool can't set the mark. Chief is
   told to bring you one that needs your yes. Antigravity's permission cards are always yours.
-- An agent can't save decisions, documents or rules for a project where Chief was never used. `tell` and `queue`
+- An agent can't save rules for a project where Chief was never used. `tell` and `queue`
   start its board.
 - Chief works in a project. A session outside one has no board.
 - Without `gdezan.git`, or in a folder that is no git repository, threads work in the project's folder. The folders
   `gd-git` and `questions` must still be beside `chief`, because Chief imports their contracts.
-- Chief needs Orchestrate (`gdezan.orchestrate`).
+- Chief needs Orchestrate (`gdezan.orchestrate`) and Tickets (`gdezan.tickets`).
 - A quiet check-in is hidden by attributes of Pi Roam's transcript (`quiet.ts`). If Pi Roam renames them, those turns show.
   The cards in the conversation rely on `data-transcript-user` and `data-transcript-drawn` for their look only.
 - `all-well.ts` and `quiet.ts` are much like those of `gdezan.subagent-threads`, so that Chief works without that plugin. A
@@ -903,5 +915,7 @@ PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=<chrome> npm test -- "plugins/chief/test/*.
   a script. `TMPDIR` must be on the file system that holds `node_modules`, for the stand-in `gh`.
 - `conditions.test.ts`: a queue for a resource, a wait on another ticket, a machine out of reach, a long command and a stall,
   each on the page and through the agents' tools, before and after it ends.
+- `tickets-sync.test.ts`: normal-session tool isolation, priority-ordered pickup from Tickets, what each change in Tickets
+  does to Chief's run, deletions, reopening, and migration of a version 20 board with its proof.
 - `page.test.ts`: the page in a browser, in the untidy project of `roam/test/shop.ts`. It saves its screenshots in
   `PI_ROAM_SHOTS`, or else in `/tmp/pi-roam-shots/`.

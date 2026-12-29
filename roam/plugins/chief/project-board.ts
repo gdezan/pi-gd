@@ -87,7 +87,7 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 22,
+	version: 23,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -103,9 +103,16 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// version 16 a ticket's optional `mergeCheck`. Until version 18 a ticket waited on one other at most. Version 18 lacks
 	// only the optional `outages`, and a ticket's optional `making`, version 19 a ticket's optional `claims` and `resumes`,
 	// version 20 the optional `failures` and a ticket's optional `restsForRepair`, and version 21 its optional `deploy`.
+	// Until version 23 the board kept the project's `decisions` and `docs`, which are dropped. Version 22 lacks only the
+	// optional fields of the sync with Tickets: `migratedToTickets`, `externalDone` and a ticket's `priority`,
+	// `syncedTicketAt`, `syncedToTrackerAt`, `syncedTrackerStatus`, `stoppedInTodo` and `externallyOwned`.
 	migrate: (old, from) => {
 		if (old === null) return null;
-		if (from >= 18) return old as Static<typeof ProjectValue>;
+		const dropKnowledge = (value: Record<string, unknown>) => {
+			const { decisions: _decisions, docs: _docs, ...rest } = value;
+			return rest as Static<typeof ProjectValue>;
+		};
+		if (from >= 18) return dropKnowledge(old as Record<string, unknown>);
 		const now =
 			from >= 10
 				? (old as Board)
@@ -115,11 +122,15 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 							: withDesigns(
 									from >= 7
 										? (old as Board)
-										: withQuestions(from >= 3 ? (old as AnsweredBoard) : fromLevels(old as LeveledBoard)),
+										: withQuestions(
+												from >= 3
+													? (old as unknown as AnsweredBoard)
+													: fromLevels(old as unknown as LeveledBoard),
+											),
 								),
 					);
-		if (from >= 18) return now as Static<typeof ProjectValue>;
-		return withSeveralWaits(from >= 15 ? now : withComparisons(now)) as Static<typeof ProjectValue>;
+		const migrated = withSeveralWaits(from >= 15 ? now : withComparisons(now));
+		return dropKnowledge(migrated as unknown as Record<string, unknown>);
 	},
 });
 
@@ -339,11 +350,16 @@ export async function infoOf(workspace: WorkspaceId, root: Call) {
 export const placeOf = async (thing: ChiefThingId, root: Call) =>
 	until((await root.get(ThingPlace, { thing })).workspace, () => true, root);
 
-export async function projectOf({ thing }: Pick<BoardSide, "thing">, root: Call): Promise<WorkspaceId> {
-	const project = await placeOf(thing, root);
-	if ((await infoOf(project, root)).kind !== Project.name)
-		throw refused("this board is in no project", "errorNoProject");
+export async function projectOf(side: Pick<BoardSide, "thing">, root: Call): Promise<WorkspaceId> {
+	const project = await projectIfAny(side, root);
+	if (project === undefined) throw refused("this board is in no project", "errorNoProject");
 	return project;
+}
+
+/** `undefined` where the board is in no project. */
+export async function projectIfAny({ thing }: Pick<BoardSide, "thing">, root: Call): Promise<WorkspaceId | undefined> {
+	const place = await placeOf(thing, root);
+	return (await infoOf(place, root)).kind === Project.name ? place : undefined;
 }
 
 /**

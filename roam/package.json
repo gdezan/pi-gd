@@ -29,6 +29,8 @@
 		"./subagent-threads/contract": "./plugins/subagent-threads/contract.ts",
 		"./text-generator/contract": "./plugins/text-generator/contract.ts",
 		"./text-generator/contract.worker": "./plugins/text-generator/contract.worker.ts",
+		"./tickets/contract": "./plugins/tickets/contract.ts",
+		"./tickets/contract.web": "./plugins/tickets/contract.web.ts",
 		"./web-search/contract": "./plugins/web-search/contract.ts"
 	},
 	"peerDependencies": {

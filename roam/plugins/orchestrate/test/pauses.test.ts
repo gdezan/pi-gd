@@ -23,7 +23,7 @@ const PLUGINS = join(import.meta.dirname, "../..");
 const ORCHESTRATE = join(PLUGINS, "orchestrate");
 const USAGE = [join(PLUGINS, "provider-usage"), join(PLUGINS, "../test/limited")];
 /** Chief reads the same limits, and needs Questions. */
-const CHIEF = ["chief", "questions"].map((name) => join(PLUGINS, name));
+const CHIEF = ["chief", "tickets", "questions"].map((name) => join(PLUGINS, name));
 const MODEL = "claude-haiku-4-5";
 const RESETS_IN = 12_000;
 

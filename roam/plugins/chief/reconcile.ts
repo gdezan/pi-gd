@@ -93,6 +93,7 @@ import {
 	versionOf,
 	within,
 } from "./thread.ts";
+import { followTracker, syncWithTracker } from "./tickets-sync.ts";
 
 const MINUTE = 60_000;
 /** How old a merge check may be when Chief is told of the work: others push to the base too. */
@@ -424,6 +425,14 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 
 		const pass = async (context: Context) => {
 			due = Number.POSITIVE_INFINITY;
+			if (open.value && !isPis.value) {
+				await side.host
+					.root((root) => syncWithTracker(side, root), context)
+					.catch((error: unknown) => {
+						if (context.abortSignal?.aborted) throw error;
+						reportError("chief: syncing with tickets", error, context);
+					});
+			}
 			dueBy(Date.now() + MINUTE);
 			tellConditions();
 			const usage = limits.value;
@@ -530,15 +539,21 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		self.onLive(async (context) => {
 			const watched = await board.value.watch(context);
 			watched.start(async () => dueBy(0));
+			const stopTracker = withCancel(context);
+			if (!isPis.value) void followTracker(side, () => dueBy(0), stopTracker.context);
 			dueBy(0);
-			await schedule.run(async (ctx) => {
-				try {
-					await pass(ctx);
-				} catch (error) {
-					if (ctx.abortSignal?.aborted) throw error;
-					reportError("chief: reconciling a board", error, ctx);
-				}
-			}, context);
+			try {
+				await schedule.run(async (ctx) => {
+					try {
+						await pass(ctx);
+					} catch (error) {
+						if (ctx.abortSignal?.aborted) throw error;
+						reportError("chief: reconciling a board", error, ctx);
+					}
+				}, context);
+			} finally {
+				stopTracker.cancel();
+			}
 		});
 
 		return {
@@ -745,7 +760,7 @@ function whatToDo(news: readonly Ticket[]): string {
 	const steps = [
 		...(urgent
 			? [
-					"See to what stopped. Settle yourself what the brief, a decision in force or a retry settles. What only the person can settle goes into this turn's answer.",
+					"See to what stopped. Settle yourself what the brief, a ticket's answers or a retry settles. What only the person can settle goes into this turn's answer.",
 				]
 			: []),
 		...(routine

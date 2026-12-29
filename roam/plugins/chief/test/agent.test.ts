@@ -25,7 +25,6 @@ import { prototypePage } from "../../orchestrate/prototype-page.ts";
 import {
 	type DesignRules,
 	type NewTicket,
-	type ProjectDecision,
 	REVIEW_CHECK,
 	type Rules,
 	type ThreadSnapshot,
@@ -104,9 +103,21 @@ const orchestrationOf = (session: SessionId, done: (chosen: Chosen) => boolean =
 		return until(chosen, (now) => now !== null && done(now), within("the session's choice", ctx));
 	});
 
-const verbs =
-	"Object.fromEntries(Object.entries({ review: 0, send_to_child: 0, check_in: 0, inspect_thread: 0, settle_failure: 0, all_well: 0, hold_updates: 0, tell: 0, claim: 0, claim_failure: 0, report: 0 }).filter(([name]) => listed.includes(name)))";
-const HAS = `const listed = (await api("gdezan__chief__board")).split("\\n").at(-1).split(", "); const has = Object.keys(${verbs});`;
+const VERBS = [
+	"review",
+	"send_to_child",
+	"check_in",
+	"inspect_thread",
+	"settle_failure",
+	"all_well",
+	"hold_updates",
+	"tell",
+	"claim",
+	"claim_failure",
+	"report",
+];
+/** Which of `VERBS` the session has: reading a tool it lacks throws. */
+const HAS = `const has = ${js(VERBS)}.filter((name) => { try { void tools.gdezan.chief.board[name]; return true; } catch { return false; } });`;
 
 it("starts one Chief for the project, and gives each session the tools of what it is to it", async () => {
 	const doer = await w.model("Doer", [runs(`${HAS} return has;`), reports(DONE), "Reported."]);
@@ -115,16 +126,13 @@ it("starts one Chief for the project, and gives each session the tools of what i
 		"It started.",
 		"It is ready.",
 	]);
-	const { early, told: answer } = await w.script<Record<string, unknown>>(`${HAS}
-		const early = { has, status: await board.status({}), board: (await board.overview({})).tickets,
-			decision: await failed(board.decisions({ action: "record", question: "Units?", choice: "Metres." })) };
-		await board.rules({ for: "every", change: { chiefModel: ${js(chief)} } });
-		return { early, told: await board.tell({ text: "Export the notes, please." }) };`);
-	assert.partialDeepStrictEqual(early, { has: ["tell"], status: { you: "session", used: false }, board: [] });
-	assert.match(String((early as { decision: unknown }).decision), /Chief was not used in this project yet/);
-
-	const session = (await w.board()).chief.session!;
-	assert.deepEqual(answer, { session });
+	const none = "try { void tools.gdezan.chief; return { has: true }; } catch { return { has: false }; }";
+	assert.deepEqual(await w.script(none), { has: false });
+	const { session } = await w.person(async (board, ctx) => {
+		await board.setRules({ chiefModel: chief }, ctx);
+		return board.tell({ text: "Export the notes, please." }, ctx);
+	});
+	assert.equal((await w.board()).chief.session, session);
 	const lead = await heardOnce(session, ({ answers }) => answers.includes("It is ready."));
 	assert.match(lead.inputs[0]!, /Export the notes, please\./);
 	assert.match(lead.sections.chief!, /You are Chief, the lead of this project/);
@@ -144,7 +152,7 @@ it("starts one Chief for the project, and gives each session the tools of what i
 	assert.equal(thread.sections.chief, undefined);
 	assert.equal(w.h.sections().has("chief"), false, "another session of the project stays as it was");
 
-	assert.deepEqual(await w.script("return board.start_fresh({});"), {});
+	await w.person((board, ctx) => board.startFresh({}, ctx));
 	const { chief: now, tasks } = await w.board();
 	assert.deepEqual(
 		now.past.map((each) => each.session),
@@ -352,6 +360,7 @@ it("ships the other way where the first is refused", async () => {
 		`return ${adding({ title: "Export notes", useWorktree: true, slot: "worker", branch: "export-notes", ship: "pull", model })};`,
 	);
 	const { latestReport } = await w.ticket(id, ({ workState }) => workState === "ready");
+	assert.match((await told(1))[0]!, /Ready for review: "Export notes"/);
 	const review = { taskId: id, revision: latestReport!.revision, commit: latestReport!.commit, pass: true };
 	const [early] = await w.script<string[]>(`
 		const early = await failed(board.ship_as({ taskId: ${js(id)}, how: "merge" }));
@@ -404,7 +413,7 @@ it("reads and saves rules while the project's machine is out, and says what it c
 it("reads and changes the rules of the project and the shared ones, by preset too, and gives a thread its mode and models", async () => {
 	const [one, two] = [await w.model("One", ["Hello."]), await w.model("Two", ["Hello.", "Hello."])];
 	type Answer = { readonly rules: Rules; readonly own: Partial<Rules>; readonly preset: string | null };
-	await w.person((board, ctx) => board.tell({ text: "Hello." }, ctx));
+	await w.lead();
 	const changed = await w.script<Record<string, Answer & string>>(`
 		const every = await board.rules({ for: "every", change: { threads: 2, models: { reviewer: ${js(one)} } } });
 		const own = await board.rules({ change: { threads: 5, start: "hand", chiefModel: ${js(two)}, models: { lead: ${js(two)} } } });
@@ -879,7 +888,7 @@ it("gives a design-first thread the answers on its ticket, and forgets one that 
 	await told(session, (line) => line.includes("Material") && !line.includes(chosen));
 });
 
-it("keeps an answer on its ticket, and shares only a decision that was recorded", async () => {
+it("keeps an answer on its ticket, and removes it when undone", async () => {
 	await w.lead();
 	const checkout = "Use the dirty checkout?";
 	const [asker, other] = [
@@ -899,30 +908,22 @@ it("keeps an answer on its ticket, and shares only a decision that was recorded"
 	const q = `{ taskId: ${js(id)}, questionId: ${js(questions[0]!.id)} }`;
 	const [ticket] = await w.script<Ticket[]>(`
 		await board.answer_decision({ ...${q}, choice: "Only today" });
-		await board.decisions({ action: "record", question: "Which dates?", choice: "UTC everywhere", sourceTaskId: ${js(id)} });
 		return ${adding({ title: "Import", model: other })};`);
 	const sectionsOf = async (session: SessionId, done: (all: string) => boolean) => {
 		const { sections } = await heardOnce(session, (heard) => done(Object.values(heard.sections).join()));
-		return { own: sections["chief-thread"]!, shared: sections["chief-context"]! };
+		return { own: sections["chief-thread"]! };
 	};
 	const { childSession: second } = await w.ticket(ticket!.id, (now) => now.childSession !== null);
-	const inherited = await sectionsOf(second!, (all) => all.includes("Which dates? → UTC everywhere"));
-	assert.match(inherited.shared, /Which dates\? → UTC everywhere/);
-	assert.doesNotMatch(Object.values(inherited).join(), /dirty checkout|Only today/);
+	const inherited = await sectionsOf(second!, (all) => all.includes("Import"));
+	assert.doesNotMatch(inherited.own, /dirty checkout|Only today/);
 
 	const answered = await sectionsOf(childSession!, (all) => all.includes(`${checkout} → Only today`));
 	assert.match(answered.own, /Answers on this ticket so far:.*Use the dirty checkout\? → Only today/s);
-	assert.doesNotMatch(answered.shared, /dirty checkout/);
 	await w.ticket(id, ({ execution, mail }) => execution === "idle" && mail.length === 0);
 	const [given] = (await w.ticket(id, () => true)).answers!;
 	await w.script(`return board.undo_decision({ ...${q}, decisionId: ${js(given!.id)} });`);
-	const undone = await sectionsOf(childSession!, (all) => !all.includes("Only today"));
-	assert.match(undone.shared, /Which dates\? → UTC everywhere/);
-	const { decisions, tasks } = await w.board();
-	assert.deepEqual(
-		decisions.map(({ choice }) => choice),
-		["UTC everywhere"],
-	);
+	await sectionsOf(childSession!, (all) => !all.includes("Only today"));
+	const { tasks } = await w.board();
 	assert.deepEqual(tasks[id]!.answers, []);
 });
 
@@ -979,15 +980,16 @@ it("lets Chief refine a design by the names on its board, and tells the thread a
 	);
 });
 
-it("tells a thread what the project knows, and takes a request sent twice once", async () => {
+it("tells a thread how to report, and takes a request sent twice once", async () => {
 	await w.lead();
 	const model = await w.model("Doer", [
-		runs(`const { ticket: { taskId } } = await board.status({}); return [
+		runs(`const directs = ["accept", "take_back", "set_ticket", "overview"].filter((name) => { try { void board[name]; return true; } catch { return false; } });
+		const { ticket: { taskId } } = await board.status({});
+		const { ticket } = await tools.gdezan.tickets.tracker.get({ ticket: taskId });
+		return [
+			directs, ticket.goal, ticket.done,
 			await failed(board.report({ taskId: "none", attemptId: "none", status: "done", outcome: "" })),
 			await failed(board.report({ taskId: "none", attemptId: "none", status: "done", outcome: "", briefing: "Done." })),
-			await failed(board.accept({ taskId, words: "Yes." })),
-			await failed(board.take_back({ taskId })),
-			await failed(board.set_ticket({ taskId, goal: "Less." })),
 			await failed(board.tell({ text: "Which notes?" })),
 		];`),
 		reports(DONE),
@@ -995,7 +997,6 @@ it("tells a thread what the project knows, and takes a request sent twice once",
 	]);
 	const asked = { title: "Export notes", context: "Notes are JSON.", done: "Tests pass.", requestId: "export", model };
 	const [first, again] = await w.script<[Ticket, Ticket]>(`
-		await board.decisions({ action: "record", question: "Where do notes live?", choice: "SQLite" });
 		return [${adding(asked)}[0], ${adding(asked)}[0]];`);
 	assert.equal(again.id, first.id);
 	const { childSession, attempts, latestReport } = await w.ticket(
@@ -1006,12 +1007,12 @@ it("tells a thread what the project knows, and takes a request sent twice once",
 	assert.partialDeepStrictEqual(latestReport, DONE);
 	const { inputs, sections, results } = await w.heard(childSession!);
 	assert.match(inputs[0]!, /Goal: Export notes, please\.\n\nContext: Notes are JSON\.\n\nDone: Tests pass\./);
+	assert.match(results[0]!, /Export notes, please\..*Tests pass\./s);
 	assert.match(results[0]!, /`done` needs a `briefing`/);
 	assert.match(results[0]!, /no such ticket/);
 	assert.match(sections["chief-thread"]!, /Every `done` report stands alone/);
-	assert.equal(results[0]!.match(/a thread can't direct or review its own ticket/g)?.length, 3);
-	const knows = sections["chief-context"]!;
-	assert.match(knows, /Where do notes live\? → SQLite/);
+	assert.match(results[0]!, /\[\s*\[\],/, "a thread has no tool to direct or review its own ticket");
+	assert.equal(sections["chief-context"], undefined);
 	const heard = (await told(1)).join("\n");
 	assert.match(heard, /Which notes\?/, "a thread may tell Chief something beside its report");
 	assert.match(
@@ -1030,16 +1031,16 @@ it("has a thread claim, settle and read a shared failure, and Chief pass it on",
 		callAnswer("bash", { command: `until [ -e '${join(w.base, "end")}' ]; do sleep 0.05; done` }),
 		"I stopped.",
 	]);
+	const [one] = await w.script<Ticket[]>(`return ${adding({ title: "One", model: first })};`);
+	const { failures: shared } = await w.board(({ failures }) => failures?.[0]?.owner === one!.id);
 	const second = await w.model("Second", [
-		runs(`${own} return { claimed: await board.${claim}, early: await failed(board.settle_failure({ taskId: ticket.taskId,
-			failureId: (await board.overview({})).failures[0].id, outcome: "repaired", commit: "${repair}", note: "No." })) };`),
+		runs(`${own} const claimed = await board.${claim}; return { claimed, early: await failed(board.settle_failure({ taskId: ticket.taskId,
+			failureId: claimed.failure.id, outcome: "repaired", commit: "${repair}", note: "No." })) };`),
 		"I wait.",
-		runs(`${own} const { failures: [{ id }] } = await board.overview({});
+		runs(`${own} const id = ${js(shared![0]!.id)};
 			return board.settle_failure({ taskId: ticket.taskId, failureId: id, outcome: "repaired", commit: "${repair}", note: "The sum was off by one." });`),
 		"Repaired.",
 	]);
-	const [one] = await w.script<Ticket[]>(`return ${adding({ title: "One", model: first })};`);
-	await w.board(({ failures }) => failures?.[0]?.owner === one!.id);
 	const [two] = await w.script<Ticket[]>(`return ${adding({ title: "Two", model: second })};`);
 	await w.board(({ failures }) => failures?.[0]?.members.length === 2);
 	const waits = await heardOnce(
@@ -1100,7 +1101,6 @@ it("answers a thread and takes the answer back, then opens work without a commit
 	await rests("needs_you");
 	await w.script(`return board.answer_decision({ ...${q}, choice: "CSV" });`);
 	const [csv] = (await answers())!;
-	assert.deepEqual((await w.board()).decisions, []);
 	assert.notEqual(csv!.id, parquet!.id);
 	const { childSession, latestReport } = await rests("ready");
 
@@ -1224,31 +1224,6 @@ it("reads and cites earlier work as far as a person lets it, and keeps none of i
 	const kept = JSON.stringify(items);
 	assert.ok(kept.includes(page));
 	assert.doesNotMatch(kept, /Marigold/, "its calls, their results and the failed ones hold only names");
-});
-
-it("keeps the project's decisions and documents", async () => {
-	await w.lead();
-	const kept = await w.script<Record<string, unknown>>(`
-		const { decisions: [first] } = await board.decisions({ action: "record", question: "Where?", choice: "JSON", reason: "Simple." });
-		const { decisions: [next] } = await board.decisions({ action: "supersede", decisionId: first.id, choice: "SQLite" });
-		const twice = await failed(board.decisions({ action: "supersede", decisionId: first.id, choice: "Files" }));
-		const missing = await failed(board.decisions({ action: "record", question: "Where?" }));
-		await board.docs({ action: "attach", thingId: "plan", title: "Plan" });
-		await board.docs({ action: "attach", thingId: "plan", title: "The plan", note: "Read it first." });
-		await board.docs({ action: "attach", thingId: "old", title: "Old plan" });
-		await board.docs({ action: "detach", thingId: "old" });
-		return { next, twice, missing, docs: await board.docs({}), overview: await board.overview({}) };`);
-	assert.match(String(kept.twice), /replaced already/);
-	assert.match(String(kept.missing), /this action needs `choice`/);
-	const docs = [{ thingId: "plan", title: "The plan", note: "Read it first." }];
-	assert.partialDeepStrictEqual(kept.docs, { docs });
-	assert.partialDeepStrictEqual(kept.overview, {
-		decisions: [
-			{ choice: "JSON", reason: "Simple.", supersededBy: (kept.next as ProjectDecision).id },
-			{ question: "Where?", choice: "SQLite", by: "Chief" },
-		],
-		docs,
-	});
 });
 
 it("shows what a thread and its subagents do now", async () => {
@@ -1449,7 +1424,7 @@ it("asks once after a thread that stopped without a report, then tells Chief", a
 	assert.match(inputs[1]!, /you stopped without a report on this task/);
 });
 
-it("keeps the pictures a thread shows its work with, and gives any session a copy of them", async () => {
+it("keeps the pictures a thread shows its work with, and gives Chief a copy of them", async () => {
 	await w.lead();
 	writeFileSync(join(w.folder, "before.png"), PICTURE);
 	writeFileSync(join(w.folder, "after.png"), Buffer.concat([PICTURE, Buffer.from("after")]));
@@ -1495,7 +1470,7 @@ it("keeps the pictures a thread shows its work with, and gives any session a cop
 	assert.match(news, /Report revision: 2/);
 });
 
-it("gives any session the approved design exactly as it was, also once its widget is gone", async () => {
+it("gives Chief the approved design exactly as it was, also once its widget is gone", async () => {
 	await w.lead();
 	writeFileSync(join(w.folder, "tabs.png"), PICTURE);
 	const LONG = "é".repeat(90_000);
@@ -1510,8 +1485,7 @@ it("gives any session the approved design exactly as it was, also once its widge
 		prototypePage({ ...page(round), picker: "bottom", replay: false }).replaceAll("LONG", LONG);
 	const FIND = `(await tools.pi__things__workspace__things({})).find(({ kind }) => kind === "pi__html_widgets__widget")?.thing`;
 	const asks = (round: number) => `
-		const { ticket: { taskId, attemptId } } = await board.status({});
-		const { tickets: [{ childSession }] } = await board.overview({ taskId });
+		const { ticket: { taskId, attemptId, childSession } } = await board.status({});
 		const { title, directions } = ${js(page(round))};
 		for (const each of directions) {
 			each.file = ${js(join(tmpdir(), "prototype-"))} + childSession + "/" + each.name + ".html";
@@ -1602,8 +1576,7 @@ it(
 			{ state: "Replaced is shown", steps: "Press Replaced", script: PRESS },
 		];
 		const directions = ["Tabs", "Columns"].map((name) => ({ name, axis: "Layout", wins: "Quick", costs: "Room" }));
-		const asks = runs(`const { ticket: { taskId, attemptId } } = await board.status({});
-		const { tickets: [{ childSession }] } = await board.overview({ taskId });
+		const asks = runs(`const { ticket: { taskId, attemptId, childSession } } = await board.status({});
 		const directions = ${js(directions)};
 		for (const each of directions) {
 			each.file = ${js(join(tmpdir(), "prototype-"))} + childSession + "/" + each.name + ".html";
@@ -1765,7 +1738,7 @@ it("keeps a review, a conflict and its retry on the ticket, and tells the person
 		"it hears nothing of the work in conflict",
 	);
 	assert.match(news[1]!, /merged into main.*Not verified: Not on Windows\./s);
-	const { tickets } = await w.script<{ tickets: Ticket[] }>("return board.overview({});");
+	const tickets = Object.values((await w.board()).tasks);
 	assert.deepEqual(
 		tickets[0]!.history!.map(({ kind }) => kind),
 		["started", "reported", "conflict", "reported", "passed", "shipped"],
@@ -2056,6 +2029,7 @@ it("asks for one answer where an outcome comes with routine work", async () => {
 it("lets a thread claim what it changes, and leaves one in peace that waits for its turn", async () => {
 	await w.close();
 	await open({ stallMs: 1_500 });
+	await w.lead();
 	const claims = (...names: string[]) =>
 		runs(
 			`const { ticket } = await board.status({}); return board.claim({ taskId: ticket.taskId, claims: ${js(names)} });`,

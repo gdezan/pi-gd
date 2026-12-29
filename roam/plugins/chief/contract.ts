@@ -1,5 +1,4 @@
-// Chief: a project's one conversation that gives whole tickets to threads of their own, and the decisions and
-// documents it keeps. The thing seeded in Pi holds the rules every project shares; the one in a project overrides it and
+// Chief: a project's one conversation that gives whole tickets to threads of their own. The thing seeded in Pi holds the rules every project shares; the one in a project overrides it and
 // holds that project's board, made when Chief is first used there. Data only: every facet imports it.
 import {
 	agentTool,
@@ -30,6 +29,7 @@ import { WidgetId, WidgetVersion } from "@earendil-works/pi-roam/v1/html-widgets
 import { ShipHow, ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
 import { Condition } from "../orchestrate/condition.ts";
 import { DIRECTIONS, Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
+import { TicketPriority, TicketStatus } from "../tickets/contract.ts";
 import {
 	MessageRef,
 	PageMade,
@@ -429,22 +429,6 @@ export const ThreadSnapshot = obj({
 });
 export type ThreadSnapshot = Static<typeof ThreadSnapshot>;
 
-export const ProjectDecision = obj({
-	id: str(),
-	question: str(),
-	choice: str(),
-	/** Of a thread's question, whose answer became a decision by itself in earlier versions: what it was about. */
-	about: opt(str()),
-	reason: opt(str()),
-	sourceTaskId: opt(str()),
-	sourceTitle: opt(str()),
-	by: str(),
-	at: EpochMs,
-	/** The decision that replaced it. */
-	supersededBy: opt(str()),
-});
-export type ProjectDecision = Static<typeof ProjectDecision>;
-
 /** An answer a ticket's thread got. It counts on that ticket only, and stays when a later report drops its question. */
 export const TicketAnswer = obj({
 	id: str(),
@@ -464,9 +448,6 @@ export const TicketAnswer = obj({
 	at: EpochMs,
 });
 export type TicketAnswer = Static<typeof TicketAnswer>;
-
-export const ProjectDocLink = obj({ thingId: str(), title: str(), note: opt(str()), addedAt: EpochMs });
-export type ProjectDocLink = Static<typeof ProjectDocLink>;
 
 /** Which model does a ticket: `lead` for normal work, `worker` for simple work. */
 export const TicketSlot = oneOf("lead", "worker");
@@ -782,6 +763,18 @@ const TICKET = {
 	requestId: opt(str()),
 	/** Its place in the queue. It stays once the ticket has started, and says that it came from there. */
 	queueOrder: opt(int()),
+	/** Priority mirrored from `gdezan.tickets`, used to order queued pickup (urgent -> high -> medium -> low -> none). */
+	priority: opt(TicketPriority),
+	/** Last `updatedAt` pulled from `gdezan.tickets` for this ticket (prevents sync loops). */
+	syncedTicketAt: opt(EpochMs),
+	/** Last Chief `updatedAt` pushed to `gdezan.tickets` for this ticket (prevents sync loops). */
+	syncedToTrackerAt: opt(EpochMs),
+	/** The status last read from or written to `gdezan.tickets`, so only a change of it there acts here. */
+	syncedTrackerStatus: opt(TicketStatus),
+	/** Its run was stopped by moving it back to `todo` in Tickets. It stays there until Chief is assigned or starts it. */
+	stoppedInTodo: opt(bool()),
+	/** A person or another session has it in Tickets, so Chief holds it and leaves its status and assignee alone. */
+	externallyOwned: opt(bool()),
 	/** The tickets that must all be resolved before this one starts, or, once it has, before it changes what both claim. */
 	dependsOn: opt(arr(str(), { min: 1 })),
 	/** What no other open ticket may change meanwhile, by name, such as a stored data format. See `claims.ts`. */
@@ -892,8 +885,10 @@ export const BOARD = {
 	outages: opt(map(Outage)),
 	/** Open ones, and the last that were repaired, the oldest first. */
 	failures: opt(arr(SharedFailure)),
-	decisions: arr(ProjectDecision),
-	docs: arr(ProjectDocLink),
+	/** Set once legacy Chief tickets and proof files have been migrated into `gdezan.tickets`. */
+	migratedToTickets: opt(bool()),
+	/** The tickets that others here wait on, which are done in `gdezan.tickets` and were never on this board. */
+	externalDone: opt(arr(str())),
 	/** Goes up with every change. */
 	revision: int(),
 };
@@ -1075,7 +1070,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 28,
+	version: 29,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -1229,32 +1224,6 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		resolve: method(obj({ taskId: str(), reason: str({ min: 1 }) }), Ticket),
 		/** As `resolve`, for work nobody wants any more. What waits on it stays blocked until its `dependsOn` changes. */
 		cancel: method(obj({ taskId: str(), reason: opt(str()) }), Ticket),
-
-		/** For every ticket. */
-		recordDecision: method(
-			obj({
-				question: str({ min: 1 }),
-				choice: str({ min: 1 }),
-				reason: opt(str()),
-				sourceTaskId: opt(str()),
-			}),
-			ProjectDecision,
-		),
-		/** Records the decision that replaces `decisionId`, and answers it. `question` left out: the same one. */
-		supersedeDecision: method(
-			obj({
-				decisionId: str(),
-				question: opt(str({ min: 1 })),
-				choice: str({ min: 1 }),
-				reason: opt(str()),
-				sourceTaskId: opt(str()),
-			}),
-			ProjectDecision,
-		),
-
-		/** Attaching one again changes its title and note. */
-		attachDoc: method(obj({ thingId: str(), title: str({ min: 1 }), note: opt(str()) }), ProjectDocLink),
-		detachDoc: method(obj({ thingId: str() })),
 	},
 	ticks: {
 		read: {
@@ -1308,14 +1277,12 @@ export const ChiefKind = chiefPlugin.thing("board", {
 				"returnForFixes",
 				"resolve",
 				"cancel",
-				"recordDecision",
-				"attachDoc",
 			],
 			atLeast: participant,
 		},
 		edit: {
 			label: messages.message("tickEdit"),
-			gives: ["use", "setRules", "supersedeDecision", "detachDoc"],
+			gives: ["use", "setRules"],
 			// A session's agents are Participants of their project.
 			atLeast: { people: editor, agents: participant },
 		},

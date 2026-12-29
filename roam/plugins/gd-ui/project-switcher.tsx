@@ -24,7 +24,7 @@ import phoneStyles from "./phone.module.css";
 import { gdUiPlugin } from "./plugin.ts";
 import { ProjectTile } from "./project-icon.tsx";
 import styles from "./project-lead.module.css";
-import { useLead } from "./project-lead.tsx";
+import { ProjectQuickMenuItems, useLead } from "./project-lead.tsx";
 import { START } from "./session-acts.ts";
 import { rowOf, useStandingOf } from "./session-list.tsx";
 import { StandingSign } from "./session-row.tsx";
@@ -52,6 +52,7 @@ export function ProjectItems({ place, name, shown }: Props & { readonly shown?: 
 					{lead.label}
 				</Menu.LinkItem>
 			) : null}
+			<ProjectQuickMenuItems place={place} />
 			{sessions.map(({ row, standing }) => (
 				<Menu.LinkItem
 					closeOnClick

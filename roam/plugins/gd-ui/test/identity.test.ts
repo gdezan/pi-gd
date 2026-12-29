@@ -12,7 +12,7 @@ import { OUTAGES, openShop, type Shop } from "../../../test/shop.ts";
 
 let opens: Shop;
 afterEach(() => opens?.close());
-const plugins = ["gd-ui", "chief", "orchestrate", "gd-git", "text-generator"].map((name) =>
+const plugins = ["gd-ui", "chief", "tickets", "orchestrate", "gd-git", "text-generator"].map((name) =>
 	join(import.meta.dirname, "../..", name),
 );
 const head = (id: string) => `[data-gd-project="${id}"] [data-coding-item-of=place]`;
@@ -129,7 +129,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 
 		for (const place of [shop, notes])
 			await assertButtonsReached(browser, head(place), [
-				...(phone ? [] : ["[data-coding-more]"]),
+				...(phone ? [] : ["[data-coding-more]", "[data-gd-quick-link]"]),
 				"[data-gd-new-in]",
 				fold,
 				...(place === shop ? ["[data-gd-shared]"] : []),

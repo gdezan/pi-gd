@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.tickets",
+	"version": "0.1.0",
+	"title": "Tickets",
+	"description": "Project issue tracker with Kanban board, grouped list, priorities, labels, comments, linked docs, proof attachments, and Linear-style agent tools.",
+	"icon": "view_column_2",
+	"requires": ["pi.sessions", "pi.coding"]
+}

@@ -25,7 +25,8 @@ A calmer look for Pi Roam's Coding app, on a computer and on a phone, made of pi
   project's name folds it; its + starts a session there.
 - **Unread Chief updates**: a green dot on the project icon and Chief shortcut, with the first line of the message
   under the project name until you see the answer in Chief. On a phone, press the preview above the chat to open Chief.
-  Agents can use `gdezan__chief__board__status` for Chief's session and `pi__agent_to_agent__messages__answer` for the answer.
+  Chief and its threads can use `gdezan__chief__board__status` for Chief's session; other agents don't have that tool.
+  Agents can use `pi__agent_to_agent__messages__answer` for the answer.
 - **Pinned**: the sessions you pin, from every project, in the same rows with their project's name. They never go quiet;
   only a snooze folds one away. Pin and Unpin are in a row's ⋯ menu.
 - **Snooze and archive**: buttons on a session's row, each with Undo for six seconds. A snoozed session comes back at its
@@ -113,6 +114,10 @@ gd-ui asks it once for each project and for the page's life. Return the same obj
   documents and ordinary sessions. Hover for the activity you give. They stay out of the ordinary counts.
   Pi Roam's own lists, such as its search of messages, know neither.
 - While the answer is `null`, the lead isn't known yet, and none of the project's sessions show.
+
+`contract.web.ts` also has the registry `ProjectQuickLinks` for compact project-level quick links (such as Tickets)
+shown in a project's sidebar header and phone project menu. Each entry's `useLink(project)` returns a `ProjectQuickLink`
+(`id`, `target`, `icon`, `title`, optional `count` and `selected`) or `undefined`.
 
 ## On a phone
 

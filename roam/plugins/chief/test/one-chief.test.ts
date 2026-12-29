@@ -60,7 +60,7 @@ function moved(old: OldBoard): Board {
 it("keeps the exact schemas of both stored boards", () => {
 	// Pi Roam refuses to read a value whose schema has another fingerprint at its version.
 	assert.equal(schemaFingerprint(StoredBoard, "board-data"), "3e2bbd7e64d836cd");
-	assert.equal(schemaFingerprint(ProjectValue, "project"), "d65b031685952c8f");
+	assert.equal(schemaFingerprint(ProjectValue, "project"), "0c21e37b327ee3ca");
 });
 
 it("reads an empty board as a Chief nobody used, with no rules of its own", () => {
@@ -75,13 +75,11 @@ it("reads an empty board as a Chief nobody used, with no rules of its own", () =
 		},
 		rules: {},
 		tasks: {},
-		decisions: [],
-		docs: [],
 		revision: 0,
 	});
 });
 
-it("keeps one Chief's conversation, its closed tickets and what it knows, and turns its choices into rules", () => {
+it("keeps one Chief's conversation and its closed tickets, and turns its choices into rules", () => {
 	const old: OldBoard = {
 		...EMPTY_OLD_BOARD,
 		autoPull: false,
@@ -108,7 +106,7 @@ it("keeps one Chief's conversation, its closed tickets and what it knows, and tu
 	assert.deepEqual(old, before, "the old board stays as it was, for a rollback");
 	assert.deepEqual([now.session, now.heldTaskIds, now.lastWakeAt, now.lastDigestBatchId], [FIRST, [], at(3), "b1"]);
 	assert.deepEqual(rules, { start: "hand", models: { lead: model("own") } });
-	assert.deepEqual(kept, { decisions: [], docs: [], revision: 7 });
+	assert.deepEqual(kept, { revision: 7 });
 	const { accepted, closed } = tasks;
 	assert.deepEqual(
 		[accepted!.slot, accepted!.mode, accepted!.queueOrder, accepted!.shipped],

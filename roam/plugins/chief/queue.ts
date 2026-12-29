@@ -1,11 +1,17 @@
 // The order in which queued tickets start, and what keeps one from starting. Pure over the board, for every facet.
+import { PRIORITY_RANK } from "../tickets/contract.ts";
 import type { Board, Outage, Ticket } from "./contract.ts";
 
-type Queueing = Pick<Ticket, "workState" | "queueOrder" | "createdAt" | "dependsOn">;
-type Tasks<T extends Queueing = Queueing> = { readonly tasks: Readonly<Record<string, T>> };
+type Queueing = Pick<Ticket, "workState" | "queueOrder" | "priority" | "createdAt" | "dependsOn">;
+type Tasks<T extends Queueing = Queueing> = {
+	readonly tasks: Readonly<Record<string, T>>;
+	readonly externalDone?: readonly string[];
+};
 
 const inOrder = (a: Queueing, b: Queueing) =>
-	(a.queueOrder ?? Number.POSITIVE_INFINITY) - (b.queueOrder ?? Number.POSITIVE_INFINITY) || a.createdAt - b.createdAt;
+	PRIORITY_RANK[a.priority ?? "none"] - PRIORITY_RANK[b.priority ?? "none"] ||
+	(a.queueOrder ?? Number.POSITIVE_INFINITY) - (b.queueOrder ?? Number.POSITIVE_INFINITY) ||
+	a.createdAt - b.createdAt;
 
 /** No thread has it yet, so everything about it can change. */
 export const isNotStarted = ({ workState, childSession }: Pick<Ticket, "workState" | "childSession">) =>
@@ -25,14 +31,20 @@ export const queuedIn = <T extends Queueing>({ tasks }: Tasks<T>): T[] =>
  * Those a queued ticket still waits on, by id. A cancelled one brings no result, so what needs it stays blocked until
  * its `dependsOn` changes.
  */
-export const blockersOf = ({ tasks }: Tasks, { dependsOn = [] }: Queueing): string[] =>
-	dependsOn.filter((id) => tasks[id]?.workState !== "resolved");
+export const blockersOf = ({ tasks, externalDone = [] }: Tasks, { dependsOn = [] }: Queueing): string[] =>
+	dependsOn.filter((id) => tasks[id]?.workState !== "resolved" && !externalDone.includes(id));
+
+type Holding = Pick<Ticket, "holdQueue" | "stoppedInTodo" | "externallyOwned" | "halt">;
+
+/** On hold, or held by what was done with it in Tickets: it does not start by itself. */
+export const isHeld = ({ holdQueue, stoppedInTodo, externallyOwned, halt }: Holding): boolean =>
+	halt !== undefined || holdQueue === true || stoppedInTodo === true || externallyOwned === true;
 
 /** Those that may start by themselves, the next one first. */
-export const startableIn = <T extends Queueing & Pick<Ticket, "holdQueue">>(board: Tasks<T>): T[] =>
-	queuedIn(board).filter((ticket) => ticket.holdQueue !== true && blockersOf(board, ticket).length === 0);
+export const startableIn = <T extends Queueing & Holding>(board: Tasks<T>): T[] =>
+	queuedIn(board).filter((ticket) => !isHeld(ticket) && blockersOf(board, ticket).length === 0);
 
-type Deploying = Queueing & Pick<Ticket, "id" | "deploy" | "childSession" | "execution">;
+type Deploying = Queueing & Pick<Ticket, "id" | "deploy" | "childSession" | "execution" | "halt">;
 
 /**
  * Whether a deployment is in progress, so that no other one touches the same target: from its start until it was reviewed
@@ -43,8 +55,10 @@ export const isDeploying = ({
 	workState,
 	childSession,
 	execution,
-}: Pick<Ticket, "deploy" | "workState" | "childSession" | "execution">): boolean => {
-	if (deploy === undefined || workState === "queued") return false;
+	halt,
+}: Pick<Ticket, "deploy" | "workState" | "childSession" | "execution" | "halt">): boolean => {
+	if (deploy === undefined) return false;
+	if (workState === "queued") return halt !== undefined;
 	if (workState === "failed") return isAtWork({ execution });
 	const isClosed = workState === "resolved" || workState === "cancelled";
 	return !isClosed || (childSession !== null && execution !== "archived");

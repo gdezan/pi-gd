@@ -3,7 +3,7 @@
 	"name": "gdezan.chief",
 	"version": "0.1.0",
 	"title": "Chief",
-	"description": "One lead agent for each project. It splits your work into tickets, gives each a thread of its own, reviews what comes back and ships it by your rules. The project keeps its tickets, decisions and documents.",
+	"description": "One lead agent for each project. It splits your work into tickets, gives each a thread of its own, reviews what comes back and ships it by your rules.",
 	"icon": "view_agenda",
-	"requires": ["pi.sessions", "pi.coding", "gdezan.orchestrate"]
+	"requires": ["pi.sessions", "pi.coding", "gdezan.orchestrate", "gdezan.tickets"]
 }

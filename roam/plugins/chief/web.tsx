@@ -12,6 +12,7 @@ import { ChiefPage } from "./page.tsx";
 import { READ, RememberLast } from "./page-state.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { ChiefSettings } from "./settings.tsx";
+import { ChiefTicketOverlay, TicketRunOverlays } from "./tickets-overlay.tsx";
 import {
 	ChiefCheckpointRenderer,
 	ChiefDigestRenderer,
@@ -41,6 +42,7 @@ export default defineFacet((_host, self) => {
 
 	// The sidebar, the project's heading and the quick note.
 	self.contribute(ProjectLeadHooks, { useLead: useProjectLead });
+	self.contribute(TicketRunOverlays, [ChiefTicketOverlay]);
 	pageHold(self, ConversationRedirect);
 	pageHold(self, QuickNoteHold);
 	command(self, QuickNote);

@@ -1,5 +1,5 @@
 // Chief's page of a project: its conversation, with the project's tickets beside it. The conversation is an ordinary
-// session, which Pi Roam draws; around it stand the header, the tickets, the rules and what Chief knows.
+// session, which Pi Roam draws; around it stand the header, the tickets and the rules.
 import { SegmentedControl } from "@earendil-works/elanor-react";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
@@ -22,7 +22,6 @@ import styles from "./chief.module.css";
 import type { ChiefKind } from "./contract.ts";
 import { Conversation } from "./conversation.tsx";
 import { ChiefIcon } from "./icon.tsx";
-import { Knowledge } from "./knowledge.tsx";
 import { LeadHeads } from "./lead.tsx";
 import { messages } from "./messages.ts";
 import { ChiefHere, type HeldChief, lastShown, type READ, useOpened, useProjectName } from "./page-state.ts";
@@ -37,7 +36,7 @@ import { Tickets } from "./tickets.tsx";
 const SLOTS = ["controls", "suggestions", "attach"] as const;
 const FLOATING = '[data-chief-popup], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
-type Beside = "rules" | "knowledge" | SideView;
+type Beside = "rules" | SideView;
 
 export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof ChiefKind, typeof READ>) {
 	const { t } = useMessages(messages);
@@ -59,7 +58,7 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 		if (beside !== undefined) sheet.close();
 		else if (lead.live !== "busy") back();
 	});
-	const show = (next: "rules" | "knowledge") => {
+	const show = (next: "rules") => {
 		if (beside === next) return sheet.close();
 		opener.current = document.activeElement as HTMLElement | null;
 		setBeside(next);
@@ -153,15 +152,6 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 							menu
 						) : (
 							<>
-								{lead.used ? (
-									<Tool
-										data-chief-knows=""
-										expanded={beside === "knowledge"}
-										name={t("whatItKnows")}
-										onClick={() => show("knowledge")}
-										sign="knowledge"
-									/>
-								) : null}
 								{lead.session === null ? null : <StartFresh held={held} />}
 								<Tool
 									data-chief-rules-open=""
@@ -231,13 +221,9 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 						onClose={sheet.close}
 						main={talk}
 						opener={opener}
-						title={t(beside === "rules" ? "howChiefWorks" : "whatItKnows")}
+						title={t("howChiefWorks")}
 					>
-						{beside === "rules" ? (
-							<RulesSheet models={setup.models} project={{ held, workspace, name }} ways={setup.ways} />
-						) : (
-							<Knowledge held={held} workspace={workspace} />
-						)}
+						<RulesSheet models={setup.models} project={{ held, workspace, name }} ways={setup.ways} />
 					</Drawer>
 				)}
 			</div>
@@ -315,8 +301,8 @@ function useEscape(root: RefObject<HTMLElement | null>, act: () => void) {
 
 const useKept = (held: HeldChief) => {
 	const { t } = useMessages(messages);
-	const { tasks, decisions, docs } = held.data.project;
-	return t("kept", Object.keys(tasks).length, decisions.length, docs.length);
+	const { tasks } = held.data.project;
+	return t("kept", Object.keys(tasks).length);
 };
 
 function StartFresh({ held }: { readonly held: HeldChief }) {
@@ -380,7 +366,7 @@ function PageMenu({
 	tickets,
 }: {
 	readonly held: HeldChief;
-	readonly show: (next: "rules" | "knowledge") => void;
+	readonly show: (next: "rules") => void;
 	readonly tickets: { readonly shown: boolean; readonly turn: () => void } | undefined;
 }) {
 	const { t } = useMessages(messages);
@@ -409,15 +395,6 @@ function PageMenu({
 									{t(tickets.shown ? "hideTickets" : "showTickets")}
 								</Menu.Item>
 							)}
-							{lead.used ? (
-								<Menu.Item
-									data-chief-knows=""
-									icon={<Sign name="knowledge" />}
-									onClick={() => show("knowledge")}
-								>
-									{t("whatItKnows")}
-								</Menu.Item>
-							) : null}
 							<Menu.Item data-chief-rules-open="" icon={<Sign name="rules" />} onClick={() => show("rules")}>
 								{t("rules")}
 							</Menu.Item>

@@ -68,6 +68,7 @@ const LEFT_OUT: Readonly<Record<string, readonly string[]>> = {
 	"text-generator": ["worker.ts", "web.tsx"],
 	orchestrate: ["web.tsx"],
 	questions: ["web.tsx"],
+	tickets: ["worker.ts", "web.tsx"],
 };
 
 type Call = Ctx<PiRoamPrincipal>;

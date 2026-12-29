@@ -61,7 +61,7 @@ beforeEach(async () => {
 		const told = line.replace("return ", `{ ${hangs(before)} return `);
 		changeCopy(chief, file, line, after === undefined ? `${told} }` : `${hangs(before)}\n${line}\n${hangs(after)}`);
 	}
-	const ours = [...PLUGINS, ...["chief", "orchestrate", "gd-git", "text-generator"].map(beside)];
+	const ours = [...PLUGINS, ...["chief", "tickets", "orchestrate", "gd-git", "text-generator"].map(beside)];
 	const plugins = ours.map((each) => (each.startsWith(PLUGINS_FOLDER) ? join(base, "plugins", basename(each)) : each));
 	server = await testServer({ plugins: [...plugins, TEST_MODEL_PROVIDER] }, context);
 	world = await newWorld(server, await machineOwner(server, context));

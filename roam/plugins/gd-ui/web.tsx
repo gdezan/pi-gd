@@ -31,6 +31,7 @@ import {
 	CardSections,
 	LeadHeads,
 	ProjectLeadHooks,
+	ProjectQuickLinks,
 	StartWorkspaceHooks,
 	ThinkingMode,
 	ViewShortcuts,
@@ -91,6 +92,7 @@ export default defineFacet((host, self) => {
 	host.serve(StartWorkspaceHooks, { compose: (table) => table.flatMap(({ value }) => value) });
 	host.serve(ThinkingMode, { compose: (table) => table[0]?.value });
 	host.serve(ProjectLeadHooks, { compose: (table) => table[0]?.value });
+	host.serve(ProjectQuickLinks, { compose: (table) => table.flatMap(({ value }) => value) });
 	host.serve(LeadHeads, { compose: (table) => table[0]?.value });
 	favoriteModelsWeb(host, self);
 	citationsWeb(host, self);

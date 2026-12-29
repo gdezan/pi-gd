@@ -183,3 +183,23 @@ export const LeadHeads = gdUiPlugin.registry<LeadHeadView, LeadHeadView>("lead-h
 export const ProjectLeadHooks = gdUiPlugin.registry<ProjectLeadHook, ProjectLeadHook | undefined>("project-lead", {
 	version: 1,
 });
+
+/** A compact project-level quick link shown in the project header and menu (e.g. Tickets). */
+export type ProjectQuickLink = {
+	readonly id: string;
+	readonly target: Target;
+	readonly icon: ReactNode;
+	readonly title: string;
+	readonly count?: number;
+	readonly selected?: boolean;
+};
+
+export type ProjectQuickLinkHook = {
+	readonly id: string;
+	readonly useLink: (project: WorkspaceId) => ProjectQuickLink | undefined;
+};
+
+export const ProjectQuickLinks = gdUiPlugin.registry<readonly ProjectQuickLinkHook[], readonly ProjectQuickLinkHook[]>(
+	"project-quick-links",
+	{ version: 1 },
+);

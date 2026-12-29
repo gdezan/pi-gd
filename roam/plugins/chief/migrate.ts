@@ -151,7 +151,7 @@ export const EMPTY_OLD_BOARD: OldBoard = {
 };
 
 /** Pure, so the board can be read this way until its first change stores it. */
-export function fromOld({ chiefs, tasks, childLeadModel, autoPull, ...kept }: OldBoard): Board {
+export function fromOld({ chiefs, tasks, childLeadModel, autoPull, decisions, docs: _docs, ...kept }: OldBoard): Board {
 	const [session, state] = newestOn(chiefs) ?? [null, undefined];
 	const model = state?.childLeadModel ?? childLeadModel;
 	const rules: OwnRules = {
@@ -173,9 +173,7 @@ export function fromOld({ chiefs, tasks, childLeadModel, autoPull, ...kept }: Ol
 			lastDigestBatchId: state?.lastDigestBatchId ?? null,
 		},
 		rules,
-		tasks: Object.fromEntries(
-			Object.entries(tasks).map(([id, task]) => [id, asking(ticketOf(task), kept.decisions)]),
-		),
+		tasks: Object.fromEntries(Object.entries(tasks).map(([id, task]) => [id, asking(ticketOf(task), decisions)])),
 	});
 }
 
@@ -199,15 +197,18 @@ export const withSeveralWaits = <B extends Pick<Board, "tasks">>({ tasks, ...kep
 export type AnsweredTicket = Omit<Ticket, "questions" | "mail"> & {
 	readonly decisionAnswer: OldTask["decisionAnswer"];
 };
-export type AnsweredBoard = Omit<Board, "tasks"> & { readonly tasks: Readonly<Record<string, AnsweredTicket>> };
+export type AnsweredBoard = Omit<Board, "tasks"> & {
+	readonly tasks: Readonly<Record<string, AnsweredTicket>>;
+	readonly decisions?: readonly Static<typeof Decision>[];
+};
 
-export const withQuestions = <B extends AnsweredBoard>({ tasks, ...kept }: B) => ({
+export const withQuestions = <B extends AnsweredBoard>({ tasks, decisions = [], ...kept }: B) => ({
 	...kept,
-	tasks: Object.fromEntries(Object.entries(tasks).map(([id, ticket]) => [id, asking(ticket, kept.decisions)])),
+	tasks: Object.fromEntries(Object.entries(tasks).map(([id, ticket]) => [id, asking(ticket, decisions)])),
 });
 
 /** An open question stays the person's, who was shown it, and an answer was told as it was given. */
-function asking({ decisionAnswer, ...kept }: AnsweredTicket, decisions: Board["decisions"]): Ticket {
+function asking({ decisionAnswer, ...kept }: AnsweredTicket, decisions: readonly Static<typeof Decision>[]): Ticket {
 	const { id, workState, latestReport: report } = kept;
 	const ticket: Ticket = { ...kept, questions: [], mail: [] };
 	if (workState !== "needs_you" && decisionAnswer === null) return ticket;

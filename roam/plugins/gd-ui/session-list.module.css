@@ -332,7 +332,7 @@
 	pointer-events: none;
 }
 
-.item:has([data-popup-open], :focus-visible) :has(> [data-coding-more]),
+:is(.item, .head):has([data-popup-open], :focus-visible) :has(> [data-coding-more]),
 .item:has([data-popup-open], :focus-visible) > .acts,
 .shelf:has(:focus-visible) > .acts,
 .head:has(:focus-visible, [data-popup-open]) .add {
@@ -567,6 +567,11 @@
 
 	.button.shared:hover {
 		color: var(--gd-warm);
+	}
+
+	.head:hover :has(> [data-coding-more]) {
+		opacity: 1;
+		pointer-events: auto;
 	}
 
 	.item:hover :has(> [data-coding-more]),
@@ -1022,6 +1027,12 @@
 	:where(:root:not([data-gd-touch])) .led:is(:hover, :has(.hosts, :focus-visible, [data-popup-open])) {
 		padding-inline-end: 84px;
 	}
+
+	/* spacing-clearance: room for an extra project quick-link button (e.g. Tickets) beside New and Fold. */
+	:where(:root:not([data-gd-touch]))
+		.led:has([data-gd-quick-link]):is(:hover, :has(.hosts, :focus-visible, [data-popup-open])) {
+		padding-inline-end: 112px;
+	}
 }
 
 @media (hover: none) {
@@ -1033,6 +1044,11 @@
 
 	.led {
 		padding-inline-end: 80px;
+	}
+
+	/* spacing-clearance */
+	.led:has([data-gd-quick-link]) {
+		padding-inline-end: 108px;
 	}
 
 	.led > .signs {

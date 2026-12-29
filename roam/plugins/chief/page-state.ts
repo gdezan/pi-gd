@@ -30,7 +30,7 @@ import {
 	type Ticket,
 	type TicketChange,
 } from "./contract.ts";
-import { blockersOf, deployBefore, outageOf, queuedIn, startableIn } from "./queue.ts";
+import { blockersOf, deployBefore, isHeld, outageOf, queuedIn, startableIn } from "./queue.ts";
 import { rulesOf } from "./rules.ts";
 import { openQuestions, waitsForYou } from "./standing.ts";
 
@@ -189,11 +189,17 @@ export type Standing =
 /** Not even by hand. */
 export const cantStart = ({ kind }: Standing) => kind === "blocked" || kind === "deploying";
 export function standingOf(board: Board, ticket: Ticket, start: Rules["start"]): Standing {
-	const blockers = blockersOf(board, ticket).flatMap((id) => board.tasks[id] ?? []);
-	const gone = blockers.find(({ workState }) => workState === "cancelled");
+	const blockers = blockersOf(board, ticket);
+	const gone = blockers.find((id) => board.tasks[id]?.workState === "cancelled");
 	const by = gone ?? blockers[0];
 	if (by !== undefined)
-		return { kind: "blocked", by: by.title, more: blockers.length - 1, cancelled: gone !== undefined };
+		// One that waits in Tickets and is not on this board has only its id here.
+		return {
+			kind: "blocked",
+			by: board.tasks[by]?.title ?? by,
+			more: blockers.length - 1,
+			cancelled: gone !== undefined,
+		};
 	const before = deployBefore(board, ticket);
 	if (before !== undefined)
 		return {
@@ -202,7 +208,7 @@ export function standingOf(board: Board, ticket: Ticket, start: Rules["start"]):
 			...(before.other === undefined ? {} : { by: before.other.title }),
 		};
 	if (ticket.holdQueue === true) return { kind: "held" };
-	if (start === "hand") return { kind: "manual" };
+	if (start === "hand" || isHeld(ticket)) return { kind: "manual" };
 	const outage = outageOf(board, ticket.id);
 	if (outage !== undefined) return { kind: "machine", name: outage.name };
 	// Deployments and the other tickets wait for places of their own.

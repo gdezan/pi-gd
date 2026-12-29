@@ -432,7 +432,6 @@ function wish(ticket: Ticket, asked: TicketQuestion, given: Asked): void {
  * more; `decisionId` is that choice as the caller saw it.
  */
 export function refineDesign(
-	board: Board,
 	ticket: Ticket,
 	id: string,
 	{
@@ -486,7 +485,7 @@ export function refineDesign(
 		);
 	if (before !== undefined && before.choice !== "") {
 		withdraw(ticket, asked, before);
-		forgetAnswer(board, ticket, before);
+		forgetAnswer(ticket, before);
 		markTakenBack(ticket, before.decisionId);
 		holdDesign(ticket, "all");
 		endChanges(ticket);
@@ -599,9 +598,8 @@ function endAnswers({ answers = [] }: Ticket, isOver: (change: DesignChange) => 
 	}
 }
 
-function forgetAnswer(board: Board, ticket: Ticket, { decisionId }: DecisionAnswer): void {
+function forgetAnswer(ticket: Ticket, { decisionId }: DecisionAnswer): void {
 	ticket.answers = ticket.answers?.filter(({ id }) => id !== decisionId) ?? [];
-	board.decisions = board.decisions.filter(({ id }) => id !== decisionId);
 }
 
 /** The answer that `wished` was, as it stands once a newer wish on the same round is taken back. */
@@ -617,7 +615,6 @@ function answerAgain({ mail }: Ticket, asked: TicketQuestion, wished: DesignWish
  * earlier version kept it. Of several wishes on one round only the last goes, and the thread works on by those before it.
  */
 export function takeBackAnswer(
-	board: Board,
 	ticket: Ticket,
 	{ questionId: id, decisionId }: { readonly questionId: string; readonly decisionId: string },
 	byPerson: boolean,
@@ -646,7 +643,7 @@ export function takeBackAnswer(
 	if (asked.prototype !== undefined) holdDesign(ticket, "all");
 	if (byPerson) asked.waitsFor = "person";
 	guardDesign(ticket);
-	forgetAnswer(board, ticket, before);
+	forgetAnswer(ticket, before);
 	endChanges(ticket);
 	ticket.workState = "needs_you";
 	if (asked.call === undefined) Object.assign(latestAttempt(ticket), { status: "reported", endedAt: epochNow() });

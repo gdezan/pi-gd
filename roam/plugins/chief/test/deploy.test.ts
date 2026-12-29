@@ -499,7 +499,16 @@ describe("a server that runs the last Chief which knew no deployments", () => {
 			/** Without what the threads do now, which goes on meanwhile. */
 			const kept = async () =>
 				Object.values((await w.board()).tasks).map(
-					({ execution: _now, activityLine: _line, condition: _why, updatedAt: _at, ...ticket }) => ticket,
+					({
+						execution: _now,
+						activityLine: _line,
+						condition: _why,
+						updatedAt: _at,
+						syncedTicketAt: _read,
+						syncedToTrackerAt: _written,
+						syncedTrackerStatus: _status,
+						...ticket
+					}) => ticket,
 				);
 			const old = await kept();
 			await w.upgrade();

@@ -32,7 +32,7 @@ import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { ProjectColumns } from "./project-columns.tsx";
 import { ProjectHead, useProjectLink } from "./project-head.tsx";
-import { useIsLed, useLead, useListed, useUnlisted, useWaitingLeads } from "./project-lead.tsx";
+import { ProjectQuickButtons, useIsLed, useLead, useListed, useUnlisted, useWaitingLeads } from "./project-lead.tsx";
 import { howOf, leaving, leftFrom, type SessionActs, settle, useSessionActs, useShown } from "./session-acts.ts";
 import {
 	AsksFeed,
@@ -420,6 +420,7 @@ function ProjectEnd(props: EndProps) {
 	return (
 		<span className={styles.end}>
 			<span className={styles.add}>
+				<ProjectQuickButtons buttonClass={styles.button} place={props.place} />
 				<NewIn {...props} />
 			</span>
 			<SharedIn place={props.place} />
@@ -471,6 +472,7 @@ function LeadHead({
 			{children}
 			<SharedIn place={place} />
 			<span className={styles.leadActs}>
+				<ProjectQuickButtons buttonClass={styles.button} place={place} />
 				<NewIn acts={acts} name={row.name} place={place} />
 				<RowButton
 					aria-expanded={open}
