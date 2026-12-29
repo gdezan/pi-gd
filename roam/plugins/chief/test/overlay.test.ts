@@ -219,7 +219,7 @@ it("starts, tells, answers, accepts and takes back from the Tickets drawer", { s
 	// A ticket that Chief does not run has no section of Chief's.
 	await shop.page.open(`/w/${shop.pi}/${shop.shop}/t/${thing}?app=pi.coding.app`);
 	await click('[data-tickets-column="backlog"] [data-ticket-card]');
-	await waits(`document.querySelector("[data-tickets-detail-title]")?.value === ${js(ELSEWHERE)}`);
+	await says("[data-tickets-detail-title]", ELSEWHERE);
 	await gone("[data-chief-overlay-detail]");
 
 	await browser.leave();

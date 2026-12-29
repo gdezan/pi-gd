@@ -6,8 +6,12 @@ import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
+	CloseSmallIcon,
 	type ConversationView,
 	ErrorLine,
+	ExpandMoreIcon,
+	NotAvailable,
+	Popover,
 	plugin,
 	SearchField,
 	type ThingViewProps,
@@ -17,10 +21,22 @@ import {
 	useMessages,
 	useNarrowViewport,
 	usePageSlot,
-	ViewColumn2Icon,
+	usePopup,
+	useSheet,
 } from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps, SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type DragEvent, type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+	type DragEvent,
+	type KeyboardEvent,
+	type ReactNode,
+	type RefObject,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	blockersOf,
 	byColumnOrder,
@@ -39,16 +55,17 @@ import { labelsOf, TicketDetailDrawer } from "./detail.tsx";
 import { messages } from "./messages.ts";
 import styles from "./tickets.module.css";
 import {
-	AssigneePill,
+	Assignee,
 	type BOARD_READ,
 	CreateTicketPopover,
 	type HeldTracker,
 	LabelChip,
 	OverlayCardBadges,
 	PRIORITY_LABEL_KEY,
-	PriorityBadge,
+	PriorityMark,
+	PriorityName,
 	STATUS_LABEL_KEY,
-	StatusDot,
+	StatusSign,
 	TrackerSettingsPopover,
 	useEnclosingProject,
 	useSessionNames,
@@ -72,130 +89,266 @@ const DEFAULT_FILTER: FilterState = {
 };
 
 /** A ticket to open on the tracker page a first write moves to, by project. */
-const OpenOnArrival = plugin("gdezan.tickets").pageSlot<{ thing: string; ticket: string } | null>("open-on-arrival", {
+const OpenOnArrival = plugin("gdezan.tickets").pageSlot<{
+	thing: string;
+	ticket: string;
+	cancelled: boolean;
+} | null>("open-on-arrival", {
 	initial: null,
 });
 
-/**
- * The page's selected ticket. A project's first write makes its own tracker: `wrote` moves the page there, else the
- * write stays invisible here, and carries the made ticket's selection across.
- */
-function useTicketSelection(workspace: WorkspaceId, thing: IdOf<typeof TrackerKind>) {
-	const links = useLinks();
-	const [selectedId, setSelectedId] = useState<string | null>(null);
-	const [arrival, setArrival] = usePageSlot(OpenOnArrival, workspace);
-	useEffect(() => {
-		if (arrival?.thing !== thing) return;
-		setSelectedId(arrival.ticket);
-		setArrival(null);
-	}, [arrival, setArrival, thing]);
-	const wrote = (ownThing: IdOf<typeof TrackerKind>, ticket?: Ticket) => {
-		if (ticket !== undefined) setSelectedId(ticket.id);
-		if (ownThing === thing) return;
-		if (ticket !== undefined) setArrival({ thing: ownThing, ticket: ticket.id });
-		links.replace({ kind: "thing", workspace, thing: ownThing });
+function useTicketQueue(board: TrackerBoard) {
+	const [filter, setFilter] = useState(DEFAULT_FILTER);
+	const change = useCallback((next: Partial<FilterState>) => setFilter((prev) => ({ ...prev, ...next })), []);
+	const visible = useMemo(() => matchingTickets(board, { ...filter, includeClosed: true }), [board, filter]);
+	const [selectedId, select] = useState<string | null>(null);
+	const selected = selectedId ? board.tickets[selectedId] : undefined;
+	const queue = useRef<HTMLDivElement>(null);
+	const { open, close } = useReturn(queue, selected?.id, select);
+	const created = (ticket: Ticket) => {
+		// The create response can arrive before the board includes the new ticket.
+		setFilter((current) => {
+			const showCancelled = current.showCancelled || ticket.status === "cancelled";
+			const next = { ...current, showCancelled };
+			return matchingTickets(board, { ...next, includeClosed: true }, [ticket]).length
+				? next
+				: { ...DEFAULT_FILTER, showCancelled };
+		});
+		open(ticket.id);
 	};
-	return { selectedId, setSelectedId, wrote };
+	return { queue, filter, change, visible, selected, open, close, created };
 }
 
-/** Main thingPage view for `TrackerKind`: Kanban board on desktop (with List toggle), grouped list on phone. */
+const LIST_ORDER: readonly TicketStatus[] = ["in_review", "in_progress", "todo", "backlog", "done", "cancelled"];
+
+/** The tickets as the list shows them: by who has to act first, then by the column's own order. */
+const groupsOf = (tickets: readonly Ticket[], showCancelled: boolean) =>
+	LIST_ORDER.filter((status) => showCancelled || status !== "cancelled")
+		.map((status) => ({
+			status,
+			items: tickets.filter((each) => each.status === status).sort(byColumnOrder),
+		}))
+		.filter(({ items }) => items.length > 0);
+
+/** Every filter behind one button, each a press to set and a press to clear. */
+function FilterPopover({
+	labels,
+	filter,
+	active,
+	onChange,
+}: {
+	readonly labels: TrackerBoard["labels"];
+	readonly filter: FilterState;
+	readonly active: number;
+	readonly onChange: (change: Partial<FilterState>) => void;
+}) {
+	const { t } = useMessages(messages);
+	const popup = usePopup();
+	const choice = (on: boolean, change: Partial<FilterState>, hook: string, children: ReactNode) => (
+		<button
+			aria-pressed={on}
+			className={styles.chipToggle}
+			data-tickets-filter={hook}
+			key={hook}
+			onClick={() => onChange(change)}
+			type="button"
+		>
+			{children}
+		</button>
+	);
+	const assignees = [
+		["unassigned", t("unassigned")],
+		["person", t("assigneePeople")],
+		["session", t("assigneeSessions")],
+		["chief", t("assigneeChief")],
+	] as const;
+	return (
+		<Popover.Root popup={popup}>
+			<Popover.Trigger
+				render={
+					<button
+						aria-label={active > 0 ? t("filterCount", active) : t("filter")}
+						className={styles.tool}
+						data-tickets-filters=""
+						type="button"
+					/>
+				}
+			>
+				<svg aria-hidden="true" viewBox="0 0 18 18">
+					<path d="M3 5.5h12M5.5 9h7M7.5 12.5h3" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5" />
+				</svg>
+				<span className={styles.toolWord}>{t("filter")}</span>
+				{active > 0 ? <span className={styles.count}>{active}</span> : null}
+			</Popover.Trigger>
+			<Popover.Portal>
+				<Popover.Positioner align="start" sideOffset={6}>
+					<Popover.Popup data-tickets-filter-popover="">
+						<div className={styles.filters}>
+							<fieldset>
+								<legend>{t("priorityLabel")}</legend>
+								{PRIORITIES.map((each) => {
+									const on = filter.priority === each;
+									return choice(
+										on,
+										{ priority: on ? "all" : each },
+										`priority-${each}`,
+										<>
+											<PriorityMark priority={each} />
+											{t(PRIORITY_LABEL_KEY[each])}
+										</>,
+									);
+								})}
+							</fieldset>
+							{labels.length > 0 ? (
+								<fieldset>
+									<legend>{t("labelsLabel")}</legend>
+									{labels.map(({ id, name, color }) => {
+										const on = filter.label === id;
+										return choice(
+											on,
+											{ label: on ? "" : id },
+											`label-${id}`,
+											<>
+												<span aria-hidden="true" className={styles.labelDot} data-color={color} />
+												{name}
+											</>,
+										);
+									})}
+								</fieldset>
+							) : null}
+							<fieldset>
+								<legend>{t("assigneeLabel")}</legend>
+								{assignees.map(([each, name]) => {
+									const on = filter.assignee === each;
+									return choice(on, { assignee: on ? "all" : each }, `assignee-${each}`, name);
+								})}
+							</fieldset>
+							<label className={styles.check}>
+								<input
+									checked={filter.showCancelled}
+									data-tickets-toggle-cancelled=""
+									onChange={(event) => onChange({ showCancelled: event.target.checked })}
+									type="checkbox"
+								/>
+								{t("showCancelled")}
+							</label>
+						</div>
+					</Popover.Popup>
+				</Popover.Positioner>
+			</Popover.Portal>
+		</Popover.Root>
+	);
+}
+
+/** What narrows the queue now, each with its way out. */
+function ActiveFilters({
+	labels,
+	filter,
+	count,
+	onChange,
+}: {
+	readonly labels: TrackerBoard["labels"];
+	readonly filter: FilterState;
+	readonly count: number;
+	readonly onChange: (change: Partial<FilterState>) => void;
+}) {
+	const { t } = useMessages(messages);
+	const label = labels.find(({ id }) => id === filter.label);
+	const words: (readonly [string, Partial<FilterState>])[] = [];
+	if (filter.priority !== "all") words.push([t(PRIORITY_LABEL_KEY[filter.priority]), { priority: "all" }]);
+	if (label) words.push([label.name, { label: "" }]);
+	if (filter.assignee !== "all") {
+		const name = {
+			unassigned: "unassigned",
+			person: "assigneePeople",
+			session: "assigneeSessions",
+			chief: "assigneeChief",
+		} as const;
+		words.push([t(name[filter.assignee]), { assignee: "all" }]);
+	}
+	if (words.length === 0 && filter.query.trim() === "") return null;
+	return (
+		<div className={styles.active} data-tickets-active-filters="">
+			<output className={styles.count}>{t("resultCount", count)}</output>
+			{words.map(([name, change]) => (
+				<button
+					aria-label={t("removeFilter", name)}
+					className={styles.chipToggle}
+					key={Object.keys(change)[0]}
+					onClick={() => onChange(change)}
+					type="button"
+				>
+					{name}
+					<CloseSmallIcon />
+				</button>
+			))}
+		</div>
+	);
+}
+
+/** The project's queue as a board or a list, and beside it the ticket a person follows up on. */
 export function TicketsPage({ workspace, thing, held }: ThingViewProps<typeof TrackerKind, typeof BOARD_READ>) {
 	const { t } = useMessages(messages);
 	const narrow = useNarrowViewport();
 	const [mode, setMode] = useState<"board" | "list">("board");
-	const [filter, setFilter] = useState<FilterState>(DEFAULT_FILTER);
-	const { selectedId, setSelectedId, wrote } = useTicketSelection(workspace, thing);
 	const { board } = held.data;
-	const visible = useMemo(() => matchingTickets(board, { ...filter, includeClosed: true }), [board, filter]);
-	const selected = selectedId ? board.tickets[selectedId] : undefined;
+	const { queue, filter, change, visible, selected, open, close, created } = useTicketQueue(board);
+	const selectedId = selected?.id ?? null;
+	const links = useLinks();
+	const [arrival, setArrival] = usePageSlot(OpenOnArrival, workspace);
+	useEffect(() => {
+		if (arrival?.thing !== thing) return;
+		if (arrival.cancelled) change({ showCancelled: true });
+		open(arrival.ticket);
+		setArrival(null);
+	}, [arrival, change, open, setArrival, thing]);
+	const wrote = (ownThing: IdOf<typeof TrackerKind>, ticket?: Ticket) => {
+		if (ownThing === thing) {
+			if (ticket) created(ticket);
+			return;
+		}
+		if (ticket) setArrival({ thing: ownThing, ticket: ticket.id, cancelled: ticket.status === "cancelled" });
+		links.replace({ kind: "thing", workspace, thing: ownThing });
+	};
+	const afterCreate = (ticket: Ticket, ownThing: IdOf<typeof TrackerKind>) => wrote(ownThing, ticket);
 	const showBoard = !narrow && mode === "board";
 	const totalTickets = Object.keys(board.tickets).length;
-	const created = (ticket: Ticket, ownThing: IdOf<typeof TrackerKind>) => wrote(ownThing, ticket);
+	const active = [filter.priority !== "all", filter.label, filter.assignee !== "all"].filter(Boolean).length;
+	const narrowed = active > 0 || filter.query.trim() !== "";
+	const toolbar = useRef<HTMLElement>(null);
+	/** For a control that goes away when it is pressed: the focus stays with what narrows the queue. */
+	const focusTool = (which: "input" | "[data-tickets-filters]") =>
+		toolbar.current?.querySelector<HTMLElement>(which)?.focus();
+	const inOrder = useMemo(
+		() => groupsOf(visible, filter.showCancelled).flatMap(({ items }) => items),
+		[visible, filter.showCancelled],
+	);
+	const at = inOrder.findIndex(({ id }) => id === selected?.id);
 
 	return (
-		<div className={styles.page} data-tickets-page={workspace}>
-			<header className={styles.toolbar}>
-				<div className={styles.toolbarGrow}>
+		<div className={`${styles.page} ${styles.whole}`} data-open={Boolean(selected)} data-tickets-page={workspace}>
+			<header className={styles.toolbar} ref={toolbar}>
+				<h1>{t("kindTitle")}</h1>
+				<div className={styles.search}>
 					<SearchField
 						autoFocus={false}
-						clearLabel={t("close")}
-						onChange={(query) => setFilter((prev) => ({ ...prev, query }))}
+						clearLabel={t("clearSearch")}
+						onChange={(query) => change({ query })}
 						placeholder={t("searchPlaceholder")}
 						value={filter.query}
 					/>
 				</div>
-
-				<div className={styles.filterRow}>
-					<select
-						aria-label={t("priorityLabel")}
-						className={styles.select}
-						data-tickets-filter-priority=""
-						onChange={(e) =>
-							setFilter((prev) => ({ ...prev, priority: e.target.value as FilterState["priority"] }))
-						}
-						value={filter.priority}
-					>
-						<option value="all">{t("allPriorities")}</option>
-						{PRIORITIES.map((p) => (
-							<option key={p} value={p}>
-								{t(PRIORITY_LABEL_KEY[p] as "priorityNone")}
-							</option>
-						))}
-					</select>
-
-					{board.labels.length > 0 ? (
-						<select
-							aria-label={t("labelsLabel")}
-							className={styles.select}
-							data-tickets-filter-label=""
-							onChange={(e) => setFilter((prev) => ({ ...prev, label: e.target.value }))}
-							value={filter.label}
-						>
-							<option value="">{t("allLabels")}</option>
-							{board.labels.map((label) => (
-								<option key={label.id} value={label.id}>
-									{label.name}
-								</option>
-							))}
-						</select>
-					) : null}
-
-					<select
-						aria-label={t("assigneeLabel")}
-						className={styles.select}
-						data-tickets-filter-assignee=""
-						onChange={(e) =>
-							setFilter((prev) => ({ ...prev, assignee: e.target.value as FilterState["assignee"] }))
-						}
-						value={filter.assignee}
-					>
-						<option value="all">{t("allAssignees")}</option>
-						<option value="unassigned">{t("unassigned")}</option>
-						<option value="chief">{t("assigneeChief")}</option>
-						<option value="person">{t("assigneeMe")}</option>
-						<option value="session">{t("assigneeSession")}</option>
-					</select>
-
-					<button
-						aria-pressed={filter.showCancelled}
-						className={styles.chipToggle}
-						data-tickets-toggle-cancelled=""
-						onClick={() => setFilter((prev) => ({ ...prev, showCancelled: !prev.showCancelled }))}
-						type="button"
-					>
-						{t("showCancelled")}
-					</button>
-				</div>
-
+				<FilterPopover active={active} filter={filter} labels={board.labels} onChange={change} />
 				<span className={styles.toolbarSpacer} />
-
 				{!narrow ? (
 					<SegmentedControl.Root<"board" | "list">
 						aria-label={t("viewTitle")}
 						onValueChange={([next]) => {
-							if (next !== undefined) setMode(next);
+							if (next === undefined) return;
+							setMode(next);
+							if (next === "board") close();
 						}}
-						value={[mode]}
+						value={[selected ? "list" : mode]}
 					>
 						<SegmentedControl.Item data-tickets-view="board" value="board">
 							{t("boardView")}
@@ -205,79 +358,161 @@ export function TicketsPage({ workspace, thing, held }: ThingViewProps<typeof Tr
 						</SegmentedControl.Item>
 					</SegmentedControl.Root>
 				) : null}
-
 				<TrackerSettingsPopover held={held} onSaved={wrote} />
-
 				<CreateTicketPopover
 					held={held}
-					onCreated={created}
+					onCreated={afterCreate}
 					trigger={
-						<Button data-gd-solid="" data-tickets-new="" density="compact" hierarchy="primary" type="button">
+						<Button
+							aria-label={t("newTicket")}
+							data-gd-solid=""
+							data-tickets-new=""
+							density="compact"
+							hierarchy="primary"
+							type="button"
+						>
 							<AddIcon />
-							{t("newTicket")}
+							<span className={styles.toolWord}>{t("newTicket")}</span>
 						</Button>
 					}
 				/>
 			</header>
 
-			<div className={styles.body}>
-				{totalTickets === 0 ? (
-					<div
-						className={styles.dialogBody}
-						style={{ alignItems: "center", justifyContent: "center", minHeight: "240px", textAlign: "center" }}
-					>
-						<ViewColumn2Icon />
-						<strong>{t("emptyBoard")}</strong>
-						<span className={styles.count}>{t("emptyBoardDetail")}</span>
-						{held.can.use ? (
-							<CreateTicketPopover
-								held={held}
-								onCreated={created}
-								trigger={
-									<Button data-gd-solid="" density="compact" hierarchy="primary" type="button">
-										<AddIcon />
-										{t("newTicket")}
+			<div className={styles.workspace}>
+				<div className={styles.queue}>
+					<ActiveFilters
+						count={inOrder.length}
+						filter={filter}
+						labels={board.labels}
+						onChange={(next) => {
+							change(next);
+							focusTool("[data-tickets-filters]");
+						}}
+					/>
+					<div className={styles.body} ref={queue}>
+						{totalTickets === 0 ? (
+							<div className={styles.empty}>
+								<strong>{t("emptyBoard")}</strong>
+								<span>{t("emptyBoardDetail")}</span>
+							</div>
+						) : inOrder.length === 0 ? (
+							<div className={styles.empty} data-tickets-no-match="">
+								<strong>{t("emptyFilter")}</strong>
+								{narrowed ? (
+									<Button
+										className={styles.outlined}
+										data-tickets-clear-filters=""
+										density="compact"
+										hierarchy="tertiary"
+										onClick={() => {
+											change({ ...DEFAULT_FILTER, showCancelled: filter.showCancelled });
+											focusTool("input");
+										}}
+										type="button"
+									>
+										{t("clearFilters")}
 									</Button>
-								}
-							/>
-						) : null}
+								) : null}
+							</div>
+						) : (
+							<>
+								{showBoard ? (
+									// Kept while its tickets stand as a list beside the open one: closing it is a way back.
+									<div hidden={Boolean(selected)}>
+										<TicketBoard
+											held={held}
+											onCreated={afterCreate}
+											onSelect={open}
+											selectedId={selectedId}
+											showCancelled={filter.showCancelled}
+											tickets={visible}
+											workspace={workspace}
+										/>
+									</div>
+								) : null}
+								{showBoard && !selected ? null : (
+									<TicketList
+										board={board}
+										onSelect={open}
+										selectedId={selectedId}
+										showCancelled={filter.showCancelled}
+										tickets={visible}
+										unfolded={narrowed}
+										workspace={workspace}
+									/>
+								)}
+							</>
+						)}
 					</div>
-				) : visible.length === 0 ? (
-					<div className={styles.emptyCol}>{t("emptyFilter")}</div>
-				) : showBoard ? (
-					<TicketBoard
-						held={held}
-						onCreated={created}
-						onSelect={setSelectedId}
-						selectedId={selectedId}
-						showCancelled={filter.showCancelled}
-						tickets={visible}
-						workspace={workspace}
-					/>
-				) : (
-					<TicketList
-						board={board}
-						onSelect={setSelectedId}
-						selectedId={selectedId}
-						showCancelled={filter.showCancelled}
-						tickets={visible}
-						workspace={workspace}
-					/>
-				)}
-			</div>
+				</div>
 
-			{selected ? (
-				<TicketDetailDrawer
-					held={held}
-					key={selected.id}
-					onClose={() => setSelectedId(null)}
-					onOpenTicket={setSelectedId}
-					ticket={selected}
-					workspace={workspace}
-				/>
-			) : null}
+				{selected ? (
+					<TicketDetailDrawer
+						beside
+						held={held}
+						next={at < 0 ? undefined : inOrder[at + 1]?.id}
+						onClose={close}
+						onOpenTicket={open}
+						previous={at < 0 ? undefined : inOrder[at - 1]?.id}
+						ticket={selected}
+						workspace={workspace}
+					/>
+				) : null}
+			</div>
 		</div>
 	);
+}
+
+/**
+ * Opens tickets out of the queue and brings the person back to it: the queue where it was, the focus on the ticket they
+ * looked at last. On a phone the ticket is a step in the history, so the phone's own Back returns as well.
+ */
+function useReturn(
+	queue: RefObject<HTMLElement | null>,
+	selected: string | undefined,
+	select: (id: string | null) => void,
+) {
+	const narrow = useNarrowViewport();
+	const sheet = useSheet();
+	const left = useRef<{ top: number; left: number } | null>(null);
+	const last = useRef<string | undefined>(undefined);
+
+	useLayoutEffect(() => {
+		const scroller = queue.current;
+		const before = last.current;
+		last.current = selected;
+		if (scroller === null || before === selected) return;
+		const at = (id: string) =>
+			[
+				...scroller.querySelectorAll<HTMLElement>(
+					`[data-ticket-card="${id}"], [data-ticket-row="${id}"], [data-tickets-linked-row="${id}"]`,
+				),
+			].find((each) => each.offsetParent !== null);
+		if (selected !== undefined) {
+			at(selected)?.scrollIntoView({ block: "nearest" });
+			return;
+		}
+		if (left.current) scroller.scrollTo(left.current);
+		left.current = null;
+		const row = before === undefined ? undefined : (at(before) ?? scroller.querySelector<HTMLElement>("button"));
+		row?.scrollIntoView({ block: "nearest", inline: "nearest" });
+		row?.focus({ preventScroll: true });
+	}, [queue, selected]);
+
+	const open = useCallback(
+		(id: string) => {
+			const scroller = queue.current;
+			if (selected === undefined && scroller) left.current = { top: scroller.scrollTop, left: scroller.scrollLeft };
+			select(id);
+			if (narrow) sheet.open("ticket", { ended: () => select(null) });
+		},
+		[narrow, queue, select, selected, sheet],
+	);
+	const close = useCallback(() => {
+		if (sheet.isOpen("ticket")) sheet.close();
+		else select(null);
+	}, [sheet, select]);
+	return { open, close };
 }
 
 /** Desktop Kanban board with HTML5 drag-and-drop across columns and within columns. */
@@ -334,7 +569,7 @@ function TicketBoard({
 					const items = byStatus.get(status) ?? [];
 					return (
 						<section
-							aria-label={t(STATUS_LABEL_KEY[status] as "statusBacklog")}
+							aria-label={t(STATUS_LABEL_KEY[status])}
 							className={styles.column}
 							data-drag-over={dragOverCol === status}
 							data-tickets-column={status}
@@ -353,8 +588,8 @@ function TicketBoard({
 							}}
 						>
 							<div className={styles.columnHead}>
-								<StatusDot status={status} />
-								<span className={styles.columnTitle}>{t(STATUS_LABEL_KEY[status] as "statusBacklog")}</span>
+								<StatusSign status={status} />
+								<span className={styles.columnTitle}>{t(STATUS_LABEL_KEY[status])}</span>
 								<span className={styles.count}>{items.length}</span>
 								<CreateTicketPopover
 									held={held}
@@ -362,7 +597,7 @@ function TicketBoard({
 									onCreated={onCreated}
 									trigger={
 										<button
-											aria-label={`${t("newTicket")} (${t(STATUS_LABEL_KEY[status] as "statusBacklog")})`}
+											aria-label={`${t("newTicket")} (${t(STATUS_LABEL_KEY[status])})`}
 											className={styles.iconBtn}
 											data-tickets-column-add={status}
 											type="button"
@@ -379,8 +614,6 @@ function TicketBoard({
 								) : (
 									items.map((ticket) => {
 										const key = ticketKey(ticket.number, board.prefix);
-										const labels = labelsOf(board, ticket.labels);
-										const blockers = blockersOf(board, ticket);
 										return (
 											<button
 												className={styles.card}
@@ -406,33 +639,15 @@ function TicketBoard({
 												}}
 												type="button"
 											>
-												<div className={styles.cardTop}>
+												<span className={styles.cardTop}>
+													<PriorityMark priority={ticket.priority} />
+													<PriorityName priority={ticket.priority} />
 													<span className={styles.key}>{key}</span>
-													<PriorityBadge priority={ticket.priority} />
 													<span className={styles.toolbarSpacer} />
 													<OverlayCardBadges board={board} ticket={ticket} workspace={workspace} />
-												</div>
-												<div className={styles.cardTitle}>{ticket.title}</div>
-												{labels.length > 0 ||
-												blockers.length > 0 ||
-												ticket.assignee !== null ||
-												ticket.comments.length > 0 ? (
-													<div className={styles.cardMeta}>
-														{labels.map((label) => (
-															<LabelChip key={label.id} label={label} />
-														))}
-														{blockers.length > 0 ? (
-															<span className={styles.blockedTag}>
-																{t("blockedByCount", blockers.length)}
-															</span>
-														) : null}
-														{ticket.comments.length > 0 ? (
-															<span>{t("commentsCount", ticket.comments.length)}</span>
-														) : null}
-														<span className={styles.toolbarSpacer} />
-														<AssigneePill names={names} assignee={ticket.assignee} />
-													</div>
-												) : null}
+												</span>
+												<span className={styles.cardTitle}>{ticket.title}</span>
+												<TicketFacts board={board} names={names} ticket={ticket} />
 											</button>
 										);
 									})
@@ -446,9 +661,49 @@ function TicketBoard({
 	);
 }
 
+/** What a card or a row says under its title: labels, what holds it up, how much was said, and who has it. */
+function TicketFacts({
+	board,
+	ticket,
+	names,
+	children,
+}: {
+	readonly board: TrackerBoard;
+	readonly ticket: Ticket;
+	readonly names: ReturnType<typeof useSessionNames>;
+	readonly children?: ReactNode;
+}) {
+	const { t } = useMessages(messages);
+	const blockers = blockersOf(board, ticket);
+	return (
+		<span className={styles.facts}>
+			{labelsOf(board, ticket.labels).map((label) => (
+				<LabelChip key={label.id} label={label} />
+			))}
+			{blockers.length > 0 ? (
+				<span className={styles.blockedTag}>{t("blockedByCount", blockers.length)}</span>
+			) : null}
+			{ticket.comments.length > 0 ? <span>{t("commentsCount", ticket.comments.length)}</span> : null}
+			{children}
+			<Assignee names={names} ticket={ticket} />
+		</span>
+	);
+}
+
+/** The arrows walk the rows, as in every list of the product. */
+function walkRows(event: KeyboardEvent<HTMLElement>) {
+	const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+	if (by === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+	const rows = [...event.currentTarget.querySelectorAll<HTMLElement>("button")];
+	const next = rows[rows.indexOf(event.target as HTMLElement) + by];
+	if (next === undefined) return;
+	event.preventDefault();
+	next.focus();
+}
+
 /**
- * Reusable grouped list view of tickets (by status).
- * Used on phones, in desktop List view, inside the session side pane, and embedded in Chief's side column.
+ * The queue as a list, grouped by status: on phones, in the page's List view, beside an open ticket, in a session's side
+ * pane and in Chief's column. Rows take one line or two by the room they have. Finished work is folded until asked for.
  */
 export function TicketList({
 	workspace,
@@ -457,6 +712,7 @@ export function TicketList({
 	selectedId,
 	showCancelled = false,
 	compact = false,
+	unfolded = false,
 	onSelect,
 }: {
 	readonly workspace: WorkspaceId;
@@ -465,61 +721,66 @@ export function TicketList({
 	readonly selectedId: string | null;
 	readonly showCancelled?: boolean;
 	readonly compact?: boolean;
+	/** Shows every group's rows: someone looks for a ticket. */
+	readonly unfolded?: boolean;
 	readonly onSelect: (id: string) => void;
 }) {
 	const { t } = useMessages(messages);
 	const names = useSessionNames(workspace);
-	const all = tickets ?? Object.values(board.tickets);
-	const order: readonly TicketStatus[] = showCancelled
-		? ["in_review", "in_progress", "todo", "backlog", "done", "cancelled"]
-		: ["in_review", "in_progress", "todo", "backlog", "done"];
-
-	const groups = useMemo(() => {
-		const map = new Map<TicketStatus, Ticket[]>(order.map((s) => [s, []]));
-		for (const ticket of all) {
-			map.get(ticket.status)?.push(ticket);
-		}
-		for (const list of map.values()) list.sort(byColumnOrder);
-		return order.map((status) => ({ status, items: map.get(status) ?? [] })).filter(({ items }) => items.length > 0);
-	}, [all, order]);
+	const [folds, setFolds] = useState<Partial<Record<TicketStatus, boolean>>>({});
+	const selectedStatus = selectedId ? board.tickets[selectedId]?.status : undefined;
+	useEffect(() => {
+		if (selectedStatus) setFolds((current) => ({ ...current, [selectedStatus]: true }));
+	}, [selectedStatus]);
+	const groups = useMemo(
+		() => groupsOf(tickets ?? Object.values(board.tickets), showCancelled),
+		[tickets, board.tickets, showCancelled],
+	);
 
 	return (
-		<div className={`${styles.list} ${compact ? styles.listCompact : ""}`} data-tickets-list="">
-			{groups.map(({ status, items }) => (
-				<section className={styles.group} data-tickets-group={status} key={status}>
-					<div className={styles.groupHead}>
-						<StatusDot status={status} />
-						<span>{t(STATUS_LABEL_KEY[status] as "statusBacklog")}</span>
-						<span className={styles.count}>{items.length}</span>
-					</div>
-					<div className={styles.groupRows}>
-						{items.map((ticket) => {
-							const key = ticketKey(ticket.number, board.prefix);
-							const labels = labelsOf(board, ticket.labels);
-							return (
-								<button
-									className={styles.row}
-									data-selected={selectedId === ticket.id}
-									data-ticket-row={ticket.id}
-									key={ticket.id}
-									onClick={() => onSelect(ticket.id)}
-									type="button"
-								>
-									<span className={styles.key}>{key}</span>
-									<PriorityBadge priority={ticket.priority} />
-									<span className={styles.rowTitle}>{ticket.title}</span>
-									<span className={styles.rowRight}>
-										{!compact &&
-											labels.slice(0, 2).map((label) => <LabelChip key={label.id} label={label} />)}
-										<OverlayCardBadges board={board} ticket={ticket} workspace={workspace} />
-										<AssigneePill names={names} assignee={ticket.assignee} />
-									</span>
-								</button>
-							);
-						})}
-					</div>
-				</section>
-			))}
+		// biome-ignore lint/a11y/noStaticElementInteractions: the arrows move between the buttons in it.
+		<div className={`${styles.list} ${compact ? styles.listCompact : ""}`} data-tickets-list="" onKeyDown={walkRows}>
+			{groups.map(({ status, items }) => {
+				const open = folds[status] ?? (unfolded || status !== "done");
+				return (
+					<section className={styles.group} data-tickets-group={status} key={status}>
+						<button
+							aria-expanded={open}
+							className={styles.groupHead}
+							onClick={() => setFolds({ ...folds, [status]: !open })}
+							type="button"
+						>
+							<StatusSign status={status} />
+							<span>{t(STATUS_LABEL_KEY[status])}</span>
+							<span className={styles.count}>{items.length}</span>
+							<ExpandMoreIcon />
+						</button>
+						{open
+							? items.map((ticket) => (
+									<button
+										aria-current={selectedId === ticket.id ? "true" : undefined}
+										className={styles.row}
+										data-selected={selectedId === ticket.id}
+										data-ticket-row={ticket.id}
+										key={ticket.id}
+										onClick={() => onSelect(ticket.id)}
+										type="button"
+									>
+										<PriorityMark priority={ticket.priority} />
+										<span className={styles.rowTitle}>{ticket.title}</span>
+										<span className={styles.rowMeta}>
+											<span className={styles.key}>{ticketKey(ticket.number, board.prefix)}</span>
+											<PriorityName priority={ticket.priority} />
+											<TicketFacts board={board} names={names} ticket={ticket}>
+												<OverlayCardBadges board={board} ticket={ticket} workspace={workspace} />
+											</TicketFacts>
+										</span>
+									</button>
+								))
+							: null}
+					</section>
+				);
+			})}
 		</div>
 	);
 }
@@ -542,15 +803,18 @@ export function ProjectTickets({
 	const { held } = tracker;
 	const { board } = held.data;
 	const selected = selectedId && board.tickets[selectedId];
-	const tickets = matchingTickets(board, { ...DEFAULT_FILTER, query, includeClosed: true }).filter(
-		({ id }) => !Object.hasOwn(shown, id),
-	);
+	const tickets = matchingTickets(board, {
+		...DEFAULT_FILTER,
+		query,
+		includeClosed: true,
+	}).filter(({ id }) => !Object.hasOwn(shown, id));
 	if (!selected && !tickets.length) return children;
 	return (
 		<div className={styles.embedded}>
 			<TicketList
 				board={board}
 				compact
+				unfolded={query.trim() !== ""}
 				tickets={tickets}
 				selectedId={selectedId}
 				onSelect={select}
@@ -586,47 +850,51 @@ function TicketsSidePaneInProject({
 }) {
 	const { t } = useMessages(messages);
 	const tracker = useTrackerAt(project);
-	const [query, setQuery] = useState("");
-	const [selectedId, setSelectedId] = useState<string | null>(null);
+	if (tracker === null) return <output>{t("loading")}</output>;
+	if (!tracker) return <NotAvailable />;
+	return <SessionTickets held={tracker.held} project={project} session={session} />;
+}
 
-	if (!tracker) return null;
-
-	const { held } = tracker;
+function SessionTickets({
+	held,
+	project,
+	session,
+}: {
+	readonly held: HeldTracker;
+	readonly project: WorkspaceId;
+	readonly session: SessionId;
+}) {
+	const { t } = useMessages(messages);
 	const { board } = held.data;
+	const { queue, filter, change, visible: matches, selected, open, close, created } = useTicketQueue(board);
+	const { query } = filter;
 	const linked = query.trim() ? [] : linkedTickets(board, session);
-	const visible = matchingTickets(board, { ...DEFAULT_FILTER, query, includeClosed: true }).filter(
-		(ticket) => !linked.includes(ticket),
-	);
-	const selected = selectedId ? board.tickets[selectedId] : undefined;
-
+	const visible = matches.filter((ticket) => !linked.includes(ticket));
+	const selectedId = selected?.id ?? null;
 	return (
 		<div className={styles.page} data-tickets-side-pane="">
 			<header className={styles.toolbar}>
-				<div className={styles.toolbarGrow}>
+				<div className={styles.search}>
 					<SearchField
 						autoFocus={false}
-						clearLabel={t("close")}
-						onChange={setQuery}
+						clearLabel={t("clearSearch")}
+						onChange={(query) => change({ query })}
 						placeholder={t("searchPlaceholder")}
 						value={query}
 					/>
 				</div>
 				<CreateTicketPopover
 					held={held}
-					onCreated={(ticket) => setSelectedId(ticket.id)}
+					onCreated={created}
 					trigger={
-						<button
-							aria-label={t("newTicket")}
-							className={`${styles.iconBtn} ${styles.iconBtnOutlined}`}
-							type="button"
-						>
+						<button aria-label={t("newTicket")} data-tickets-new="" className={styles.iconBtn} type="button">
 							<AddIcon />
 						</button>
 					}
 				/>
 			</header>
 
-			<div className={styles.body}>
+			<div className={styles.body} ref={queue}>
 				{linked.length > 0 ? (
 					<div className={styles.listCompact}>
 						{linked.map((ticket) => {
@@ -636,11 +904,12 @@ function TicketsSidePaneInProject({
 									className={styles.row}
 									data-selected={selectedId === ticket.id}
 									data-tickets-linked-row={ticket.id}
+									data-line=""
 									key={ticket.id}
-									onClick={() => setSelectedId(ticket.id)}
+									onClick={() => open(ticket.id)}
 									type="button"
 								>
-									<StatusDot status={ticket.status} />
+									<StatusSign status={ticket.status} />
 									<span className={styles.key}>{key}</span>
 									<span className={styles.rowTitle}>{ticket.title}</span>
 								</button>
@@ -650,12 +919,16 @@ function TicketsSidePaneInProject({
 				) : null}
 
 				{visible.length === 0 && linked.length === 0 ? (
-					<div className={styles.emptyCol}>{t("emptyBoard")}</div>
+					<div className={styles.empty}>
+						<strong>{t(query.trim() ? "emptyFilter" : "emptyBoard")}</strong>
+					</div>
 				) : (
 					<TicketList
 						board={board}
 						compact
-						onSelect={setSelectedId}
+						onSelect={open}
+						showCancelled={filter.showCancelled}
+						unfolded={query.trim() !== ""}
 						selectedId={selectedId}
 						tickets={visible}
 						workspace={project}
@@ -668,8 +941,8 @@ function TicketsSidePaneInProject({
 					currentSession={session}
 					held={held}
 					key={selected.id}
-					onClose={() => setSelectedId(null)}
-					onOpenTicket={setSelectedId}
+					onClose={close}
+					onOpenTicket={open}
 					ticket={selected}
 					workspace={project}
 				/>
@@ -717,7 +990,7 @@ function LinkedTicketBar({
 	const key = ticketKey(linked.number, board.prefix);
 	return (
 		<div className={styles.linkedBanner} data-tickets-linked-banner={linked.id}>
-			<StatusDot status={linked.status} />
+			<StatusSign status={linked.status} />
 			<span>{t("linkedTicketBanner", key, linked.title)}</span>
 			<span className={styles.toolbarSpacer} />
 			<StartWorking

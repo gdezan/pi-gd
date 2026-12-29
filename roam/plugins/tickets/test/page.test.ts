@@ -161,15 +161,46 @@ it(
 		await says('[data-tickets-column="backlog"]', "SHOP-4");
 		await says('[data-tickets-column="done"]', "SHOP-5");
 		await shot("kanban-dark");
+		await assertButtonsReached(browser, "[data-tickets-page] > header", [
+			"[data-tickets-filters]",
+			"[data-tickets-settings]",
+			"[data-tickets-new]",
+			"[data-tickets-view=board]",
+			"[data-tickets-view=list]",
+		]);
+		await assertButtonsReached(browser, "[data-tickets-column=backlog] > div:first-child", [
+			"[data-tickets-column-add]",
+		]);
 
 		// Open detail drawer for SHOP-1 and post a comment.
 		await browser.click('[data-tickets-column="in_progress"] [data-ticket-card]');
 		await shows("[data-tickets-drawer]");
 		await says("[data-tickets-drawer]", "SHOP-1");
 		await says("[data-tickets-drawer]", "Verified SQLite WAL mode");
+		await says("[data-ticket-row][aria-current=true]", "SHOP-1");
+		await assertButtonsReached(browser, "[data-tickets-drawer] aside > header", [
+			"[data-tickets-step=previous]",
+			"[data-tickets-step=next]",
+			"[data-tickets-drawer-close]",
+		]);
+		await assertButtonsReached(browser, "div:has(> [data-tickets-detail-title])", ["[data-tickets-detail-edit]"]);
+		await assertButtonsReached(browser, "div:has(> [data-tickets-detail-labels])", ["[data-tickets-detail-labels]"]);
+		await assertButtonsReached(browser, "div:has(> [data-tickets-start-session])", [
+			"[data-tickets-start-session]",
+			"[data-tickets-start-worktree]",
+		]);
 		await shot("detail-dark");
+		await browser.click("[data-tickets-detail-edit]");
+		await browser.type("[data-tickets-edit=goal]", " Include weather readings.");
+		await assertButtonsReached(browser, "div:has(> [data-tickets-detail-save])", [
+			"button:first-child",
+			"[data-tickets-detail-save]",
+		]);
+		await browser.click("[data-tickets-detail-save]");
+		await says("[data-tickets-detail-goal]", "Include weather readings.");
 
 		await browser.type("[data-tickets-comment-input]", "Ready to wire into replay loop.");
+		await assertButtonsReached(browser, "form:has([data-tickets-comment-submit])", ["[data-tickets-comment-submit]"]);
 		await browser.click("[data-tickets-comment-submit]");
 		await says("[data-tickets-drawer]", "Ready to wire into replay loop.");
 
@@ -189,11 +220,17 @@ it(
 		await shows("[data-tickets-create-popover]");
 		await browser.type("[data-tickets-create-title]", "Add weather radar overlay");
 		await browser.type("[data-tickets-create-goal]", "Show precipitation tiles on station map.");
+		await assertButtonsReached(browser, "div:has(> [data-tickets-create-submit])", [
+			"[data-tickets-create-submit]",
+			"button:last-child",
+		]);
 		await browser.click("[data-tickets-create-submit]");
 		await shows("[data-tickets-drawer]");
 		await says("[data-tickets-drawer]", "SHOP-6");
 
-		// An uploaded proof picture loads without reopening the drawer.
+		// An uploaded proof picture loads without reopening the ticket.
+		await browser.click("details:has(input[type=file]) > summary");
+		await assertButtonsReached(browser, "div:has(> input[type=file])", ["button"]);
 		await browser.evaluate(`(() => {
 			const input = document.querySelector("[data-tickets-drawer] input[type=file]");
 			const picked = new DataTransfer();
@@ -256,6 +293,14 @@ it("shows the first settings and tickets of an empty project at once", { skip: B
 	await says("[data-tickets-page]", "No tickets yet");
 	await browser.click("[data-tickets-settings]");
 	await browser.type("[data-tickets-prefix-input]", "NOTE");
+	await browser.type("[data-tickets-new-label]", "Report");
+	await assertButtonsReached(browser, "div:has(> [data-tickets-new-label])", ["[data-tickets-add-label]"]);
+	await browser.click("[data-tickets-add-label]");
+	await assertButtonsReached(browser, 'div:has(> button[aria-label="Remove label"])', ["button"]);
+	await assertButtonsReached(browser, "div:has(> [data-tickets-settings-save])", [
+		"[data-tickets-settings-save]",
+		"button:last-child",
+	]);
 	await browser.click("[data-tickets-settings-save]");
 	await gone("[data-tickets-settings-popover]");
 	await browser.click("[data-tickets-new]");
@@ -375,28 +420,178 @@ it("reorders cards by dragging them", { skip: BROWSER_SKIP }, async () => {
 	assertNoErrors();
 });
 
-it("renders the grouped list on phones without horizontal overflow", { skip: BROWSER_SKIP }, async () => {
-	shop = await openShop(PLUGINS, PHONE);
-	await seedBoard();
-	const { browser } = shop.page;
-
-	// Navigate to the project's Tickets page on phone.
+const search = "[data-tickets-page] input[type=search]";
+const closeTicket = "[data-tickets-drawer-close]";
+const openBoard = async (ready = "SHOP-1") => {
 	const { thing } = await shop.page.server.host.root((ctx) => nearest(shop.shop, ctx), context, {
 		principal: shop.page.as,
 	});
 	await shop.page.open(`/w/${shop.pi}/${shop.shop}/t/${thing}?app=pi.coding.app`);
-	await shows("[data-tickets-list]");
-	await says("[data-tickets-list]", "SHOP-1");
-	await shot("phone-dark");
+	await says("[data-tickets-page]", ready);
+};
 
-	await tap(browser, "[data-ticket-row]");
-	await shows("[data-tickets-drawer]");
-	await shot("phone-detail-dark");
-
-	await browser.colorScheme("light");
-	await shot("phone-detail-light");
+it("returns from the first phone ticket to its own project queue", { skip: BROWSER_SKIP }, async () => {
+	shop = await openShop(PLUGINS, PHONE);
+	await openBoard("No tickets yet");
+	const { browser } = shop.page;
+	await tap(browser, "[data-tickets-new]");
+	await browser.type("[data-tickets-create-title]", "Retired weather station");
+	await browser.evaluate(
+		`(()=>{const status=document.querySelector('[data-tickets-create-status]');status.value='cancelled';status.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+	);
+	await tap(browser, "[data-tickets-create-submit]");
+	await says("[data-tickets-drawer]", "#1");
+	await shot("phone-first-ticket");
+	await browser.back();
+	await gone("[data-tickets-drawer]");
+	await says("[data-tickets-group=cancelled]", "Retired weather station");
+	await waits(`document.activeElement.matches('[data-ticket-row]')`);
+	await shot("phone-first-return");
 	assertNoErrors();
 });
+
+it("keeps matching searches and reveals new tickets outside the filtered queue", { skip: BROWSER_SKIP }, async () => {
+	shop = await openShop(PLUGINS, DESKTOP);
+	await seedBoard();
+	await openBoard();
+	const { browser } = shop.page;
+	await browser.click("[data-tickets-view=list]");
+	await browser.click("[data-tickets-group=backlog] > button");
+	await browser.click("[data-tickets-filters]");
+	await browser.click("[data-tickets-filter=priority-urgent]");
+	await browser.click("[data-tickets-filter=label-bug]");
+	await browser.escape();
+	await gone("[data-tickets-filter-popover]");
+	await browser.type(search, "tide");
+	await says("[data-tickets-active-filters]", "1 ticket");
+	await assertButtonsReached(browser, "[data-tickets-active-filters]", [
+		'button[aria-label="Remove filter: Urgent"]',
+		'button[aria-label="Remove filter: Bug"]',
+	]);
+	await browser.type(search, "zz");
+	await shows("[data-tickets-no-match]");
+	await shot("no-match");
+	await browser.click("[data-tickets-clear-filters]");
+	await waits(`document.activeElement.matches(${js(search)})`);
+	await browser.type(search, "tide");
+	const create = async (title: string, key: string) => {
+		await browser.click("[data-tickets-new]");
+		await browser.type("[data-tickets-create-title]", title);
+		await browser.click("[data-tickets-create-submit]");
+		await says("[data-tickets-drawer]", key);
+		await browser.click(closeTicket);
+		await gone("[data-tickets-drawer]");
+		await waits(
+			`document.activeElement.matches('[data-ticket-row]') && document.activeElement.innerText.includes(${js(key)})`,
+		);
+		await says("[data-tickets-group=backlog]", title);
+		return browser.evaluate<string>(`document.querySelector(${js(search)}).value`);
+	};
+	assert.equal(await create("Check the tide table", "SHOP-6"), "tide");
+	await browser.click("[data-tickets-group=backlog] > button");
+	await browser.click("[data-tickets-filters]");
+	await browser.click("[data-tickets-filter=priority-urgent]");
+	await browser.escape();
+	await gone("[data-tickets-filter-popover]");
+	assert.equal(await create("Add weather radar overlay", "SHOP-7"), "");
+	await shot("created-in-queue");
+	assertNoErrors();
+});
+
+it(
+	"renders the grouped list on phones without horizontal overflow and returns with the draft",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		shop = await openShop(PLUGINS, PHONE);
+		await seedBoard();
+		await openBoard();
+		const { browser } = shop.page;
+		await browser.evaluate(`document.documentElement.style.setProperty('--gd-interface',String(14/15),'important')`);
+		await shot("phone-dark");
+		await browser.type(search, "tide");
+		const row = "[data-tickets-group=in_progress] [data-ticket-row]";
+		await tap(browser, row);
+		await says("[data-tickets-drawer]", "SHOP-1");
+		await shot("phone-detail-dark");
+		const fields = await browser.evaluate<number[]>(
+			`[...document.querySelectorAll('[data-tickets-drawer] select')].map(e=>parseFloat(getComputedStyle(e).fontSize))`,
+		);
+		assert.ok(fields.length >= 4 && Math.min(...fields) >= 16, `Selector sizes: ${fields}`);
+		const reply = "[data-tickets-comment-input]";
+		await browser.type(reply, "Check the six-hour outage.");
+		await browser.back();
+		await gone("[data-tickets-drawer]");
+		await waits(`document.activeElement.matches(${js(row)})`);
+		assert.equal(await browser.evaluate(`document.querySelector(${js(search)}).value`), "tide");
+		await tap(browser, row);
+		await shows(reply);
+		assert.equal(await browser.evaluate(`document.querySelector(${js(reply)}).value`), "Check the six-hour outage.");
+		await browser.colorScheme("light");
+		await shot("phone-detail-light");
+		await tap(browser, closeTicket);
+		await gone("[data-tickets-drawer]");
+		await tap(browser, '[data-tickets-page] button[aria-label="Clear search"]');
+		await browser.evaluate(`document.documentElement.style.setProperty('--gd-interface',String(20/15),'important')`);
+		await tap(browser, "[data-tickets-group=in_review] [data-ticket-row]");
+		await tap(browser, "[data-tickets-step=next]");
+		await says("[data-tickets-detail-title]", "Cache tide readings locally during offline periods");
+		await shot("phone-detail-large");
+		await browser.back();
+		await gone("[data-tickets-drawer]");
+		await waits(`document.activeElement.matches(${js(row)})`);
+		assertNoErrors();
+	},
+);
+
+it(
+	"returns to a new ticket in the phone session pane and links without reassignment",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		shop = await openShop(PLUGINS, PHONE);
+		await seedBoard();
+		const { browser } = shop.page;
+		const session = shop.sessions[GAPS]!;
+		await shop.page.open(`/w/${shop.pi}/${shop.shop}/${session}?app=pi.coding.app`);
+		await tap(browser, "[data-gd-phone-head] [data-gd-views]");
+		await says("[data-gd-views-sheet]", "Tickets");
+		await still();
+		await browser.evaluate(
+			`[...document.querySelectorAll('[data-gd-views-sheet] button')].find(e=>e.innerText.trim().startsWith('Tickets')).click()`,
+		);
+		const pane = "[data-tickets-side-pane]";
+		await says(pane, "SHOP-1");
+		await still();
+		await assertButtonsReached(browser, `${pane} > header`, ["[data-tickets-new]"]);
+		await browser.type(`${pane} input[type=search]`, "tide");
+		await tap(browser, `${pane} [data-tickets-new]`);
+		await browser.type("[data-tickets-create-title]", "Measure wind speed");
+		await tap(browser, "[data-tickets-create-submit]");
+		await says("[data-tickets-drawer]", "SHOP-6");
+		await browser.back();
+		await gone("[data-tickets-drawer]");
+		await says("[data-tickets-group=backlog]", "Measure wind speed");
+		await shot("session-pane-created");
+		await tap(browser, "[data-tickets-group=in_progress] [data-ticket-row]");
+		const first = () =>
+			asOwner(
+				async (tracker, ctx) =>
+					Object.values((await until(tracker.board, () => true, ctx)).tickets).find((t) => t.number === 1)!,
+			);
+		const { assignee } = await first();
+		assert.ok(assignee?.kind === "person");
+		await says("[data-tickets-ownership]", `Linking keeps ${assignee.name} assigned`);
+		await shot("session-pane-link");
+		await tap(browser, "[data-tickets-link-current]");
+		await shows(`[data-tickets-session="${session}"]`);
+		await tap(browser, closeTicket);
+		await says("[data-tickets-linked-row]", "SHOP-1");
+		const linked = await first();
+		assert.deepEqual(linked.linkedSessions, [session]);
+		assert.deepEqual(linked.assignee, assignee);
+		await shot("session-pane-linked");
+		assertNoErrors();
+	},
+);
 
 it("opens unassigned backlog work beside Chief without starting a run", { skip: BROWSER_SKIP }, async () => {
 	shop = await openShop(PLUGINS, DESKTOP);

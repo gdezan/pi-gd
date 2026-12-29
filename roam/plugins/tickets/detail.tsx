@@ -1,29 +1,35 @@
-// Ticket detail drawer: draft-separated brief editor, status/priority/labels/assignee/dependencies, Start session
-// (main folder or git worktree), linked docs, visual proof gallery + upload, passive comments, activity, and runner overlay.
+// A ticket's reading view: its state, brief, sessions and discussion, with the reply box docked under them. Beside the
+// queue on the Tickets page, over it in a session's side pane and in Chief's column.
 import { Button } from "@earendil-works/elanor-react";
 import type { SessionId, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
-
 import {
-	AddIcon,
-	CallSplitIcon,
+	ArrowUpwardIcon,
+	ChatBubbleIcon,
+	ChevronLeftIcon,
 	CloseIcon,
 	ConfirmPopover,
-	DeleteIcon,
 	DescriptionIcon,
+	EditIcon,
 	ErrorLine,
-	LinkIcon,
-	Menu,
-	OpenInNewIcon,
+	ExpandLessIcon,
+	ExpandMoreIcon,
+	PersonIcon,
+	Popover,
+	plugin,
+	SmartToyIcon,
 	UploadFileIcon,
 	useAction,
 	useLinks,
 	useMe,
 	useMessages,
+	useNarrowViewport,
+	usePageSlot,
+	usePopup,
 	useThings,
 } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
 	blockersOf,
 	PRIORITIES,
@@ -39,61 +45,212 @@ import styles from "./tickets.module.css";
 import {
 	type HeldTracker,
 	LabelChip,
+	LabelToggles,
 	OverlayDetailSections,
 	PRIORITY_LABEL_KEY,
+	PriorityMark,
+	Select,
 	STATUS_LABEL_KEY,
-	StatusDot,
+	StatusSign,
 	useSessionNames,
 } from "./ui-state.tsx";
 
-export function TicketDetailDrawer({
-	workspace,
-	held,
-	ticket,
-	currentSession,
-	onClose,
-	onOpenTicket,
-}: {
+const BRIEF = ["title", "goal", "context", "constraints", "done", "proof"] as const;
+type Brief = Readonly<Record<(typeof BRIEF)[number], string>>;
+const BRIEF_LABEL = {
+	title: "titleLabel",
+	goal: "goalLabel",
+	context: "contextLabel",
+	constraints: "constraintsLabel",
+	done: "doneLabel",
+	proof: "proofLabel",
+} as const;
+
+const briefOf = ({ title, goal, context = "", constraints = "", done = "", proof = "" }: Ticket): Brief => ({
+	title,
+	goal,
+	context,
+	constraints,
+	done,
+	proof,
+});
+
+/** What a person has typed and not sent, by ticket: it waits while they look at the queue. */
+const page = plugin("gdezan.tickets");
+const CommentDraft = page.pageSlot<string>("comment-draft", { initial: "" });
+const BriefDraft = page.pageSlot<{
+	from: Brief;
+	at: Ticket["updatedAt"];
+	now: Brief;
+} | null>("brief-draft", {
+	initial: null,
+});
+
+/** How many comments show before the earlier ones are asked for. */
+const RECENT = 4;
+
+type DetailProps = {
 	readonly workspace: WorkspaceId;
 	readonly held: HeldTracker;
 	readonly ticket: Ticket;
 	readonly currentSession?: SessionId;
 	readonly onClose: () => void;
 	readonly onOpenTicket?: (id: string) => void;
+};
+
+export function TicketDetailDrawer({
+	beside = false,
+	previous,
+	next,
+	...props
+}: DetailProps & {
+	/** Stands beside the queue instead of over it. */
+	readonly beside?: boolean;
+	/** The tickets around it in the queue. */
+	readonly previous?: string | undefined;
+	readonly next?: string | undefined;
 }) {
+	const { t } = useMessages(messages);
+	const narrow = useNarrowViewport();
+	const { ticket, held, onClose, onOpenTicket } = props;
+	const key = ticketKey(ticket.number, held.data.board.prefix);
+	const frame = useRef<HTMLElement>(null);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another ticket takes the focus as the first does.
+	useEffect(() => {
+		if (!frame.current?.contains(document.activeElement)) frame.current?.focus({ preventScroll: true });
+	}, [ticket.id]);
+
+	useEffect(() => {
+		const onKey = (event: globalThis.KeyboardEvent) => {
+			const { target } = event;
+			if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+			if (!(target instanceof HTMLElement) || target.closest("[data-base-ui-portal]")) return;
+			// The first Escape leaves a field, so that no one leaves the ticket from the middle of a word.
+			if (target.matches("input, textarea") && frame.current?.contains(target)) frame.current.focus();
+			else onClose();
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [onClose]);
+
+	const step = (to: string | undefined, name: string, icon: ReactNode, mark: string) => (
+		<button
+			aria-disabled={to === undefined}
+			aria-label={name}
+			className={styles.iconBtn}
+			data-tickets-step={mark}
+			onClick={() => to !== undefined && onOpenTicket?.(to)}
+			title={name}
+			type="button"
+		>
+			{icon}
+		</button>
+	);
+
+	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: backdrop closes drawer on outside click (Escape also closes).
+		// biome-ignore lint/a11y/useKeyWithClickEvents: Escape listener closes the drawer from keyboard.
+		<div
+			className={beside ? styles.beside : styles.drawerBackdrop}
+			data-tickets-drawer={ticket.id}
+			onClick={(event) => {
+				if (!beside && event.target === event.currentTarget) onClose();
+			}}
+		>
+			<aside
+				aria-label={`${key} ${ticket.title}`}
+				className={styles.ticket}
+				ref={frame}
+				role={beside ? "region" : "dialog"}
+				tabIndex={-1}
+			>
+				<header className={styles.ticketHead}>
+					{narrow ? (
+						<button className={styles.back} data-tickets-drawer-close="" onClick={onClose} type="button">
+							<ChevronLeftIcon />
+							{t("kindTitle")}
+						</button>
+					) : null}
+					<span className={styles.key} data-selectable="">
+						{key}
+					</span>
+					<span className={styles.spacer} />
+					{beside ? (
+						<>
+							{step(previous, t("previousTicket"), <ExpandLessIcon />, "previous")}
+							{step(next, t("nextTicket"), <ExpandMoreIcon />, "next")}
+						</>
+					) : null}
+					{narrow ? null : (
+						<button
+							aria-label={t("close")}
+							className={styles.iconBtn}
+							data-tickets-drawer-close=""
+							onClick={onClose}
+							type="button"
+						>
+							<CloseIcon />
+						</button>
+					)}
+				</header>
+				<TicketContent key={ticket.id} {...props} />
+			</aside>
+		</div>
+	);
+}
+
+/** A text field as tall as its words. */
+function Growing({ value, className, ...props }: React.ComponentProps<"textarea"> & { readonly value: string }) {
+	return (
+		<span className={styles.growing} data-value={value}>
+			<textarea className={className} rows={1} value={value} {...props} />
+		</span>
+	);
+}
+
+/** A part people need only sometimes: a line with what is in it, and the rest behind it. */
+function More({
+	title,
+	fact,
+	open,
+	children,
+}: {
+	readonly title: string;
+	readonly fact: ReactNode;
+	readonly open?: boolean;
+	readonly children: ReactNode;
+}) {
+	return (
+		<details className={styles.more} open={open}>
+			<summary>
+				<strong>{title}</strong>
+				<span>{fact}</span>
+				<ExpandMoreIcon />
+			</summary>
+			<div className={styles.moreBody}>{children}</div>
+		</details>
+	);
+}
+
+function TicketContent({ workspace, held, ticket, currentSession, onClose, onOpenTicket }: DetailProps) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const me = useMe();
 	const { board } = held.data;
 	const canUse = held.can.use;
 	const action = useAction(held);
-	const closeBtn = useRef<HTMLButtonElement>(null);
-
-	// Separate local drafts from saved state; reset whenever switching tickets or saving.
-	const [title, setTitle] = useState(ticket.title);
-	const [goal, setGoal] = useState(ticket.goal);
-	const [contextText, setContextText] = useState(ticket.context ?? "");
-	const [constraints, setConstraints] = useState(ticket.constraints ?? "");
-	const [done, setDone] = useState(ticket.done ?? "");
-	const [proofText, setProofText] = useState(ticket.proof ?? "");
-	const [commentText, setCommentText] = useState("");
+	const labelsPopup = usePopup();
+	const ownership = useId();
+	const [commentText, setCommentText] = usePageSlot(CommentDraft, ticket.id);
+	const [draft, setDraft] = usePageSlot(BriefDraft, ticket.id);
+	const [allComments, setAllComments] = useState(false);
 	const [proofCaption, setProofCaption] = useState("");
-	const [showActivity, setShowActivity] = useState(false);
 	const [proofUrls, setProofUrls] = useState<Readonly<Record<string, string>>>({});
 	const fileInput = useRef<HTMLInputElement>(null);
-
-	const key = ticketKey(ticket.number, board.prefix);
-
-	useEffect(() => {
-		if (ticket.id) {
-			setTitle(ticket.title);
-			setGoal(ticket.goal);
-			setContextText(ticket.context ?? "");
-			setConstraints(ticket.constraints ?? "");
-			setDone(ticket.done ?? "");
-			setProofText(ticket.proof ?? "");
-		}
-	}, [ticket.id, ticket.title, ticket.goal, ticket.context, ticket.constraints, ticket.done, ticket.proof]);
+	const editButton = useRef<HTMLButtonElement>(null);
+	const discussion = useRef<HTMLDivElement>(null);
+	const saved = briefOf(ticket);
 
 	// Load signed proof URLs whenever attachments change.
 	const attachmentKey = ticket.attachments.map((a) => a.id).join(",");
@@ -113,40 +270,36 @@ export function TicketDetailDrawer({
 		};
 	}, [ticket.id, attachmentKey, canRead, runProof]);
 
-	// Close on Escape.
-	useEffect(() => {
-		const onKey = (event: KeyboardEvent) => {
-			if (event.key === "Escape") onClose();
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [onClose]);
+	const edit = () => setDraft({ from: saved, at: ticket.updatedAt, now: saved });
+	const stopEditing = () => {
+		setDraft(null);
+		requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }));
+	};
+	const changed = draft === null ? [] : BRIEF.filter((each) => draft.now[each].trim() !== draft.from[each].trim());
 
-	const dirty =
-		title !== ticket.title ||
-		goal !== ticket.goal ||
-		contextText !== (ticket.context ?? "") ||
-		constraints !== (ticket.constraints ?? "") ||
-		done !== (ticket.done ?? "") ||
-		proofText !== (ticket.proof ?? "");
-
-	const saveBrief = async () => {
-		if (!canUse || !title.trim()) return;
-		await action.run((ctx) =>
+	const saveBrief = async (event: FormEvent) => {
+		event.preventDefault();
+		if (!canUse || draft === null || !draft.now.title.trim()) return;
+		if (changed.length === 0) return stopEditing();
+		// The server refuses a write over someone else's change of the same part; other parts stay as they are now.
+		const overtaken = changed.some((each) => saved[each] !== draft.from[each]);
+		const parts = Object.fromEntries(
+			changed.map((each) => {
+				const text = draft.now[each].trim();
+				return [each, text || (each === "goal" ? "" : null)];
+			}),
+		);
+		const res = await action.run((ctx) =>
 			canUse.update(
 				{
 					ticket: ticket.id,
-					expectedRevision: ticket.updatedAt,
-					title: title.trim(),
-					goal: goal.trim(),
-					context: contextText.trim() || null,
-					constraints: constraints.trim() || null,
-					done: done.trim() || null,
-					proof: proofText.trim() || null,
+					expectedRevision: overtaken ? draft.at : ticket.updatedAt,
+					...parts,
 				},
 				ctx,
 			),
 		);
+		if (res.kind === "done") stopEditing();
 	};
 
 	const patch = async (fields: Omit<Parameters<NonNullable<typeof canUse>["update"]>[0], "ticket">) => {
@@ -154,11 +307,16 @@ export function TicketDetailDrawer({
 		await action.run((ctx) => canUse.update({ ticket: ticket.id, ...fields }, ctx));
 	};
 
-	const postComment = async (event: React.FormEvent) => {
-		event.preventDefault();
-		if (!canUse || !commentText.trim()) return;
+	const postComment = async () => {
+		if (!canUse || action.pending || !commentText.trim()) return;
 		const res = await action.run((ctx) => canUse.comment({ ticket: ticket.id, text: commentText.trim() }, ctx));
-		if (res.kind === "done") setCommentText("");
+		if (res.kind !== "done") return;
+		setCommentText((current) => (current === commentText ? "" : current));
+		requestAnimationFrame(() =>
+			discussion.current?.lastElementChild?.scrollIntoView({
+				block: "nearest",
+			}),
+		);
 	};
 
 	const startSession = async (useWorktree: boolean) => {
@@ -189,6 +347,11 @@ export function TicketDetailDrawer({
 	const otherTickets = Object.values(board.tickets)
 		.filter((each) => each.id !== ticket.id)
 		.sort((a, b) => a.number - b.number);
+	const picked = labelsOf(board, ticket.labels);
+	const comments = allComments ? ticket.comments : ticket.comments.slice(-RECENT);
+	const earlier = ticket.comments.length - comments.length;
+	const lastActivity = ticket.activity.at(-1);
+	const briefParts = (["context", "constraints", "done", "proof"] as const).filter((each) => saved[each] !== "");
 	const canDelete = ticket.status !== "in_progress" && ticket.status !== "in_review";
 
 	const sessions = useSessionNames(workspace);
@@ -199,132 +362,231 @@ export function TicketDetailDrawer({
 		assignable.set(assignedSession, t("assigneeSession"));
 	const assigneeValue = assignedSession ?? ticket.assignee?.kind ?? "none";
 
-	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: backdrop closes drawer on outside click (Escape also closes).
-		// biome-ignore lint/a11y/useKeyWithClickEvents: Escape listener closes the drawer from keyboard.
-		<div
-			className={styles.drawerBackdrop}
-			data-tickets-drawer={ticket.id}
-			onClick={(event) => {
-				if (event.target === event.currentTarget) onClose();
-			}}
-		>
-			{/* A select is as wide as its longest option: without `minWidth` a long session name widens the drawer. */}
-			<aside aria-label={`${key} ${ticket.title}`} className={styles.drawer} role="dialog" style={{ minWidth: 0 }}>
-				<header className={styles.drawerHead}>
-					<StatusDot status={ticket.status} />
-					<span className={styles.key} data-selectable="">
-						{key}
-					</span>
-					<span className={styles.toolbarSpacer} />
-					{canUse ? (
-						<div className={styles.actionsRow}>
-							<Button
-								data-gd-solid=""
-								data-tickets-start-session=""
-								density="compact"
-								hierarchy="primary"
-								onClick={() => void startSession(false)}
-								pending={action.pending}
-								type="button"
-							>
-								{t("startSession")}
-							</Button>
-							<Menu.Root>
-								<Menu.Trigger
-									render={
+	const linkOutcome =
+		ticket.assignee === null
+			? t("linkKeepsNobody")
+			: ticket.assignee.kind === "session"
+				? t("linkKeepsSession")
+				: t("linkKeeps", ticket.assignee.kind === "chief" ? t("assigneeChief") : ticket.assignee.name);
+	const canLink = linkable.length > 0;
+
+	const extras = [
+		{
+			title: t("dependsOnLabel"),
+			count: (ticket.dependsOn ?? []).length,
+			open: blockers.length > 0,
+			body: (
+				<>
+					<div className={styles.wrapRow}>
+						{(ticket.dependsOn ?? []).map((depId) => {
+							const dep = board.tickets[depId];
+							if (!dep) return null;
+							return (
+								<span className={styles.linkChip} key={depId}>
+									<StatusSign status={dep.status} />
+									<button className={styles.linkBtn} onClick={() => onOpenTicket?.(dep.id)} type="button">
+										{ticketKey(dep.number, board.prefix)} {dep.title}
+									</button>
+									{canUse ? (
 										<button
-											aria-label={t("moreActions")}
-											className={`${styles.iconBtn} ${styles.iconBtnOutlined}`}
-											data-tickets-detail-more=""
+											aria-label={t("close")}
+											className={styles.iconBtn}
+											onClick={() => {
+												const next = (ticket.dependsOn ?? []).filter((id) => id !== depId);
+												void patch({
+													dependsOn: next.length > 0 ? next : null,
+												});
+											}}
 											type="button"
-										/>
-									}
-								>
-									<CallSplitIcon />
-								</Menu.Trigger>
-								<Menu.Portal>
-									<Menu.Positioner align="end" sideOffset={4}>
-										<Menu.Popup>
-											<Menu.Item
-												data-tickets-start-worktree=""
-												icon={<CallSplitIcon />}
-												onClick={() => void startSession(true)}
-											>
-												{t("startSessionWorktree")}
-											</Menu.Item>
-											{currentSession && !ticket.linkedSessions.includes(currentSession) ? (
-												<Menu.Item
-													data-tickets-link-current=""
-													icon={<LinkIcon />}
-													onClick={() => void patch({ linkSession: currentSession })}
-												>
-													{t("linkCurrentSession")}
-												</Menu.Item>
-											) : null}
-										</Menu.Popup>
-									</Menu.Positioner>
-								</Menu.Portal>
-							</Menu.Root>
+										>
+											<CloseIcon />
+										</button>
+									) : null}
+								</span>
+							);
+						})}
+						{canUse && otherTickets.length > 0 ? (
+							<Select
+								aria-label={t("dependsOnLabel")}
+								onChange={(e) => {
+									if (!e.target.value) return;
+									const next = [...new Set([...(ticket.dependsOn ?? []), e.target.value])];
+									void patch({ dependsOn: next });
+									e.target.value = "";
+								}}
+								value=""
+							>
+								<option value="">{t("dependsOnLabel")}…</option>
+								{otherTickets
+									.filter((each) => !(ticket.dependsOn ?? []).includes(each.id))
+									.map((each) => (
+										<option key={each.id} value={each.id}>
+											{ticketKey(each.number, board.prefix)} {each.title}
+										</option>
+									))}
+							</Select>
+						) : null}
+					</div>
+				</>
+			),
+		},
+		{
+			title: t("docsLabel"),
+			count: ticket.docs.length,
+			open: false,
+			body: (
+				<>
+					{ticket.docs.length > 0 ? (
+						<div className={styles.wrapRow}>
+							{ticket.docs.map((doc) => (
+								<span className={styles.linkChip} key={doc.thingId}>
+									<DescriptionIcon />
+									<a
+										href={links.href({
+											kind: "thing",
+											workspace,
+											thing: doc.thingId as ThingId,
+										})}
+									>
+										{doc.title}
+									</a>
+									{canUse ? (
+										<button
+											aria-label={t("detachDoc")}
+											className={styles.iconBtn}
+											onClick={() => void patch({ removeDoc: doc.thingId })}
+											type="button"
+										>
+											<CloseIcon />
+										</button>
+									) : null}
+								</span>
+							))}
 						</div>
 					) : null}
-					{canUse && canDelete ? (
-						<ConfirmPopover
-							act={t("deleteTicket")}
-							data={{ "data-tickets-delete-confirm": "" }}
-							onConfirm={async (ctx) => {
-								await canUse.delete({ ticket: ticket.id }, ctx);
-								onClose();
+					{canUse && availableDocs.length > 0 ? (
+						<Select
+							aria-label={t("attachDoc")}
+							onChange={(e) => {
+								const picked = availableDocs.find((d) => d.thing === e.target.value);
+								if (picked)
+									void patch({
+										addDoc: { thingId: picked.thing, title: picked.name },
+									});
+								e.target.value = "";
 							}}
-							text={t("deleteConfirm")}
-							title={t("deleteTicket")}
-							trigger={
+							value=""
+						>
+							<option value="">{t("attachDoc")}…</option>
+							{availableDocs.map((doc) => (
+								<option key={doc.thing} value={doc.thing}>
+									{doc.name}
+								</option>
+							))}
+						</Select>
+					) : null}
+				</>
+			),
+		},
+		{
+			title: t("proofGalleryLabel"),
+			count: ticket.attachments.length,
+			open: ticket.attachments.length > 0,
+			body: (
+				<>
+					{ticket.attachments.length > 0 ? (
+						<div className={styles.proofGrid}>
+							{ticket.attachments.map((att) => {
+								const url = proofUrls[att.file.id];
+								return (
+									<figure className={styles.proofCard} key={att.id}>
+										{url ? (
+											att.file.kind === "video" ? (
+												// biome-ignore lint/a11y/useMediaCaption: user-uploaded visual proof video.
+												<video className={styles.proofMedia} controls src={url} />
+											) : (
+												<a href={url} rel="noreferrer" target="_blank">
+													<img alt={att.caption} className={styles.proofMedia} src={url} />
+												</a>
+											)
+										) : null}
+										<figcaption className={styles.proofCaption} data-selectable="">
+											{att.caption}
+										</figcaption>
+									</figure>
+								);
+							})}
+						</div>
+					) : null}
+					{canUse ? (
+						<div className={styles.uploadRow}>
+							<input
+								aria-label={t("proofCaptionPlaceholder")}
+								className={styles.input}
+								onChange={(e) => setProofCaption(e.target.value)}
+								placeholder={t("proofCaptionPlaceholder")}
+								value={proofCaption}
+							/>
+							<input
+								accept="image/png,image/jpeg,image/gif,image/webp,image/avif,video/mp4,video/webm"
+								hidden
+								onChange={(e) => {
+									const picked = e.target.files?.[0];
+									if (picked) void uploadProofFile(picked);
+									e.target.value = "";
+								}}
+								ref={fileInput}
+								type="file"
+							/>
+							<button
+								aria-label={t("uploadProof")}
+								className={`${styles.iconBtn} ${styles.iconBtnOutlined}`}
+								onClick={() => fileInput.current?.click()}
+								type="button"
+							>
+								<UploadFileIcon />
+							</button>
+						</div>
+					) : null}
+				</>
+			),
+		},
+	];
+	const missing = canUse
+		? extras.filter((each) => each.count === 0 && (each.title !== t("docsLabel") || availableDocs.length > 0))
+		: [];
+
+	return (
+		<>
+			<div className={styles.ticketBody}>
+				<div className={styles.measure}>
+					{draft === null ? (
+						<div className={styles.titleRow}>
+							<h2 data-selectable="" data-tickets-detail-title="">
+								{ticket.title}
+							</h2>
+							{canUse ? (
 								<button
-									aria-label={t("deleteTicket")}
+									aria-label={t("editTicket")}
 									className={styles.iconBtn}
-									data-tickets-delete=""
+									data-tickets-detail-edit=""
+									onClick={edit}
+									ref={editButton}
+									title={t("editTicket")}
 									type="button"
 								>
-									<DeleteIcon />
+									<EditIcon />
 								</button>
-							}
-						/>
+							) : null}
+						</div>
 					) : null}
-					<button
-						aria-label={t("close")}
-						className={styles.iconBtn}
-						data-tickets-drawer-close=""
-						onClick={onClose}
-						ref={closeBtn}
-						type="button"
-					>
-						<CloseIcon />
-					</button>
-				</header>
 
-				<div className={styles.drawerBody}>
-					<ErrorLine text={action.error} />
-
-					{/* Runner overlay (e.g. Chief live run state, questions, design rounds, review/ship) */}
-					<OverlayDetailSections board={board} ticket={ticket} workspace={workspace} />
-
-					{/* Title & metadata */}
-					<div className={styles.fieldBlock}>
-						<input
-							aria-label={t("titleLabel")}
-							className={`${styles.input} ${styles.titleInput}`}
-							data-tickets-detail-title=""
-							disabled={!canUse}
-							onChange={(e) => setTitle(e.target.value)}
-							value={title}
-						/>
-					</div>
-
-					<div className={styles.fieldGrid}>
-						<label className={styles.fieldBlock}>
-							<span className={styles.fieldLabel}>{t("statusLabel")}</span>
+					<div className={styles.props}>
+						<span className={styles.propBox}>
+							<StatusSign status={ticket.status} />
 							<select
-								className={styles.select}
+								aria-label={t("statusLabel")}
+								className={styles.prop}
 								data-tickets-detail-status=""
 								disabled={!canUse}
 								onChange={(e) => void patch({ status: e.target.value as TicketStatus })}
@@ -332,16 +594,16 @@ export function TicketDetailDrawer({
 							>
 								{STATUSES.map((each) => (
 									<option key={each} value={each}>
-										{t(STATUS_LABEL_KEY[each] as "statusBacklog")}
+										{t(STATUS_LABEL_KEY[each])}
 									</option>
 								))}
 							</select>
-						</label>
-
-						<label className={styles.fieldBlock}>
-							<span className={styles.fieldLabel}>{t("priorityLabel")}</span>
+						</span>
+						<span className={styles.propBox}>
+							<PriorityMark priority={ticket.priority} />
 							<select
-								className={styles.select}
+								aria-label={t("priorityLabel")}
+								className={styles.prop}
 								data-tickets-detail-priority=""
 								disabled={!canUse}
 								onChange={(e) => void patch({ priority: e.target.value as TicketPriority })}
@@ -349,16 +611,24 @@ export function TicketDetailDrawer({
 							>
 								{PRIORITIES.map((each) => (
 									<option key={each} value={each}>
-										{t(PRIORITY_LABEL_KEY[each] as "priorityNone")}
+										{each === "none" || each === "urgent"
+											? t(PRIORITY_LABEL_KEY[each])
+											: t("priorityNamed", t(PRIORITY_LABEL_KEY[each]))}
 									</option>
 								))}
 							</select>
-						</label>
-
-						<label className={styles.fieldBlock}>
-							<span className={styles.fieldLabel}>{t("assigneeLabel")}</span>
+						</span>
+						<span className={styles.propBox}>
+							{ticket.assignee?.kind === "chief" ? (
+								<SmartToyIcon />
+							) : ticket.assignee?.kind === "session" ? (
+								<ChatBubbleIcon />
+							) : (
+								<PersonIcon />
+							)}
 							<select
-								className={styles.select}
+								aria-label={t("assigneeLabel")}
+								className={styles.prop}
 								data-tickets-detail-assignee=""
 								disabled={!canUse}
 								onChange={(e) => {
@@ -374,7 +644,10 @@ export function TicketDetailDrawer({
 										});
 									else {
 										const session = v as SessionId;
-										void patch({ assignee: { kind: "session", session }, linkSession: session });
+										void patch({
+											assignee: { kind: "session", session },
+											linkSession: session,
+										});
 									}
 								}}
 								value={assigneeValue}
@@ -394,238 +667,114 @@ export function TicketDetailDrawer({
 									</optgroup>
 								) : null}
 							</select>
-						</label>
+						</span>
+						{board.labels.length === 0 ? null : canUse ? (
+							<Popover.Root popup={labelsPopup}>
+								<Popover.Trigger
+									render={
+										<button
+											aria-label={[t("labelsLabel"), ...picked.map(({ name }) => name)].join(" ")}
+											className={styles.propBox}
+											data-tickets-detail-labels=""
+											type="button"
+										/>
+									}
+								>
+									{picked.length === 0 ? (
+										<span className={styles.quiet}>{t("addLabelTo")}</span>
+									) : (
+										picked.map((label) => <LabelChip key={label.id} label={label} />)
+									)}
+								</Popover.Trigger>
+								<Popover.Portal>
+									<Popover.Positioner align="start" sideOffset={6}>
+										<Popover.Popup>
+											<div className={styles.filters}>
+												<Popover.Title render={<strong className={styles.fieldLabel} />}>
+													{t("labelsLabel")}
+												</Popover.Title>
+												<LabelToggles
+													labels={board.labels}
+													onChange={(labels) => void patch({ labels })}
+													picked={ticket.labels}
+												/>
+											</div>
+										</Popover.Popup>
+									</Popover.Positioner>
+								</Popover.Portal>
+							</Popover.Root>
+						) : (
+							picked.map((label) => <LabelChip key={label.id} label={label} />)
+						)}
+						{blockers.length > 0 ? (
+							<span className={styles.blockedTag}>{t("blockedByCount", blockers.length)}</span>
+						) : null}
 					</div>
 
-					{/* Labels */}
-					{board.labels.length > 0 ? (
-						<div className={styles.fieldBlock}>
-							<span className={styles.fieldLabel}>{t("labelsLabel")}</span>
-							<div className={styles.filterRow}>
-								{board.labels.map((label) => {
-									const picked = ticket.labels.includes(label.id);
-									return (
-										<button
-											aria-pressed={picked}
-											className={styles.chipToggle}
-											disabled={!canUse}
-											key={label.id}
-											onClick={() =>
-												void patch({
-													labels: picked
-														? ticket.labels.filter((id) => id !== label.id)
-														: [...ticket.labels, label.id],
-												})
-											}
-											type="button"
-										>
-											<span aria-hidden="true" className={styles.labelDot} data-color={label.color} />
-											<span>{label.name}</span>
-										</button>
-									);
-								})}
-							</div>
-						</div>
-					) : null}
+					<ErrorLine text={action.error} />
+					{/* A runner's own controls, such as Chief's questions, review and shipping. */}
+					<OverlayDetailSections board={board} ticket={ticket} workspace={workspace} />
 
-					{/* Structured brief */}
-					<div className={styles.fieldBlock}>
-						<label className={styles.fieldLabel} htmlFor={`tk-goal-${ticket.id}`}>
-							{t("goalLabel")}
-						</label>
-						<textarea
-							className={styles.textarea}
-							data-tickets-detail-goal=""
-							disabled={!canUse}
-							id={`tk-goal-${ticket.id}`}
-							onChange={(e) => setGoal(e.target.value)}
-							placeholder={t("goalPlaceholder")}
-							value={goal}
-						/>
-					</div>
-
-					<details open={Boolean(contextText || constraints || done || proofText)}>
-						<summary className={styles.fieldLabel}>
-							{t("contextLabel")} / {t("constraintsLabel")} / {t("doneLabel")}
-						</summary>
-						<div
-							className={styles.fieldBlock}
-							style={{ marginTop: "var(--gd-gap-related, var(--semantic-dimension-space-gap-small))" }}
-						>
-							<label className={styles.fieldBlock}>
-								<span className={styles.fieldLabel}>{t("contextLabel")}</span>
-								<textarea
-									className={styles.textarea}
-									disabled={!canUse}
-									onChange={(e) => setContextText(e.target.value)}
-									value={contextText}
-								/>
-							</label>
-							<label className={styles.fieldBlock}>
-								<span className={styles.fieldLabel}>{t("constraintsLabel")}</span>
-								<textarea
-									className={styles.textarea}
-									disabled={!canUse}
-									onChange={(e) => setConstraints(e.target.value)}
-									value={constraints}
-								/>
-							</label>
-							<label className={styles.fieldBlock}>
-								<span className={styles.fieldLabel}>{t("doneLabel")}</span>
-								<textarea
-									className={styles.textarea}
-									disabled={!canUse}
-									onChange={(e) => setDone(e.target.value)}
-									value={done}
-								/>
-							</label>
-							<label className={styles.fieldBlock}>
-								<span className={styles.fieldLabel}>{t("proofLabel")}</span>
-								<textarea
-									className={styles.textarea}
-									disabled={!canUse}
-									onChange={(e) => setProofText(e.target.value)}
-									value={proofText}
-								/>
-							</label>
-						</div>
-					</details>
-
-					{dirty && canUse ? (
-						<div className={styles.actionsRow}>
-							<Button
-								data-gd-solid=""
-								data-tickets-detail-save=""
-								density="compact"
-								hierarchy="primary"
-								onClick={() => void saveBrief()}
-								pending={action.pending}
-								type="button"
-							>
-								{t("save")}
-							</Button>
-							<Button
-								density="compact"
-								hierarchy="tertiary"
-								onClick={() => {
-									setTitle(ticket.title);
-									setGoal(ticket.goal);
-									setContextText(ticket.context ?? "");
-									setConstraints(ticket.constraints ?? "");
-									setDone(ticket.done ?? "");
-									setProofText(ticket.proof ?? "");
-								}}
-								type="button"
-							>
-								{t("cancel")}
-							</Button>
-						</div>
-					) : null}
-
-					{/* Dependencies */}
-					<section className={styles.section}>
-						<div className={styles.sectionHead}>
-							<span>{t("dependsOnLabel")}</span>
-							{blockers.length > 0 ? (
-								<span className={styles.blockedTag}>{t("blockedByCount", blockers.length)}</span>
+					{draft === null ? (
+						<div className={styles.brief} data-selectable="">
+							{saved.goal !== "" ? (
+								<p data-tickets-detail-goal="">{saved.goal}</p>
+							) : canUse && briefParts.length === 0 ? (
+								<button className={styles.textBtn} onClick={edit} type="button">
+									{t("addBrief")}
+								</button>
 							) : null}
+							{briefParts.map((each) => (
+								<section key={each}>
+									<h3>{t(BRIEF_LABEL[each])}</h3>
+									<p>{saved[each]}</p>
+								</section>
+							))}
 						</div>
-						<div className={styles.filterRow}>
-							{(ticket.dependsOn ?? []).map((depId) => {
-								const dep = board.tickets[depId];
-								if (!dep) return null;
-								return (
-									<span className={styles.labelChip} key={depId}>
-										<StatusDot status={dep.status} />
-										<button
-											className={styles.iconBtn}
-											onClick={() => onOpenTicket?.(dep.id)}
-											style={{ width: "auto", paddingInline: "2px" }}
-											type="button"
-										>
-											{ticketKey(dep.number, board.prefix)}
-										</button>
-										{canUse ? (
-											<button
-												aria-label={t("close")}
-												className={styles.iconBtn}
-												onClick={() => {
-													const next = (ticket.dependsOn ?? []).filter((id) => id !== depId);
-													void patch({ dependsOn: next.length > 0 ? next : null });
-												}}
-												type="button"
-											>
-												<CloseIcon />
-											</button>
-										) : null}
-									</span>
-								);
-							})}
-							{canUse && otherTickets.length > 0 ? (
-								<select
-									aria-label={t("dependsOnLabel")}
-									className={styles.select}
-									onChange={(e) => {
-										if (!e.target.value) return;
-										const next = [...new Set([...(ticket.dependsOn ?? []), e.target.value])];
-										void patch({ dependsOn: next });
-										e.target.value = "";
-									}}
-									value=""
-								>
-									<option value="">+ {t("dependsOnLabel")}</option>
-									{otherTickets
-										.filter((each) => !(ticket.dependsOn ?? []).includes(each.id))
-										.map((each) => (
-											<option key={each.id} value={each.id}>
-												{ticketKey(each.number, board.prefix)} {each.title}
-											</option>
-										))}
-								</select>
-							) : null}
-						</div>
-					</section>
+					) : (
+						<form className={styles.editor} id={`tk-brief-${ticket.id}`} onSubmit={saveBrief}>
+							{BRIEF.map((each) => (
+								// biome-ignore lint/a11y/noLabelWithoutControl: the field is in Growing.
+								<label className={styles.fieldBlock} key={each}>
+									<span className={styles.fieldLabel}>{t(BRIEF_LABEL[each])}</span>
+									<Growing
+										autoFocus={each === "title"}
+										className={styles.textarea}
+										data-tickets-edit={each}
+										readOnly={action.pending}
+										onChange={(event) =>
+											setDraft({
+												...draft,
+												now: { ...draft.now, [each]: event.target.value },
+											})
+										}
+										onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+											if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+											if (each !== "title" && !event.metaKey && !event.ctrlKey) return;
+											event.preventDefault();
+											event.currentTarget.form?.requestSubmit();
+										}}
+										required={each === "title"}
+										value={draft.now[each]}
+									/>
+								</label>
+							))}
+						</form>
+					)}
 
-					{/* Linked sessions */}
-					<section className={styles.section}>
-						<div className={styles.sectionHead}>
-							<span>{t("sessionsLabel")}</span>
-							{canUse && linkable.length > 0 ? (
-								<select
-									aria-label={t("linkSession")}
-									className={styles.select}
-									data-tickets-link-session=""
-									onChange={(e) => {
-										if (e.target.value) void patch({ linkSession: e.target.value as SessionId });
-										e.target.value = "";
-									}}
-									style={{ minWidth: 0 }}
-									value=""
-								>
-									<option value="">+ {t("linkSession")}</option>
-									{linkable.map(([id, name]) => (
-										<option key={id} value={id}>
-											{name}
-										</option>
-									))}
-								</select>
-							) : null}
-						</div>
+					<section className={styles.section} data-tickets-sessions="">
+						<h3>{t("sessionsLabel")}</h3>
 						{ticket.linkedSessions.length > 0 ? (
-							<div className={styles.filterRow}>
+							<div className={styles.wrapRow}>
 								{ticket.linkedSessions.map((sessionId) => (
-									<span className={styles.labelChip} data-tickets-session={sessionId} key={sessionId}>
+									<span className={styles.linkChip} data-tickets-session={sessionId} key={sessionId}>
 										<a
-											href={links.href({ kind: "workspace", workspace: sessionId })}
-											style={{
-												display: "inline-flex",
-												alignItems: "center",
-												gap: "4px",
-												color: "inherit",
-												textDecoration: "none",
-											}}
+											href={links.href({
+												kind: "workspace",
+												workspace: sessionId,
+											})}
 										>
-											<OpenInNewIcon />
+											<ChatBubbleIcon />
 											<span>{sessions.get(sessionId) ?? t("openSession")}</span>
 										</a>
 										{canUse ? (
@@ -642,184 +791,122 @@ export function TicketDetailDrawer({
 								))}
 							</div>
 						) : null}
-					</section>
-
-					{/* Ticket-level linked documents */}
-					<section className={styles.section}>
-						<div className={styles.sectionHead}>
-							<span>{t("docsLabel")}</span>
-							{canUse && availableDocs.length > 0 ? (
-								<select
-									aria-label={t("attachDoc")}
-									className={styles.select}
-									onChange={(e) => {
-										const picked = availableDocs.find((d) => d.thing === e.target.value);
-										if (picked) void patch({ addDoc: { thingId: picked.thing, title: picked.name } });
-										e.target.value = "";
-									}}
-									value=""
-								>
-									<option value="">+ {t("attachDoc")}</option>
-									{availableDocs.map((doc) => (
-										<option key={doc.thing} value={doc.thing}>
-											{doc.name}
-										</option>
-									))}
-								</select>
-							) : null}
-						</div>
-						{ticket.docs.length > 0 ? (
-							<div className={styles.filterRow}>
-								{ticket.docs.map((doc) => (
-									<span className={styles.labelChip} key={doc.thingId}>
-										<DescriptionIcon />
-										<a
-											href={links.href({ kind: "thing", workspace, thing: doc.thingId as ThingId })}
-											style={{ color: "inherit", textDecoration: "none" }}
-										>
-											{doc.title}
-										</a>
-										{canUse ? (
-											<button
-												aria-label={t("detachDoc")}
-												className={styles.iconBtn}
-												onClick={() => void patch({ removeDoc: doc.thingId })}
-												type="button"
-											>
-												<CloseIcon />
-											</button>
-										) : null}
-									</span>
-								))}
-							</div>
-						) : null}
-					</section>
-
-					{/* Visual proof attachments */}
-					<section className={styles.section}>
-						<div className={styles.sectionHead}>
-							<span>{t("proofGalleryLabel")}</span>
-							{canUse ? (
-								<div className={styles.actionsRow}>
-									<input
-										aria-label={t("proofCaptionPlaceholder")}
-										className={styles.input}
-										onChange={(e) => setProofCaption(e.target.value)}
-										placeholder={t("proofCaptionPlaceholder")}
-										style={{ width: "130px" }}
-										value={proofCaption}
-									/>
-									<input
-										accept="image/png,image/jpeg,image/gif,image/webp,image/avif,video/mp4,video/webm"
-										hidden
-										onChange={(e) => {
-											const picked = e.target.files?.[0];
-											if (picked) void uploadProofFile(picked);
-											e.target.value = "";
-										}}
-										ref={fileInput}
-										type="file"
-									/>
-									<button
-										aria-label={t("uploadProof")}
-										className={`${styles.iconBtn} ${styles.iconBtnOutlined}`}
-										onClick={() => fileInput.current?.click()}
+						{canUse ? (
+							<>
+								<p className={styles.quiet} data-tickets-ownership="" id={ownership}>
+									{t("startAssigns")} {canLink ? linkOutcome : null}
+								</p>
+								<div className={styles.wrapRow}>
+									<Button
+										className={styles.outlined}
+										aria-describedby={ownership}
+										data-tickets-start-session=""
+										density="compact"
+										hierarchy="tertiary"
+										onClick={() => void startSession(false)}
+										pending={action.pending}
 										type="button"
 									>
-										<UploadFileIcon />
-									</button>
+										{t("startSession")}
+									</Button>
+									<Button
+										className={styles.outlined}
+										aria-describedby={ownership}
+										data-tickets-start-worktree=""
+										density="compact"
+										disabled={action.pending}
+										hierarchy="tertiary"
+										onClick={() => void startSession(true)}
+										type="button"
+									>
+										{t("inWorktree")}
+									</Button>
+									{currentSession && !ticket.linkedSessions.includes(currentSession) ? (
+										<Button
+											className={styles.outlined}
+											aria-describedby={ownership}
+											data-tickets-link-current=""
+											density="compact"
+											hierarchy="tertiary"
+											onClick={() => void patch({ linkSession: currentSession })}
+											type="button"
+										>
+											{t("linkCurrentSession")}
+										</Button>
+									) : null}
+									{canLink ? (
+										<Select
+											aria-label={t("linkSession")}
+											aria-describedby={ownership}
+											data-tickets-link-session=""
+											onChange={(e) => {
+												if (e.target.value)
+													void patch({
+														linkSession: e.target.value as SessionId,
+													});
+												e.target.value = "";
+											}}
+											value=""
+										>
+											<option value="">{t("linkSession")}</option>
+											{linkable.map(([id, name]) => (
+												<option key={id} value={id}>
+													{name}
+												</option>
+											))}
+										</Select>
+									) : null}
 								</div>
-							) : null}
-						</div>
-						{ticket.attachments.length > 0 ? (
-							<div className={styles.proofGrid}>
-								{ticket.attachments.map((att) => {
-									const url = proofUrls[att.file.id];
-									return (
-										<figure className={styles.proofCard} key={att.id} style={{ margin: 0 }}>
-											{url ? (
-												att.file.kind === "video" ? (
-													// biome-ignore lint/a11y/useMediaCaption: user-uploaded visual proof video.
-													<video className={styles.proofMedia} controls src={url} />
-												) : (
-													<a href={url} rel="noreferrer" target="_blank">
-														<img alt={att.caption} className={styles.proofMedia} src={url} />
-													</a>
-												)
-											) : null}
-											<figcaption className={styles.proofCaption} data-selectable="">
-												{att.caption}
-											</figcaption>
-										</figure>
-									);
-								})}
-							</div>
+							</>
 						) : null}
 					</section>
 
-					{/* Passive comments */}
-					<section className={styles.section}>
-						<div className={styles.sectionHead}>
-							<span>
-								{t("commentsLabel")} ({ticket.comments.length})
-							</span>
-						</div>
-						<div className={styles.commentList}>
-							{ticket.comments.map((comment) => (
-								<article className={styles.commentCard} data-tickets-comment={comment.id} key={comment.id}>
-									<div className={styles.commentMeta}>
+					<section className={styles.section} data-tickets-discussion="">
+						<h3>
+							{t("commentsLabel")} {ticket.comments.length > 0 ? <span>{ticket.comments.length}</span> : null}
+						</h3>
+						{earlier > 0 ? (
+							<button className={styles.textBtn} onClick={() => setAllComments(true)} type="button">
+								{t("earlierComments", earlier)}
+							</button>
+						) : null}
+						{ticket.comments.length === 0 ? <p className={styles.quiet}>{t("noComments")}</p> : null}
+						<div className={styles.comments} ref={discussion} role="log">
+							{comments.map((comment) => (
+								<article data-tickets-comment={comment.id} key={comment.id}>
+									<header>
 										<strong>{comment.by}</strong>
 										<TimeAgo at={comment.at} />
-									</div>
-									<div className={styles.commentText} data-selectable="">
-										{comment.text}
-									</div>
+									</header>
+									<p data-selectable="">{comment.text}</p>
 								</article>
 							))}
 						</div>
-						{canUse ? (
-							<form className={styles.fieldBlock} onSubmit={postComment}>
-								<textarea
-									aria-label={t("commentPlaceholder")}
-									className={styles.textarea}
-									data-tickets-comment-input=""
-									onChange={(e) => setCommentText(e.target.value)}
-									placeholder={t("commentPlaceholder")}
-									value={commentText}
-								/>
-								<div className={styles.actionsRow}>
-									<Button
-										data-tickets-comment-submit=""
-										density="compact"
-										disabled={!commentText.trim()}
-										hierarchy="secondary"
-										pending={action.pending}
-										type="submit"
-									>
-										<AddIcon />
-										{t("postComment")}
-									</Button>
-								</div>
-							</form>
-						) : null}
 					</section>
 
-					{/* Activity */}
-					{ticket.activity.length > 0 ? (
-						<section className={styles.section}>
-							<button
-								aria-expanded={showActivity}
-								className={styles.chipToggle}
-								onClick={() => setShowActivity((v) => !v)}
-								style={{ alignSelf: "flex-start" }}
-								type="button"
-							>
-								{t("activityLabel")} ({ticket.activity.length})
-							</button>
-							{showActivity ? (
-								<div className={styles.commentList}>
+					<div className={styles.moreList}>
+						{extras
+							.filter((each) => each.count > 0)
+							.map((each) => (
+								<More fact={each.count} key={each.title} open={each.open} title={each.title}>
+									{each.body}
+								</More>
+							))}
+						{missing.length > 0 ? (
+							<More fact={missing.map((each) => each.title).join(", ")} title={t("addMore")}>
+								{missing.map((each) => (
+									<section className={styles.addPart} key={each.title}>
+										<h3>{each.title}</h3>
+										{each.body}
+									</section>
+								))}
+							</More>
+						) : null}
+						{lastActivity ? (
+							<More fact={<TimeAgo at={lastActivity.at} />} title={t("activityLabel")}>
+								<div className={styles.activity}>
 									{[...ticket.activity].reverse().map((act, index) => (
-										<div className={styles.commentMeta} data-selectable="" key={`${act.at}-${index}`}>
+										<div data-selectable="" key={`${act.at}-${index}`}>
 											<span>{act.by ?? act.kind}</span>
 											<span>
 												{(act.kind === "assigned" || act.kind === "sessionLinked"
@@ -832,12 +919,85 @@ export function TicketDetailDrawer({
 										</div>
 									))}
 								</div>
-							) : null}
-						</section>
+							</More>
+						) : null}
+					</div>
+
+					{canUse && canDelete ? (
+						<ConfirmPopover
+							act={t("deleteTicket")}
+							data={{ "data-tickets-delete-confirm": "" }}
+							onConfirm={async (ctx) => {
+								await canUse.delete({ ticket: ticket.id }, ctx);
+								onClose();
+							}}
+							text={t("deleteConfirm")}
+							title={t("deleteTicket")}
+							trigger={
+								<button className={styles.textBtn} data-tickets-delete="" type="button">
+									{t("deleteTicket")}
+								</button>
+							}
+						/>
 					) : null}
 				</div>
-			</aside>
-		</div>
+			</div>
+
+			{canUse === undefined ? null : draft !== null ? (
+				<footer className={styles.dock}>
+					<div className={`${styles.measure} ${styles.saveRow}`}>
+						<Button density="compact" hierarchy="tertiary" onClick={stopEditing} type="button">
+							{t("cancel")}
+						</Button>
+						<Button
+							data-gd-solid=""
+							data-tickets-detail-save=""
+							density="compact"
+							form={`tk-brief-${ticket.id}`}
+							hierarchy="primary"
+							pending={action.pending}
+							type="submit"
+						>
+							{t("save")}
+						</Button>
+					</div>
+				</footer>
+			) : (
+				<footer className={styles.dock}>
+					<form
+						className={`${styles.measure} ${styles.reply}`}
+						onSubmit={(event) => {
+							event.preventDefault();
+							void postComment();
+						}}
+					>
+						<Growing
+							aria-label={t("commentPlaceholder")}
+							data-tickets-comment-input=""
+							onChange={(event) => setCommentText(event.target.value)}
+							onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+								if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing)
+									return;
+								event.preventDefault();
+								void postComment();
+							}}
+							placeholder={t("commentPlaceholder")}
+							value={commentText}
+						/>
+						<button
+							aria-label={t("postComment")}
+							className={styles.send}
+							data-tickets-comment-submit=""
+							disabled={!commentText.trim() || action.pending}
+							title={t("postComment")}
+							type="submit"
+						>
+							<ArrowUpwardIcon />
+						</button>
+					</form>
+				</footer>
+			)}
+		</>
 	);
 }
 
@@ -849,5 +1009,3 @@ export function labelsOf(board: TrackerBoard, ids: readonly string[]) {
 		return found ? [found] : [];
 	});
 }
-
-export { LabelChip };

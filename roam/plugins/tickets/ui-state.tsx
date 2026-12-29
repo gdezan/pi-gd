@@ -5,12 +5,16 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
+	ChatBubbleIcon,
 	DeleteIcon,
 	ErrorLine,
+	ExpandMoreIcon,
 	type Held,
 	inEffectOf,
+	PersonIcon,
 	Popover,
 	SettingsIcon,
+	SmartToyIcon,
 	useAction,
 	useLocate,
 	useMessages,
@@ -66,35 +70,86 @@ export function useEnclosingProject(workspace: WorkspaceId | undefined): Workspa
 	return located.path.findLast(({ kind }) => kind === Project.name)?.workspace;
 }
 
-export const STATUS_LABEL_KEY: Readonly<Record<TicketStatus, Parameters<typeof messages.message>[0]>> = {
+export const STATUS_LABEL_KEY = {
 	backlog: "statusBacklog",
 	todo: "statusTodo",
 	in_progress: "statusInProgress",
 	in_review: "statusInReview",
 	done: "statusDone",
 	cancelled: "statusCancelled",
-};
+} as const;
 
-export const PRIORITY_LABEL_KEY: Readonly<Record<TicketPriority, Parameters<typeof messages.message>[0]>> = {
+export const PRIORITY_LABEL_KEY = {
 	none: "priorityNone",
 	low: "priorityLow",
 	medium: "priorityMedium",
 	high: "priorityHigh",
 	urgent: "priorityUrgent",
-};
+} as const;
 
 const LABEL_COLORS: readonly LabelColor[] = ["neutral", "blue", "green", "amber", "red", "purple"];
 
-export function StatusDot({ status }: { readonly status: TicketStatus }) {
-	return <span aria-hidden="true" className={styles.statusDot} data-status={status} />;
+const PIE: Partial<Record<TicketStatus, string>> = {
+	in_progress: "M8 4.5a3.5 3.5 0 0 1 0 7z",
+	in_review: "M8 4.5a3.5 3.5 0 1 1-3.5 3.5H8z",
+};
+
+/** A status by its shape, so it reads without its color: a ring that fills as work moves on. */
+export function StatusSign({ status }: { readonly status: TicketStatus }) {
+	const pie = PIE[status];
+	return (
+		<svg aria-hidden="true" className={styles.statusSign} data-status={status} viewBox="0 0 16 16">
+			{status === "done" ? (
+				<path
+					d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13m3.3 4.9-4 4.3-2.6-2.5 1-1 1.6 1.5 2.9-3.2z"
+					fill="currentColor"
+				/>
+			) : (
+				<circle
+					cx="8"
+					cy="8"
+					fill="none"
+					r="5.75"
+					stroke="currentColor"
+					strokeDasharray={status === "backlog" ? "2 1.6" : undefined}
+					strokeWidth="1.5"
+				/>
+			)}
+			{pie ? <path d={pie} fill="currentColor" /> : null}
+			{status === "cancelled" ? <path d="m6 6 4 4m0-4-4 4" stroke="currentColor" strokeWidth="1.5" /> : null}
+		</svg>
+	);
 }
 
-export function PriorityBadge({ priority }: { readonly priority: TicketPriority }) {
-	const { t } = useMessages(messages);
-	if (priority === "none") return null;
+/** Urgent's own mark. The other priorities are told apart by their names alone. */
+export function PriorityMark({ priority }: { readonly priority: TicketPriority }) {
+	if (priority !== "urgent") return null;
 	return (
-		<span className={styles.priorityBadge} data-priority={priority}>
-			{t(PRIORITY_LABEL_KEY[priority] as "priorityHigh")}
+		<svg aria-hidden="true" className={styles.urgentMark} viewBox="0 0 16 16">
+			<path
+				d="M4 1.5h8A2.5 2.5 0 0 1 14.5 4v8a2.5 2.5 0 0 1-2.5 2.5H4A2.5 2.5 0 0 1 1.5 12V4A2.5 2.5 0 0 1 4 1.5m3.1 2.7.2 4.8h1.4l.2-4.8zM8 10a.95.95 0 1 0 0 1.9A.95.95 0 0 0 8 10"
+				fill="currentColor"
+				fillRule="evenodd"
+			/>
+		</svg>
+	);
+}
+
+export function PriorityName({ priority }: { readonly priority: TicketPriority }) {
+	const { t } = useMessages(messages);
+	return (
+		<span className={styles.priority} data-priority={priority}>
+			{t(PRIORITY_LABEL_KEY[priority])}
+		</span>
+	);
+}
+
+/** A native choice with the arrow that tells it from a text field or a button. */
+export function Select(props: Omit<React.ComponentProps<"select">, "className">) {
+	return (
+		<span className={styles.selectBox}>
+			<select className={styles.select} {...props} />
+			<ExpandMoreIcon />
 		</span>
 	);
 }
@@ -118,24 +173,30 @@ export function useSessionNames(workspace: WorkspaceId) {
 	);
 }
 
-export function AssigneePill({
-	assignee,
+export function Assignee({
+	ticket,
 	names,
 }: {
-	readonly assignee: Ticket["assignee"];
+	readonly ticket: Ticket;
 	readonly names: ReadonlyMap<SessionId, string>;
 }) {
 	const { t } = useMessages(messages);
-	if (assignee === null) return null;
-	const text =
+	const { assignee, status } = ticket;
+	// Work under way without anyone on it is worth a look; a ticket that waits is not.
+	if (assignee === null)
+		return status === "in_progress" || status === "in_review" ? (
+			<span className={styles.assignee}>{t("unassigned")}</span>
+		) : null;
+	const [Icon, text] =
 		assignee.kind === "chief"
-			? t("assigneeChief")
+			? ([SmartToyIcon, t("assigneeChief")] as const)
 			: assignee.kind === "person"
-				? assignee.name
-				: (names.get(assignee.session) ?? t("assigneeSession"));
+				? ([PersonIcon, assignee.name] as const)
+				: ([ChatBubbleIcon, names.get(assignee.session) ?? t("assigneeSession")] as const);
 	return (
-		<span className={styles.assigneePill} title={text}>
-			{text}
+		<span className={styles.assignee} title={text}>
+			<Icon />
+			<span>{text}</span>
 		</span>
 	);
 }
@@ -179,6 +240,38 @@ export function OverlayDetailSections({
 				DetailSection ? <DetailSection board={board} key={id} ticket={ticket} workspace={workspace} /> : null,
 			)}
 		</>
+	);
+}
+
+/** A project's labels to press on and off. */
+export function LabelToggles({
+	labels,
+	picked,
+	onChange,
+}: {
+	readonly labels: readonly ProjectLabel[];
+	readonly picked: readonly string[];
+	readonly onChange: (picked: string[]) => void;
+}) {
+	return (
+		<div className={styles.wrapRow}>
+			{labels.map(({ id, name, color }) => {
+				const on = picked.includes(id);
+				return (
+					<button
+						aria-pressed={on}
+						className={styles.chipToggle}
+						data-tickets-label-toggle={id}
+						key={id}
+						onClick={() => onChange(on ? picked.filter((each) => each !== id) : [...picked, id])}
+						type="button"
+					>
+						<span aria-hidden="true" className={styles.labelDot} data-color={color} />
+						{name}
+					</button>
+				);
+			})}
+		</div>
 	);
 }
 
@@ -236,7 +329,10 @@ export function CreateTicketPopover({
 				},
 				ctx,
 			);
-			return { ownThing: ownThing as IdOf<typeof TrackerKind>, ticket: made[0] };
+			return {
+				ownThing: ownThing as IdOf<typeof TrackerKind>,
+				ticket: made[0],
+			};
 		});
 		if (res.kind === "done" && res.value.ticket) {
 			reset();
@@ -277,63 +373,41 @@ export function CreateTicketPopover({
 								/>
 							</label>
 							<div className={styles.fieldGrid}>
+								{/* biome-ignore lint/a11y/noLabelWithoutControl: the choice is in Select. */}
 								<label className={styles.fieldBlock}>
 									<span className={styles.fieldLabel}>{t("statusLabel")}</span>
-									<select
-										className={styles.select}
+									<Select
 										data-tickets-create-status=""
 										onChange={(e) => setStatus(e.target.value as TicketStatus)}
 										value={status}
 									>
 										{STATUSES.map((each) => (
 											<option key={each} value={each}>
-												{t(STATUS_LABEL_KEY[each] as "statusBacklog")}
+												{t(STATUS_LABEL_KEY[each])}
 											</option>
 										))}
-									</select>
+									</Select>
 								</label>
+								{/* biome-ignore lint/a11y/noLabelWithoutControl: the choice is in Select. */}
 								<label className={styles.fieldBlock}>
 									<span className={styles.fieldLabel}>{t("priorityLabel")}</span>
-									<select
-										className={styles.select}
+									<Select
 										data-tickets-create-priority=""
 										onChange={(e) => setPriority(e.target.value as TicketPriority)}
 										value={priority}
 									>
 										{PRIORITIES.map((each) => (
 											<option key={each} value={each}>
-												{t(PRIORITY_LABEL_KEY[each] as "priorityNone")}
+												{t(PRIORITY_LABEL_KEY[each])}
 											</option>
 										))}
-									</select>
+									</Select>
 								</label>
 							</div>
 							{labels.length > 0 ? (
 								<div className={styles.fieldBlock}>
 									<span className={styles.fieldLabel}>{t("labelsLabel")}</span>
-									<div className={styles.filterRow}>
-										{labels.map((label) => {
-											const picked = selectedLabels.includes(label.id);
-											return (
-												<button
-													aria-pressed={picked}
-													className={styles.chipToggle}
-													key={label.id}
-													onClick={() =>
-														setSelectedLabels(
-															picked
-																? selectedLabels.filter((id) => id !== label.id)
-																: [...selectedLabels, label.id],
-														)
-													}
-													type="button"
-												>
-													<span aria-hidden="true" className={styles.labelDot} data-color={label.color} />
-													<span>{label.name}</span>
-												</button>
-											);
-										})}
-									</div>
+									<LabelToggles labels={labels} onChange={setSelectedLabels} picked={selectedLabels} />
 								</div>
 							) : null}
 							<ErrorLine text={action.error} />
@@ -424,7 +498,7 @@ export function TrackerSettingsPopover({
 				render={
 					<button
 						aria-label={t("settingsTitle")}
-						className={`${styles.iconBtn} ${styles.iconBtnOutlined}`}
+						className={`${styles.iconBtn}`}
 						data-tickets-settings=""
 						type="button"
 					/>
@@ -472,9 +546,8 @@ export function TrackerSettingsPopover({
 										placeholder={t("labelNamePlaceholder")}
 										value={newName}
 									/>
-									<select
-										aria-label={t("labelsLabel")}
-										className={styles.select}
+									<Select
+										aria-label={t("labelColor")}
 										onChange={(e) => setNewColor(e.target.value as LabelColor)}
 										value={newColor}
 									>
@@ -483,7 +556,7 @@ export function TrackerSettingsPopover({
 												{color}
 											</option>
 										))}
-									</select>
+									</Select>
 									<button
 										aria-label={t("addLabel")}
 										className={`${styles.iconBtn} ${styles.iconBtnOutlined}`}

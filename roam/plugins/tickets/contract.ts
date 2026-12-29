@@ -234,13 +234,14 @@ export function matchingTickets(
 		readonly includeClosed?: boolean;
 		readonly showCancelled?: boolean;
 	},
+	tickets: readonly Ticket[] = Object.values(board.tickets),
 ) {
 	const { status, priority, label, assignee } = filter;
 	const q = filter.query?.trim().toLowerCase();
 	const labelId =
 		label &&
 		(board.labels.find((each) => each.id === label || each.name.toLowerCase() === label.toLowerCase())?.id ?? label);
-	return Object.values(board.tickets).filter((ticket) => {
+	return tickets.filter((ticket) => {
 		if (status !== undefined ? status !== ticket.status : !filter.includeClosed && !OPEN_STATUSES.has(ticket.status))
 			return false;
 		if (filter.showCancelled === false && ticket.status === "cancelled") return false;

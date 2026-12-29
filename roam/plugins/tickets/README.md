@@ -16,9 +16,13 @@ The board works without Chief. The Git plugin is needed only to start a session 
 
 ## Views
 
-- **Tickets page:** Kanban board on desktop (Backlog, Todo, In progress, In review, Done, with an optional Cancelled
-  column toggle), filter and search bar, Board/List view toggle, drag-and-drop ordering, and ticket detail drawer.
-  Grouped list view on phones.
+- **Tickets page:** Switch between Board and List on desktop. Drag cards to reorder work. Open a ticket beside
+  the queue, then use Previous and Next to read other tickets. Close the ticket to return to the board or list.
+  On phones the grouped list fills the screen. Back returns to the row you last read. Unsent comments and edits
+  stay with their ticket until you reload the page.
+- **Search and filters:** Search the key, title or goal. Filter by priority, label or assignee. Turn on Show cancelled
+  tickets to include Cancelled. Creating a ticket opens it and expands its group. If the search or filters would
+  hide it, the queue clears them. Otherwise they stay in place.
 - **Chief:** The same grouped list shows tickets beside Chief’s own run rows. A ticket with a run shows its state and Chief controls in the drawer.
 - **Session side pane:** Browse, filter, create, and open project tickets while working inside any session, with linked
   tickets highlighted at the top.
@@ -32,10 +36,10 @@ Every control and value shown in the UI is backed by a matching tool under `gdez
 
 | UI control or value | Agent tool |
 | --- | --- |
-| Ticket list, filters (status, priority, label, assignee, search), closed toggle | `gdezan__tickets__tracker__list` |
-| Ticket detail (brief, dependencies, comments, linked docs, proof, sessions, activity) | `gdezan__tickets__tracker__get` |
-| New ticket button (defaults to Backlog) | `gdezan__tickets__tracker__create` |
-| Edit title/brief, status, priority, labels, assignee, dependencies, docs, linked sessions, column reorder | `gdezan__tickets__tracker__update` |
+| Board, grouped rows, status and result counts, keys, titles, priorities, labels, assignees, blockers, comment counts, session links, search and filters (use `includeClosed` for Done and Cancelled) | `gdezan__tickets__tracker__list` |
+| Ticket detail (brief, dependencies, earlier and recent comments, linked docs, proof, owner, sessions, activity) | `gdezan__tickets__tracker__get` |
+| New ticket and column add buttons (title, goal, status, priority, labels) | `gdezan__tickets__tracker__create` |
+| Save title/brief, change status, priority, labels or assignee, add or remove dependencies, docs and session links, reorder cards | `gdezan__tickets__tracker__update` |
 | Post comment | `gdezan__tickets__tracker__comment` |
 | Attach or inspect visual proof (screenshots/videos) | `gdezan__tickets__tracker__proof` |
 | Start session (main folder or git worktree) | `gdezan__tickets__tracker__start_session` |
@@ -52,4 +56,6 @@ return tracker.get({ ticket: created.key });
 ```
 
 Viewers can read the board. Participants can work on tickets. People need Editor to change the project prefix or label catalog.
-The board and list switches are local views. Chief’s run controls use its [role tools](../chief/README.md), not the tracker tools.
+Board/List, group expansion, filter chips, Previous, Next, Back, Close, Edit, Cancel and unsent drafts change only the view.
+Start working fills the local composer without sending. The session banner uses the same ticket key and title as `list`.
+Chief’s run controls use its [role tools](../chief/README.md), not the tracker tools.
