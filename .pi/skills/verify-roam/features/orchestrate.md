@@ -10,6 +10,7 @@ Choose a mode and roles, run independent writers and recover from provider limit
 - `writers`: Integrate parallel work safely.
 - `pause`: Free a place during provider cooldown.
 - `instructions`: Give each mode its own instructions.
+- `delegation`: Tell a team and a relay when to start subagents.
 
 ## How to get to it (user POV)
 
@@ -25,6 +26,7 @@ Preconditions: The session fixture supplies models and subagents. Writer cases n
 - **writers.** `"$v" run orchestrate/writers "gives parallel writers"` — Check both merged changes and the retained interrupted checkout.
 - **pause.** `"$v" run orchestrate/pauses "gives paused subagents no place"` — Check active counts before and after reset.
 - **instructions.** `"$v" run orchestrate/agent "delegates by role in a team"` — Switch modes and compare the instructions delivered to the agent. Solo gets the architecture standard without team delegation.
+- **delegation.** `"$v" run chief/agent "has one designer prototype an open design"` — Read each mode's instructions in a ticket's thread. A team gives every independent piece to a subagent, a relay makes every stage a leg, and Solo names no subagent. Scripted models can't show that a real one obeys.
 
 ## Gotchas
 

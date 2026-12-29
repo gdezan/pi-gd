@@ -818,8 +818,8 @@ it("has one designer prototype an open design in every mode, and no thread open 
 			assert.match(lead, /start its one prototyping designer.*also when/, title);
 			assert.match(lead, /has settled is not open: build it/, title);
 		}
-		if (mode === "team") assert.match(lead, /If only one would run at a time, do the piece yourself\./, title);
-		if (mode === "relay") assert.match(lead, /work that one leg finishes, yourself\./, title);
+		if (mode === "team") assert.match(lead, /independent pieces:\*\* give every one to a subagent/, title);
+		if (mode === "relay") assert.match(lead, /every stage is a leg, the first and the last included/, title);
 	}
 });
 

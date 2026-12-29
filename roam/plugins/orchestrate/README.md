@@ -6,8 +6,8 @@ every session starts.
 | Mode | For | What the agent does |
 | --- | --- | --- |
 | **Solo** | Almost all work | Works as always, with one short standard for the design of code. No limits |
-| **Team** | Two or more parts that don't need each other | Splits the parts across subagents, works on, merges and reviews |
-| **Relay** | Work that is stuck, long, or that improves one thing step by step | Hands it to a fresh subagent for each leg, one after another |
+| **Team** | Two or more parts that don't need each other | Gives every part to a subagent, up to three at once, then merges and reviews. Does a question or a single part itself |
+| **Relay** | Work that is stuck, long, or that improves one thing step by step | Splits the work into stages first. Every stage goes to a fresh subagent, one after another, the first and the last too. Does a question or a single stage itself |
 
 | Model | Does | Subagent names |
 | --- | --- | --- |

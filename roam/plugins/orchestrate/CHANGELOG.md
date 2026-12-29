@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Team and Relay now delegate as their names say. A team gives every independent part to a subagent, also a small one, and
+  does a question or a single part itself. A relay splits the work into stages before it starts, and gives each stage to a
+  fresh subagent, the first and the last too. Before, both were told to do small work alone.
 - The main agent gets its mode's instructions once instead of again at the end of every request, and a new mode as one update.
   A session that starts in Team or Relay no longer hears Solo's instructions first.
 - One standard for the design of code now holds in every mode: deep modules with simple interfaces, and no needless helpers, checks
