@@ -5,7 +5,7 @@ import { type Condition, NO_CONDITION, type SessionNow, wholeOf } from "../orche
 import { holdersOf } from "./claims.ts";
 import type { Board, Rules, Ticket } from "./contract.ts";
 import { awaitedBy } from "./failures.ts";
-import { blockersOf, isAtWork } from "./queue.ts";
+import { blockersOf, deployBefore, isAtWork } from "./queue.ts";
 import { cooldownOf } from "./rules.ts";
 import { awaitsMergeCheck, isStalled, openQuestions, waitsForYou } from "./standing.ts";
 import type { Thread } from "./thread.ts";
@@ -38,6 +38,7 @@ export function conditionOf(board: Board, ticket: Ticket, known: Known): Conditi
 		case "queued":
 			return queued(board, ticket, known);
 		case "launching":
+			return outage ?? deployFirst(board, ticket) ?? { kind: "active" };
 		case "shipping":
 			return outage ?? { kind: "active" };
 		case "needs_you":
@@ -75,8 +76,19 @@ function queued(board: Board, ticket: Ticket, known: Known): Condition {
 			tickets: blockers.map((id) => ({ id, title: board.tasks[id]?.title ?? id })),
 			cancelled: blockers.some((id) => (board.tasks[id]?.workState ?? "cancelled") === "cancelled"),
 		};
+	const first = deployFirst(board, ticket);
+	if (first !== undefined) return first;
 	if (ticket.holdQueue === true || known.rules?.start === "hand") return { kind: "waiting", on: "start" };
 	return cooling(ticket, known) ?? offline(board, ticket) ?? { kind: "queued", for: "place" };
+}
+
+/** The deployment that has to be over before this one starts. */
+function deployFirst(board: Board, ticket: Ticket): Condition | undefined {
+	const before = deployBefore(board, ticket);
+	if (before === undefined) return undefined;
+	const { target, other } = before;
+	if (other === undefined) return { kind: "waiting", on: "target", name: target };
+	return { kind: "waiting", on: "tickets", tickets: [{ id: other.id, title: other.title }], cancelled: false };
 }
 
 /**
@@ -129,7 +141,12 @@ function working(board: Board, ticket: Ticket, known: Known, outage: Condition |
 /** Whether it says what holds work up, in place of what its thread did last. A question or a review says so itself. */
 export const isHeldUp = (condition: Condition): boolean =>
 	condition.kind !== "active" &&
-	!(condition.kind === "waiting" && condition.on !== "provider" && condition.on !== "tickets");
+	!(
+		condition.kind === "waiting" &&
+		condition.on !== "provider" &&
+		condition.on !== "tickets" &&
+		condition.on !== "target"
+	);
 
 /**
  * What a thread does now beside its condition: nothing where that says what holds it up, or the two could disagree. The

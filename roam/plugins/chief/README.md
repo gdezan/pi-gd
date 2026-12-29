@@ -137,6 +137,29 @@ say so**. Open it to change it:
 Once a thread has a ticket, only its title, brief, design step and design rules can change, by asking Chief. Its
 model, mode and place in line are settled.
 
+### Deployments
+
+A deployment puts work live that is merged already. It takes minutes, so it doesn't wait for a place among **Threads at
+once**, and takes none: with two places, two other tickets and one deployment can work. Chief marks such a ticket as it
+queues it, or while it is queued, and names its target: the host name of the installation it changes, as in `artemis`.
+Its row says **Deployment to artemis**. Nothing guesses it from a title.
+
+- **One at a time.** The next deployment of the project waits, whatever each one deploys. Projects take turns too: while one
+  deploys to a target, the deployments of all others to it wait, also through a restart of Pi. Deployments of two projects
+  to two targets go on side by side. One is over when its review passed or you closed it, and its thread is put away. One
+  that asks something or waits for its review still counts, because it may go on. One that failed is over when its thread
+  rests. If the project's Chief is removed, Pi stops its deployment first.
+- **Everything else holds as for any ticket**: **Hold**, **Waits on**, **When I say so**, a provider's limit, a machine that
+  is out, the review and the report. **Start now** starts one at once too, but not while another one is in progress.
+- Where another project has the target, the ticket says so, and not which project or ticket that is.
+- **Only deployments.** One names under **Waits on** at least one ticket whose work it deploys, works alone in the project's
+  folder, and has no design, worktree or branch. Anything else is refused, and so is a report with a commit: a change of
+  the code is a ticket of its own.
+- It starts while a worktree of other work is still being set up.
+- Chief doesn't deploy by itself because of this. It does so when you ask, or a decision in force says so.
+- Tickets from before the update stay as they are. Chief can mark one that is still queued. One that deploys already has no
+  mark, so nothing waits for it, in this project or another: start the first marked one once it is done.
+
 With Provider usage installed, Chief skips tickets whose provider is at its limit. They keep their place in line.
 Chief checks the model you chose or the one of the ticket's slot, and tries again at reset. **Start now** still works.
 A thread set to resume at reset keeps its place **At work**. Its clock shows when it will resume. Chief waits to check
@@ -527,6 +550,7 @@ the project's own value. The shared rules are also in Settings.
 | **Start tickets** | **By themselves**, or **When I say so** | By themselves |
 | **Chief itself** | Chief's model | Opus |
 
+- One deployment can work beside **Threads at once**. See "Deployments".
 - Chief can't start more threads than the rule allows as it adds tickets, nor start them where you do. Only **Start now**
   passes over these two rules. Chief uses its tool for that only when you ask.
 - A new value counts for tickets that start from then on. **Finished work** counts for work that is reported from then on.
@@ -683,8 +707,8 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   direction still counts, not the words of a decision nor an answer from before version 7: such a design is asked for again.
   Version 9 added a ticket's own answers, version 10 the result, the purpose and the reruns of checks, version 11 what you
   asked of its design, version 12 the rounds of a design, version 13 the number of a report, version 14 the design rules,
-  version 15 the views and the verdict of work beside its design, and version 16 what a thread was told of its base. A report from before
-  version 13 has none until the next one comes. A round from before version 12 is not known. One whose
+  version 15 the views and the verdict of work beside its design, and version 16 what a thread was told of its base.
+  Version 22 added the mark of a deployment. A report from before version 13 has none until the next one comes. A round from before version 12 is not known. One whose
   directions were still there then becomes a round once you answer it or ask for another one.
   An older board upgrades when Pi reads it, and keeps every word. See "From levels to three models".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report, and of the pictures and pages of its design rounds.
@@ -757,6 +781,7 @@ that directs its own ticket.
 | The same of one ticket, and **As the project does** (`null`) | `set_ticket` or `queue`, in `designRules`, with your word (`asked: true`) | All |
 | Which of them apply to a ticket, whether its design comes first, whom the rules name to choose, and who chooses now | `overview`, in `designs` (`byRules`, `chooser`) | All |
 | A queued ticket's title, brief, slot, model, mode, design step and its reason, **When done**, **Waits on**, **Hold** and **Release** | `set_ticket` | All |
+| **Deployment**, and the one it waits for | `overview`, in `deploy` and `condition`. `queue` and `set_ticket` take `deploy` | All |
 | The title, brief, design step and design rules of a ticket that started | `set_ticket`. The page only shows them | All |
 | **Move up**, **Move down** and dragging in **Next** | `reorder_queue` | All |
 | **Expedite** | `expedite` | All |
@@ -835,6 +860,10 @@ person's own view, so they have no tool.
 - Two tickets can merge without a conflict and still break each other. The checks don't run again after a merge.
 - An outage is found when a step needs the machine, or at a look once a minute. A command that a thread runs before that
   waits for its own time limit. Pi Roam's own parts, such as the file view, still ask for the machine by themselves.
+- Pi compares the names of targets. Two names for one installation, as in `artemis` and `artemis.local`, let two
+  deployments run at once. So does another Pi, or a session that deploys without a ticket marked as a deployment.
+- If two projects start one to the same target in the same moment, the second stands under **At work** while it waits.
+- Pi can't see what a thread does in a shell. That a deployment only deploys is its brief's and Chief's review's to hold.
 - Pi knows of a shared failure only once a thread claims it. It can't check that a thread compared two errors well, nor that
   a repair is right. The failed checks on each ticket keep a mistake from passing review.
 - Pi compares files, not meaning. A thread is not told when a file changed that its own code only uses, nor once its work is

@@ -257,8 +257,10 @@ const without = (
 		...(needed.length === 0 ? {} : { required: needed }),
 	} as unknown as Schema;
 };
+/** Until version 22: a ticket that could not be a deployment. */
+const undeployedTicket = without(StoredTicket, ["deploy"], {});
 /** Until version 21: a ticket that kept its place while it waited for a repair. */
-const unfreedTicket = without(StoredTicket, ["restsForRepair"], {});
+const unfreedTicket = without(undeployedTicket, ["restsForRepair"], {});
 /** Until version 20: a ticket that claimed nothing. */
 const unclaimedTicket = without(unfreedTicket, ["claims", "resumes", "questions"], {
 	questions: arr(without(TicketQuestion, ["claim"], {})),
@@ -1649,6 +1651,57 @@ it("keeps a version 20 board as it is, also what its tickets claim", async () =>
 	try {
 		const thing = await k.thingIn(await k.workspace(ids.session("project")));
 		await k.host.root((ctx) => twentieth.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		await k.host.root(async (ctx) => {
+			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
+		}, context);
+	} finally {
+		await k.close();
+	}
+});
+
+/** The board of version 21, whose tickets could not be deployments. */
+const twentyFirstProject = union([
+	obj({
+		...BOARD,
+		tasks: map(undeployedTicket),
+		baseTold: opt(map(BaseTold)),
+		before: opt(obj({ levels: opt(map(ModelChoice)), helpers: opt(map(ModelChoice)) })),
+	}),
+	nul(),
+]) as unknown as Schema<Board | null>;
+const twentyFirst = chiefOf(21, twentyFirstProject);
+
+it("keeps a version 21 board as it is, also a thread that rests for a repair, and takes no ticket for a deployment", async () => {
+	assert.equal(schemaFingerprint(twentyFirstProject, "project"), "d65b031685952c8f", "as it shipped");
+	const old = fromOld(board);
+	const task = old.tasks.t!;
+	const stored = {
+		...old,
+		failures: [
+			{
+				id: "shared",
+				test: "waters the plants",
+				error: "It is dry",
+				base: "4c1d2e",
+				at,
+				owner: "t",
+				members: [{ taskId: "next", attemptId: "a", checks: [{ command: "npm test", checkId: "c" }] }],
+			},
+		],
+		tasks: {
+			t: { ...task, restsForRepair: true, claims: ["notes format"] },
+			next: { ...task, id: "next", title: "Deploy", workState: "queued", holdQueue: true, dependsOn: ["t", "u"] },
+		},
+	} as unknown as Board;
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: twentyFirst.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const thing = await k.thingIn(await k.workspace(ids.session("project")));
+		await k.host.root((ctx) => twentyFirst.value.start(thing, stored, ctx), context);
 		await k.world.reload(chiefPlugin.name, context, inspectable);
 		await k.host.root(async (ctx) => {
 			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);

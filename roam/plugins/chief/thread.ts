@@ -30,7 +30,7 @@ import { agentOf, callsOf, questionOf, slotsOf } from "../orchestrate/session-ag
 import { reviewsItself } from "./checks.ts";
 import { lineBeside } from "./condition.ts";
 import { CHIEF, type ExecutionState, type ThreadSnapshot, type Ticket } from "./contract.ts";
-import { type BoardSide, type Call, isClosed, plain, projectOf, ticketIn } from "./project-board.ts";
+import { type BoardSide, type Call, infoOf, isClosed, plain, projectOf, ticketIn } from "./project-board.ts";
 import { isAtWork } from "./queue.ts";
 import { answersOf, isReviewer } from "./reviews.ts";
 import { short } from "./short.ts";
@@ -176,6 +176,24 @@ export async function archiveSession(
 	await place.archiveWorkspace({ workspace: session, archived }, root);
 }
 
+/** Archiving stops the worker too, so one that can't be stopped is archived all the same. */
+const stopFirst = ({ host }: Pick<BoardSide, "host">, session: SessionId, root: Call): Promise<void> =>
+	host
+		.root((own) => stopSession(session, own), within(ASIDE_WITHIN, root))
+		.catch((error: unknown) => {
+			root.abortSignal?.throwIfAborted();
+			reportError("chief: stopping a thread that is put away", error, root);
+		});
+
+/** Stops the thread of a board that is gone, and archives it. */
+export async function endSession(side: Pick<BoardSide, "host">, session: SessionId, root: Call): Promise<void> {
+	if ((await presenceOf(session, root)) !== "here") return;
+	await stopFirst(side, session, root);
+	const { parent } = await infoOf(session, root);
+	const place = withTicks(await root.get(Workspace, { workspace: parent! }), "move")!;
+	await place.archiveWorkspace({ workspace: session, archived: true }, root);
+}
+
 /** Whether a closed ticket's thread still has to be put away. */
 export const isLeftOpen = (ticket: Ticket) =>
 	isClosed(ticket) && ticket.childSession !== null && ticket.execution !== "archived";
@@ -183,14 +201,7 @@ export const isLeftOpen = (ticket: Ticket) =>
 /** Stops a closed ticket's thread and archives it. */
 export async function putAway(side: BoardSide, ticket: Ticket, root: Call): Promise<void> {
 	const session = ticket.childSession!;
-	// Archiving stops the worker too, so one that can't be stopped is archived all the same.
-	if (isAtWork(ticket))
-		await side.host
-			.root((own) => stopSession(session, own), within(ASIDE_WITHIN, root))
-			.catch((error: unknown) => {
-				root.abortSignal?.throwIfAborted();
-				reportError("chief: stopping a closed ticket's thread", error, root);
-			});
+	if (isAtWork(ticket)) await stopFirst(side, session, root);
 	await archiveSession(side, session, true, root);
 	const isOpen = await side.board.change((board) => {
 		const now = ticketIn(board, ticket.id);

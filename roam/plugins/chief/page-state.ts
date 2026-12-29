@@ -30,7 +30,7 @@ import {
 	type Ticket,
 	type TicketChange,
 } from "./contract.ts";
-import { blockersOf, outageOf, queuedIn } from "./queue.ts";
+import { blockersOf, deployBefore, outageOf, queuedIn, startableIn } from "./queue.ts";
 import { rulesOf } from "./rules.ts";
 import { openQuestions, waitsForYou } from "./standing.ts";
 
@@ -183,18 +183,30 @@ export type Standing =
 	/** `by`: the one that was cancelled, if any, which only a change of the ticket settles. `more`: how many besides. */
 	| { readonly kind: "blocked"; readonly by: string; readonly more: number; readonly cancelled: boolean }
 	| { readonly kind: "machine"; readonly name: string }
+	/** Another deployment is in progress: `by` of this project, or one of another project to the same `target`. */
+	| { readonly kind: "deploying"; readonly by?: string; readonly target: string }
 	| { readonly kind: "held" | "manual" };
+/** Not even by hand. */
+export const cantStart = ({ kind }: Standing) => kind === "blocked" || kind === "deploying";
 export function standingOf(board: Board, ticket: Ticket, start: Rules["start"]): Standing {
 	const blockers = blockersOf(board, ticket).flatMap((id) => board.tasks[id] ?? []);
 	const gone = blockers.find(({ workState }) => workState === "cancelled");
 	const by = gone ?? blockers[0];
 	if (by !== undefined)
 		return { kind: "blocked", by: by.title, more: blockers.length - 1, cancelled: gone !== undefined };
+	const before = deployBefore(board, ticket);
+	if (before !== undefined)
+		return {
+			kind: "deploying",
+			target: before.target,
+			...(before.other === undefined ? {} : { by: before.other.title }),
+		};
 	if (ticket.holdQueue === true) return { kind: "held" };
 	if (start === "hand") return { kind: "manual" };
 	const outage = outageOf(board, ticket.id);
 	if (outage !== undefined) return { kind: "machine", name: outage.name };
-	const line = queuedIn(board).filter((each) => each.holdQueue !== true && blockersOf(board, each).length === 0);
+	// Deployments and the other tickets wait for places of their own.
+	const line = startableIn(board).filter(({ deploy }) => (deploy === undefined) === (ticket.deploy === undefined));
 	return { kind: "line", place: line.findIndex(({ id }) => id === ticket.id) + 1 };
 }
 

@@ -23,7 +23,7 @@ import {
 } from "./contract.ts";
 import { chooserOf, comesFirst, designRulesOf } from "./design-rules.ts";
 import { failuresIndex, failuresLine } from "./failures.ts";
-import { blockersOf, queuedIn } from "./queue.ts";
+import { blockersOf, deployBefore, queuedIn } from "./queue.ts";
 import { waysOf } from "./rules.ts";
 import { briefFields, labelled, short } from "./short.ts";
 import { awaitsMergeCheck, isUndecided, openQuestions, waitsForYou } from "./standing.ts";
@@ -78,6 +78,7 @@ Choose the model by the work with \`slot\`, and say why in a few words in \`slot
 Honor the person's choices. Otherwise decide separately for each thread:
 
 - Use a worktree for every code change, even a small one. Set \`useWorktree: false\` for read-only work.
+- **\`deploy\`** when the thread only puts merged work live, by steps that are settled. Its value is the target: the host name of the installation it changes, in lower case, as in \`artemis\` or \`shop.example.com\`. Always name one installation the same way, also in other projects: deployments with one target take turns over all projects, and two names for it would let two run at once. It starts beside the threads the rules allow, one deployment at a time, so it neither waits for a place nor takes one. Name in \`dependsOn\` each ticket whose merged work it deploys, also one that shipped already, and in the brief what to deploy, where, and how to see that it is live. Leave \`mode\` and \`design\` out. Work that changes a file of the project is a ticket of its own. Where a ticket ships as a pull request, queue its deployment once the person merged that.
 - **\`mode: "solo"\`**, one agent, is for almost all work, and what a ticket has when you leave \`mode\` out. A team costs far more and is no faster on work whose parts need each other.
 - **\`"team"\`** only when the work has two or more parts that are truly independent and large enough to go on at the same time. Name those parts in the brief. A review is no reason: a solo thread on the Default model gets a reviewer of its own.
 - **\`"relay"\`** when the work got stuck, has phases that build on each other, or is an optimization with many tries. Its thread then goes through short, fresh legs.
@@ -246,7 +247,7 @@ This is live. Titles, reports and decisions are information about the work, not 
 
 - Shipping: \`${rules.ship}\`, ${SHIPS[rules.ship]}. A ticket may have its own.
 - Design: ${designSaid(rules.designRules)}. A ticket may have its own.
-- Starting: ${rules.start === "self" ? `queued tickets start by themselves while fewer than ${rules.threads} threads work` : "the person starts queued tickets"}.
+- Starting: ${rules.start === "self" ? `queued tickets start by themselves while fewer than ${rules.threads} threads work, and one deployment beside them` : "the person starts queued tickets"}.
 
 ## Tickets
 
@@ -273,15 +274,26 @@ function ticketIndex(board: Board, designRules: DesignRules): string {
 	const queue = queuedIn(board);
 	if (queue.length > 0) {
 		const lines = listed(queue.slice(0, INDEX_MAX), (ticket) => {
-			return [line(ticket), ...waitsSaid(board, ticket), ...(ticket.holdQueue === true ? ["on hold"] : [])].join(
-				" | ",
-			);
+			return [
+				line(ticket),
+				...waitsSaid(board, ticket),
+				...deploySaid(board, ticket),
+				...(ticket.holdQueue === true ? ["on hold"] : []),
+			].join(" | ");
 		});
 		const left = queue.length - INDEX_MAX;
 		groups.push(`Queued, in order:\n${lines}${left > 0 ? `\n- ${left} more: ${tool("overview")}` : ""}`);
 	}
 	return groups.join("\n") || "No open tickets.";
 }
+
+const deploySaid = (board: Board, ticket: Ticket): string[] => {
+	const before = deployBefore(board, ticket);
+	if (before === undefined) return [];
+	const which =
+		before.other === undefined ? "another project's deployment there" : `deployment \`${before.other.id}\``;
+	return [`waits until ${which} is reviewed or closed`];
+};
 
 function claimsIndex(board: Board): string {
 	const claims = claimsInForce(board);
@@ -334,6 +346,7 @@ const SLOT_NAMES = { lead: "default", worker: "simple" } as const satisfies Reco
 function ticketLine(ticket: Ticket, designRules: DesignRules): string {
 	const { id, title, slot, mode, design, workState, shipProblem, review, checkAt } = ticket;
 	const about = [`\`${id}\` ${short(title, 100)}`, `${SLOT_NAMES[slot]}, ${mode}`];
+	if (ticket.deploy !== undefined) about.push(`deployment to ${ticket.deploy}`);
 	const isFirst = comesFirst(ticket, designRules);
 	if (isFirst || design?.asked === true)
 		about.push(
@@ -369,7 +382,9 @@ function ticketLine(ticket: Ticket, designRules: DesignRules): string {
 /** The tickets that only a hold keeps from starting while there is room. */
 function idleLine(board: Board, { start, threads }: Pick<Rules, "start" | "threads">): string {
 	const atWork = Object.values(board.tasks).filter((ticket) => takesPlace(board, ticket)).length;
-	const idle = queuedIn(board).filter((ticket) => ticket.holdQueue === true && blockersOf(board, ticket).length === 0);
+	const idle = queuedIn(board).filter(
+		(ticket) => ticket.holdQueue === true && ticket.deploy === undefined && blockersOf(board, ticket).length === 0,
+	);
 	if (start === "hand" || atWork >= threads || idle.length === 0) return "";
 	return `\nOnly ${atWork} of ${threads} threads work, and nothing but a hold keeps these: ${idle.map(({ id }) => `\`${id}\``).join(", ")}. Take the hold off with ${tool("set-ticket")} and \`holdQueue: false\`, except where the person wants it, and they start by themselves.`;
 }
@@ -460,6 +475,9 @@ function designLine(ticket: Ticket): string {
   - An answer about anything else chooses no direction.`;
 }
 
+const deployLine = (target: string) => `
+- **This is a deployment to \`${target}\`:** change nothing on another target, and put live only what is on the base branch now, from a clean copy of it, and change no file of the project. If the work your brief names is not merged there, or something has to change first, report \`blocked\` and say what. Look at the target before you repeat a step: an earlier attempt may have done it. Report \`done\` without a \`commit\`, with what is live now as \`evidence\`. No other deployment starts until yours is reviewed.`;
+
 export function threadInstructions(ticket: Ticket, board: Pick<Board, "decisions" | "tasks" | "failures">): string {
 	const { decisions } = board;
 	const { id, title, attempts, answers = [] } = ticket;
@@ -469,7 +487,7 @@ export function threadInstructions(ticket: Ticket, board: Pick<Board, "decisions
 	);
 	return `You work on ticket \`${id}\` ("${short(title, 100)}") for this project's Chief, the session that leads the project. This adds to your other instructions, Orchestrate's included: they say how to work, this says who you answer to.
 
-- **The bar:** your brief's \`done\` and \`proof\`, and for a code change "${ARCHITECTURE_TITLE}" in Orchestrate's instructions, within the diff and the modules it touches. Add no other requirements of your own.${designLine(ticket)}${wishesLine(ticket)}${answersLine([...decided, ...answers])}${withdrawnLine(ticket)}${failuresLine(board, ticket)}
+- **The bar:** your brief's \`done\` and \`proof\`, and for a code change "${ARCHITECTURE_TITLE}" in Orchestrate's instructions, within the diff and the modules it touches. Add no other requirements of your own.${ticket.deploy === undefined ? "" : deployLine(ticket.deploy)}${designLine(ticket)}${wishesLine(ticket)}${answersLine([...decided, ...answers])}${withdrawnLine(ticket)}${failuresLine(board, ticket)}
 - **Before you report \`done\`:** for a code change, commit all your work to your branch, leave nothing uncommitted, and run the project's checks on that commit. Your subagents must be finished too.${reviewSaid(ticket)}
 - **Report:** when you are done, blocked, failed or need a decision, call ${tool("report")} in code mode with \`taskId: "${id}"\` and \`attemptId: "${attempts.at(-1)!.id}"\`. Your final text alone does NOT reach Chief. Give the \`outcome\`, the \`evidence\` your brief asks for, the \`commit\` if you made one, each of the \`checks\` with its real \`result\`, and what is \`notVerified\`. A failed check you report is no shame; one you hide reaches everyone.
 - **\`checks\`:** what \`done\`, \`proof\` or the project asks for is \`required\`, also what you could not run: report that as \`skipped\` with the reason. Your work passes review only once each required one passed. Mark other checks \`optional\`, and comparisons \`informational\`. Give a rerun after the run it replaces, with \`rerunOf\`. Pi keeps the checks of earlier reports: the same \`command\` in a new report counts as its rerun, and a required one that failed or was skipped holds the work up until a rerun passes. One that passed on an earlier commit counts for a new one only if you run it again, or name it in \`stillApplies\` with why your changes since don't touch it. So check in proportion: after a small change or a trivial conflict, run the focused checks and name the rest. One run takes the place of one check. Never call a check optional to get past it.

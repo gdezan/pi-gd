@@ -316,6 +316,56 @@ const unfold = async (row: string) => {
 };
 
 it(
+	"shows a deployment at work beside full places, and what the next one waits for",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		await openFirst(DESKTOP);
+		await sendFirst();
+		const [ONE, TWO] = ["Deploy the export", "Deploy the offline readings"];
+		await asOwner((chief, ctx) => chief.setRules({ threads: 2 }, ctx));
+		const add = (...tickets: Parameters<Held["add"]>[0]["tickets"]) =>
+			asOwner((chief, ctx) => chief.add({ tickets: tickets.map((each) => ({ ...each, useWorktree: false })) }, ctx));
+		const [merged] = await add({ title: LAST, goal: LAST });
+		await boardWhen((now) => titled(now, LAST)?.workState === "working");
+		await asOwner((chief, ctx) => chief.resolve({ taskId: merged!.id, reason: "Merged." }, ctx));
+		await boardWhen((now) => titled(now, LAST)?.execution === "archived");
+		const works = { deploy: "artemis", dependsOn: merged!.id };
+		await add(
+			{ title: ASKS, goal: ASKS },
+			{ title: DOES, goal: DOES },
+			{ title: LATER, goal: LATER },
+			{ title: ONE, goal: "Put the export live on the pier's computer.", ...works },
+			{ title: TWO, goal: "Put the offline readings live on the pier's computer.", ...works },
+		);
+		const board = await boardWhen((now) =>
+			[ASKS, DOES, ONE].every((title) => titled(now, title)?.workState === "working"),
+		);
+		const [one, two] = [titled(board, ONE)!, titled(board, TWO)!];
+		await says(rowOf(one), "Deployment to artemis");
+		await says(rowOf(two), `Waits until this deployment is done: ${ONE}`);
+		await says(rowOf(titled(board, LATER)!), "Up next");
+		await unfold(rowOf(two));
+		await says(rowOf(two), "One runs at a time.");
+		const refusesNothing = async () =>
+			assert.equal(
+				await shop.page.browser.evaluate(
+					`document.querySelector(${js(`${rowOf(two)} [data-chief-start]`)}) === null && document.querySelector(${js(`${rowOf(two)} [data-chief-setup]`)}).innerText.includes("Prototyping") === false`,
+				),
+				true,
+				"nothing is offered that a deployment refuses",
+			);
+		await refusesNothing();
+		await shot("deployments-dark");
+		await assertButtonsReached(shop.page.browser, rowOf(two), ["[data-chief-hold]", "[data-chief-expedite]"]);
+		await asOwner((chief, ctx) => chief.setTicket({ taskId: two.id, holdQueue: true }, ctx));
+		await says(`${rowOf(two)} [data-chief-hold]`, "Release");
+		await says(rowOf(two), `Waits until this deployment is done: ${ONE}`);
+		await refusesNothing();
+		assertNoErrors();
+	},
+);
+
+it(
 	"starts with the first message, keeps the board in a new conversation, and leads back",
 	{ skip: BROWSER_SKIP },
 	async () => {

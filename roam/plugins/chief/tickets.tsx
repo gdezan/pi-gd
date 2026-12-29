@@ -21,6 +21,7 @@ import { comesFirst } from "./design-rules.ts";
 import { SearchResults, useSearchQuery } from "./history.tsx";
 import { messages } from "./messages.ts";
 import {
+	cantStart,
 	type Group,
 	groupOf,
 	groupsOf,
@@ -227,6 +228,7 @@ function useHow({ rules, models }: Setup): (ticket: Ticket, group: Group) => str
 		const named = model !== null && (model.model !== common?.model || model.provider !== common.provider);
 		return [
 			named ? models.nameOf(model) : ticket.slot === "lead" ? "" : t(SLOT_WORDS[ticket.slot][0]),
+			ticket.deploy === undefined ? "" : t("deployment", ticket.deploy),
 			ticket.mode === "solo" ? "" : tOrchestrate(MODE_WORDS[ticket.mode][0]),
 			comesFirst(ticket, rules?.designRules) ? t("designFirst") : "",
 		]
@@ -511,7 +513,7 @@ function useDrag(held: HeldChief, queued: readonly Ticket[]) {
 	};
 	const canStart = (id: string) => {
 		const ticket = queued.find((each) => each.id === id);
-		return ticket !== undefined && standingOf(held.data.project, ticket, "self").kind !== "blocked";
+		return ticket !== undefined && !cantStart(standingOf(held.data.project, ticket, "self"));
 	};
 	const row = (ticket: Ticket): HTMLAttributes<HTMLElement> | undefined =>
 		move === undefined

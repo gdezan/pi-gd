@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A deployment of merged work no longer waits for a place among **Threads at once**, nor takes one from other work. One runs at
+  a time, and the next one says which it waits for. Each names its target, and projects take turns on one target. Holds, **Waits on**, your start rule, review and reports work as before.
+  Agent tools: `queue` and `set_ticket` take `deploy`, and `overview` gives it.
 - When several tickets hit the same failing check, one thread repairs it and the others go on with their own work. A ticket
   with nothing else left says **Waits on** and the ticket that repairs it. If the owner stops or is cancelled, another ticket goes on with what
   was found. Each ticket still has to pass the check on its own work before its review, and a different failure of the same

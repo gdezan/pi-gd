@@ -39,6 +39,8 @@ export const Condition = union([
 		tickets: arr(obj({ id: str(), title: str() })),
 		cancelled: bool(),
 	}),
+	/** A deployment, for one of another project to the same target. */
+	obj({ kind: lit("waiting"), on: lit("target"), name: str() }),
 	/** `start`: it starts only by hand, or is on hold. */
 	obj({ kind: lit("waiting"), on: oneOf("person", "chief", "start") }),
 	/** Pi tried to connect, and could not. */
@@ -66,7 +68,7 @@ export type SessionNow = Static<typeof SessionNow>;
 
 /** A session's main agent and subagents, read on the server, so that looking starts no worker. */
 export const SessionConditions = orchestratePlugin.remote("conditions", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -169,7 +171,7 @@ export function wholeOf({ main, workers }: SessionNow): Condition | undefined {
 /** What agents are told of the kinds, wherever a tool gives one. */
 export const CONDITION_SAYS =
 	"`active`: at work, also in a long command. `queued`: for a `resource` on a `machine`, or for a free `place`. " +
-	"`waiting`: on a `provider`'s usage limit, on `tickets`, on the `person`, on `chief`, or on a `start` by hand. " +
+	"`waiting`: on a `provider`'s usage limit, on `tickets`, for another project's deployment to the same `target`, on the `person`, on `chief`, or on a `start` by hand. " +
 	"`offline`: Pi could not connect to its `machine`. `stalled`: it stopped, `why` says how. `unknown`: the evidence is " +
 	"missing: its `worker`, the `queue` or the usage `limits` can't be read, or it rests without a `report`. Take that for no stall";
 

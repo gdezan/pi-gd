@@ -7,6 +7,7 @@ import { freeClaims } from "./claim-order.ts";
 import { BOARD_NAME, type Board, type ReviewTask, type Ticket } from "./contract.ts";
 import { approvedRounds } from "./design-rounds.ts";
 import { unfounded, unlikeDesign } from "./fidelity.ts";
+import { checkDeploysAlone } from "./launch.ts";
 import { isReached, needsMachine } from "./machines.ts";
 import { messages } from "./messages.ts";
 import { locationIn, worktreesAt } from "./places.ts";
@@ -283,11 +284,13 @@ export async function takeBack(side: BoardSide, id: string, root: Call): Promise
 		throw refused("nothing of this ticket can be taken back", "errorNoUndo");
 	if (shipped.how === "pull") throw refused("a pull request is closed or reverted where it is", "errorTakeBackPull");
 	if (shipped.how === "none") {
+		checkDeploysAlone(board.value.value, ticketIn(board.value.value, id));
 		// First, so that the reconciler, which follows an open ticket's thread, finds it there.
 		if (childSession !== null) await archiveSession(side, childSession, false, root);
 		return board.change((draft) => {
 			const ticket = ticketIn(draft, id);
 			if (!isClosed(ticket)) return ticket;
+			checkDeploysAlone(draft, ticket);
 			// Whatever its rule was, a person looks at it now.
 			Object.assign(ticket, { workState: "ready", execution: "idle", shipAs: "ask" });
 			delete ticket.shipped;

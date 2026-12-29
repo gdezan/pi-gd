@@ -45,6 +45,7 @@ import { DesignChosen, DesignRounds } from "./design.tsx";
 import { changeDesignRules, comesFirst, designRulesOf } from "./design-rules.ts";
 import { messages } from "./messages.ts";
 import {
+	cantStart,
 	groupOf,
 	type HeldChief,
 	openThreadOf,
@@ -649,6 +650,7 @@ function Settled({ ticket, setup: { rules, models } }: { readonly ticket: Ticket
 				model === undefined ? "" : models.nameOf(model),
 				t(MODE_SAYS[ticket.mode]),
 			)}
+			{ticket.deploy === undefined ? null : ` ${t("setupDeploy", ticket.deploy)}`}
 			{ticket.design === undefined && ticket.designRules === undefined ? null : (
 				<>
 					{" "}
@@ -1037,7 +1039,7 @@ export function TicketEditor({
 				{ticket.condition?.kind === "waiting" && ticket.condition.on !== "start" ? (
 					<ConditionLine ticket={ticket} />
 				) : null}
-				{standing.kind === "blocked" ? (
+				{cantStart(standing) ? (
 					ticket.condition === undefined ? (
 						<span className={styles.fact}>{standingWords(standing)}</span>
 					) : null
@@ -1198,16 +1200,8 @@ function SetupSentence({
 			/>
 		</Pop>
 	);
-	return (
-		<p className={styles.sentence} data-chief-setup="">
-			<Sentence
-				slots={[SlotWord, ModeWord]}
-				text={
-					named === null
-						? t("setupSlot", slot(0), why, models.nameOf(model), slot(1))
-						: t("setupNamed", slot(0), slot(1))
-				}
-			/>{" "}
+	const DesignWords = (
+		<>
 			<Sentence
 				slots={[
 					<Pop key="design" label={t("design")} name="design" trigger={t(DESIGN_WORDS[designed][2])}>
@@ -1291,6 +1285,19 @@ function SetupSentence({
 					text={t("setupPrototypes", slot(0), slot(1), slot(2))}
 				/>
 			</span>{" "}
+		</>
+	);
+	return (
+		<p className={styles.sentence} data-chief-setup="">
+			<Sentence
+				slots={[SlotWord, ticket.deploy === undefined ? ModeWord : t(MODE_SAYS[mode])]}
+				text={
+					named === null
+						? t("setupSlot", slot(0), why, models.nameOf(model), slot(1))
+						: t("setupNamed", slot(0), slot(1))
+				}
+			/>{" "}
+			{ticket.deploy === undefined ? DesignWords : `${t("setupDeploy", ticket.deploy)} `}
 			<Sentence
 				slots={[
 					<Pop key="ship" label={t("whenDone")} name="ship" own={ship !== undefined} trigger={t(says)}>

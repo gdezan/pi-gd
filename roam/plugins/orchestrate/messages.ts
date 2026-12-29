@@ -50,6 +50,7 @@ export const messages = orchestratePlugin.messages({
 		waitsOnCancelled: (titles: string) => `Can't start, as a ticket was cancelled. Waits on: ${titles}`,
 		waitsForPerson: "Waits for you",
 		waitsForChief: "Waits for Chief",
+		waitsOnTarget: (target: string) => `Waits until another project's deployment to ${target} is done`,
 		waitsForStart: "Waits to be started by hand",
 		isOffline: (machine: string) => `Waits for ${machine}, which can't be reached`,
 		isStalled: (why: "silent" | "failed" | "stopped" | "archived") =>

@@ -254,6 +254,7 @@ const STANDING_SIGN = {
 	held: "paused",
 	manual: "queued",
 	machine: "waiting",
+	deploying: "waiting",
 } as const;
 export const StandingSign = ({ standing }: { readonly standing: Standing }) => (
 	<Sign name={STANDING_SIGN[standing.kind]} />
@@ -271,6 +272,8 @@ export function useStandingWords(): (standing: Standing) => string {
 				return t("ticketOnHold");
 			case "machine":
 				return t("waitsForMachine", standing.name);
+			case "deploying":
+				return standing.by === undefined ? t("waitsForTarget", standing.target) : t("waitsForDeploy", standing.by);
 			case "manual":
 				return t("startsByHand");
 		}

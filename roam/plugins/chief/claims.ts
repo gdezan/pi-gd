@@ -41,11 +41,15 @@ export const isParked = (board: Tasks, ticket: Ticket): boolean =>
 		ticket.restsForRepair === true ||
 		(ticket.execution === "idle" && holdersOf(board, ticket).length > 0));
 
-/** Whether it is one of the threads that the rules limit. One that is asked about a claim can still be in a turn. */
+/**
+ * Whether it is one of the threads that the rules limit. One that is asked about a claim can still be in a turn. A
+ * deployment has a place of its own.
+ */
 export const takesPlace = (board: Tasks, ticket: Ticket): boolean =>
-	ticket.workState === "launching" ||
-	(ticket.workState === "working" && !isParked(board, ticket)) ||
-	(ticket.workState === "needs_you" && isAtWork(ticket) && ticket.questions.some(isOfClaim));
+	ticket.deploy === undefined &&
+	(ticket.workState === "launching" ||
+		(ticket.workState === "working" && !isParked(board, ticket)) ||
+		(ticket.workState === "needs_you" && isAtWork(ticket) && ticket.questions.some(isOfClaim)));
 
 /**
  * Those that go on once there is room, the first one first. Another ticket can have come before one of them since it was
@@ -86,10 +90,14 @@ export function mailToSend(board: Tasks, ticket: Ticket): Ticket["mail"] {
 	return ticket.mail.filter(({ id }) => !id.startsWith(FAILURE_MAIL));
 }
 
-/** Its thread hears nothing until it is there, and until there is room for it. */
+/**
+ * Its thread hears nothing until it is there, and until there is room for it. That of a failed deployment, which let go of
+ * its target, hears nothing until it is put to work again.
+ */
 const holdsMail = (ticket: Ticket): boolean =>
 	ticket.childSession === null ||
 	ticket.workState === "launching" ||
+	(ticket.deploy !== undefined && ticket.workState === "failed") ||
 	(ticket.resumes !== undefined && !isAtWork(ticket));
 
 /** The `call` of the question that Chief gets where the ticket before was cancelled. */

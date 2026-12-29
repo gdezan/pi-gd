@@ -67,6 +67,7 @@ import { isAtWork } from "./queue.ts";
 import { changeRules, rulesOf } from "./rules.ts";
 import { short } from "./short.ts";
 import { openQuestions } from "./standing.ts";
+import { DeployTargets } from "./targets.ts";
 
 export type Call = Ctx<PiRoamPrincipal>;
 export type ChiefThingId = IdOf<typeof ChiefKind>;
@@ -86,7 +87,7 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 21,
+	version: 22,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -100,8 +101,8 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// `designs` of a review, `change` of a question, and `agreed`, `change` and `withdrawn` of an answer. Until version 15 work passed review without
 	// a word on its design. Version 15 lacks only the optional `baseTold`, and
 	// version 16 a ticket's optional `mergeCheck`. Until version 18 a ticket waited on one other at most. Version 18 lacks
-	// only the optional `outages`, and a ticket's optional `making`, version 19 a ticket's optional `claims` and `resumes`, and
-	// version 20 the optional `failures` and a ticket's optional `restsForRepair`.
+	// only the optional `outages`, and a ticket's optional `making`, version 19 a ticket's optional `claims` and `resumes`,
+	// version 20 the optional `failures` and a ticket's optional `restsForRepair`, and version 21 its optional `deploy`.
 	migrate: (old, from) => {
 		if (old === null) return null;
 		if (from >= 18) return old as Static<typeof ProjectValue>;
@@ -135,6 +136,8 @@ export type BoardSide = {
 		setRules(change: RulesChange, ctx: Call): Promise<null>;
 		/** Edits the board in one transaction. Answers a copy of what `edit` returns, as it is after the edit. */
 		change<T>(edit: (board: StoredBoard) => T, ctx: Call): Promise<T>;
+		/** The board once every change asked for before is through, also one whose caller went away. */
+		now(ctx: Call): Promise<Board>;
 		/** Each file its tickets name, once every change asked for before is through, also one whose caller went away. */
 		files(ctx: Call): Promise<ReadonlySet<string>>;
 	};
@@ -146,15 +149,28 @@ export type BoardSide = {
 /** Without the fields that are `undefined`, which no stored value may have, and free of the transaction's draft. */
 export const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+/** The targets that other boards deploy to now. */
+const takenFrom = (thing: ChiefThingId, claims: Readonly<Record<string, { readonly thing: ChiefThingId }>>): string[] =>
+	Object.entries(claims).flatMap(([target, claim]) => (claim.thing === thing ? [] : [target]));
+
+/** Only those that the board's own deployments name: what else other projects do is not for its readers. */
+function takenFor({ tasks }: Pick<Board, "tasks">, taken: readonly string[]): Pick<Board, "targetsTaken"> {
+	const own = taken.filter((target) => Object.values(tasks).some(({ deploy }) => deploy === target));
+	return own.length === 0 ? {} : { targetsTaken: own };
+}
+
 /** In an object factory only. */
 export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPis: BoardSide["isPis"]): BoardSide {
 	const stored = BoardValue.at(self, thing);
 	const old = OldValue.at(self, thing);
 	const runtime = self.registry(ServerRuntime);
+	const { claims } = self.get(DeployTargets, {});
 	const update = (edit: (board: StoredBoard) => void, ctx: Call) =>
 		stored.update((now) => {
 			const board = now ?? plain(fromOld(old.value.value.board));
-			edit(board);
+			const shown: StoredBoard = Object.assign(board, { targetsTaken: takenFrom(thing, claims.value ?? {}) });
+			edit(shown);
+			delete shown.targetsTaken;
 			board.revision += 1;
 			return board;
 		}, ctx);
@@ -162,7 +178,7 @@ export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPi
 		thing,
 		board: {
 			// Pi's own can still hold what the Chiefs of sessions in no project left. It stays stored, and nothing acts on it.
-			value: self.derive([stored.value, old.value, isPis], ([now, before, only]) => {
+			value: self.derive([stored.value, old.value, isPis, claims], ([now, before, only, claimed]) => {
 				const {
 					rules,
 					revision,
@@ -170,7 +186,11 @@ export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPi
 					baseTold: _told,
 					...kept
 				} = now ?? { ...fromOld(before.board), before: undefined, baseTold: undefined };
-				return { ...(only ? NOTHING_KEPT : kept), rules, revision };
+				return {
+					...(only ? NOTHING_KEPT : { ...kept, ...takenFor(kept, takenFrom(thing, claimed)) }),
+					rules,
+					revision,
+				};
 			}),
 			baseTold: self.derive([stored.value], ([now]) => now?.baseTold ?? {}),
 			setRules: (change, ctx) =>
@@ -187,6 +207,14 @@ export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPi
 					answer = plain(edited);
 				}, ctx);
 				return answer!;
+			},
+			now: async (ctx) => {
+				let read: Board | undefined;
+				await stored.update((now) => {
+					read = now === null ? undefined : plain(now);
+					return now;
+				}, ctx);
+				return read ?? fromOld(old.value.value.board);
 			},
 			// The stored value, not `value`: that one hides what Pi's own board still holds.
 			files: async (ctx) => {
@@ -308,7 +336,7 @@ export async function infoOf(workspace: WorkspaceId, root: Call) {
 	return until((await root.get(Workspace, { workspace })).info, () => true, root);
 }
 
-const placeOf = async (thing: ChiefThingId, root: Call) =>
+export const placeOf = async (thing: ChiefThingId, root: Call) =>
 	until((await root.get(ThingPlace, { thing })).workspace, () => true, root);
 
 export async function projectOf({ thing }: Pick<BoardSide, "thing">, root: Call): Promise<WorkspaceId> {

@@ -20,6 +20,8 @@ export function conditionWords(condition: Condition, clock: (at: number) => stri
 					const titles = condition.tickets.map(({ title }) => title).join(", ");
 					return messages.message(condition.cancelled ? "waitsOnCancelled" : "waitsOnTickets", titles);
 				}
+				case "target":
+					return messages.message("waitsOnTarget", condition.name);
 				case "person":
 					return messages.message("waitsForPerson");
 				case "chief":

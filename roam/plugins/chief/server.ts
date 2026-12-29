@@ -55,7 +55,16 @@ import { ownedBy } from "./failures.ts";
 import { mismatches } from "./fidelity.ts";
 import { PageStore, pageFor, readConversation, searchHistory, servePages, sourcesFor } from "./history.ts";
 import { conversationOf, startFresh } from "./home.ts";
-import { addTicket, branchOf, checkedWaits, checkRevision, take, takeReady } from "./launch.ts";
+import {
+	addTicket,
+	branchOf,
+	checkDeploy,
+	checkDeploysAlone,
+	checkedWaits,
+	checkRevision,
+	take,
+	takeReady,
+} from "./launch.ts";
 import { ProviderLimits, serveLimits } from "./limits.ts";
 import { MachineHealth, shipWaysAt } from "./machines.ts";
 import { machineOf } from "./places.ts";
@@ -117,6 +126,7 @@ import {
 	openQuestions,
 	waitsForYou,
 } from "./standing.ts";
+import { DeployTargets, needsTarget, serveTargets } from "./targets.ts";
 import { ASIDE_WITHIN, agentOf, isArchived, pageHtml, SEND_WITHIN, sendTo, versionOf, within } from "./thread.ts";
 
 export default defineFacet((host) => {
@@ -126,11 +136,13 @@ export default defineFacet((host) => {
 		deleted: async (thing, ctx) => {
 			await (await ctx.get(ProofStore, {})).clear({ thing }, ctx);
 			await (await ctx.get(PageStore, {})).clear({ thing }, ctx);
+			await (await ctx.get(DeployTargets, {})).clear({ thing }, ctx);
 		},
 	});
 	serveProof(host);
 	servePages(host);
 	serveLimits(host);
+	serveTargets(host);
 	serveReconciler(host);
 	keepBoards(host);
 });
@@ -193,6 +205,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		ctx: Call,
 	) => {
 		try {
+			await needsTarget(side, ticket, ctx);
 			await sendTo(side, threadOf(ticket), { ...input, requestId: uuidv7() }, ctx);
 			return ticket;
 		} catch (error) {
@@ -316,6 +329,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				dependsOn,
 				claims,
 				holdQueue,
+				deploy,
 				...brief
 			},
 			ctx,
@@ -325,8 +339,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				await checkOffered(side, [model], root);
 				return designRules && (await rulesAt(side, root)).designRules;
 			}, ctx);
-			const plan = plain({ slot, slotWhy, mode, model, holdQueue });
-			const changesPlan = Object.keys(plan).length > 0 || ship !== undefined || dependsOn !== undefined;
+			const plan = plain({ slot, slotWhy, mode, model, holdQueue, deploy: deploy ?? undefined });
+			const changesPlan =
+				Object.keys(plan).length > 0 || deploy === null || ship !== undefined || dependsOn !== undefined;
 			return direct(taskId, ctx, (ticket, draft) => {
 				checkRevision(ticket, expectedRevision);
 				if (changesPlan && !isNotStarted(ticket))
@@ -335,6 +350,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 						"errorStarted",
 					);
 				Object.assign(ticket, plain(brief), plan);
+				if (deploy === null) delete ticket.deploy;
 				if (design !== undefined || designRules !== undefined) {
 					const byPerson = caller.kind === "person";
 					const wasFirst = comesFirst(ticket);
@@ -399,6 +415,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 						...(dependsOn === undefined ? {} : { waitedOn: waitedOn ?? [] }),
 					});
 				}
+				checkDeploy(ticket);
 			});
 		},
 		review: async ({ taskId, revision, ...verdict }, ctx) => {
@@ -482,8 +499,21 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			const ticket = ticketIn(board.value.value, taskId);
 			checkOpen(ticket);
 			const author = await authorOf(ctx);
-			const input = { text, author, requestId: uuidv7() };
-			await sendTo(side, threadOf(ticket), { ...input, whenBusy: steer ? "steer" : "followUp" }, ctx);
+			const input = { text, author, requestId: uuidv7(), whenBusy: steer ? "steer" : "followUp" } as const;
+			const resumesDeploy = ticket.deploy !== undefined && ticket.workState === "failed";
+			// Before its thread hears anything, so that no other deployment starts meanwhile.
+			if (resumesDeploy)
+				await direct(taskId, ctx, (now, draft) => {
+					checkDeploysAlone(draft, now);
+					putToWork(now);
+				});
+			try {
+				await needsTarget(side, ticket, ctx);
+				await sendTo(side, threadOf(ticket), input, ctx);
+			} catch (error) {
+				if (resumesDeploy) await direct(taskId, ctx, failAgain);
+				throw error;
+			}
 			return direct(taskId, ctx, (now) => {
 				if (now.workState === "failed") putToWork(now);
 				Object.assign(now, { execution: "busy", stalledNudges: 0 });
@@ -559,6 +589,11 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				throw invalid(
 					"args",
 					"chief: `commit` is the full id of your commit, as `git rev-parse HEAD` prints it in your worktree, never a name or a short id",
+				);
+			if (now.deploy !== undefined && report.commit !== undefined)
+				throw refused(
+					"this ticket is a deployment, which changes no code: report `blocked` and say what has to change, so that Chief makes a ticket for it",
+					"errorDeployCommit",
 				);
 			// An answer names its option by the label alone.
 			const { question = report.outcome, options = [] } = report;
@@ -971,6 +1006,12 @@ function changeIn(
 	const id = approvedRound(ticket, asked.round);
 	const round = ticket.designRounds!.find((each) => each.id === id)!;
 	return { ...asked, round: id, decisionId: answerOf(round)!.decisionId };
+}
+
+/** The ticket is as failed as it was before a word to its thread that could not be sent. */
+function failAgain(ticket: Ticket) {
+	Object.assign(ticket, { workState: "failed", execution: "failed" });
+	Object.assign(latestAttempt(ticket), { status: "failed", endedAt: epochNow() });
 }
 
 /** The ticket waits on its last report again. */

@@ -18,7 +18,7 @@ import { keptChecks } from "./checks.ts";
 import { namesOf, orderClaims } from "./claim-order.ts";
 import { resumingIn, takesPlace } from "./claims.ts";
 import type { Board, NewTicket, Rules, Ticket } from "./contract.ts";
-import { changeDesignRules, designRulesOf } from "./design-rules.ts";
+import { changeDesignRules, comesFirst, designRulesOf } from "./design-rules.ts";
 import { isReached } from "./machines.ts";
 import { locationIn, worktreesAt } from "./places.ts";
 import { chiefPlugin } from "./plugin.ts";
@@ -41,6 +41,7 @@ import {
 } from "./project-board.ts";
 import {
 	blockersOf,
+	deployBefore,
 	isAtWork,
 	isNotStarted,
 	pullsBefore,
@@ -52,6 +53,7 @@ import {
 import { cooldownOf, modelOf } from "./rules.ts";
 import { briefFields, labelled } from "./short.ts";
 import { openQuestions } from "./standing.ts";
+import { claimTarget } from "./targets.ts";
 import { presenceOf, sendTo, within } from "./thread.ts";
 
 /** A new worktree fetches its base and runs the project's setup, and a new session starts a worker. */
@@ -93,6 +95,7 @@ export function addTicket(board: Board, asked: NewTicket): Ticket {
 		mail: [],
 		stalledNudges: 0,
 	});
+	checkDeploy(board.tasks[id]!);
 	renumber([...queue, board.tasks[id]!]);
 	orderClaims(board, board.tasks[id]!);
 	return board.tasks[id]!;
@@ -114,6 +117,40 @@ export function checkedWaits(
 	return waitsOn.length === 0 ? undefined : waitsOn;
 }
 
+/** One spelling, so that two Chiefs who mean one installation name the same. */
+const TARGET = /^[a-z0-9]+(-+[a-z0-9]+)*(\.[a-z0-9]+(-+[a-z0-9]+)*)*$/;
+
+/** Holds a deployment to what may start beside the other threads: settled steps on merged work, which change no code. */
+export function checkDeploy(ticket: Ticket): void {
+	if (ticket.deploy === undefined) return;
+	const { deploy, dependsOn, mode, design, useWorktree, branch, baseBranch, worktreeId, making } = ticket;
+	const wrong = [
+		...(TARGET.test(deploy)
+			? []
+			: ["`deploy` is not the host name of what it changes, in lower case, as in `artemis` or `shop.example.com`"]),
+		...(dependsOn === undefined ? ["`dependsOn` names no ticket whose merged work it deploys"] : []),
+		...(mode === "solo" ? [] : ["its `mode` is not `solo`"]),
+		...(design === undefined && !comesFirst(ticket) ? [] : ["it has a design step"]),
+		...(useWorktree === true || (branch ?? baseBranch ?? worktreeId ?? making) != null
+			? ["it has a worktree or a branch, and a deployment changes no code"]
+			: []),
+	];
+	if (wrong.length > 0) throw refused(`this is no deployment: ${wrong.join("; ")}`, "errorNoDeploy");
+}
+
+/** Refuses to set a deployment to work while another one is in progress. */
+export function checkDeploysAlone(board: Board, ticket: Ticket): void {
+	const before = deployBefore(board, ticket);
+	if (before === undefined) return;
+	const { target, other } = before;
+	throw refused(
+		other === undefined
+			? `another project deploys to ${target} now`
+			: `another deployment is in progress, "${other.title}" (${other.id})`,
+		"errorDeploying",
+	);
+}
+
 export function checkRevision({ updatedAt }: Ticket, expected: EpochMs | undefined): void {
 	if (expected !== undefined && updatedAt !== expected) throw refused("the ticket changed", "errorTicketChanged");
 }
@@ -128,6 +165,7 @@ export function take(board: Board, ticket: Ticket, { designRules }: Pick<Rules, 
 	);
 	if (blockers.length > 0)
 		throw refused(`the ticket waits on one that is not resolved: ${blockers.join(", ")}`, "errorBlocked");
+	checkDeploysAlone(board, ticket);
 	const checks = keptChecks(ticket);
 	if (checks.length > 0) ticket.earlierChecks = checks;
 	if (ticket.childSession === null) {
@@ -150,7 +188,7 @@ type Cooldowns = Readonly<Record<string, EpochMs>>;
 
 /**
  * What can run now: first the threads that rested for a claim, then the queue in its order. A cooling provider does not
- * hold up the others.
+ * hold up the others. One deployment starts beside the threads that the rules allow, and takes none of their places.
  */
 function readyIn(board: Board, rules: Rules, providers: Cooldowns): Ticket[] {
 	const resuming = resumingIn(board);
@@ -159,10 +197,14 @@ function readyIn(board: Board, rules: Rules, providers: Cooldowns): Ticket[] {
 	const taken = Object.values(board.tasks).filter((ticket) => takesPlace(board, ticket)).length;
 	const now = Date.now();
 	const inPlace = resuming.filter(isAtWork);
-	const waiting = [...resuming.filter((ticket) => !isAtWork(ticket)), ...startableIn(board)]
-		.filter((ticket) => cooldownOf(ticket, rules, providers, now) === undefined)
-		.slice(0, Math.max(0, rules.threads - taken));
-	return [...inPlace, ...waiting];
+	const waiting = [...resuming.filter((ticket) => !isAtWork(ticket)), ...startableIn(board)].filter(
+		(ticket) => cooldownOf(ticket, rules, providers, now) === undefined,
+	);
+	const deployment = waiting.find(
+		(ticket) => ticket.deploy !== undefined && deployBefore(board, ticket) === undefined,
+	);
+	const others = waiting.filter(({ deploy }) => deploy === undefined).slice(0, Math.max(0, rules.threads - taken));
+	return [...inPlace, ...(deployment === undefined ? [] : [deployment]), ...others];
 }
 
 export function takeReady(board: Board, rules: Rules, providers: Cooldowns): void {
@@ -194,10 +236,12 @@ const MAYBE_MADE =
 
 /**
  * Starts a taken ticket's thread. A restart runs it again: each step it finished is recorded and not repeated. `false`:
- * its machine is out, and the ticket goes on from there once that is back.
+ * its machine is out, and the ticket goes on from there once that is back; or a deployment of another project took the
+ * same target in the same moment, and it goes on once that is over.
  */
 export async function start(side: BoardSide, id: string, root: Call): Promise<boolean> {
 	if (!(await isReached(side, ticketIn(side.board.value.value, id), root))) return false;
+	if (!(await claimTarget(side, ticketIn(side.board.value.value, id), root))) return false;
 	try {
 		await side.host.root(
 			async (own) => {
@@ -279,7 +323,8 @@ type Workplace = { readonly location: Location | undefined; readonly worktree?: 
 async function workplaceOf(side: BoardSide, project: WorkspaceId, ticket: Ticket, root: Call): Promise<Workplace> {
 	const { board } = side;
 	const now = await locationIn(side, project, root);
-	const worktrees = ticket.useWorktree === false ? undefined : await worktreesAt(project, root);
+	const worktrees =
+		ticket.useWorktree === false || ticket.deploy !== undefined ? undefined : await worktreesAt(project, root);
 	if (now === undefined || worktrees === undefined) return { location: now };
 	// An earlier start may have left one where the project was then.
 	const asked = ticket.making;
@@ -327,6 +372,8 @@ async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 	const ticket = ticketIn(side.board.value.value, id);
 	const { workState, childSession: session, mode, worktreeId } = ticket;
 	if (workState !== "launching" || session === null) return;
+	// Its claim names the thread from here on.
+	if (!(await claimTarget(side, ticket, root))) return;
 	const { models } = await rulesAt(side, root);
 	const orchestration = withTicks(await root.get(SessionOrchestration, { session }), "send")!;
 	await orchestration.choose({ mode, models }, root);

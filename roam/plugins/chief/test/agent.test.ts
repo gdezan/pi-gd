@@ -606,6 +606,44 @@ it("expedites a small ticket to the next free slot, past no hold, dependency, li
 	assert.equal((await w.ticket(behind.id, () => true)).workState, "queued");
 });
 
+it("starts a deployment that Chief queues beside a full board, and lets no second one start", async () => {
+	await w.lead();
+	const isAtWork = ({ workState }: Ticket) => workState === "working";
+	await w.script("return board.rules({ change: { threads: 1 } });");
+	const [done] = await w.script<[Ticket]>(`return ${adding({ title: "Fix the label" })};`);
+	await w.ticket(done.id, isAtWork);
+	await w.script(`return board.resolve({ taskId: ${js(done.id)}, reason: "Merged." });`);
+	await w.ticket(done.id, ({ execution }) => execution === "archived");
+	const [work, deploy, next] = await w.script<[Ticket, Ticket, Ticket]>(
+		`return ${adding({ title: "Work" }, { title: "Deploy", deploy: "artemis", dependsOn: done.id }, { title: "Next", dependsOn: done.id })};`,
+	);
+	assert.deepEqual([work.workState, deploy.workState, next.workState], ["launching", "launching", "queued"]);
+	const { childSession } = await w.ticket(deploy.id, isAtWork);
+	const { sections } = await heardOnce(childSession!, ({ sections }) => sections["chief-thread"] != null);
+	assert.match(sections["chief-thread"]!, /\*\*This is a deployment to `artemis`:\*\*/);
+	const result = await w.script<{ code: string; marked: Ticket; start: string; seen: Ticket[] }>(`
+		return {
+			code: await failed(board.queue({ tickets: [{ title: "Code", goal: "Code.", deploy: "artemis" }] })),
+			marked: await board.set_ticket({ taskId: ${js(next.id)}, deploy: "artemis" }),
+			start: await failed(board.start_queued({ taskId: ${js(next.id)} })),
+			seen: (await board.overview({})).tickets,
+		};`);
+	assert.match(result.code, /this is no deployment: `dependsOn` names no ticket/);
+	assert.deepEqual([result.marked.deploy, result.marked.workState], ["artemis", "queued"]);
+	assert.match(result.start, /another deployment is in progress, "Deploy"/);
+	assert.deepEqual(
+		result.seen.filter((ticket) => ticket.deploy === "artemis").map(({ title }) => title),
+		["Deploy", "Next"],
+	);
+	await w.script("return {};");
+	const listed = w.h.sections().get("chief-context")!;
+	assert.match(listed, /fewer than 1 threads work, and one deployment beside them/);
+	assert.match(
+		listed,
+		new RegExp(`Next \\| default, solo \\| deployment to artemis \\| waits until deployment \`${deploy.id}\``),
+	);
+});
+
 it("keeps whether a ticket's design comes first, lets only the person's word change their choice, and tells its thread", async () => {
 	await w.lead();
 	const open = { first: true, why: "Tabs or a drawer" };

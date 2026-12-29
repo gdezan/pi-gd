@@ -112,6 +112,8 @@ export const messages = chiefPlugin.messages({
 		executionStopped: "Stopped",
 		executionArchived: "Archived",
 		waitsForMachine: (name: string) => `Waits for ${name}, which can't be reached`,
+		waitsForDeploy: (title: string) => `Waits until this deployment is done: ${title}`,
+		waitsForTarget: (target: string) => `Waits until another project's deployment to ${target} is done`,
 		upNext: "Up next",
 		placeInLine: (place: number) => `${ordinal(place)} in line`,
 		waitsOn: (title: string, more: number) => `Waits on: ${title}${more === 0 ? "" : ` and ${more} more`}`,
@@ -170,6 +172,9 @@ export const messages = chiefPlugin.messages({
 		saysYoursNow: "Chief chooses by default, but this design is yours to choose",
 		setupPrototypes: (when: string, count: string, who: string) => `Prototyping is ${when} with ${count} and ${who}.`,
 		setupDesign: (how: string, why: string) => `It ${how}${why === "" ? "" : `: ${why}`}.`,
+		deployment: (target: string) => `Deployment to ${target}`,
+		setupDeploy: (target: string) =>
+			`It only puts merged work live on ${target}, so it takes no place among the threads at once. One runs at a time.`,
 		setupShip: (how: string) => `When done, it ${how}.`,
 		setupWaits: (ticket: string) => `It waits on ${ticket}.`,
 		setWhenStarted: (slot: string, model: string, mode: string) =>
@@ -412,6 +417,10 @@ export const messages = chiefPlugin.messages({
 		errorNotAtWork: "This thread is not at work now.",
 		errorClosed: "This thread is already closed.",
 		errorBlocked: "This ticket waits on another one that is not resolved.",
+		errorNoDeploy:
+			"A deployment only puts merged work live: it names the host it changes, waits on the tickets whose work it deploys, works alone, and has no design or worktree.",
+		errorDeploying: "Another deployment is in progress. This one can start once that is done.",
+		errorDeployCommit: "A deployment changes no code, so it can't report a commit.",
 		errorNotQueued: "This ticket is no longer in the queue.",
 		errorTicketTitle: "Write a title first.",
 		errorTicketChanged: "This ticket changed while you were editing it.",

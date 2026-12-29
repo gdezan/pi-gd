@@ -793,6 +793,11 @@ const TICKET = {
 	/** Only a start by hand takes it from the queue. */
 	holdQueue: opt(bool()),
 	useWorktree: opt(bool()),
+	/**
+	 * It only puts merged work live, on this target: the host name of the installation it changes. It works in the
+	 * project's folder and starts beside the rules' `threads`, one at a time, and one per target over all projects.
+	 */
+	deploy: opt(str()),
 	/** Where its branch starts and its work ships to; left out: the repository's default branch. */
 	baseBranch: opt(str()),
 };
@@ -892,7 +897,11 @@ export const BOARD = {
 	/** Goes up with every change. */
 	revision: int(),
 };
-export const Board = obj(BOARD);
+export const Board = obj({
+	...BOARD,
+	/** Never stored: those of its deployments' targets where another project deploys now. */
+	targetsTaken: opt(arr(str())),
+});
 export type Board = Static<typeof Board>;
 
 /** What a session does now. `asks`: it waits for a person's answer to a question of its own, not to a report. */
@@ -968,6 +977,8 @@ export const NewTicket = obj({
 	holdQueue: opt(bool()),
 	/** Left out: true in a git repository. False works in the project's folder. */
 	useWorktree: opt(bool()),
+	/** As in `Ticket`. Needs `dependsOn`, and is refused with a mode, a worktree or a design of its own. */
+	deploy: opt(str()),
 	/** Left out: named after the title. */
 	branch: opt(str()),
 	baseBranch: opt(str()),
@@ -999,6 +1010,8 @@ export const TicketChange = obj({
 	/** All it claims from then on; `null` or none: nothing. It can change after the start too. */
 	claims: opt(union([Claims, nul()])),
 	holdQueue: opt(bool()),
+	/** `null`: it is no deployment. */
+	deploy: opt(union([str(), nul()])),
 });
 export type TicketChange = Static<typeof TicketChange>;
 
@@ -1062,7 +1075,7 @@ const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 27,
+	version: 28,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -1092,7 +1105,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		setRules: method(RulesChange, Rules),
 		/**
 		 * Adds tickets behind the others. Those the rules have room for start at once, whoever adds them, and are answered as
-		 * `launching`.
+		 * `launching`. A `deploy` needs no room, only that no other one of the project or to its target is in progress.
 		 */
 		add: method(obj({ tickets: arr(NewTicket, { min: 1 }) }), arr(Ticket)),
 		setTicket: method(TicketChange, Ticket),
@@ -1113,7 +1126,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 
 		/**
 		 * Starts one now, also one on hold or above the rules' `threads`, or a failed one again. Refused while it waits on
-		 * another. It answers the ticket as `launching`; one that can't start is `failed` soon after.
+		 * another, and for a `deploy` while another one is in progress. It answers the ticket as `launching`; one that can't start is `failed` soon after.
 		 */
 		startQueued: method(obj(QueuedTicket), Ticket),
 		/** Those left out come after, in the order they had. */

@@ -158,6 +158,11 @@ export async function world({
 	const age = "Date.now() - MERGE_CHECK_MS";
 	const soon = `Date.now() - (existsSync(${JSON.stringify(agesSoon)}) ? 1_500 : MERGE_CHECK_MS)`;
 	changeCopy(plugins[0]!, "reconcile.ts", age, soon);
+	const unstoppable = join(base, "no-worker-stops");
+	const stops = "export async function stopSession(session: SessionId, root: Call): Promise<void> {";
+	const throws = `if (existsSync(${JSON.stringify(unstoppable)})) throw new Error("this worker can't be stopped");`;
+	changeCopy(plugins[0]!, "thread.ts", "import {", 'import { existsSync } from "node:fs";\nimport {');
+	changeCopy(plugins[0]!, "thread.ts", stops, `${stops}\n\t${throws}`);
 	const cut = (at: Cut) => join(base, `cut-${at}`);
 	const stopsAt = (at: Cut) => `while (existsSync(${JSON.stringify(cut(at))})) await sleep(20, root);`;
 	const takes = "const letter = await board.change(";
@@ -437,6 +442,8 @@ export async function world({
 				goOn: () => rmSync(upload(path, "held")),
 			};
 		},
+		/** From now on no thread's worker takes a stop. */
+		refuseStops: () => writeFileSync(unstoppable, ""),
 		/** The project's board as the server's own code names it. */
 		boardThing: () =>
 			asServer(async (ctx) => {

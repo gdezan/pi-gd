@@ -124,6 +124,8 @@ const BRIEF =
 	"the person said so of this ticket, with `asked: true`. " +
 	`\`model\` (${MODELS}) only when the person names one. \`ship\` only when this ticket differs from the ` +
 	"project's rule. Use a worktree for every code change. Set `useWorktree: false` for read-only work. " +
+	"`deploy`: it only puts merged work live on this target, the host name of the installation it changes, as in `artemis`, so it starts beside the threads the rules allow, one at a time, and one per target over all projects. It needs " +
+	"`dependsOn` with the tickets whose merged work it deploys, and is refused with a `design`, a worktree, a branch or another mode than `solo`. " +
 	"A `requestId` sent again adds nothing twice.";
 
 const TaskId = obj({ taskId: str() });
@@ -158,6 +160,12 @@ const NOW = {
 	dependsOn: opt(described(arr(str()), "The tickets that must all be resolved before it starts, by `id`")),
 	claims: opt(described(arr(str()), "What no other open ticket may change meanwhile, by name")),
 	holdQueue: opt(bool()),
+	deploy: opt(
+		described(
+			str(),
+			"A deployment to this target: it takes no place among the rules' `threads`, and one runs at a time, also per target over all projects",
+		),
+	),
 	shipAs: opt(Ship),
 	shipProblem: opt(obj({ reason: ShipRefusal, said: str() })),
 	shipped: opt(Shipped),
@@ -192,7 +200,8 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 				`, \`design\`, \`designRules\` and \`claims\` can change, and the thread is not told: Chief tells it with ${named("send-to-child")}. Only of a claim that it has to wait for now it hears by itself. null takes away \`model\` ` +
 				"(then its slot's), `ship` or a field of `designRules` (then the project's rule) or `dependsOn`, which takes one `id` or a list and is all it waits on from then on. `claims` is all it claims from then on, null for none, as `queue` explains. A ticket can't stop waiting for one that has the same claim: change the claim of the one that doesn't change that thing. `designRules` counts for this " +
 				"ticket only: give it when the person said so, with `asked: true`, also to take it away. `holdQueue: true` keeps it from starting by " +
-				`itself. ${TICKET} ${REVISION}`,
+				"itself. `deploy` makes a queued ticket a deployment to that target, and null takes that away, under the same conditions as in " +
+				`${named("queue")}. ${TICKET} ${REVISION}`,
 			parameters: TicketChange,
 			act: (board, args, ctx) => {
 				if (!Object.keys(args).some((key) => key !== "taskId" && key !== "expectedRevision"))
@@ -216,7 +225,8 @@ export const SHARED_TOOLS: KindToolsDeclaration = {
 			description:
 				"Starts one ticket's thread now, whatever the rules say: a queued one, also on hold, or a failed one again. Only " +
 				"when the person asks for it, since queued tickets start by themselves as the rules allow. Refused while it " +
-				`waits on another, also on a cancelled one. ${TICKET} ${REVISION}`,
+				"waits on another, also on a cancelled one, and for a deployment while another one of the project or to its target is in progress. " +
+				`${TICKET} ${REVISION}`,
 			parameters: obj(QueuedTicket),
 			act: (board, args, ctx) => board.startQueued(args, ctx),
 		}),

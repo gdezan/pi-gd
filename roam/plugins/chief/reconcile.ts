@@ -72,6 +72,7 @@ import { isUnkept, keepFailures } from "./repairs.ts";
 import { checkMerge, shipOut } from "./shipping.ts";
 import { labelled } from "./short.ts";
 import { awaitsMergeCheck, isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
+import { DeployTargets, endedClaims, releaseTarget } from "./targets.ts";
 import {
 	ARCHIVED,
 	agentOf,
@@ -138,6 +139,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		const open = effectsOpen(self, ChiefKind.name);
 		const { limits } = self.get(ProviderLimits, {});
 		const { out } = self.get(MachineHealth, {});
+		const { claims } = self.get(DeployTargets, {});
 		const paused = (session: SessionId | null) => (session === null ? undefined : limits.value?.sessions[session]);
 		const schedule = new CheckSchedule();
 		let due = Number.POSITIVE_INFINITY;
@@ -441,11 +443,15 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			const tasks = Object.values(board.value.value.tasks);
 			// One after the other: worktrees of one repository are made one at a time.
 			const starts = (id: string) => `start ${id}`;
-			const [next] = tasks
-				.filter(({ id, workState }) => workState === "launching" && (retryAt.get(starts(id)) ?? 0) <= Date.now())
-				.sort((a, b) => latestAttempt(a).startedAt - latestAttempt(b).startedAt);
-			if (next !== undefined && !tasks.some(({ id }) => running.has(starts(id))))
-				runThere(starts(next.id), (root) => start(side, next.id, root), context);
+			// A deployment has none, so it waits for no worktree's setup.
+			for (const deploys of [true, false]) {
+				const lane = tasks.filter(({ deploy }) => (deploy !== undefined) === deploys);
+				const [next] = lane
+					.filter(({ id, workState }) => workState === "launching" && (retryAt.get(starts(id)) ?? 0) <= Date.now())
+					.sort((a, b) => latestAttempt(a).startedAt - latestAttempt(b).startedAt);
+				if (next !== undefined && !lane.some(({ id }) => running.has(starts(id))))
+					runThere(starts(next.id), (root) => start(side, next.id, root), context);
+			}
 			for (const task of tasks) {
 				if (task.workState === "shipping")
 					runThere(`ship ${task.id}`, (root) => shipOut(side, task.id, root), context);
@@ -464,6 +470,8 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				if (isLeftOpen(task)) run(`put away ${task.id}`, (root) => putAway(side, task, root), context);
 				if (isLeftBehind(task)) runThere(`drop away ${task.id}`, (root) => dropWorktree(side, task, root), context);
 			}
+			for (const ended of endedClaims(thing, board.value.value, claims.value ?? {}))
+				run(`release ${ended.target}`, (root) => releaseTarget(side, ended, root), context);
 			lookAtTheirMachines(tasks, usage.providers, context);
 			lookAtBase(tasks, context);
 			if (isUnkept(board.value.value, restsNow))
@@ -502,6 +510,12 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		};
 		const holdsOf = (task: Ticket): Holds => ({ condition: conditions.value[task.id], session: holdOf(task) });
 		self.on(limits, () => dueBy(0));
+		self.on(claims, () => {
+			// One that lost its target to another board in the same moment looks again.
+			for (const { id, deploy } of Object.values(board.value.value.tasks))
+				if (deploy !== undefined) retryAt.delete(`start ${id}`);
+			dueBy(0);
+		});
 		self.on(out, () => {
 			const now = out.value ?? {};
 			const back = known.some((machine) => now[machine] === undefined);
