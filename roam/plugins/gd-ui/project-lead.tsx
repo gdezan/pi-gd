@@ -2,8 +2,17 @@
 // heading, a session's header, a phone's bar. Its hook is asked once for each project and answers into a store, so that
 // what draws a project's sessions follows only which of them have no row, and not each change of the lead's words.
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ArrowBackIcon, Menu, useLinks, useRegistry } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import {
+	ArrowBackIcon,
+	Menu,
+	type PreHold,
+	preHoldLocate,
+	type Target,
+	useLinks,
+	usePreHold,
+	useRegistry,
+} from "@earendil-works/pi-roam/v1/web";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react";
 import { cell } from "./cell.ts";
 import {
 	type ProjectLead,
@@ -29,6 +38,62 @@ function ask(places: readonly string[]): void {
 	if (places.some((place) => !asked.now().has(place))) asked.set(new Set([...asked.now(), ...places]));
 }
 
+/** The places whose heading is in view, once for each such heading. */
+const inView = cell<readonly string[]>([]);
+
+/** Counts `place`'s heading as in view until the answered call. */
+export function viewed(place: string): () => void {
+	inView.set([...inView.now(), place]);
+	return () => inView.set(inView.now().toSpliced(inView.now().indexOf(place), 1));
+}
+
+/** How many leads in view are held warm, and how many may newly be within `EVERY_MS`: each may start a worker. */
+const WARM = 2;
+const EVERY_MS = 30_000;
+/** When each place's lead last started warm. */
+const started = new Map<string, number>();
+
+const watchShown = (changed: () => void) => {
+	document.addEventListener("visibilitychange", changed);
+	return () => document.removeEventListener("visibilitychange", changed);
+};
+
+/** Holds ahead the lead's page of the first headings in view whose lead has or does something. */
+function WarmLeads() {
+	const places = inView.use();
+	const leads = known.use();
+	const shown = useSyncExternalStore(watchShown, () => document.visibilityState === "visible");
+	const [warm, setWarm] = useState<readonly string[]>([]);
+	const [freed, free] = useReducer((times: number) => times + 1, 0);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `freed` asks again once a start is allowed again.
+	useEffect(() => {
+		const calls = (place: string) => {
+			const lead = leads?.get(place);
+			return lead?.warm !== undefined && (lead.waiting > 0 || !!lead.asks || !!lead.unread || lead.working);
+		};
+		const wanted = shown ? [...new Set(places)].filter(calls) : [];
+		const next = warm.filter((place) => wanted.includes(place));
+		const now = Date.now();
+		for (const [place, at] of started) if (now - at >= EVERY_MS) started.delete(place);
+		let held = false;
+		for (const place of wanted) {
+			if (next.length === WARM) break;
+			if (next.includes(place)) continue;
+			if (!started.has(place) && started.size >= WARM) {
+				held = true;
+				continue;
+			}
+			started.set(place, now);
+			next.push(place);
+		}
+		if (next.join() !== warm.join()) setWarm(next);
+		if (!held) return;
+		const timer = setTimeout(free, Math.min(...started.values()) + EVERY_MS - now);
+		return () => clearTimeout(timer);
+	}, [places, leads, shown, warm, freed]);
+	return warm.map((place) => <Fragment key={place}>{leads?.get(place)?.warm}</Fragment>);
+}
+
 /** Asks the hook for the page's life. */
 export function ProjectLeadsHold() {
 	const hook = useRegistry(ProjectLeadHooks);
@@ -38,9 +103,14 @@ export function ProjectLeadsHold() {
 		known.set(known.now() ?? new Map());
 		return () => known.set(undefined);
 	}, [hook]);
-	return hook === undefined
-		? null
-		: [...places].map((place) => <Ask hook={hook} key={place} place={place as WorkspaceId} />);
+	return hook === undefined ? null : (
+		<>
+			{[...places].map((place) => (
+				<Ask hook={hook} key={place} place={place as WorkspaceId} />
+			))}
+			<WarmLeads />
+		</>
+	);
 }
 
 function Ask({ hook, place }: { readonly hook: ProjectLeadHook; readonly place: WorkspaceId }) {
@@ -55,6 +125,20 @@ export function useLead(place: WorkspaceId | undefined): Known {
 		if (place !== undefined) ask([place]);
 	}, [place]);
 	return useSyncExternalStore(known.watch, () => (place === undefined ? undefined : leadAt(place)));
+}
+
+/** The lead whose page `target` is, among those already asked for. */
+export function useKnownLead(target: Target | undefined): ProjectLead | undefined {
+	const leads = known.use();
+	if (target?.kind !== "thing") return undefined;
+	const lead = leads?.get(target.workspace);
+	return lead?.target.kind === "thing" && lead.target.thing === target.thing ? lead : undefined;
+}
+
+/** At a press on a way to a lead's page, asks for what the page reads first. */
+export function pressLead({ target, press }: Pick<ProjectLead, "target" | "press">, preHold: PreHold): void {
+	preHoldLocate(preHold, target);
+	press?.(preHold);
 }
 
 /** Whether `place` has a lead, for what doesn't show it. */
@@ -118,8 +202,15 @@ export function LeadIcon({ lead }: { readonly lead: ProjectLead }) {
 /** A session's project in its header, which opens the lead's page. */
 export function LeadCrumb({ lead, name }: { readonly lead: ProjectLead; readonly name: string }) {
 	const links = useLinks();
+	const preHold = usePreHold();
 	return (
-		<a aria-label={lead.label} className={styles.crumb} data-gd-lead-crumb="" href={links.href(lead.target)}>
+		<a
+			aria-label={lead.label}
+			className={styles.crumb}
+			data-gd-lead-crumb=""
+			href={links.href(lead.target)}
+			onClick={() => pressLead(lead, preHold)}
+		>
 			<LeadIcon lead={lead} />
 			<span className={styles.crumbName}>{name}</span>
 			{lead.waiting === 0 ? null : <span className={styles.count}>{lead.waiting}</span>}
@@ -130,8 +221,15 @@ export function LeadCrumb({ lead, name }: { readonly lead: ProjectLead; readonly
 /** On a phone, before the name of a thread of the lead's: back to the lead's page. */
 export function LeadBack({ lead }: { readonly lead: ProjectLead }) {
 	const links = useLinks();
+	const preHold = usePreHold();
 	return (
-		<a aria-label={lead.label} className={styles.back} data-gd-lead-back="" href={links.href(lead.target)}>
+		<a
+			aria-label={lead.label}
+			className={styles.back}
+			data-gd-lead-back=""
+			href={links.href(lead.target)}
+			onClick={() => pressLead(lead, preHold)}
+		>
 			<ArrowBackIcon />
 			<LeadIcon lead={lead} />
 		</a>

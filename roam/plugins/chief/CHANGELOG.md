@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Chief's page, the threads you are likely to open from it, and what you just left now open faster. They load before you
+  tap them, without marking anything read or showing you as present.
+
 - Chief’s messages now reach a thread at work at its next step, once the call it runs has ended, not after its turn.
   What you send from the ticket still waits for the turn to end. Agent tools: `send_to_child` takes `steer: false` to wait.
 - A deployment of merged work no longer waits for a place among **Threads at once**, nor takes one from other work. One runs at

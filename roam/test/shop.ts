@@ -74,6 +74,24 @@ export type Shop = {
 	readonly close: () => Promise<void>;
 };
 
+/**
+ * Keeps what the page sends from here on, recorded in `window.sent`, until `deliver()`; `resume()` also lets the rest go
+ * as it comes.
+ */
+export const holdRequests = (browser: OpenedPage["browser"]) =>
+	browser.evaluate(`{
+		const send = WebSocket.prototype.send;
+		const held = [];
+		const text = new TextDecoder();
+		window.sent = [];
+		WebSocket.prototype.send = function (data) {
+			sent.push(typeof data === "string" ? data : text.decode(data));
+			held.push(() => send.call(this, data));
+		};
+		window.deliver = () => { for (const each of held.splice(0)) each(); };
+		window.resume = () => { WebSocket.prototype.send = send; deliver(); };
+	}`);
+
 /** Opens the shop's page with `plugins`, by their folders; the caller closes it. */
 export async function openShop(plugins: readonly string[], viewport: Viewport = DESKTOP): Promise<Shop> {
 	const page = await openPage(

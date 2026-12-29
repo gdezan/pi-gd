@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Going back to one of your last two sessions or lead pages is faster for two minutes. A project heading in view also
+  loads its lead's page ahead while something happens there.
+
 - An unread answer from Chief puts a green dot on the project icon and a one-line preview under the project name.
   Both disappear when you see the answer in the conversation.
 

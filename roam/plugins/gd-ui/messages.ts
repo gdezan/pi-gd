@@ -161,6 +161,7 @@ export const messages = gdUiPlugin.messages({
 		where: "Where it works",
 		branch: "Branch",
 		sessionActions: "Session actions",
+		stillLoading: "Still loading messages",
 		othersIn: (place: string) => `${place}: its sessions`,
 		rename: "Rename…",
 		share: "Share…",

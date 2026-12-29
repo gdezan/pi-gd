@@ -1,7 +1,15 @@
 // Chief's part of `gdezan.tickets`: a compact run badge on Kanban cards and list rows, and in the ticket drawer what
 // Chief's own page shows for a ticket's run.
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, plugin, useAction, useLinks, useMessages, useThing } from "@earendil-works/pi-roam/v1/web";
+import {
+	ErrorLine,
+	plugin,
+	useAction,
+	useLinks,
+	useMessages,
+	usePreHold,
+	useThing,
+} from "@earendil-works/pi-roam/v1/web";
 import type {
 	TicketRunOverlay,
 	TicketRunOverlayProps,
@@ -11,12 +19,13 @@ import styles from "./chief.module.css";
 import { ChiefKind, type Ticket } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { groupOf, type HeldChief, READ, useThingInEffect } from "./page-state.ts";
-import { Act, StateSign } from "./parts.tsx";
+import { Act, followsHere, StateSign } from "./parts.tsx";
 import { chiefPlugin } from "./plugin.ts";
 import { BoardProject } from "./readable.tsx";
 import { isShipped, waitsForYou } from "./standing.ts";
 import { useSetup } from "./ticket.tsx";
 import { Answer, isAnswered, Receipt, Todo, UndoBar } from "./tickets.tsx";
+import { useChiefPress } from "./warm.tsx";
 
 /** Bound by name so Chief contributes to Tickets' run overlay seam. */
 export const TicketRunOverlays: typeof TicketsOverlays = plugin("gdezan.tickets").registry("run-overlays", {
@@ -90,6 +99,8 @@ function ChiefRun({ project, thing, task }: RunProps) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const hold = useThing(ChiefKind, project, thing, READ);
+	const preHold = usePreHold();
+	const press = useChiefPress(project, thing, hold.kind === "ready" ? hold.held.data.lead.session : undefined);
 	if (hold.kind !== "ready") return null;
 	const { held } = hold;
 	const group = groupOf(task, held.data.lead);
@@ -125,6 +136,7 @@ function ChiefRun({ project, thing, task }: RunProps) {
 						className={styles.link}
 						data-chief-overlay-open=""
 						href={links.href({ kind: "thing", workspace: project, thing })}
+						onClick={(event) => followsHere(event) && press(preHold)}
 					>
 						{t("chief")}
 					</a>

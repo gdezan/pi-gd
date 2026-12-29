@@ -11,7 +11,7 @@ import { MESSAGES_MAX, type MessageHit, type SearchPage, type Source, type Ticke
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { type HeldChief, useChief } from "./page-state.ts";
-import { Act, useOpenThread } from "./parts.tsx";
+import { Act, followsHere, useOpenThread, usePressThread } from "./parts.tsx";
 import { BoardOf, WhileReadable } from "./readable.tsx";
 
 const NOTHING = [] as const;
@@ -233,20 +233,45 @@ function Archived({
 	);
 }
 
-function Message({ hit, words }: { readonly hit: MessageHit; readonly words: readonly string[] }) {
+type MessageLinkProps = {
+	readonly to: Pick<Source, "session" | "conversation" | "entry" | "title">;
+	readonly children: (title: string) => ReactNode;
+} & Record<`data-${string}`, string>;
+
+/** A link to one message, which asks for its conversation as it is pressed. */
+function MessageLink({ to: { session, conversation, entry, title }, children, ...data }: MessageLinkProps) {
 	const { t } = useMessages(messages);
+	const press = usePressThread();
+	const name = title || t("conversation");
 	return (
-		<TranscriptEntryLink conversation={hit.conversation} entry={hit.entry} session={hit.session}>
+		<TranscriptEntryLink conversation={conversation} entry={entry} session={session}>
 			{(href) => (
-				<a className={styles.foundMessage} data-chief-message={hit.entry} href={href}>
-					<strong>{hit.title || t("conversation")}</strong>
+				<a
+					{...data}
+					className={styles.foundMessage}
+					href={href}
+					onClick={(event) => followsHere(event) && press(session, { conversation, name })}
+				>
+					{children(name)}
+				</a>
+			)}
+		</TranscriptEntryLink>
+	);
+}
+
+function Message({ hit, words }: { readonly hit: MessageHit; readonly words: readonly string[] }) {
+	return (
+		<MessageLink data-chief-message={hit.entry} to={hit}>
+			{(title) => (
+				<>
+					<strong>{title}</strong>
 					<TimeAgo at={hit.messageAt} className={styles.time} />
 					<span>
 						<Marked text={hit.snippet} words={words} />
 					</span>
-				</a>
+				</>
 			)}
-		</TranscriptEntryLink>
+		</MessageLink>
 	);
 }
 
@@ -329,14 +354,14 @@ function SourceLinks({ held, names }: { readonly held: HeldChief; readonly names
 			<div key={key}>{gone}</div>
 		) : (
 			<WhileReadable key={key} onLost={again} otherwise={gone} session={source.session}>
-				<TranscriptEntryLink conversation={source.conversation} entry={source.entry} session={source.session}>
-					{(href) => (
-						<a className={styles.foundMessage} data-chief-source-message={source.entry} href={href}>
-							<strong>{source.title || t("conversation")}</strong>
+				<MessageLink data-chief-source-message={source.entry} to={source}>
+					{(title) => (
+						<>
+							<strong>{title}</strong>
 							<span>{source.text}</span>
-						</a>
+						</>
 					)}
-				</TranscriptEntryLink>
+				</MessageLink>
 			</WhileReadable>
 		);
 	});

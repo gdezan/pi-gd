@@ -41,7 +41,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { DESK_OFF, DESK_RUNS, Desk } from "../../../test/desk/contract.ts";
 import { assertButtonsReached, tap, tapInGear } from "../../../test/pointer.ts";
-import { GAPS, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
+import { GAPS, holdRequests, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
 import { GdUiKind, type LookChange } from "../../gd-ui/contract.ts";
 import { prototypePage } from "../../orchestrate/prototype-page.ts";
 import { type Board, ChiefKind, type DesignVerdict, type Ticket } from "../contract.ts";
@@ -2872,20 +2872,54 @@ it(
 		await assertButtonsReached(browser, row, ["[data-chief-found-open]"]);
 		await shot("search-phone-dark");
 		await browser.size(DESKTOP);
-		await click(found);
-		await waits(`location.pathname.includes(${js(tank.childSession)})`);
-		await says("[data-coding-session]", LIME);
+		// A page that counts as unseen holds no thread ahead, so the thread is as cold as on a first visit.
+		const unseen = (await browser.call("Page.addScriptToEvaluateOnNewDocument", {
+			source: `Object.defineProperty(Document.prototype, "visibilityState", { get: () => "hidden" })`,
+		})) as { identifier: string };
+		const { thing: chiefThing } = await server.host.root((ctx) => nearest(shop.shop, ctx), context, byOwner);
+		const chiefPage = `/w/${shop.pi}/${shop.shop}/t/${chiefThing}?app=pi.coding.app`;
+		/** Presses `link` while nothing sent arrives: what shows, and whether the thread's conversation was asked for. */
+		const pressCold = async (link: string, name: string) => {
+			await holdRequests(browser);
+			await click(link);
+			await waits(
+				`document.querySelector("[data-gd-shapes], [data-transcript-loading]")?.checkVisibility({ visibilityProperty: true, opacityProperty: true })`,
+			);
+			assert.deepEqual(
+				await browser.evaluate(
+					`[...document.querySelectorAll(${js(`${TALK}, ${FIELD}, [data-chief-source-message]`)})]
+						.filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.outerHTML.slice(0, 80))`,
+				),
+				[],
+				"nothing of Chief's page",
+			);
+			await waits(
+				`sent.some((each) => each.includes("pi.sessions.agent-conversation") && each.includes(${js(tank.childSession)}))`,
+			);
+			await shot(name);
+			await browser.evaluate("resume()");
+			await waits(`location.pathname.includes(${js(tank.childSession)})`);
+			await says("[data-coding-session]", LIME);
+		};
+		await shop.page.open(chiefPage);
+		await shows(FIELD);
+		await searches("tank gauge");
+		await says(found, "north pier drifts");
+		await pressCold(found, "search-cold-wait-dark");
 		await shot("search-opened-dark");
 		await browser.evaluate("history.back()");
 		await says(found, "north pier drifts");
 
 		const source = `${TALK} [data-chief-source-message]`;
+		await shop.page.open(chiefPage);
 		await says(source, LIME);
-		await click(source);
-		await waits(`location.pathname.includes(${js(tank.childSession)})`);
-		await says("[data-coding-session]", LIME);
+		await pressCold(source, "cited-cold-wait-dark");
 		await browser.evaluate("history.back()");
 		await says(source, TANK);
+		await browser.call("Page.removeScriptToEvaluateOnNewDocument", unseen);
+		await shop.page.open(chiefPage);
+		await searches("tank gauge");
+		await says(found, "north pier drifts");
 
 		await click(`${row} [data-chief-unfold]`);
 		await shows(`${row} [data-chief-open]`);

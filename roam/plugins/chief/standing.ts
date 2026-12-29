@@ -59,7 +59,7 @@ export function choosesNow(ticket: Ticket, project?: DesignRules): TicketQuestio
 export const lacksDesign = (ticket: Ticket) =>
 	ticket.questions.some(isUndecided) || (ticket.designChoice === undefined && comesFirst(ticket));
 
-const AT_WORK: ReadonlySet<Ticket["workState"]> = new Set(["launching", "working", "shipping"]);
+export const AT_WORK: ReadonlySet<Ticket["workState"]> = new Set(["launching", "working", "shipping"]);
 
 /**
  * `live`: what the conversation and the threads do now, as far as the caller knows; one left out is at rest. The board

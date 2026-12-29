@@ -47,6 +47,7 @@ import { FollowLayout, touchNow, watchScreen } from "./layout.ts";
 import { FollowLook, lookNow, watchLook } from "./look.tsx";
 import { HeldComposer, KeepComposer, OpenSessionHold, ownComposer, thinkingMode } from "./machine-in-use.tsx";
 import { messages } from "./messages.ts";
+import { OpeningHold } from "./opening.tsx";
 import { PhoneHead } from "./phone-head.tsx";
 import { type Look, shows } from "./pieces.ts";
 import { gdUiPlugin } from "./plugin.ts";
@@ -86,6 +87,7 @@ export default defineFacet((host, self) => {
 	pageHold(self, ProjectIconDialog);
 	pageHold(self, FoldersCommandHold);
 	pageHold(self, ProjectLeadsHold);
+	pageHold(self, OpeningHold);
 	self.contribute(Translations, messages.translations);
 	host.serve(CardSections, { compose: (table) => table.flatMap(({ value }) => value) });
 	host.serve(ViewShortcuts, { compose: (table) => table.flatMap(({ value }) => value) });

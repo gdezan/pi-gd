@@ -16,7 +16,17 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { assertButtonsReached, longPress, tap, tapInGear } from "../../../test/pointer.ts";
-import { CERTIFICATES, DESK, EXPORT, GAPS, OUTAGES, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
+import {
+	CERTIFICATES,
+	DESK,
+	EXPORT,
+	GAPS,
+	holdRequests,
+	OUTAGES,
+	openShop,
+	type Shop,
+	STORAGE,
+} from "../../../test/shop.ts";
 import { GdUiKind, type LookChange } from "../contract.ts";
 import { openGdUi } from "./open-gd-ui.ts";
 
@@ -333,13 +343,22 @@ it("opens a session from either line on a slow link", { skip: BROWSER_SKIP }, as
 		[CERTIFICATES, "[data-coding-row]", "Rotated."],
 	] as const) {
 		await openDrawer();
-		// Keep the connection open but hold requests until we can see what the tap alone did.
+		await holdRequests(browser);
+		// From the press: when the shapes of messages first show, and when the words that they are still coming do.
 		await browser.evaluate(`{
-			const send = WebSocket.prototype.send;
-			const held = [];
-			WebSocket.prototype.send = function(data) { held.push(() => send.call(this, data)); };
-			window.deliver = () => { for (const send of held.splice(0)) send(); };
-			window.resume = () => { WebSocket.prototype.send = send; deliver(); };
+			const after = (window.after = {});
+			document.addEventListener("pointerdown", () => {
+				const from = performance.now();
+				requestAnimationFrame(function look() {
+					const shapes = document.querySelector("[data-gd-shapes]");
+					if (shapes?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+						after.shapes ??= performance.now() - from;
+						const still = getComputedStyle(shapes.parentElement, "::after");
+						if (still.content.includes("Still loading") && still.opacity === "1") after.still ??= performance.now() - from;
+					}
+					if (after.still === undefined && performance.now() - from < 8000) requestAnimationFrame(look);
+				});
+			}, { capture: true, once: true });
 		}`);
 		await press(`${row(name)} ${link}`);
 		await gone("[data-coding-drawer-kept]");
@@ -347,13 +366,35 @@ it("opens a session from either line on a slow link", { skip: BROWSER_SKIP }, as
 		const visible = await browser.evaluate<string[]>(`[...document.querySelectorAll('${previous}')]
 			.filter(e => e.checkVisibility({visibilityProperty:true})).map(e => e.textContent)`);
 		assert.deepEqual(visible, [], "no previous messages, title or composer");
-		await says("main output", name);
+		await says(BAR, name);
+		await says(BAR, "shop");
 		assert.equal(
 			await browser.evaluate(
 				`document.querySelector('[data-gd-session] [data-active]')?.closest('[data-gd-session]').dataset.gdSession`,
 			),
 			opens.sessions[name],
 		);
+		await browser.wait("window.after.shapes !== undefined");
+		assert.ok((await browser.evaluate<number>("window.after.shapes")) >= 150, "no shapes for a quick load");
+		if (name === OUTAGES) {
+			await browser.wait("window.after.still !== undefined");
+			assert.ok((await browser.evaluate<number>("window.after.still")) >= 4000);
+			// Beside the one that shows them late.
+			const sweeps = () =>
+				browser.evaluate<boolean>(
+					`getComputedStyle(document.querySelector("[data-gd-shapes]")).animationName.includes(",")`,
+				);
+			assert.equal(await sweeps(), true);
+			await browser.call("Emulation.setEmulatedMedia", {
+				features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+			});
+			assert.equal(await sweeps(), false);
+			await browser.call("Emulation.setEmulatedMedia", { features: [] });
+			await turn({ motion: false });
+			await browser.wait(`!document.documentElement.dataset.gdUi.split(" ").includes("motion")`);
+			assert.equal(await sweeps(), false);
+			await turn({ motion: true });
+		}
 		await shot(`opening-${name === OUTAGES ? "preview" : "title"}`);
 		// The first requests must include the conversation, not just the address.
 		await browser.evaluate("deliver()");
@@ -361,6 +402,7 @@ it("opens a session from either line on a slow link", { skip: BROWSER_SKIP }, as
 		await browser.evaluate("resume()");
 		await titled(name);
 		await there(FIELD);
+		await gone("[data-gd-shapes]");
 	}
 	await shot("opened");
 });

@@ -29,7 +29,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { assertButtonsReached, hover, tap } from "../../../test/pointer.ts";
-import { EXPORT, GAPS, openShop, type Shop } from "../../../test/shop.ts";
+import { CERTIFICATES, EXPORT, GAPS, holdRequests, OUTAGES, openShop, type Shop } from "../../../test/shop.ts";
 import { SessionWords } from "../../gd-ui/contract.ts";
 import { type Board, ChiefKind, type Ticket } from "../contract.ts";
 
@@ -153,6 +153,21 @@ async function opened(
 	await open(shop.sessions[GAPS]!);
 	await shows("[data-coding-session] [role=textbox]");
 }
+
+/** Records what the page asks of the server from here on, for `asked`. */
+const records = () =>
+	shop.page.browser.evaluate(`{
+		window.asked = [];
+		const send = WebSocket.prototype.send;
+		const text = new TextDecoder();
+		WebSocket.prototype.send = function (data) {
+			asked.push(typeof data === "string" ? data : text.decode(data));
+			return send.call(this, data);
+		};
+	}`);
+/** Those of `ids` whose `contract` the page has asked about since `records`. */
+const asked = (contract: string, ids: readonly SessionId[]) =>
+	`${js(ids)}.filter((id) => asked.some((each) => each.includes(${js(contract)}) && each.includes(id)))`;
 
 const heading = () => `[data-gd-slides="place ${shop.shop}"]`;
 /** The project's link says how its Chief stands; the heading doesn't show it. */
@@ -684,6 +699,182 @@ it(
 		await browser.size(PHONE);
 		await browser.settled(`${PAGE} main`);
 		await snapAt("blocker-phone");
+		assertNoErrors();
+	},
+);
+
+it(
+	"loads Chief and two of its threads before a tap, without reading or showing them",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		await opened(PHONE);
+		const { browser } = shop.page;
+		const { session } = await asOwner((chief, ctx) => chief.tell({ text: "Get the export out." }, ctx));
+		await asOwner((chief, ctx) =>
+			chief.add(
+				{
+					tickets: ["Pick a format", "Check the column names", "Check the dates"].map((title) => ({
+						title,
+						goal: title,
+						useWorktree: false,
+					})),
+				},
+				ctx,
+			),
+		);
+		const working = (board: Board) =>
+			Object.values(board.tasks).filter(
+				({ workState, childSession }) => workState === "working" && childSession !== null,
+			);
+		const tickets = working(await boardWhen((board) => working(board).length === 3));
+		const threads = tickets.map(({ childSession }) => childSession!);
+		// The last one waits, which puts it before the two ahead of it.
+		const asking = tickets.at(-1)!;
+		await asks(asking, "Which format?");
+		await records();
+		const conversations = (ids: readonly SessionId[]) => asked("pi.sessions.agent-conversation", ids);
+		await tap(browser, "[data-coding-rail-open]");
+		await browser.settled("[data-coding-drawer]");
+		await shows(`${heading()}[data-gd-lead-unread]`);
+		await waits(`${conversations([session])}.length === 1`);
+		assert.deepEqual(await browser.evaluate(asked("pi.sessions.presence", [session, ...threads])), []);
+		await shows(`${heading()}[data-gd-lead-unread]`);
+		await browser.screenshot(join(SHOTS, "chief-preload-heading.png"));
+
+		await tap(browser, `${heading()} [data-coding-row]`);
+		await says(`${PAGE} main`, ANSWER);
+		// Shown, Chief's answer is marked read, so the record below does catch a read mark.
+		await waits(`${asked("pi.sessions.read-at", [session])}.length === 1`);
+		await waits(`${conversations(threads)}.length === 2`);
+		await new Promise((done) => setTimeout(done, 1_000));
+		assert.equal((await browser.evaluate<string[]>(conversations(threads))).length, 2);
+		assert.deepEqual(await browser.evaluate(asked("pi.sessions.presence", threads)), []);
+		assert.equal(await browser.evaluate(`document.querySelectorAll("[data-coding-session]").length`), 1);
+		assert.deepEqual(await browser.evaluate(asked("pi.sessions.read-at", threads)), []);
+		await browser.screenshot(join(SHOTS, "chief-preload-page.png"));
+		const warmed = await browser.evaluate<SessionId[]>(conversations(threads));
+		assert.ok(warmed.includes(asking.childSession!), "the thread that waits is one of the two");
+		const held = warmed.find((id) => id !== asking.childSession)!;
+		await tap(browser, `[data-chief-go="${tickets.find(({ childSession }) => childSession === held)!.id}"]`);
+		await says(`[data-coding-session="${held}"]`, "Fine.");
+		await browser.screenshot(join(SHOTS, "chief-preload-thread.png"));
+		assertNoErrors();
+	},
+);
+
+it(
+	"shows the held shape and asks for the conversation on a cold tap to Chief and its thread",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		await opened(PHONE);
+		const { browser } = shop.page;
+		const { session } = await asOwner((chief, ctx) => chief.tell({ text: "Get the export out." }, ctx));
+		await asOwner((chief, ctx) =>
+			chief.add(
+				{
+					tickets: ["Pick a format", "Check the column names", "Check the dates"].map((title) => ({
+						title,
+						goal: title,
+						useWorktree: false,
+					})),
+				},
+				ctx,
+			),
+		);
+		const working = (board: Board) =>
+			Object.values(board.tasks).filter(
+				({ workState, childSession }) => workState === "working" && childSession !== null,
+			);
+		const tickets = working(await boardWhen((board) => working(board).length === 3));
+		const threads = tickets.map(({ childSession }) => childSession!);
+		const old = `[data-transcript-answer], [data-composer-field], [data-gd-phone-title] button, [data-chief-more]`;
+		// The destination's own heading may stand already.
+		const shown = (but: string) =>
+			browser.evaluate<string[]>(`[...document.querySelectorAll('${old}')]
+				.filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.ariaLabel?.startsWith(${js(but)}))
+				.map((e) => e.outerHTML.slice(0, 80))`);
+		const shapes = `document.querySelector("[data-gd-shapes], [data-transcript-loading]")?.checkVisibility({ visibilityProperty: true, opacityProperty: true })`;
+		const fetches = (id: SessionId) =>
+			`sent.some((each) => each.includes("pi.sessions.agent-conversation") && each.includes(${js(id)}))`;
+		const header = (words: string) =>
+			waits(
+				`[...document.querySelectorAll("[data-title-bar]")].some((each) => each.innerText.includes(${js(words)}))`,
+			);
+
+		// Held before the project's heading has stood long enough to be loaded ahead.
+		await holdRequests(browser);
+		await tap(browser, "[data-coding-rail-open]");
+		// Its threads' signs turn for as long as they work, so it never stops moving.
+		await waits(`document.querySelector("[data-coding-drawer]")?.getBoundingClientRect().left === 0`);
+		await tap(browser, `${heading()} [data-coding-row]`);
+		await gone("[data-coding-drawer]:not([data-ending-style])");
+		assert.deepEqual(await shown("Chief"), [], "nothing of the page before");
+		await header("Chief");
+		await waits(shapes);
+		await waits(fetches(session));
+		await snapAt("cold-wait");
+		await browser.evaluate("resume()");
+		await records();
+		await says(`${PAGE} main`, ANSWER);
+
+		// Two of its three threads load ahead. The third is cold.
+		const conversations = asked("pi.sessions.agent-conversation", threads);
+		await waits(`${conversations}.length === 2`);
+		const warmed = await browser.evaluate<SessionId[]>(conversations);
+		const cold = tickets.find(({ childSession }) => !warmed.includes(childSession!))!;
+		await holdRequests(browser);
+		await tap(browser, `[data-chief-go="${cold.id}"]`);
+		await header(cold.title);
+		assert.deepEqual(await shown(cold.title), [], "nothing of Chief's page");
+		await waits(shapes);
+		await waits(fetches(cold.childSession!));
+		await snapAt("cold-thread-wait");
+		// What the press asked for first answers, without another round.
+		await browser.evaluate("deliver()");
+		await says(`[data-coding-session="${cold.childSession}"]`, "Fine.");
+		await browser.evaluate("resume()");
+		assertNoErrors();
+	},
+);
+
+it(
+	"keeps the last session and Chief's page held past Pi Roam's half minute",
+	{ skip: BROWSER_SKIP, timeout: 100_000 },
+	async () => {
+		await opened(PHONE);
+		const { browser } = shop.page;
+		const { session } = await asOwner((chief, ctx) => chief.tell({ text: "Get the export out." }, ctx));
+		const row = (id: SessionId) => `[data-gd-session="${id}"] [data-coding-row]`;
+		const goes = async (link: string, shown: string) => {
+			await tap(browser, "[data-coding-rail-open]");
+			await browser.settled("[data-coding-drawer]");
+			await tap(browser, link);
+			await gone("[data-coding-drawer]:not([data-ending-style])");
+			await says(shown, "");
+		};
+		const [first, second, third] = [shop.sessions[GAPS]!, shop.sessions[OUTAGES]!, shop.sessions[CERTIFICATES]!];
+		const chiefs = `${heading()} [data-coding-row]`;
+		const visits = async (id: SessionId, words: string) => {
+			await goes(row(id), `[data-coding-session="${id}"]`);
+			await says(`[data-coding-session="${id}"]`, words);
+		};
+		const visitsChief = async () => {
+			await goes(chiefs, `${PAGE} main`);
+			await says(`${PAGE} main`, ANSWER);
+		};
+		await visitsChief();
+		await visits(second, "Fixed.");
+		await visits(third, "Rotated.");
+		// Longer than Pi Roam keeps what a screen left held.
+		await new Promise((done) => setTimeout(done, 32_000));
+		await records();
+		await visitsChief();
+		await visits(second, "Fixed.");
+		// The first one shown is past the last two, so it is asked for anew: the record does catch that.
+		await visits(first, "Done.");
+		assert.deepEqual(await browser.evaluate(asked("pi.sessions.agent-conversation", [session, second, first])), [
+			first,
+		]);
 		assertNoErrors();
 	},
 );

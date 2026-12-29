@@ -32,6 +32,7 @@ import { SideDrawer, type SideView, useSide } from "./side-view.tsx";
 import { type Setup, useSetup } from "./ticket.tsx";
 import { TicketColumn, TicketToggle, useTicketColumn } from "./ticket-column.tsx";
 import { Tickets } from "./tickets.tsx";
+import { WarmThreads } from "./warm.tsx";
 
 const SLOTS = ["controls", "suggestions", "attach"] as const;
 const FLOATING = '[data-chief-popup], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -116,6 +117,7 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 	);
 	return (
 		<BoardProject value={workspace}>
+			<WarmThreads project={workspace} threads={lead.threads} />
 			<div
 				className={styles.page}
 				data-chief-page={thing}

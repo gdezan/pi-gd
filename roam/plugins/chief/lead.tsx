@@ -9,7 +9,6 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { ReadAt } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type Held,
 	inEffectOf,
@@ -20,8 +19,6 @@ import {
 	usePageSlot,
 	useThing,
 	useThings,
-	useWatch,
-	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -39,6 +36,7 @@ import styles from "./note.module.css";
 import { Outline } from "./outline.tsx";
 import { usePi, useProjectName } from "./page-state.ts";
 import { useConditionWords, usePausedSessions } from "./parts.tsx";
+import { unreadAnswer, useChiefPress, useSessionRow, WarmLead } from "./warm.tsx";
 
 type Words = typeof messages extends Messages<infer Name, infer All> ? Translator<Name, All> : never;
 
@@ -120,17 +118,6 @@ const THREAD_WORDS = {
 	cancelled: "executionStopped",
 } as const satisfies Record<Lead["threads"][number]["workState"], string>;
 
-/** An answer is still news while other work runs, even for someone who hasn't opened Chief yet. */
-function useUnreadAt(project: WorkspaceId, session: SessionId | null | undefined) {
-	const place = useWorkspace(session ? project : undefined, []);
-	const children = useWatch(place.kind === "ready" ? place.held.plain.children : undefined);
-	const row = children?.rows.find((child) => child.workspace === session)?.presence;
-	if (!session || row?.kind !== "present") return undefined;
-	const answer = row.summary?.answeredAt;
-	const read = row.marks[ReadAt.name];
-	return typeof answer === "number" && answer > (typeof read === "number" ? read : 0) ? answer : undefined;
-}
-
 export function useProjectLead(project: WorkspaceId): ProjectLead | null | undefined {
 	const { t } = useMessages(messages);
 	const pi = usePi();
@@ -143,7 +130,11 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 	const openNote = useCallback(() => flushSync(() => setNote(project)), [setNote, project]);
 	const thing = chief?.thing;
 	const selected = useAtChief(project, thing);
-	const unreadAt = useUnreadAt(project, chief?.held.data.lead.session);
+	const session = chief?.held.data.lead.session;
+	const row = useSessionRow(session ? project : undefined, session);
+	// An answer is still news while other work runs, even for someone who hasn't opened Chief yet.
+	const unreadAt = row && unreadAnswer(row);
+	const press = useChiefPress(project, thing, session);
 	// The board also changes for what stands nowhere here, which must not draw the sidebar again.
 	const told = chief && JSON.stringify(chief.held.data.lead);
 	const lead = useMemo((): ProjectLead | undefined => {
@@ -174,9 +165,11 @@ export function useProjectLead(project: WorkspaceId): ProjectLead | null | undef
 			),
 			openNote,
 			noteTitle: t("tellChiefShort"),
+			press,
+			warm: <WarmLead project={project} thing={thing} session={now.session} />,
 			Outline: now.used ? Outline : undefined,
 		};
-	}, [bySession, told, unreadAt, thing, selected, name, project, openNote, reason, t]);
+	}, [bySession, told, unreadAt, press, thing, selected, name, project, openNote, reason, t]);
 	if (pi === undefined || chief === null) return null;
 	return project === pi ? undefined : lead;
 }

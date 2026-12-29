@@ -265,6 +265,7 @@ export const SessionItem = memo(function SessionItem({
 			data-base-ui-swipe-ignore={touch && (snoozable || move) ? "" : undefined}
 			data-coding-item={id}
 			data-coding-item-of="session"
+			data-gd-at={session.place}
 			data-gd-session={id}
 			data-gd-shelved={list === "here" ? undefined : list}
 			data-gd-slides={id}

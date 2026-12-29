@@ -14,6 +14,7 @@ Chief picks eligible work, coordinates threads and asks for decisions before shi
 - `cooldown`: Show why a ready thread is waiting.
 - `conflict`: Recover a merge after approval.
 - `steer`: Reach a thread at work inside its turn unless Chief asks to wait.
+- `preload`: Load Chief and likely threads before a tap, and keep what was just left.
 
 ## How to get to it (user POV)
 
@@ -33,6 +34,9 @@ Preconditions: The fixtures create a Chief project with test workers. For histor
 - **cooldown.** `"$v" ui chief/conditions "says that a thread whose turn came"` — Check the provider and reset time in the sidebar and Chief tools. The wait clears after reset.
 - **conflict.** `"$v" run chief/board "has a thread resolve a conflict"` — Change the base after review. Check the conflict stops shipping and the corrected work ships after a fresh review without a second approval.
 - **steer.** `"$v" run chief/agent "steers a thread inside its turn"` — Send one busy thread a message without `steer` and one with `steer: false`. The first is heard before the turn's next answer, the second after the turn.
+
+- **history.** `"$v" ui chief/page "finds earlier tickets and messages"` — Also hold requests while pressing a found and a cited message of a thread not loaded ahead. Its name and the shapes replace Chief's page, and the first requests ask for its conversation.
+- **preload.** `"$v" ui chief/note "loads Chief and two of its threads before a tap"` — Leave the Chief heading in view. Its conversation and two thread conversations load before a tap, the waiting thread among them, with no presence or thread read mark. `"$v" ui chief/note "keeps the last session and Chief's page held"` — Visit Chief and two sessions, wait past 30 seconds and return without asking for their conversations again. `"$v" ui chief/note "shows the held shape and asks"` — Hold requests while tapping Chief's heading, then a thread not loaded ahead. The destination's name and the shapes replace the page before, and the first requests ask for its conversation.
 
 ## Gotchas
 

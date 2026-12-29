@@ -2,7 +2,7 @@ import type { Context, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1
 import type { Location, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { LocationChoice, LocationChoiceOrNull } from "@earendil-works/pi-roam/v1/sessions";
-import { plugin, type Target } from "@earendil-works/pi-roam/v1/web";
+import { type PreHold, plugin, type Target } from "@earendil-works/pi-roam/v1/web";
 import type { ComponentType, ReactNode } from "react";
 import { gdUiPlugin } from "./plugin.ts";
 
@@ -120,6 +120,16 @@ export const StartWorkspaceHooks = gdUiPlugin.registry<readonly StartWorkspaceHo
 	{ version: 1 },
 );
 
+/** A session a press is taking the reader to, said by what knows it before its address resolves. */
+export type Destination = {
+	readonly session: SessionId;
+	readonly name: string;
+	readonly project: WorkspaceId | undefined;
+};
+export const Destination = plugin("gdezan.gd-ui").pageSlot<Destination | undefined>("destination", {
+	initial: undefined,
+});
+
 /** The page that leads a project, such as its Chief's, as the project's heading and its sessions' headers show it. */
 export type ProjectLead = {
 	readonly target: Target;
@@ -146,6 +156,13 @@ export type ProjectLead = {
 	readonly openNote: () => void;
 	/** What `openNote` does, in the menu of a phone's heading, such as "Tell Chief…". */
 	readonly noteTitle: string;
+	/** Asks for what the lead's page reads first, at a press on a way to it. It may start the lead's worker. */
+	readonly press?: (preHold: PreHold) => void;
+	/**
+	 * Holds what the lead's page reads first while it is mounted, and draws nothing. It may start the lead's worker, so
+	 * mount few.
+	 */
+	readonly warm?: ReactNode;
 	/**
 	 * On touch screens, groups the lead's threads with its other work. Without it, all threads branch from the heading.
 	 * Mark other rows that wait with `data-gd-waits`: the count opens their first button or link.

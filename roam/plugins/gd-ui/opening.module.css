@@ -1,0 +1,275 @@
+/* The shapes of a conversation that still loads: gd-ui's own from a press until its address resolves (opening.tsx), then
+ * Pi Roam's loading rows, restyled to the same. */
+
+[data-coding-app] > main:has(> .opening) {
+	position: relative;
+}
+
+[data-coding-app] > main:has(> .opening) > :not(.opening),
+[data-frame]:has(.opening) [data-title-bar-slot="title"] {
+	visibility: hidden;
+}
+
+[data-gd-phone-head]:has(> [data-gd-destination]) > :not([data-gd-destination]) {
+	display: none;
+}
+
+.opening {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	min-block-size: 0;
+}
+
+.opening > [data-gd-destination] {
+	flex: none;
+}
+
+.said {
+	position: absolute;
+	overflow: hidden;
+	clip-path: inset(50%);
+	inline-size: 1px;
+	block-size: 1px;
+	white-space: nowrap;
+}
+
+.crumbs {
+	display: flex;
+	align-items: center;
+	gap: var(--gd-gap-related);
+	min-block-size: var(--gd-head);
+	padding-inline: var(--gd-pad-dialog);
+	color: var(--gd-text-quiet);
+	font: 400 calc(14 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	white-space: nowrap;
+}
+
+.crumbs > svg {
+	flex: none;
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.crumbs > strong {
+	overflow: hidden;
+	color: var(--gd-text);
+	font-weight: 550;
+	text-overflow: ellipsis;
+}
+
+.column {
+	box-sizing: border-box;
+	inline-size: 100%;
+	max-inline-size: calc(var(--semantic-dimension-size-max-width-content-medium, 696px) + 2 * var(--gd-space-8));
+	margin-inline: auto;
+	padding-inline: var(--gd-space-8);
+}
+
+/* The shapes stand at the foot of the chat's room, over where its message box will be. */
+[data-coding-app] div:has(> div > [data-transcript-loading]),
+[data-coding-app] div:has(> [data-transcript-loading]),
+div:has(> [data-gd-shapes]) {
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+	overflow: hidden;
+}
+
+:root[data-gd-touch] div:has(> [data-gd-shapes]),
+:root[data-gd-touch] [data-coding-app] div:has(> [data-transcript-loading]) {
+	padding-inline: var(--gd-space-4);
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	justify-content: flex-end;
+	gap: 0;
+	min-block-size: 0;
+	/* The message box is wider than the lines. Inside this box, as the sweep shows nothing outside it. */
+	margin-inline: calc(-1 * var(--gd-space-3));
+	padding: var(--gd-space-4) var(--gd-space-3) 0;
+	/* Nothing for a load that is quick. */
+	animation: appear 150ms ease calc(150ms - var(--gd-waited, 0ms)) both;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > * {
+	flex: none;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) span {
+	animation: none;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > div {
+	padding-block: var(--gd-space-4) var(--gd-space-8);
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > div p {
+	margin: 0;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > div p > span {
+	display: flex;
+	flex-direction: column;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > div p > span > span {
+	display: flex;
+	align-items: center;
+	block-size: 24px;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > div p > span > span > span {
+	inline-size: 94%;
+	block-size: 10px;
+	border-radius: 5px;
+	background: var(--gd-shape);
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > div p > span > span:nth-child(2) > span {
+	inline-size: 88%;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > div p > span > span:nth-child(3) > span {
+	inline-size: 97%;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > div p > span > span:last-child > span {
+	inline-size: 46%;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > article {
+	display: flex;
+	justify-content: flex-end;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > article > div {
+	inline-size: 64%;
+	max-inline-size: none;
+	block-size: 42px;
+	padding: 0;
+	border-radius: 12px 12px 4px;
+	background: var(--gd-shape);
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > article:nth-of-type(2) > div {
+	inline-size: 42%;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > article:nth-of-type(3) > div {
+	inline-size: 52%;
+}
+
+:root[data-gd-touch] :is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > article > div {
+	block-size: 48px;
+	border-radius: 16px 16px 4px;
+}
+
+:is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) > article > div > * {
+	display: none;
+}
+
+:root[data-gd-touch] :is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) {
+	margin-inline: calc(-1 * var(--gd-space-1));
+	padding-inline: var(--gd-space-1);
+}
+
+/* The message box's outline, where the chat will have one. */
+:is(
+		[data-coding-app]
+			:is([data-coding-strip-body="transcript"], [data-pane="transcript"], [data-chief-page])
+			[data-transcript-loading],
+		[data-gd-shapes]
+	)::after {
+	content: "";
+	order: 2;
+	flex: none;
+	box-sizing: border-box;
+	block-size: 48px;
+	margin: var(--gd-space-2) calc(-1 * var(--gd-space-3)) var(--gd-space-12);
+	border: 1px solid var(--gd-line-strong);
+	border-radius: 14px;
+}
+
+:root[data-gd-touch]
+	:is(
+		[data-coding-app]
+			:is([data-coding-strip-body="transcript"], [data-pane="transcript"], [data-chief-page])
+			[data-transcript-loading],
+		[data-gd-shapes]
+	)::after {
+	block-size: 50px;
+	margin-inline: calc(-1 * var(--gd-space-1));
+	border-radius: 25px;
+}
+
+/* A lead's page ends in its tickets: two cards, each with two lines. */
+:is([data-chief-page] [data-transcript-loading], [data-gd-shapes][data-gd-lead])
+	> div:last-child
+	p
+	> span
+	> span:nth-child(3) {
+	display: none;
+}
+
+:is([data-chief-page] [data-transcript-loading], [data-gd-shapes][data-gd-lead]) > div:last-child {
+	padding-block-end: var(--gd-space-3);
+}
+
+:is([data-chief-page] [data-transcript-loading], [data-gd-shapes][data-gd-lead])::before {
+	content: "";
+	order: 1;
+	flex: none;
+	block-size: 236px;
+	margin-block-end: var(--gd-space-2);
+	background: var(--gd-line-strong);
+	mask-image: var(--gd-ticket-shapes);
+}
+
+div:has(> [data-gd-shapes])::after,
+[data-coding-app] div:has(> [data-transcript-loading])::after {
+	content: var(--gd-still-words, "");
+	position: absolute;
+	inset-block-end: var(--gd-space-3);
+	inset-inline: var(--gd-space-6);
+	color: var(--gd-text-quiet);
+	font: 400 calc(13 * var(--gd-u)) / calc(20 * var(--gd-u)) var(--semantic-font-family-ui);
+	animation: appear 150ms ease calc(4s - var(--gd-waited, 0ms)) both;
+}
+
+[data-coding-app] [data-coding-frame-loading] {
+	animation: appear 150ms ease calc(150ms - var(--gd-waited, 0ms)) both;
+}
+
+/* One sweep over all the shapes. It dims them alone, so it shows no edge on whatever they stand on. */
+@media (prefers-reduced-motion: no-preference) {
+	:root[data-gd-ui~="motion"] :is([data-coding-app] [data-transcript-loading], [data-gd-shapes]) {
+		mask-image: linear-gradient(100deg, black 40%, rgb(0 0 0 / 0.4) 50%, black 60%);
+		mask-size: 300% 100%;
+		animation:
+			appear 150ms ease calc(150ms - var(--gd-waited, 0ms)) both,
+			sweep 1.7s linear infinite;
+	}
+}
+
+@keyframes appear {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes sweep {
+	from {
+		mask-position: 100% 0;
+	}
+
+	to {
+		mask-position: 0 0;
+	}
+}

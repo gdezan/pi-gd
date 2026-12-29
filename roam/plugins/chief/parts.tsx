@@ -1,24 +1,30 @@
 // What Chief's parts of the page are drawn with: a ticket's signs, facts and words, and the controls.
 import { Button, SegmentedControl, Stack } from "@earendil-works/elanor-react";
 import { formatTime, type SessionId } from "@earendil-works/pi-roam/v1";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
 	CloseIcon,
 	ErrorLine,
 	NotAvailable,
 	Popover,
 	plugin,
+	preHoldLocate,
 	RowNote,
 	useLinks,
 	useMessages,
 	useMessageText,
+	useNames,
 	usePageSlot,
 	usePopup,
+	usePreHold,
 } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
+	type MouseEvent,
 	type ReactNode,
 	type RefObject,
 	useCallback,
+	useContext,
 	useEffect,
 	useEffectEvent,
 	useId,
@@ -27,6 +33,7 @@ import {
 	useState,
 } from "react";
 import type { ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
+import { Destination } from "../gd-ui/contract.web.ts";
 import type { Condition } from "../orchestrate/condition.ts";
 import type { Mode } from "../orchestrate/contract.ts";
 import { conditionWords } from "../orchestrate/contract.web.ts";
@@ -37,8 +44,9 @@ import type { DesignRules, Outage, Ship, Ticket, TicketEvent, TicketSlot } from 
 import { chooserOf, designRulesOf } from "./design-rules.ts";
 import { messages } from "./messages.ts";
 import { attemptOf, type Group, openThreadOf, questionOf, type Standing, useSeconds } from "./page-state.ts";
-import { WhileReadable } from "./readable.tsx";
+import { BoardProject, WhileReadable } from "./readable.tsx";
 import { awaitsMergeCheck, choosesNow } from "./standing.ts";
+import { mainOf, preholdSession, useRows } from "./warm.tsx";
 
 // Named here, not imported from provider-usage's web code: Chief works with provider-usage uninstalled, and the slot
 // then keeps its empty first value.
@@ -569,10 +577,41 @@ export function Main({
 	);
 }
 
+/**
+ * At a press on a way to `session`, asks for what its screen draws first and says where the press goes, which the page
+ * shows meanwhile. A way to one message says the conversation it is in and the name on it.
+ */
+export function usePressThread() {
+	const preHold = usePreHold();
+	const names = useNames();
+	const project = useContext(BoardProject);
+	const rows = useRows(project);
+	const [, setDestination] = usePageSlot(Destination);
+	return (session: SessionId, message?: { readonly conversation: ConversationKey; readonly name: string }) => {
+		const row = rows?.find(({ workspace }) => workspace === session);
+		preHoldLocate(preHold, { kind: "workspace", workspace: session });
+		preholdSession(
+			preHold,
+			session,
+			message?.conversation ?? (row?.presence.kind === "present" ? mainOf(row.presence) : undefined),
+		);
+		const name = message?.name ?? (row && names.place(row.kind, row.name));
+		if (name !== undefined) setDestination({ session, name, project: row && project });
+	};
+}
+
 export function useOpenThread() {
 	const links = useLinks();
-	return (session: SessionId) => links.open({ kind: "workspace", workspace: session });
+	const press = usePressThread();
+	return (session: SessionId) => {
+		press(session);
+		links.open({ kind: "workspace", workspace: session });
+	};
 }
+
+/** Whether a click on a link is followed here: one with a key held opens elsewhere. */
+export const followsHere = ({ metaKey, ctrlKey, shiftKey, altKey }: MouseEvent) =>
+	!(metaKey || ctrlKey || shiftKey || altKey);
 
 export function OpenThread({ ticket, look }: { readonly ticket: Ticket; readonly look?: "line" }) {
 	const { t } = useMessages(messages);

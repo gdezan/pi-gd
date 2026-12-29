@@ -12,19 +12,21 @@ import {
 	useLocate,
 	useMessages,
 	useNarrowViewport,
+	usePageSlot,
+	usePreHold,
 	useSelection,
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem, TitleBarTitle } from "@earendil-works/pi-roam/v1/web/chrome";
 import { cell } from "./cell.ts";
 import { RecentSessions } from "./contract.ts";
-import type { LeadHeadProps, ProjectLead } from "./contract.web.ts";
+import { Destination, type LeadHeadProps, type ProjectLead } from "./contract.web.ts";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import phoneStyles from "./phone.module.css";
 import { gdUiPlugin } from "./plugin.ts";
 import { ProjectTile } from "./project-icon.tsx";
 import styles from "./project-lead.module.css";
-import { ProjectQuickMenuItems, useLead } from "./project-lead.tsx";
+import { ProjectQuickMenuItems, pressLead, useLead } from "./project-lead.tsx";
 import { START } from "./session-acts.ts";
 import { rowOf, useStandingOf } from "./session-list.tsx";
 import { StandingSign } from "./session-row.tsx";
@@ -38,6 +40,8 @@ export function ProjectItems({ place, name, shown }: Props & { readonly shown?: 
 	const links = useLinks();
 	const href = useLinkHref();
 	const lead = useLead(place);
+	const preHold = usePreHold();
+	const [, setDestination] = usePageSlot(Destination);
 	const standing = useStandingOf();
 	const recent = useSelection(RecentSessions, { workspace: place });
 	const sessions = (recent.kind === "ready" && lead !== null ? recent.rows : [])
@@ -48,7 +52,13 @@ export function ProjectItems({ place, name, shown }: Props & { readonly shown?: 
 	return (
 		<>
 			{lead && !lead.selected ? (
-				<Menu.LinkItem closeOnClick data-gd-to-lead="" href={links.href(lead.target)} icon={lead.icon}>
+				<Menu.LinkItem
+					closeOnClick
+					data-gd-to-lead=""
+					href={links.href(lead.target)}
+					icon={lead.icon}
+					onClick={() => pressLead(lead, preHold)}
+				>
 					{lead.label}
 				</Menu.LinkItem>
 			) : null}
@@ -60,6 +70,7 @@ export function ProjectItems({ place, name, shown }: Props & { readonly shown?: 
 					href={links.href({ kind: "workspace", workspace: row.workspace })}
 					icon={<StandingSign row={row} standing={standing} />}
 					key={row.workspace}
+					onClick={() => setDestination({ session: row.workspace as SessionId, name: row.name, project: place })}
 				>
 					{row.name}
 				</Menu.LinkItem>

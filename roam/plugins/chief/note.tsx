@@ -19,6 +19,7 @@ import {
 	useLinks,
 	useMessages,
 	useNarrowViewport,
+	usePreHold,
 	useRolePlaces,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
@@ -33,6 +34,7 @@ import styles from "./note.module.css";
 import { usePi, useProjectName } from "./page-state.ts";
 import { Pop, usePausedSessions } from "./parts.tsx";
 import { chiefPlugin } from "./plugin.ts";
+import { useChiefPress } from "./warm.tsx";
 
 export const QuickNote: Command = {
 	id: chiefPlugin.id("note"),
@@ -85,8 +87,15 @@ function QuickNoteKey({
 /** Opens Chief's page; `undefined` while its address isn't known. */
 function useToPage(project: WorkspaceId): (() => void) | undefined {
 	const links = useLinks();
-	const thing = useChiefAt(project)?.thing;
-	return thing === undefined ? undefined : () => links.open({ kind: "thing", workspace: project, thing });
+	const preHold = usePreHold();
+	const chief = useChiefAt(project);
+	const thing = chief?.thing;
+	const press = useChiefPress(project, thing, chief?.held.data.lead.session);
+	if (thing === undefined) return undefined;
+	return () => {
+		press(preHold);
+		links.open({ kind: "thing", workspace: project, thing });
+	};
 }
 
 /** Tells the note's style where the main area beside the sidebar is, also while the sidebar folds. */

@@ -31,6 +31,7 @@ for a Pi without gd-ui:
 | A line inside a surface | `--gd-line` | `border-secondary` |
 | An edge or an outlined control | `--gd-line-strong` | `border-secondary` |
 | A panel | `--gd-panel` | `background-canvas` |
+| The shapes of messages still loading | `--gd-shape` | `background-fill-ghost-neutral-active` |
 | Hovered, on a panel | `--gd-panel-hover` | `background-fill-ghost-neutral-hover` |
 | Pressed, chosen, or a chip, on a panel | `--gd-panel-active` | `background-fill-ghost-neutral-active` |
 | Unread update from a project’s lead | `--gd-update` | `icon-information` |

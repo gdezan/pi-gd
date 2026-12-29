@@ -2,7 +2,7 @@
 // leave, with the session's name and, behind ⋯, its open views, its card and a note to its project's lead. It stands in
 // the title bar, also in the one Radius shares, so the session's own strip only shows an unread preview.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { ChevronRightIcon, useLinks, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { ChevronRightIcon, useLinks, usePreHold, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import type { SessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import { useHostedView } from "@earendil-works/pi-roam/v1/web/kit";
@@ -13,7 +13,7 @@ import { useChangesView, useRepository } from "./changes.tsx";
 import { Status } from "./command-menu.tsx";
 import styles from "./phone.module.css";
 import { gdUiPlugin } from "./plugin.ts";
-import { LeadBack, useIsThread, useLead } from "./project-lead.tsx";
+import { LeadBack, pressLead, useIsThread, useLead } from "./project-lead.tsx";
 import { useSessionAround, useSessionName, useSessionPlace } from "./session-name.tsx";
 import { SessionMenu } from "./session-title.tsx";
 import { useUnreadAnswer } from "./session-words.tsx";
@@ -37,6 +37,7 @@ function SessionBar({ session, tabs }: { readonly session: SessionId; readonly t
 	const lead = useLead(project);
 	const hosted = useHostedView();
 	const links = useLinks();
+	const preHold = usePreHold();
 	const preview = useUnreadAnswer(lead?.unread);
 	const isThread = useIsThread(project, session);
 	const [chat] = tabs.views;
@@ -71,7 +72,12 @@ function SessionBar({ session, tabs }: { readonly session: SessionId; readonly t
 		<>
 			<TitleBarItem id={gdUiPlugin.id("session")}>{bar}</TitleBarItem>
 			{lead && preview && !shown ? (
-				<a className={styles.preview} data-gd-lead-update="" href={links.href(lead.target)}>
+				<a
+					className={styles.preview}
+					data-gd-lead-update=""
+					href={links.href(lead.target)}
+					onClick={() => pressLead(lead, preHold)}
+				>
 					{lead.icon}
 					<strong>{lead.name}</strong>
 					<span>{preview}</span>

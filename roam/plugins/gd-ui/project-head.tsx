@@ -9,16 +9,20 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
-import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
 import type { ProjectLead } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import styles from "./project-head.module.css";
+import { pressLead, viewed } from "./project-lead.tsx";
 import { type SessionRowOf, UnreadSign, WorkingSign } from "./session-row.tsx";
 import { useUnreadAnswer } from "./session-words.tsx";
 
 /** What a folded project says of what it holds. */
 export type Folded = { readonly needs: number; readonly works: boolean; readonly unread: boolean };
+
+/** How long a heading stays in view before its lead counts as one to hold ahead, so that a scroll past counts none. */
+const DWELL_MS = 300;
 
 /** The same project link, selection and accessible name for a finger and a mouse. */
 export function useProjectLink(
@@ -26,7 +30,7 @@ export function useProjectLink(
 	place: SessionRowOf["workspace"],
 	lead: ProjectLead | null | undefined,
 ) {
-	const { target, label, selected = false } = lead ?? {};
+	const { target, label, press, selected = false } = lead ?? {};
 	const preview = useUnreadAnswer(lead?.unread);
 	const { href } = useLinks();
 	const head = useRef<HTMLDivElement>(null);
@@ -37,12 +41,34 @@ export function useProjectLink(
 				state: { ...model.state, useSelected: () => selected },
 				linkOf: () => href(target),
 				opensIn: () => undefined,
-				press: () => {},
+				press: (_, preHold) => pressLead({ target, press }, preHold),
 			}),
 			look: (row) => ({ ...model.look(row), lead: "icon", mark: undefined }),
 		}),
-		[model, href, target, selected],
+		[model, href, target, press, selected],
 	);
+	useEffect(() => {
+		let dwell: ReturnType<typeof setTimeout> | undefined;
+		let leave: (() => void) | undefined;
+		const stop = () => {
+			clearTimeout(dwell);
+			leave?.();
+			leave = undefined;
+		};
+		const observer = new IntersectionObserver((entries) => {
+			if (!entries.at(-1)!.isIntersecting) return stop();
+			if (leave !== undefined) return;
+			clearTimeout(dwell);
+			dwell = setTimeout(() => {
+				leave = viewed(place);
+			}, DWELL_MS);
+		});
+		observer.observe(head.current!);
+		return () => {
+			observer.disconnect();
+			stop();
+		};
+	}, [place]);
 	// Pi Roam's row takes no label for its link.
 	useLayoutEffect(() => {
 		const link = head.current?.querySelector(`a[data-coding-row="${place}"]`);

@@ -1,5 +1,5 @@
 import { Pi, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { useLocate, useNames } from "@earendil-works/pi-roam/v1/web";
+import { useLocate, useNames, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { type RefObject, useLayoutEffect, useState } from "react";
 
 /** The session whose area draws `element`: Pi Roam gives a tab no session, but marks the area's frame with it. */
@@ -16,6 +16,16 @@ export function useSessionAround(element: RefObject<HTMLElement | null>): Sessio
 export function useSessionPlace(session: SessionId): WorkspaceId | undefined {
 	const located = useLocate({ kind: "workspace", workspace: session });
 	return located.kind === "ready" ? located.path.at(-2)?.workspace : undefined;
+}
+
+const INFO = ["info"] as const;
+
+/** The name of the place `place`; none for Global, nor until it is read. */
+export function usePlaceName(place: WorkspaceId | undefined): string | undefined {
+	const names = useNames();
+	const held = useWorkspace(place, INFO);
+	const info = held.kind === "ready" ? held.held.data.info : undefined;
+	return info === undefined || info.kind === Pi.name ? undefined : names.place(info.kind, info.name);
 }
 
 /** A session's name and the place it is in; no place for one at Global. */

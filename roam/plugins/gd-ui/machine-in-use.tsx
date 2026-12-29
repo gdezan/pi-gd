@@ -52,6 +52,7 @@ import { useFolderReads } from "./folders/use-folders.tsx";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
 import { useLead, useListed } from "./project-lead.tsx";
+import { RecentHolds } from "./recent-holds.tsx";
 import { ownLocationCommand } from "./run-on.tsx";
 import { START } from "./session-acts.ts";
 import { choiceKey, keyOf, useMachineList } from "./session-feeds.tsx";
@@ -76,7 +77,12 @@ export function OpenSessionHold() {
 		openSession.set(at !== undefined && kind === SessionWorkspace.name ? sessionOf(at) : undefined);
 	}, [starting, at, kind]);
 	const session = openSession.use();
-	return on && session !== undefined ? <KeptRead key={session} session={session} /> : null;
+	return (
+		<>
+			<RecentHolds at={starting ? undefined : at} kind={kind} />
+			{on && session !== undefined ? <KeptRead key={session} session={session} /> : null}
+		</>
+	);
 }
 
 /** Read while it is open and on the start screen after it, so that the screen knows at once where it works. */

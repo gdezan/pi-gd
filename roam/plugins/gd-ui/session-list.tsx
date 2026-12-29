@@ -1,35 +1,25 @@
 // The sidebar's sessions by activity: what waits for you, the pinned ones, then every project with its busiest sessions
 // and one line for the quiet and the snoozed ones. Archive stays Pi Roam's own, after it; so does the whole list while it
 // shows all things.
-import { type Context, Pi, type SelectionRow, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { Context, SelectionRow, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	AddIcon,
 	ArchiveIcon,
-	createPortal,
 	ErrorLine,
 	KeyboardArrowDownIcon,
 	useMessages,
-	useNames,
 	useNarrowViewport,
+	usePageSlot,
 	useSelection,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { type HeldLevel, type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
-import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
-import {
-	type MouseEvent,
-	type ReactNode,
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { cell, put } from "./cell.ts";
 import { PINNED, PinnedSessions, RecentSessions } from "./contract.ts";
+import { Destination } from "./contract.web.ts";
 import { CloneSign, needsSight } from "./folders/clone-body.tsx";
 import { CloneRows } from "./folders/clone-row.tsx";
 import type { Clone } from "./folders/contract.ts";
@@ -57,6 +47,7 @@ import {
 	useNow,
 } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
+import { usePlaceName } from "./session-name.tsx";
 import { RowButton, type Session, SessionItem, type SessionRowOf, StandingSign, sessionModel } from "./session-row.tsx";
 import { useSlides } from "./slides.ts";
 import { calls, type Facts, hasSign, RANK, type Standing, standingOf } from "./standing.ts";
@@ -214,25 +205,25 @@ export function SessionList({ root, model }: SectionProps) {
 const NO_ROWS: readonly RailRow[] = [];
 
 /**
- * Pi Roam keeps the previous page mounted until it resolves a row's arrival address. `follow` keeps the name of the
- * session whose link is pressed: its row may leave the list meanwhile.
+ * Says where a press on a session's row goes, which the page shows until Pi Roam resolves its address (opening.tsx): the
+ * row may leave the list meanwhile. `opening` is the session on its way, to show its row as chosen.
  */
 function useOpeningSession() {
 	const route = useRoute();
+	const [pressed, setPressed] = usePageSlot(Destination);
 	const to = route.kind === "at" && route.target.kind === "workspace" ? route.target.workspace : undefined;
-	const [pressed, setPressed] = useState<{ readonly id: string; readonly name: string }>();
-	useEffect(() => setPressed((kept) => (kept?.id === to ? kept : undefined)), [to]);
 	const follow = (event: MouseEvent) => {
 		// The presses the page does not follow either.
 		if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 		const row = (event.target as Element).closest("a[href]")?.closest<HTMLElement>("[data-gd-session]");
 		if (!row) return;
-		setPressed({ id: row.dataset.gdSession!, name: row.querySelector("[data-coding-row-name]")!.textContent! });
+		setPressed({
+			session: row.dataset.gdSession as SessionId,
+			name: row.querySelector("[data-coding-row-name]")!.textContent!,
+			project: row.dataset.gdAt as WorkspaceId,
+		});
 	};
-	const main = document.querySelector("[data-coding-app] > main");
-	const shown = main?.firstElementChild?.getAttribute("data-coding-session");
-	const opening = main && pressed && pressed.id === to && shown !== to ? { ...pressed, main } : undefined;
-	return { opening, follow };
+	return { opening: to !== undefined && pressed?.session === to ? pressed.session : undefined, follow };
 }
 
 function Projects({ root, model }: SectionProps) {
@@ -247,7 +238,7 @@ function Projects({ root, model }: SectionProps) {
 	const pins = useSelection(PinnedSessions, { workspace: root, screen: PAGE });
 	const pinned = useListed(pins.kind === "ready" ? pins.rows : NONE);
 	const { opening, follow } = useOpeningSession();
-	const drawn = useMemo(() => sessionModel(model, opening?.id), [model, opening?.id]);
+	const drawn = useMemo(() => sessionModel(model, opening), [model, opening]);
 	useWakeOnUse(rows, pinned, acts);
 	useLayoutEffect(() => {
 		listed.set(true);
@@ -260,14 +251,6 @@ function Projects({ root, model }: SectionProps) {
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a link inside clicks it.
 		<nav aria-label={t("sessions")} className={styles.list} data-gd-sessions="" onClick={follow} ref={list}>
-			{opening &&
-				createPortal(
-					<output className={styles.opening}>
-						<WorkingMark working />
-						<span data-selectable="">{opening.name}</span>
-					</output>,
-					opening.main,
-				)}
 			<MachinesFeed root={root} />
 			{touch ? <SpreadFeed place={root} sessions={sessions.map(({ workspace }) => workspace as SessionId)} /> : null}
 			<ErrorLine text={acts.error} />
@@ -722,18 +705,14 @@ function Pinned({
 	);
 }
 
-const INFO = ["info"] as const;
-
 /** A pinned session, with what its own project lets the person do and the project's name, which no heading tells here. */
 function PinnedItem({
 	session,
 	...item
 }: Pick<Parameters<typeof SessionItem>[0], "acts" | "list" | "model" | "session">) {
-	const names = useNames();
-	const held = useWorkspace(session.place, INFO);
-	const info = held.kind === "ready" ? held.held.data.info : undefined;
+	const held = useWorkspace(session.place, NOTHING);
 	const move = held.kind === "ready" ? held.held.can.move : undefined;
-	const place = info === undefined || info.kind === Pi.name ? undefined : names.place(info.kind, info.name);
+	const place = usePlaceName(session.place);
 	return <SessionItem {...item} move={move} place={place} session={session} />;
 }
 

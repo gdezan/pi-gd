@@ -11,6 +11,7 @@
 	--gd-text-dim: light-dark(oklch(58% 0 0), oklch(54% 0 0));
 	--gd-work: light-dark(oklch(38% 0 0), oklch(76% 0 0));
 	--gd-work-track: light-dark(oklch(0% 0 0 / 0.12), oklch(100% 0 0 / 0.14));
+	--gd-shape: light-dark(oklch(0% 0 0 / 0.085), oklch(100% 0 0 / 0.1));
 	--gd-panel: light-dark(oklch(100% 0 0), oklch(24.5% 0 0));
 	--gd-panel-hover: light-dark(oklch(0% 0 0 / 0.04), oklch(100% 0 0 / 0.05));
 	--gd-panel-active: light-dark(oklch(0% 0 0 / 0.065), oklch(100% 0 0 / 0.085));
