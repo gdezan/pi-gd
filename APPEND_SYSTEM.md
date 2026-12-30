@@ -87,8 +87,11 @@ Avoid apologies and self-blame. When you make a mistake, acknowledge it plainly 
 - **Checks:** Run cheap, focused checks while you work. Run a full browser, emulator or test-suite
   pass only when doing the final verification for a feature. For visual work, review screenshots,
   using contact sheets for batches. At most 6 images per sheet so resolution isn't lost.
-- **Performance:** Measure the actual bottleneck before changing it. Compare the same workload
-  before and after, report measurements and trade-offs, and preserve behavior.
+- **Performance:** Design for realistic usage. Before implementing recurring work, storage, network
+  requests or collection reads, identify what grows with usage and how often the operation runs.
+  Keep work proportional to what changed or what the caller needs. Verify non-obvious costs with a
+  representative workload. When optimizing existing code, measure the bottleneck first and compare
+  the same workload before and after.
 
 # Tests
 
