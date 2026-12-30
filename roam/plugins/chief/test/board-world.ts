@@ -86,7 +86,8 @@ export type World = Awaited<ReturnType<typeof world>>;
  * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`, and only one that holds no uploads has that. `fromGit`: the same for Git's plugin. `baseMs`: how often a base is
  * asked for what others pushed, which is minutes otherwise. `hosts`: there are machines to lose, each asked for again
  * after `retryMs`. `stallMs`: how long a thread may rest without a report, which is minutes otherwise. `blockedMs`: how
- * often a merge that waits for changes in the way is looked at, which is a minute otherwise.
+ * often a merge that waits for changes in the way is looked at, which is a minute otherwise. `linesMs`: how often what a
+ * thread does now is shown, which is five seconds otherwise.
  */
 export async function world({
 	workers = false,
@@ -97,6 +98,7 @@ export async function world({
 	retryMs = HOST_RETRY_MS,
 	stallMs,
 	blockedMs,
+	linesMs,
 }: {
 	readonly workers?: boolean;
 	readonly from?: string;
@@ -106,6 +108,7 @@ export async function world({
 	readonly retryMs?: number;
 	readonly stallMs?: number;
 	readonly blockedMs?: number;
+	readonly linesMs?: number;
 } = {}) {
 	const base = realpathSync.native(mkdtempSync(join(tmpdir(), "chief-board-")));
 	const repo = join(base, "plants");
@@ -141,6 +144,7 @@ export async function world({
 	addOldBoards(plugins[0]!);
 	if (baseMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "BASE_MS = 5 * MINUTE", `BASE_MS = ${baseMs}`);
 	if (stallMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "STALL_MS = 2 * MINUTE", `STALL_MS = ${stallMs}`);
+	if (linesMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "LINES_MS = 5_000", `LINES_MS = ${linesMs}`);
 	if (blockedMs !== undefined) {
 		changeCopy(plugins[0]!, "blocked.ts", "BLOCKED_MS = 60_000", `BLOCKED_MS = ${blockedMs}`);
 		changeCopy(plugins[3]!, "machines.server.ts", "RETRY_MS = 30_000", `RETRY_MS = ${blockedMs}`);

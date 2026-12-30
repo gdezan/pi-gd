@@ -86,7 +86,6 @@ export function addTicket(board: Board, asked: NewTicket): Ticket {
 		updatedAt: now,
 		workState: "queued",
 		execution: "idle",
-		subagentCount: 0,
 		childSession: null,
 		worktreeId: null,
 		worktreePath: null,

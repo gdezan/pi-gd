@@ -206,8 +206,7 @@ export async function putAway(side: BoardSide, ticket: Ticket, root: Call): Prom
 	const isOpen = await side.board.change((board) => {
 		const now = ticketIn(board, ticket.id);
 		if (!isClosed(now)) return true;
-		Object.assign(now, { execution: "archived", subagentCount: 0 });
-		delete now.activityLine;
+		now.execution = "archived";
 		return false;
 	}, root);
 	// Taken back meanwhile.

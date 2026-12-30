@@ -10,7 +10,7 @@ Chief picks eligible work, coordinates threads and asks for decisions before shi
 - `handoff`: Stop a shared repair owner.
 - `deploy`: Keep one target locked through a stop.
 - `upgrade`: Preserve existing board state.
-- `storage`: Check the active storage contract.
+- `storage`: Check the active storage contract, and what a large board writes.
 - `cooldown`: Show why a ready thread is waiting.
 - `conflict`: Recover a merge after approval.
 - `blocked`: Wait for others' uncommitted changes in the base's checkout, and merge once they are gone.
@@ -33,7 +33,7 @@ Preconditions: The fixtures create a Chief project with test workers. For histor
 - **handoff.** `"$v" run chief/failures "owner is moved to Backlog"` — The next claimant receives the repair instead of waiting for the stopped thread.
 - **deploy.** `"$v" run chief/tickets-sync "keeps a deployment target"` — The second deployment is refused during the halt and starts once the old thread stops.
 - **upgrade.** `"$v" run chief/migration "keeps a version 22 board"` — Reload the stored project and check deployment, claims and repair data.
-- **storage.** `"$v" run chief/one-chief "keeps the exact schemas"` — Compare the saved schema fingerprints with the shipped versions.
+- **storage.** `"$v" run chief/one-chief "keeps the exact schemas"` — Compare the saved schema fingerprints with the shipped versions. `"$v" run chief/storage "stores a large board's changes alone"` measures the store's outbox: what a thread does now shows and is not written, a change that changes nothing writes nothing, edits by people and by Tickets write only themselves, and all of it is there after a restart, also past a stored whole board. The figures are in `run.log`. `"$v" run chief/migration "keeps a version 26 board"` moves the board from the store before it.
 - **cooldown.** `"$v" ui chief/conditions "says that a thread whose turn came"` — Check the provider and reset time in the sidebar and Chief tools. The wait clears after reset.
 - **conflict.** `"$v" run chief/board "has a thread resolve a conflict"` — Change the base after review. Check the conflict stops shipping and the corrected work ships after a fresh review without a second approval.
 - **blocked.** `"$v" run chief/board "merge that changes in the base"` — Leave uncommitted changes in a repository without a remote. Check that they stay, that nobody asks the person, and that the work lands once after a restart. A new conflict goes to the thread, and a ticket which the last Chief had stopped goes on after the update. `"$v" run chief/agent "tells Chief what is in the way"` covers the tools, `"$v" ui chief/page "others' changes hold up"` the phone, up to **Keep waiting**. For a picture of the landing, set `BLOCKED_MS` in `blocked.ts` to 1,500 for one run, and at the end of that case restore the shop's files, wait for `resolved` and take a shot.

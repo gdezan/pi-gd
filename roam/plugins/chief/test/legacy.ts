@@ -1,5 +1,5 @@
-// The schemas of the board as versions up to 25 stored it, made from today's.
-import { arr, EpochMs, map, nul, obj, opt, type Schema, str, union } from "@earendil-works/pi-roam/v1";
+// The schemas of the board as versions up to 26 stored it, made from today's.
+import { arr, EpochMs, int, map, nul, obj, opt, type Schema, str, union } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { BaseTold } from "../../gd-git/contract.ts";
 import { ShipRefusal } from "../../gd-git/worktrees/contract.ts";
@@ -40,9 +40,21 @@ export const LegacyDecision = obj({
 });
 const LegacyDocLink = obj({ thingId: str(), title: str(), note: opt(str()), addedAt: EpochMs });
 
+/** Until version 27: a ticket with what its thread did last, and a board that counted its changes. */
+const counted = without(StoredTicket, [], { subagentCount: int(), activityLine: opt(str()) });
+const COUNTED_BOARD = { ...BOARD, revision: int() };
+/** `board` as such a version kept it. */
+export const asCounted = <T extends { readonly tasks: Readonly<Record<string, object>> }>({ tasks, ...board }: T) => ({
+	...board,
+	revision: 10,
+	tasks: Object.fromEntries(
+		Object.entries(tasks).map(([id, ticket]) => [id, { ...ticket, subagentCount: 2, activityLine: "Using bash" }]),
+	),
+});
+
 const [merge, ...others] = (Shipped as unknown as { readonly anyOf: readonly [Schema, ...Schema[]] }).anyOf;
 /** Until version 26: a merge said nothing of the ticket's worktree. */
-const beforeLeaving = without(StoredTicket, ["shipped"], {
+const beforeLeaving = without(counted, ["shipped"], {
 	shipped: opt(union([without(merge, ["worktree"], {}), ...others] as never)),
 });
 /** Until version 25: no question said that it was only technical. */
@@ -62,7 +74,7 @@ const beforeTickets = without(
 
 const beforeDeploy = without(beforeTickets, ["deploy"], {});
 export const unsyncedTicket = without(beforeDeploy, ["restsForRepair"], {});
-const { failures: _failures, migratedToTickets: _migrated, externalDone: _done, ...kept } = BOARD;
+const { failures: _failures, migratedToTickets: _migrated, externalDone: _done, ...kept } = COUNTED_BOARD;
 /** The fields of a version 20 board, beside its tickets. */
 export const BOARD_20 = { ...kept, decisions: arr(LegacyDecision), docs: arr(LegacyDocLink) };
 
@@ -80,6 +92,7 @@ const project = (ticket: Schema, board: Parameters<typeof obj>[0]) =>
 export const PROJECT_20 = project(unsyncedTicket, BOARD_20);
 export const PROJECT_21 = project(beforeDeploy, { ...BOARD_20, failures: BOARD.failures });
 export const PROJECT_22 = project(beforeTickets, { ...BOARD_20, failures: BOARD.failures });
-export const PROJECT_23 = project(beforeBlocked, BOARD);
-export const PROJECT_24 = project(beforeBlockers, BOARD);
-export const PROJECT_25 = project(beforeLeaving, BOARD);
+export const PROJECT_23 = project(beforeBlocked, COUNTED_BOARD);
+export const PROJECT_24 = project(beforeBlockers, COUNTED_BOARD);
+export const PROJECT_25 = project(beforeLeaving, COUNTED_BOARD);
+export const PROJECT_26 = project(counted, COUNTED_BOARD);

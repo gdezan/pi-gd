@@ -501,6 +501,7 @@ describe("a server that runs the last Chief which knew no deployments", () => {
 					({
 						execution: _now,
 						activityLine: _line,
+						subagentCount: _count,
 						condition: _why,
 						updatedAt: _at,
 						syncedTicketAt: _read,

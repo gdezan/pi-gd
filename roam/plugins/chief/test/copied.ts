@@ -19,8 +19,9 @@ export function addOldBoards(plugin: string): void {
 	changeCopy(plugin, "server.ts", "import ", 'import { serveOldBoards } from "./test/old-board.ts";\nimport ');
 }
 
-/** A ticket as the board keeps it: its condition is worked out for each reader. */
-export const asKept = ({ condition: _now, ...ticket }: Ticket): Ticket => ticket;
+/** A ticket as the board keeps it: without what is worked out for each reader. */
+export const asKept = ({ condition: _now, activityLine: _line, subagentCount: _count, ...ticket }: Ticket): Ticket =>
+	ticket;
 export const boardAsKept = (board: Board): Board => ({
 	...board,
 	tasks: Object.fromEntries(Object.entries(board.tasks).map(([id, ticket]) => [id, asKept(ticket)])),

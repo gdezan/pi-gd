@@ -29,6 +29,7 @@ import { BaseTold } from "../../gd-git/contract.ts";
 import { serveMachines } from "../../orchestrate/machines.server.ts";
 import { orchestratePlugin } from "../../orchestrate/plugin.ts";
 import { STARTING_MODELS } from "../../orchestrate/presets.ts";
+import { type StoredBoard as KeptBoard, ProjectValue, storedBoard } from "../board-document.ts";
 import { OldValue, StoredBoard } from "../board-store.ts";
 import {
 	BOARD,
@@ -60,13 +61,7 @@ import {
 	Report,
 } from "../migrate.ts";
 import { chiefPlugin } from "../plugin.ts";
-import {
-	BoardValue,
-	type ChiefThingId,
-	type StoredBoard as KeptBoard,
-	nextRevision,
-	ProjectValue,
-} from "../project-board.ts";
+import { type ChiefThingId, nextRevision } from "../project-board.ts";
 import { refineDesign } from "../questions.ts";
 import { modelOf, rulesOf } from "../rules.ts";
 import server from "../server.ts";
@@ -74,6 +69,7 @@ import { checkVerdict, ship, shipIfCleared } from "../shipping.ts";
 import { awaitsMergeCheck } from "../standing.ts";
 import { boardAsKept } from "./copied.ts";
 import {
+	asCounted,
 	BOARD_20,
 	LegacyDecision,
 	PROJECT_20,
@@ -82,6 +78,7 @@ import {
 	PROJECT_23,
 	PROJECT_24,
 	PROJECT_25,
+	PROJECT_26,
 	unsyncedTicket,
 	without,
 } from "./legacy.ts";
@@ -192,7 +189,7 @@ const inspectable = defineFacet((host, self) => {
 	server.setup(host, self);
 	host.serve(Inspection, ({ thing }, self) => ({
 		stored: OldValue.at(self, thing).value,
-		project: BoardValue.at(self, thing).value,
+		project: storedBoard(self, thing).value,
 	}));
 });
 
@@ -224,7 +221,7 @@ it("opens a version 3 board, keeping archived reports, decisions and docs throug
 		await k.world.reload(chiefPlugin.name, context);
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			const now = await until(withTicks(ref, "read")!.project, () => true, ctx);
-			assert.deepEqual(now, { ...fromOld(board), revision: 11 });
+			assert.deepEqual(now, fromOld(board));
 		});
 		await k.host.root(async (ctx) => {
 			const current = await ctx.get(Inspection, { thing });
@@ -379,7 +376,11 @@ const leveledWith = (ticket: Schema) =>
 		nul(),
 	]) as unknown as Schema<LeveledBoard | null>;
 /** A board as a version up to 20 stored it, beside which stood the project's decisions and documents. */
-const withKnowledge = <T extends object>(value: T) => ({ ...value, decisions: board.decisions, docs: board.docs });
+const withKnowledge = <T extends Parameters<typeof asCounted>[0]>(value: T) => ({
+	...asCounted(value),
+	decisions: board.decisions,
+	docs: board.docs,
+});
 /** Chief as it was with `project` stored by version `version`, in `schema`. */
 const chiefOf = <T extends LeveledBoard | AnsweredBoard | Board>(version: number, schema: Schema<T | null>) => {
 	const kind = chiefPlugin.thing("board", {
@@ -463,7 +464,6 @@ it("opens a board whose reports have only text, and keeps every word of it throu
 		await k.holding(person, project, thing, async (ref, ctx) => {
 			const now = await until(withTicks(ref, "read")!.project, () => true, ctx);
 			assert.deepEqual(now.tasks, stored.tasks);
-			assert.equal(now.revision, stored.revision + 1);
 		});
 	} finally {
 		await k.close();
@@ -1576,6 +1576,7 @@ for (const [version, schema, fingerprint] of [
 	[23, PROJECT_23, "0c21e37b327ee3ca"],
 	[24, PROJECT_24, "b43c08608a80415f"],
 	[25, PROJECT_25, "9a65899ac853e2fb"],
+	[26, PROJECT_26, "8445b96665922047"],
 ] as const) {
 	const previous = chiefOf(version, schema as unknown as Schema<Board | null>);
 	it(`keeps a version ${version} board's claims, repairs and deployments when moving its tickets`, async () => {
@@ -1652,7 +1653,7 @@ for (const [version, schema, fingerprint] of [
 		try {
 			const thing = await k.thingIn(await k.workspace(ids.session("project")));
 			await k.host.root(
-				(ctx) => previous.value.start(thing, version > 22 ? stored : withKnowledge(stored), ctx),
+				(ctx) => previous.value.start(thing, version > 22 ? asCounted(stored) : withKnowledge(stored), ctx),
 				context,
 			);
 			await k.world.reload(chiefPlugin.name, context, inspectable);

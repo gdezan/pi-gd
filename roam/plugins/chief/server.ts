@@ -1,6 +1,7 @@
 // Chief on the server: the board's methods and who may call them. `home.ts` keeps the conversation, `launch.ts` starts
 // threads, `shipping.ts` gets their work out, and `reconcile.ts` does what the board says and follows what happens.
 
+import { isDeepStrictEqual } from "node:util";
 import {
 	BACKGROUND_CONTEXT,
 	type Caller,
@@ -33,6 +34,7 @@ import { directionsIn } from "../orchestrate/prototype-page.ts";
 import { refusal } from "../questions/contract.ts";
 import { PRIORITY_RANK, type TicketPriority } from "../tickets/contract.ts";
 import { askOfBlocked } from "./blocked.ts";
+import { BoardStore, type StoredBoard, serveBoards } from "./board-document.ts";
 import { OldValue } from "./board-store.ts";
 import { applyChecks, keptChecks, linkChecks } from "./checks.ts";
 import { applyAnswer, checkClaims, claimAgain, claimState, freeClaims, gaveUp, setClaims } from "./claim-order.ts";
@@ -72,7 +74,6 @@ import { MachineHealth, shipWaysAt } from "./machines.ts";
 import { machineOf } from "./places.ts";
 import { chiefPlugin } from "./plugin.ts";
 import {
-	BoardValue,
 	boardOf,
 	boardSide,
 	type Call,
@@ -90,7 +91,6 @@ import {
 	putToWork,
 	refused,
 	rulesAt,
-	type StoredBoard,
 	tellOf,
 	ticketIn,
 	touch,
@@ -135,14 +135,16 @@ import { deleteInTracker, dropDeleted, isOwnedInTracker, syncQueueOrderToTracker
 
 export default defineFacet((host) => {
 	thingServer(host, ChiefKind, {
-		values: [OldValue, BoardValue],
+		values: [OldValue],
 		implement: ({ thing, workspace, caller, self }) => boardMembers(self, thing, workspace, caller),
 		deleted: async (thing, ctx) => {
+			await (await ctx.get(BoardStore, {})).clear({ thing }, ctx);
 			await (await ctx.get(ProofStore, {})).clear({ thing }, ctx);
 			await (await ctx.get(PageStore, {})).clear({ thing }, ctx);
 			await (await ctx.get(DeployTargets, {})).clear({ thing }, ctx);
 		},
 	});
+	serveBoards(host);
 	serveProof(host);
 	servePages(host);
 	serveLimits(host);
@@ -192,13 +194,14 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			return prototype && versionOf(session, prototype, root);
 		}, ctx);
 	};
-	/** Changes a ticket for whoever directs it, which its own thread never does. */
+	/** Changes a ticket for whoever directs it, which its own thread never does. An edit that leaves it as it was is no new revision. */
 	const direct = (taskId: string, ctx: Call, edit: (ticket: Ticket, board: StoredBoard) => void) =>
 		board.change((draft) => {
 			const ticket = ticketIn(draft, taskId);
 			checkNotOwn(ticket);
+			const before = plain(ticket);
 			edit(ticket, draft);
-			touch(ticket);
+			if (!isDeepStrictEqual(plain(ticket), before)) touch(ticket);
 			return ticket;
 		}, ctx);
 	/** Tells a ticket's thread, and takes the change back when that fails. */
@@ -500,7 +503,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				return all.map(({ id }) => id);
 			}, ctx);
 			await mirrorQueue(order, undefined, ctx);
-			return null;
+			return queuedIn(await board.now(ctx)).map(({ id }) => id);
 		},
 		// Not a change of the ticket itself: its `updatedAt` stays, so words being written on it can still be saved.
 		expedite: async ({ taskId }, ctx) => {
@@ -535,9 +538,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			if (!isWaitedOn(board.value.value)) await host.root((root) => deleteInTracker(side, taskId, root), ctx);
 			return board.change((draft) => {
 				// That pass may have taken it off or cancelled it already.
-				if ([undefined, "cancelled"].includes(draft.tasks[taskId]?.workState)) return null;
-				dropDeleted(draft, queuedTicket(draft), { isWaitedOn: isWaitedOn(draft) });
-				return null;
+				if (![undefined, "cancelled"].includes(draft.tasks[taskId]?.workState))
+					dropDeleted(draft, queuedTicket(draft), { isWaitedOn: isWaitedOn(draft) });
+				return queuedIn(draft).map(({ id }) => id);
 			}, ctx);
 		},
 		sendToChild: async ({ taskId, text, steer = false }, ctx) => {

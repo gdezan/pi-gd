@@ -5,6 +5,7 @@
 //    `syncedTrackerStatus` tells a status change in Tickets from any other change there.
 // Tickets holds a ticket's brief, priority and place; Chief holds its run. A person or a session that takes a ticket in
 // Tickets keeps it: Chief stops and leaves its status and assignee alone.
+
 import {
 	type Context,
 	epochNow,
@@ -29,18 +30,10 @@ import {
 	TrackerKind,
 	type Ticket as TrackerTicket,
 } from "../tickets/contract.ts";
+import type { StoredBoard } from "./board-document.ts";
 import { freeClaims, orderClaims } from "./claim-order.ts";
 import type { Ticket, TicketState } from "./contract.ts";
-import {
-	type BoardSide,
-	type Call,
-	isClosed,
-	log,
-	plain,
-	projectIfAny,
-	type StoredBoard,
-	touch,
-} from "./project-board.ts";
+import { type BoardSide, type Call, isClosed, log, plain, projectIfAny, touch } from "./project-board.ts";
 import { fileOf } from "./proof.ts";
 import { queuedIn, renumber } from "./queue.ts";
 
@@ -179,7 +172,6 @@ function chiefTaskFromTracker(ticket: TrackerTicket): Ticket {
 		model: null,
 		workState: "queued",
 		execution: "idle",
-		subagentCount: 0,
 		childSession: null,
 		branch: null,
 		worktreeId: null,

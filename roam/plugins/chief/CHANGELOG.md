@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Chief writes far less to the server's store and its backup. A change stores only what changed, not the whole board, and a
+  change that changes nothing stores nothing. What a thread does now is shown as before and is no longer stored: after a
+  restart it shows once the thread is read again.
+
 - Once a ticket's work merged and its thread is archived, its worktree goes by itself, with the packages installed in it. The
   branch, the ticket, its proof and the thread stay. A worktree with anything else in it, packages changed by hand included, or that another session has,
   stays, and the ticket's receipt says why. Tickets that merged before keep theirs. Agent tools: `shipped.worktree` in

@@ -384,7 +384,7 @@ export function useTicketLine(): (ticket: Ticket, group: Group, outage: Outage |
 			if (ticket.condition !== undefined && isHeldUp(ticket.condition)) return conditionLine(ticket.condition);
 			switch (execution) {
 				case "subagents_working":
-					return t("executionSubagents", subagentCount);
+					return subagentCount === undefined ? t("executionBusy") : t("executionSubagents", subagentCount);
 				case "busy":
 					return activityLine ?? t("executionBusy");
 				case "failed":

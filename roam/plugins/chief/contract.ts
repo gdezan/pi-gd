@@ -732,9 +732,6 @@ const TICKET = {
 	shipAs: opt(Ship),
 	workState: TicketState,
 	execution: ExecutionState,
-	/** Its thread's subagents at work now. */
-	subagentCount: int(),
-	activityLine: opt(str()),
 	/** When Chief looks at it next; none once it is no longer at work. */
 	checkAt: opt(union([EpochMs, nul()])),
 	/** When `checkAt` was chosen. */
@@ -828,6 +825,9 @@ export const Ticket = obj({
 	 * closed, and in the answer to a change.
 	 */
 	condition: opt(Condition),
+	/** What its thread does now, and how many of its subagents are at work. Neither is stored: as `condition`. */
+	activityLine: opt(str()),
+	subagentCount: opt(int()),
 });
 export type Ticket = Static<typeof Ticket>;
 
@@ -914,8 +914,6 @@ export const BOARD = {
 	migratedToTickets: opt(bool()),
 	/** The tickets that others here wait on, which are done in `gdezan.tickets` and were never on this board. */
 	externalDone: opt(arr(str())),
-	/** Goes up with every change. */
-	revision: int(),
 };
 export const Board = obj({
 	...BOARD,
@@ -1094,7 +1092,7 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 33,
+	version: 34,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -1153,12 +1151,12 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		 * another, and for a `deploy` while another one is in progress. It answers the ticket as `launching`; one that can't start is `failed` soon after.
 		 */
 		startQueued: method(obj(QueuedTicket), Ticket),
-		/** Those left out come after, in the order they had. */
-		reorderQueue: method(obj({ taskIds: arr(str()) })),
+		/** Those left out come after, in the order they had. Answers the queue, the first to start first. */
+		reorderQueue: method(obj({ taskIds: arr(str()) }), arr(str())),
 		/** Puts a queued one first. It still waits for room, its hold, its dependencies and a start by hand, as before. */
 		expedite: method(Task, Ticket),
-		/** Where another ticket waits on it, it stays on the board as cancelled instead, and that one stays blocked. */
-		deleteQueued: method(Task),
+		/** Where another ticket waits on it, it stays on the board as cancelled instead, and that one stays blocked. Answers the queue. */
+		deleteQueued: method(Task, arr(str())),
 		/** `steer`: reaches a thread at work at its next step, not after its turn. */
 		sendToChild: method(obj({ taskId: str(), text: str({ min: 1 }), steer: opt(bool()) }), Ticket),
 		/**

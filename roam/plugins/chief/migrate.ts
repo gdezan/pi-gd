@@ -151,7 +151,16 @@ export const EMPTY_OLD_BOARD: OldBoard = {
 };
 
 /** Pure, so the board can be read this way until its first change stores it. */
-export function fromOld({ chiefs, tasks, childLeadModel, autoPull, decisions, docs: _docs, ...kept }: OldBoard): Board {
+export function fromOld({
+	chiefs,
+	tasks,
+	childLeadModel,
+	autoPull,
+	decisions,
+	docs: _docs,
+	revision: _revision,
+	...kept
+}: OldBoard): Board {
 	const [session, state] = newestOn(chiefs) ?? [null, undefined];
 	const model = state?.childLeadModel ?? childLeadModel;
 	const rules: OwnRules = {
@@ -190,6 +199,21 @@ export const withSeveralWaits = <B extends Pick<Board, "tasks">>({ tasks, ...kep
 			const isLost = one === undefined || (tasks[one] === undefined && isNotStarted(ticket));
 			return [id, { ...ticket, ...(isLost ? {} : { dependsOn: [one] }) } as Ticket];
 		}),
+	),
+});
+
+type Gone = Readonly<Partial<Record<"decisions" | "docs" | "revision", unknown>>>;
+/** A board from while it kept what each thread did last, and before that the project's decisions and documents. */
+export const withoutActivity = <B extends Pick<Board, "tasks">>({
+	decisions: _decisions,
+	docs: _docs,
+	revision: _revision,
+	tasks,
+	...kept
+}: B & Gone) => ({
+	...kept,
+	tasks: Object.fromEntries(
+		Object.entries(tasks).map(([id, { activityLine: _line, subagentCount: _count, ...ticket }]) => [id, ticket]),
 	),
 });
 
@@ -327,6 +351,8 @@ function ticketOf({
 	priority: _priority,
 	previousWorkState: _previousWorkState,
 	pulledFromQueue: _pulledFromQueue,
+	subagentCount: _subagentCount,
+	activityLine: _activityLine,
 	orchestrate,
 	acceptedAt,
 	...kept

@@ -847,7 +847,12 @@ function reorderQueue(here: Here) {
 		parameters: obj({ taskIds: arr(str(), { min: 1 }) }),
 		structuredOutputSchema: QueueNow,
 		execute: async (args, _api, context) =>
-			answered(await chord((ctx) => changeQueue(here, (board) => board.reorderQueue(args, ctx), ctx), context)),
+			answered({
+				taskIds: await chord(
+					async (ctx) => (await opened(here, "edit", "project", ctx)).reorderQueue(args, ctx),
+					context,
+				),
+			}),
 	});
 }
 
@@ -859,16 +864,13 @@ function deleteQueued(here: Here) {
 		parameters: TaskId,
 		structuredOutputSchema: QueueNow,
 		execute: async (args, _api, context) =>
-			answered(await chord((ctx) => changeQueue(here, (board) => board.deleteQueued(args, ctx), ctx), context)),
+			answered({
+				taskIds: await chord(
+					async (ctx) => (await opened(here, "edit", "project", ctx)).deleteQueued(args, ctx),
+					context,
+				),
+			}),
 	});
-}
-
-async function changeQueue(here: Here, change: (board: Board) => Promise<unknown>, ctx: Scope) {
-	const board = await opened(here, "edit", "project", ctx);
-	const { revision } = board.project.value;
-	await change(board);
-	const now = await until(board.project, (each) => each.revision > revision, ctx);
-	return { taskIds: queuedIn(now).map(({ id }) => id) };
 }
 
 function saveProof(here: Here) {

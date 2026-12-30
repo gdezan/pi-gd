@@ -9,16 +9,10 @@ import {
 	type IdOf,
 	idOf,
 	invalid,
-	map,
-	nul,
-	obj,
-	opt,
 	type PiRoamPrincipal,
 	type Self,
-	type Static,
 	ThingPlace,
 	ThingsList,
-	union,
 	until,
 	uuidv7,
 	type Watchable,
@@ -27,41 +21,29 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { listOffers } from "@earendil-works/pi-roam/v1/server/providers";
-import { BaseTold } from "../gd-git/contract.ts";
+import type { BaseTold } from "../gd-git/contract.ts";
 import { OrchestrationKind, type SlotModels } from "../orchestrate/contract.ts";
 import { STARTING_MODELS } from "../orchestrate/presets.ts";
+import { type StoredBoard, storedBoard } from "./board-document.ts";
 import { OldValue } from "./board-store.ts";
 import {
 	type AttemptRecord,
-	BOARD,
 	type Board,
 	ChiefKind,
 	HISTORY_MAX,
 	type Rules,
 	type RulesChange,
 	SAID_MAX,
-	StoredTicket,
 	type Ticket,
 	type TicketEvent,
 } from "./contract.ts";
 import { keptFiles } from "./design-rounds.ts";
 import { messages } from "./messages.ts";
-import {
-	type AnsweredBoard,
-	EMPTY_OLD_BOARD,
-	fromLevels,
-	fromOld,
-	type LeveledBoard,
-	withComparisons,
-	withDesigns,
-	withQuestions,
-	withResults,
-	withSeveralWaits,
-} from "./migrate.ts";
+import { EMPTY_OLD_BOARD, fromOld } from "./migrate.ts";
 import { chiefPlugin } from "./plugin.ts";
 import { isAtWork } from "./queue.ts";
 import { changeRules, rulesOf } from "./rules.ts";
@@ -72,74 +54,7 @@ import { DeployTargets } from "./targets.ts";
 export type Call = Ctx<PiRoamPrincipal>;
 export type ChiefThingId = IdOf<typeof ChiefKind>;
 
-const Models = opt(map(ModelChoice));
-export const ProjectValue = union([
-	obj({
-		...BOARD,
-		tasks: map(StoredTicket),
-		/** The models of the levels and helper roles from before the three slots, kept as they were. */
-		before: opt(obj({ levels: Models, helpers: Models })),
-		/** What each ticket's thread was told of its base last, by the ticket's id. Only the server needs it. */
-		baseTold: opt(map(BaseTold)),
-	}),
-	nul(),
-]);
-
-/** `null` until the board's first change, and `fromOld` of `OldValue` then. */
-export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 26,
-	schema: ProjectValue,
-	empty: null,
-	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
-	// version 4 a report's optional `prototype`, and version 5 a ticket's optional `history` and `untold`, and `sending`.
-	// Until version 7 a ticket had one question, in its report, and until version 8 it did not keep its design's choice.
-	// Version 8 lacks only a ticket's optional `answers`: the ones it has stay among the project's decisions, since
-	// nothing tells which of them were meant to last. Until version 10 a check only passed or failed.
-	// Version 10 lacks only a ticket's optional `designWishes`, version 11 its optional `designRounds`, version 12 the
-	// optional `revision` of a report and `reportRevision` of its ticket, and version 13 the optional design rules, of a
-	// place and of a ticket, and a design's optional `major`. Version 14 lacks only the optional `design` of a visual,
-	// `designs` of a review, `change` of a question, and `agreed`, `change` and `withdrawn` of an answer. Until version 15 work passed review without
-	// a word on its design. Version 15 lacks only the optional `baseTold`, and
-	// version 16 a ticket's optional `mergeCheck`. Until version 18 a ticket waited on one other at most. Version 18 lacks
-	// only the optional `outages`, and a ticket's optional `making`, version 19 a ticket's optional `claims` and `resumes`,
-	// version 20 the optional `failures` and a ticket's optional `restsForRepair`, and version 21 its optional `deploy`.
-	// Until version 23 the board kept the project's `decisions` and `docs`, which are dropped. Version 22 lacks only the
-	// optional fields of the sync with Tickets: `migratedToTickets`, `externalDone` and a ticket's `priority`,
-	// `syncedTicketAt`, `syncedToTrackerAt`, `syncedTrackerStatus`, `stoppedInTodo` and `externallyOwned`.
-	// Version 23 lacks only a ticket's optional `landsOn`, and `blockedBy`, `sessions` and `decision` of its `shipProblem`.
-	// Version 24 lacks only the optional `blocker` of a question: nothing tells which of them were only technical.
-	// Version 25 lacks only the optional `worktree` of a merge, so what merged before keeps its worktree.
-	migrate: (old, from) => {
-		if (old === null) return null;
-		const dropKnowledge = (value: Record<string, unknown>) => {
-			const { decisions: _decisions, docs: _docs, ...rest } = value;
-			return rest as Static<typeof ProjectValue>;
-		};
-		if (from >= 18) return dropKnowledge(old as Record<string, unknown>);
-		const now =
-			from >= 10
-				? (old as Board)
-				: withResults(
-						from >= 8
-							? (old as Board)
-							: withDesigns(
-									from >= 7
-										? (old as Board)
-										: withQuestions(
-												from >= 3
-													? (old as unknown as AnsweredBoard)
-													: fromLevels(old as unknown as LeveledBoard),
-											),
-								),
-					);
-		const migrated = withSeveralWaits(from >= 15 ? now : withComparisons(now));
-		return dropKnowledge(migrated as unknown as Record<string, unknown>);
-	},
-});
-
-const { rules: _rules, revision: _revision, ...NOTHING_KEPT } = fromOld(EMPTY_OLD_BOARD);
-
-export type StoredBoard = Board & Pick<NonNullable<Static<typeof ProjectValue>>, "baseTold">;
+const { rules: _rules, ...NOTHING_KEPT } = fromOld(EMPTY_OLD_BOARD);
 
 /** One board and what the server reaches its threads with. */
 export type BoardSide = {
@@ -175,17 +90,16 @@ function takenFor({ tasks }: Pick<Board, "tasks">, taken: readonly string[]): Pi
 
 /** In an object factory only. */
 export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPis: BoardSide["isPis"]): BoardSide {
-	const stored = BoardValue.at(self, thing);
+	const stored = storedBoard(self, thing);
 	const old = OldValue.at(self, thing);
 	const runtime = self.registry(ServerRuntime);
 	const { claims } = self.get(DeployTargets, {});
 	const update = (edit: (board: StoredBoard) => void, ctx: Call) =>
 		stored.update((now) => {
 			const board = now ?? plain(fromOld(old.value.value.board));
-			const shown: StoredBoard = Object.assign(board, { targetsTaken: takenFrom(thing, claims.value ?? {}) });
+			const shown: Board = Object.assign(board, { targetsTaken: takenFrom(thing, claims.value ?? {}) });
 			edit(shown);
 			delete shown.targetsTaken;
-			board.revision += 1;
 			return board;
 		}, ctx);
 	return {
@@ -195,7 +109,6 @@ export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPi
 			value: self.derive([stored.value, old.value, isPis, claims], ([now, before, only, claimed]) => {
 				const {
 					rules,
-					revision,
 					before: _levels,
 					baseTold: _told,
 					...kept
@@ -203,7 +116,6 @@ export function boardSide(self: Self<PiRoamPrincipal>, thing: ChiefThingId, isPi
 				return {
 					...(only ? NOTHING_KEPT : { ...kept, ...takenFor(kept, takenFrom(thing, claimed)) }),
 					rules,
-					revision,
 				};
 			}),
 			baseTold: self.derive([stored.value], ([now]) => now?.baseTold ?? {}),

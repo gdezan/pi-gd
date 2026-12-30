@@ -30,7 +30,7 @@ import { baseKey, hearsOfBase, tellOfBase } from "./base-news.ts";
 import { BLOCKED_MS, BLOCKED_TRIES, blockedNews, lookAtBlocked } from "./blocked.ts";
 import { checksOf, heldUpBy, saidOf } from "./checks.ts";
 import { isParked, mailToSend, resumingIn } from "./claims.ts";
-import { conditionOf, isUnexplained, withConditions } from "./condition.ts";
+import { type Activity, conditionOf, isUnexplained, withLive } from "./condition.ts";
 import {
 	Board,
 	CHECK_NAME,
@@ -101,7 +101,7 @@ const MINUTE = 60_000;
 const MERGE_CHECK_MS = MINUTE;
 /** How long a thread may rest without a report. */
 const STALL_MS = 2 * MINUTE;
-/** A thread's tools change many times a minute, and each write sends the whole board to its readers. */
+/** How often what the threads do now is shown: their tools change many times a minute. */
 const LINES_MS = 5_000;
 /** How long a call runs before its conversation is read for a question, and how often again: each time is a whole read. */
 const ASKS_MS = 10_000;
@@ -121,7 +121,7 @@ export const Reconciler = chiefPlugin.local("reconciler", {
 		isPis: bool(),
 		/** What the conversation and the threads do now, for those not at rest. */
 		live: map(Live),
-		/** The board with the condition of each open ticket: what pages and tools read. */
+		/** The board with the condition of each open ticket and what its thread does now: what pages and tools read. */
 		shown: Board,
 		inspect: method(obj({ taskId: str() }), ThreadSnapshot),
 		/** A session was removed for good. */
@@ -394,11 +394,25 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			}
 		};
 
+		/** What each ticket's thread does now, by session. Never stored: a restart reads the threads again. */
+		const activities = self.writable<Record<string, Activity>>({});
 		let linesAt = 0;
-		/** Writes what the threads do now, and answers the threads to remind. */
+		const tellActivity = (chief: SessionId | null, hasMoved: boolean) => {
+			const now = Object.fromEntries(
+				[...threads].flatMap(([session, { line, subagentCount }]) =>
+					session === chief
+						? []
+						: [[session, { subagentCount, ...(line === undefined ? {} : { activityLine: line }) }]],
+				),
+			);
+			if (JSON.stringify(now) === JSON.stringify(activities.value)) return;
+			if (!hasMoved && linesAt + LINES_MS > Date.now()) return dueBy(linesAt + LINES_MS);
+			linesAt = Date.now();
+			activities.set(now);
+		};
+		/** Writes which threads went to work or stopped, and answers the threads to remind. */
 		const settle = async (context: Context): Promise<Ticket[]> => {
 			const now = epochNow();
-			const lines = now - linesAt >= LINES_MS;
 			const stepOf = (task: Ticket, board: Board) => {
 				const session = task.childSession;
 				const thread = session === null || unread.has(session) ? undefined : threads.get(session);
@@ -407,15 +421,13 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 			};
 			const { tasks, chief } = board.value.value;
 			const holdEnds = chief.holdUntil !== null && chief.holdUntil <= now;
-			let changes = holdEnds;
-			for (const task of Object.values(tasks)) {
-				const step = stepOf(task, board.value.value);
-				if (step?.kind === "wait") dueBy(step.until);
-				else if (step?.kind === "line" && !lines) dueBy(linesAt + LINES_MS);
-				else if (step !== undefined) changes = true;
-			}
-			if (!changes) return [];
-			linesAt = now;
+			const steps = Object.values(tasks).flatMap((task) => stepOf(task, board.value.value) ?? []);
+			tellActivity(
+				chief.session,
+				steps.some(({ kind }) => kind === "moved"),
+			);
+			for (const step of steps) if (step.kind === "wait") dueBy(step.until);
+			if (!holdEnds && steps.every(({ kind }) => kind === "wait")) return [];
 			return side.host.root(
 				(root) =>
 					board.change((draft) => {
@@ -426,17 +438,14 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 						return Object.values(draft.tasks).filter((task) => {
 							const step = stepOf(task, draft);
 							if (step === undefined || step.kind === "wait") return false;
-							if (step.kind === "moved" || step.kind === "line") {
-								const { execution, subagentCount, line } = step.thread;
-								if (step.kind === "moved") task.updatedAt = now;
+							task.updatedAt = now;
+							if (step.kind === "moved") {
+								const { execution } = step.thread;
 								// Told of the last stop: the next one is news again.
-								if (isAtWork(step.thread) && task.stalledNudges === TOLD) task.stalledNudges = TOLD - 1;
-								Object.assign(task, { execution, subagentCount });
-								if (line === undefined) delete task.activityLine;
-								else task.activityLine = line;
+								if (isAtWork({ execution }) && task.stalledNudges === TOLD) task.stalledNudges = TOLD - 1;
+								task.execution = execution;
 								return false;
 							}
-							task.updatedAt = now;
 							task.stalledNudges = step.kind === "nudge" ? 1 : TOLD;
 							log(task, step.kind === "nudge" ? "reminded" : "stalled");
 							if (step.kind === "tell") tellOf(draft, task);
@@ -540,10 +549,12 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				run("tell Chief of a machine", (root) => tellOfOutages(side, root), context);
 			if (now.chief.sending !== undefined || toTell(now).length > 0) {
 				const reset = paused(now.chief.session);
-				if (reset === undefined) run("wake Chief", (root) => wake(side, root), context);
+				if (reset === undefined) run("wake Chief", (root) => wake(side, lineOf, root), context);
 				else dueBy(Math.max(reset, Date.now()) + DEFER_MS);
 			}
 		};
+		const lineOf = ({ childSession }: Ticket) =>
+			childSession === null ? undefined : threads.get(childSession)?.line;
 		const holdsOf = (task: Ticket): Holds => ({ condition: conditions.value[task.id], session: holdOf(task) });
 		self.on(limits, () => dueBy(0));
 		self.on(claims, () => {
@@ -586,7 +597,9 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 		return {
 			isPis,
 			live: self.derive([live], ([now]) => now),
-			shown: self.derive([board.value, conditions], ([now, known]) => withConditions(now, known)),
+			shown: self.derive([board.value, conditions, activities], ([now, known, doing]) =>
+				withLive(now, known, doing),
+			),
 			inspect: async ({ taskId }, ctx) => {
 				const ticket = ticketIn(board.value.value, taskId);
 				return snapshotOf(side, ticket, holdsOf(ticket), ctx, { reviews: true });
@@ -614,7 +627,7 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 					}
 					draft.chief.past = draft.chief.past.filter((each) => each.session !== session);
 					for (const task of Object.values(draft.tasks))
-						if (task.childSession === session) Object.assign(task, { execution: "archived", subagentCount: 0 });
+						if (task.childSession === session) task.execution = "archived";
 					return null;
 				}, ctx);
 			},
@@ -739,7 +752,7 @@ function liveOf({ asks, execution }: Thread): Live {
 }
 
 type Step =
-	| { readonly kind: "moved" | "line"; readonly thread: Thread }
+	| { readonly kind: "moved"; readonly thread: Thread }
 	| { readonly kind: "wait"; readonly until: number }
 	| { readonly kind: "nudge" | "tell" };
 
@@ -753,9 +766,7 @@ export function nextStep(
 	now: EpochMs,
 	unexplained: number | undefined,
 ): Step | undefined {
-	if (task.execution !== thread.execution || task.subagentCount !== thread.subagentCount)
-		return { kind: "moved", thread };
-	if (task.activityLine !== thread.line) return { kind: "line", thread };
+	if (task.execution !== thread.execution) return { kind: "moved", thread };
 	if (task.workState !== "working" || isAtWork(thread) || task.stalledNudges >= TOLD) return undefined;
 	if (unexplained === undefined) return undefined;
 	const until = Math.max(task.updatedAt, thread.lastActivityAt, unexplained) + STALL_MS;
@@ -820,10 +831,13 @@ type Sending = NonNullable<Board["chief"]["sending"]>;
 
 const isOldCheck = ({ mergeCheck }: Ticket) => mergeCheck !== undefined && mergeCheck.at < Date.now() - MERGE_CHECK_MS;
 
-function messageOf(batchId: string, news: readonly Ticket[]): Sending {
+/** What a ticket's thread does now. */
+type LineOf = (ticket: Ticket) => string | undefined;
+
+function messageOf(batchId: string, news: readonly Ticket[], lineOf: LineOf): Sending {
 	return {
 		batchId,
-		text: [...news.map(newsOf), whatToDo(news)].join("\n\n"),
+		text: [...news.map((task) => newsOf(task, lineOf(task))), whatToDo(news)].join("\n\n"),
 		urgent: news.some(isUrgent),
 		news: news.map((task) => ({ id: task.id, title: task.title, at: newsAt(task), shipped: isShipped(task) })),
 	};
@@ -837,9 +851,9 @@ const stillNews = ({ tasks }: Board, { news }: Sending): Ticket[] =>
 	});
 
 /** Whether a message that was not sent yet would say something else now. */
-const isOutdated = (board: Board, sending: Sending) => {
+const isOutdated = (board: Board, sending: Sending, lineOf: LineOf) => {
 	const news = stillNews(board, sending);
-	return news.some(isOldCheck) || messageOf(sending.batchId, news).text !== sending.text;
+	return news.some(isOldCheck) || messageOf(sending.batchId, news, lineOf).text !== sending.text;
 };
 
 /**
@@ -847,14 +861,14 @@ const isOutdated = (board: Board, sending: Sending) => {
  * what is no longer so and gets no other ticket, so under its old id nothing is missed where it arrived after all. What
  * it loses is told in a later one, if it still is news.
  */
-function gather(draft: Board): Sending | undefined {
+function gather(draft: Board, lineOf: LineOf): Sending | undefined {
 	const { chief, tasks } = draft;
 	for (const id of [...toTell(draft), ...(chief.sending?.news ?? []).map((each) => each.id)])
 		if (tasks[id] !== undefined && isOldCheck(tasks[id])) delete tasks[id].mergeCheck;
 	if (chief.sending !== undefined) {
 		const kept = stillNews(draft, chief.sending);
 		if (kept.length > 0) {
-			chief.sending = messageOf(chief.sending.batchId, kept);
+			chief.sending = messageOf(chief.sending.batchId, kept, lineOf);
 			return chief.sending;
 		}
 		delete chief.sending;
@@ -864,20 +878,20 @@ function gather(draft: Board): Sending | undefined {
 	const passed = told.filter((id) => !news.some((task) => task.id === id));
 	chief.heldTaskIds = chief.heldTaskIds.filter((id) => !passed.includes(id));
 	if (news.length === 0) return undefined;
-	chief.sending = messageOf(`chief-wake:${uuidv7()}`, news);
+	chief.sending = messageOf(`chief-wake:${uuidv7()}`, news, lineOf);
 	for (const task of news) if (isShipped(task)) task.untold = { batchId: chief.sending.batchId };
 	return chief.sending;
 }
 
 /** Tells Chief what happened, in one message. */
-async function wake(side: BoardSide, root: Call): Promise<void> {
+async function wake(side: BoardSide, lineOf: LineOf, root: Call): Promise<void> {
 	const { board } = side;
 	const last = board.value.value.chief.sending;
-	if (last !== undefined && isOutdated(board.value.value, last)) {
+	if (last !== undefined && isOutdated(board.value.value, last, lineOf)) {
 		const session = await conversationOf(side, { kind: "plugin", plugin: chiefPlugin.name });
 		if (await arrived(side, session, undefined, [last.text, last.text], root)) return wasSent(side, last, root);
 	}
-	const sending = await board.change((draft) => gather(draft) ?? null, root);
+	const sending = await board.change((draft) => gather(draft, lineOf) ?? null, root);
 	if (sending === null) return;
 	const { batchId, text, urgent, news } = sending;
 	const data = {
@@ -1027,8 +1041,8 @@ function shippedAs(shipped: Shipped): string {
 	return "closed, with nothing to merge";
 }
 
-function newsOf(task: Ticket): string {
-	const { id, title, execution, activityLine, shipProblem } = task;
+function newsOf(task: Ticket, line: string | undefined): string {
+	const { id, title, execution, shipProblem } = task;
 	const open = openQuestions(task);
 	const asked = open.map((question) => `\n\n${askedOf(question)}`).join("");
 	// Chief knows the last report where only a call asked since.
@@ -1062,7 +1076,7 @@ function newsOf(task: Ticket): string {
 		return labelled(
 			[
 				["Stopped without a report", named],
-				["Its thread now", activityLine === undefined ? execution : `${execution}, ${activityLine}`],
+				["Its thread now", line === undefined ? execution : `${execution}, ${line}`],
 			],
 			"\n",
 		);

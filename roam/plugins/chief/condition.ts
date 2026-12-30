@@ -155,19 +155,30 @@ export const isHeldUp = (condition: Condition): boolean =>
 export const lineBeside = (line: string | undefined, condition: Condition | undefined): string | undefined =>
 	condition !== undefined && condition.kind !== "stalled" && isHeldUp(condition) ? undefined : line;
 
-/** A ticket as its readers see it. */
-function shownWith({ activityLine, ...ticket }: Ticket, condition: Condition): Ticket {
-	const line = lineBeside(activityLine, condition);
-	return { ...ticket, condition, ...(line === undefined ? {} : { activityLine: line }) };
-}
+/** What a thread does now, as its ticket's readers see it. */
+export type Activity = Pick<Ticket, "activityLine" | "subagentCount">;
 
-/** The board as its readers see it, each ticket with its condition. */
-export const withConditions = (board: Board, conditions: Readonly<Record<string, Condition>>): Board => ({
+/** The board as its readers see it: each ticket with its condition, by its id, and with what its thread, by session, does now. */
+export const withLive = (
+	board: Board,
+	conditions: Readonly<Record<string, Condition>>,
+	activities: Readonly<Record<string, Activity>>,
+): Board => ({
 	...board,
 	tasks: Object.fromEntries(
 		Object.entries(board.tasks).map(([id, ticket]) => {
 			const condition = conditions[id];
-			return [id, condition === undefined ? ticket : shownWith(ticket, condition)];
+			const { activityLine, ...activity } = activities[ticket.childSession ?? ""] ?? {};
+			const line = lineBeside(activityLine, condition);
+			return [
+				id,
+				{
+					...ticket,
+					...activity,
+					...(condition === undefined ? {} : { condition }),
+					...(line === undefined ? {} : { activityLine: line }),
+				},
+			];
 		}),
 	),
 });

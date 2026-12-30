@@ -1,5 +1,6 @@
 // Puts tickets with one claim in order, and passes a claim on once the ticket before is closed. Edits of the board only.
 import { epochNow, uuidv7 } from "@earendil-works/pi-roam/v1";
+import type { StoredBoard } from "./board-document.ts";
 import {
 	askedOf,
 	CLAIM_CALL,
@@ -23,7 +24,7 @@ import {
 	type Ticket,
 	type TicketQuestion,
 } from "./contract.ts";
-import { isClosed, log, plain, refused, resume, type StoredBoard, tellOf, touch } from "./project-board.ts";
+import { isClosed, log, plain, refused, resume, tellOf, touch } from "./project-board.ts";
 import { dropUnsent, tell } from "./questions.ts";
 import { isNotStarted, wouldCycle } from "./queue.ts";
 import { openQuestions } from "./standing.ts";

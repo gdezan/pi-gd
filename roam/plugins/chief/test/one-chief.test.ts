@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { checkValue, type EpochMs, type SessionId, schemaFingerprint } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { ProjectValue } from "../board-document.ts";
 import { StoredBoard } from "../board-store.ts";
 import { Board } from "../contract.ts";
 import { EMPTY_OLD_BOARD, fromOld, type OldBoard, type OldChief, type OldTask } from "../migrate.ts";
-import { ProjectValue } from "../project-board.ts";
 
 const at = (minute: number) => (1_798_300_000_000 + minute * 60_000) as EpochMs;
 const FIRST = "01a2b0ab-6884-71db-a249-000000000001" as SessionId;
@@ -60,7 +60,7 @@ function moved(old: OldBoard): Board {
 it("keeps the exact schemas of both stored boards", () => {
 	// Pi Roam refuses to read a value whose schema has another fingerprint at its version.
 	assert.equal(schemaFingerprint(StoredBoard, "board-data"), "3e2bbd7e64d836cd");
-	assert.equal(schemaFingerprint(ProjectValue, "project"), "8445b96665922047");
+	assert.equal(schemaFingerprint(ProjectValue, "project"), "7d89f024daf760b7");
 });
 
 it("reads an empty board as a Chief nobody used, with no rules of its own", () => {
@@ -75,7 +75,6 @@ it("reads an empty board as a Chief nobody used, with no rules of its own", () =
 		},
 		rules: {},
 		tasks: {},
-		revision: 0,
 	});
 });
 
@@ -106,7 +105,7 @@ it("keeps one Chief's conversation and its closed tickets, and turns its choices
 	assert.deepEqual(old, before, "the old board stays as it was, for a rollback");
 	assert.deepEqual([now.session, now.heldTaskIds, now.lastWakeAt, now.lastDigestBatchId], [FIRST, [], at(3), "b1"]);
 	assert.deepEqual(rules, { start: "hand", models: { lead: model("own") } });
-	assert.deepEqual(kept, { revision: 7 });
+	assert.deepEqual(kept, {});
 	const { accepted, closed } = tasks;
 	assert.deepEqual(
 		[accepted!.slot, accepted!.mode, accepted!.queueOrder, accepted!.shipped],

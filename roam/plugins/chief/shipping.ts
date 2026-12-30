@@ -1,7 +1,9 @@
 // How reported work leaves its thread: what a review must find before it passes, the merge or pull request the server
 // makes of passed work, and taking it back. No agent ships anything itself.
+
 import { epochNow, invalid, until } from "@earendil-works/pi-roam/v1";
 import type { MergeCheck, RemoveShippedResult, ShipResult, ShipWork } from "../gd-git/contract.ts";
+import type { StoredBoard } from "./board-document.ts";
 import { heldUpBy } from "./checks.ts";
 import { freeClaims } from "./claim-order.ts";
 import { BOARD_NAME, type Board, type ReviewTask, type Ticket } from "./contract.ts";
@@ -19,7 +21,6 @@ import {
 	projectOf,
 	putToWork,
 	refused,
-	type StoredBoard,
 	tellOf,
 	ticketIn,
 	touch,
