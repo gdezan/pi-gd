@@ -34,14 +34,16 @@ export const TicketRunOverlays: typeof TicketsOverlays = plugin("gdezan.tickets"
 });
 
 /** Neither the badge nor finding the ticket needs the lead. */
-const BOARD = ["overview"] as const;
+const BOARD = ["overview", "closed"] as const;
 
 /** The ticket as Chief runs it; none where Chief does not have it. */
 function useRun(workspace: WorkspaceId, id: string) {
 	const thing = useThingInEffect(workspace);
 	const hold = useThing(ChiefKind, workspace, thing, BOARD);
-	const task = hold.kind === "ready" ? hold.held.data.overview.tasks[id] : undefined;
-	return thing === undefined || task === undefined ? undefined : { thing, task };
+	if (thing === undefined || hold.kind !== "ready") return;
+	const { overview, closed } = hold.held.data;
+	const task = overview.tasks[id] ?? closed[id];
+	return task && { thing, task };
 }
 
 /** How its run stands in a word, and the sign for that; none while it waits in line, or once closed with nothing shipped. */

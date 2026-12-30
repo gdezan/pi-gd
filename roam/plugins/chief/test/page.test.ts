@@ -3246,3 +3246,67 @@ it("loads closed ticket details only when their receipt opens", { skip: BROWSER_
 	await shot("on-demand-receipt");
 	assertNoErrors();
 });
+
+it("keeps unmentioned closed tickets off a phone until Tickets opens", { skip: BROWSER_SKIP }, async () => {
+	await openFirst(PHONE);
+	await sendFirst();
+	const { browser } = shop.page;
+	const [started, other] = await asOwner((chief, ctx) =>
+		chief.add(
+			{
+				tickets: [
+					{ title: DOES, goal: DOES, useWorktree: false },
+					{ title: LATER, goal: LATER, holdQueue: true },
+				],
+			},
+			ctx,
+		),
+	);
+	await shows(`${TALK} [data-chief-go="${started!.id}"]`);
+	await asOwner(async (chief, ctx) => {
+		await chief.resolve({ taskId: started!.id, reason: "The onboard store is ready." }, ctx);
+		await chief.cancel({ taskId: other!.id, reason: "We no longer need the chart." }, ctx);
+	});
+	await boardWhen((now) => now.tasks[started!.id]?.execution === "archived");
+	const received = await trackReceived(browser, LATER, LAST);
+	await browser.reload();
+	await says(TALK, SPLIT);
+	const chip = `${TALK} [data-chief-dispatch] [data-chief-pop="receipt"]`;
+	await says(chip, DOES);
+	await tap(browser, chip);
+	await says('[data-chief-popup="receipt"]', "The onboard store is ready.");
+	await browser.escape();
+	await gone('[data-chief-popup="receipt"]');
+	await tap(browser, "[data-chief-more]");
+	await shows("[data-chief-menu]");
+	await tap(browser, '[data-chief-pop="fresh"]');
+	await says("[data-chief-fresh-sheet] [data-chief-kept]", "2 tickets");
+	await browser.back();
+	await gone("[data-chief-fresh-sheet]");
+	assert.deepEqual(await received(), []);
+	await turnTickets();
+	const row = `${SIDE} [data-chief-shipped="${other!.id}"]`;
+	await says(row, LATER);
+	assert.deepEqual(await received(), [LATER]);
+	await assertButtonsReached(browser, row, ["button"]);
+	await tap(browser, `${row} button`);
+	await says('[data-chief-popup="receipt"]', "We no longer need the chart.");
+	await shot("phone-closed-on-demand");
+	await browser.escape();
+	await gone('[data-chief-popup="receipt"]');
+	await turnTickets();
+	await says(chip, DOES);
+	const [added] = await asOwner((chief, ctx) =>
+		chief.add({ tickets: [{ title: LAST, goal: LAST, holdQueue: true }] }, ctx),
+	);
+	await shows(rowOf(added!));
+	await browser.evaluate("window.receivedMarkers.clear()");
+	await asOwner((chief, ctx) => chief.cancel({ taskId: added!.id }, ctx));
+	await gone(rowOf(added!));
+	await still();
+	assert.deepEqual(await received(), []);
+	await turnTickets();
+	await says(row, LATER);
+	await says(`${SIDE} [data-chief-shipped="${added!.id}"]`, LAST);
+	assertNoErrors();
+});

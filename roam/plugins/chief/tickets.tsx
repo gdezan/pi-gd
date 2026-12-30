@@ -1,9 +1,17 @@
 // The project's tickets beside the conversation: what waits for the person, what is at work, what is next and what
 // shipped.
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ConfirmPopover, ErrorLine, SearchField, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	ConfirmPopover,
+	ErrorLine,
+	SearchField,
+	useAction,
+	useMessages,
+	useWatch,
+} from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
+	Activity,
 	type DragEvent,
 	type HTMLAttributes,
 	type KeyboardEvent,
@@ -82,7 +90,10 @@ export function Tickets({ shown, held, workspace, setup, opened, setOpened, toCa
 	const [search, setSearch] = useSearchQuery(workspace);
 	const query = search.trim();
 	const [saveRef, leave] = useTicketExit(setOpened);
-	const { overview: board, lead } = held.data;
+	const { overview, lead } = held.data;
+	const history = useWatch(shown ? held.can.read?.closed : undefined);
+	const board = history ? { ...overview, tasks: { ...history, ...overview.tasks } } : overview;
+	const loading = shown && history === undefined && Object.keys(overview.tasks).length < overview.ticketCount;
 	const { needs, asks, ready, working, queued, closed } = groupsOf(board, lead);
 	const root = useRef<HTMLDivElement>(null);
 	useMotion(
@@ -126,11 +137,13 @@ export function Tickets({ shown, held, workspace, setup, opened, setOpened, toCa
 	);
 	// Keep the tracker drawer and its drafts once opened, but do not fetch it behind the phone conversation.
 	const [visited, setVisited] = useState(false);
-	if (shown && !visited) setVisited(true);
+	if (shown && !loading && !visited) setVisited(true);
 	const projectTickets = visited && (
-		<ProjectTickets workspace={workspace} shown={board.tasks} query={query}>
-			{!lead.used && <p className={styles.empty}>{t("ticketsAppear")}</p>}
-		</ProjectTickets>
+		<Activity mode={shown && !loading ? "visible" : "hidden"}>
+			<ProjectTickets workspace={workspace} shown={board.tasks} query={query}>
+				{!lead.used && <p className={styles.empty}>{t("ticketsAppear")}</p>}
+			</ProjectTickets>
+		</Activity>
 	);
 	if (!lead.used) return <div className={styles.tickets}>{projectTickets}</div>;
 	const field = (
@@ -148,6 +161,7 @@ export function Tickets({ shown, held, workspace, setup, opened, setOpened, toCa
 			<div className={styles.tickets} ref={root}>
 				{field}
 				<SearchResults
+					tasks={loading ? undefined : board.tasks}
 					held={held}
 					query={query}
 					rowOf={(ticket) => {
@@ -189,7 +203,9 @@ export function Tickets({ shown, held, workspace, setup, opened, setOpened, toCa
 				<ErrorLine text={error} />
 			</section>
 			{projectTickets}
-			{closed.length === 0 ? null : (
+			{loading ? (
+				<output>{t("loading")}</output>
+			) : closed.length === 0 ? null : (
 				<section data-chief-section="shipped">
 					<Head count={closed.length} title={t("shipped")} />
 					{closed.slice(0, all ? undefined : FEW).map((ticket) => (
@@ -417,7 +433,7 @@ export function ReceiptPop({
 }
 
 function ReceiptDetails({ row, held }: { row: PageTicket; held: HeldChief }) {
-	const { id, shipped } = row;
+	const { id } = row;
 	const { t } = useMessages(messages);
 	const { overlap } = useAction(held);
 	const { use, read } = held.can;
@@ -446,6 +462,7 @@ function ReceiptDetails({ row, held }: { row: PageTicket; held: HeldChief }) {
 		);
 	const { ticket } = result;
 	const { approval, review, resolvedReason } = ticket;
+	const shipped = ticket.updatedAt > row.updatedAt ? ticket.shipped : row.shipped;
 	const takenBack = shipped?.how === "merge" ? shipped.takenBack : undefined;
 	return (
 		<div className={styles.receipt} data-selectable="">
@@ -502,7 +519,7 @@ function ReceiptDetails({ row, held }: { row: PageTicket; held: HeldChief }) {
 						act={t("takeBack")}
 						data={{ "data-chief-take-back-confirm": "" }}
 						onConfirm={async (ctx) => {
-							await use.takeBack({ taskId: ticket.id }, ctx);
+							setResult({ ticket: await use.takeBack({ taskId: ticket.id }, ctx) });
 						}}
 						text={shipped.how === "merge" ? t("takeBackMerge", shipped.base) : t("takeBackDone")}
 						title={t("takeBackAsk")}

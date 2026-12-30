@@ -73,6 +73,7 @@ const keyOf = (hit: SearchPage["hits"][number]) =>
 /** What the project has on `query`. */
 export function SearchResults({
 	held,
+	tasks,
 	workspace,
 	query,
 	rowOf,
@@ -81,12 +82,13 @@ export function SearchResults({
 	readonly workspace: WorkspaceId;
 	readonly query: string;
 	/** A ticket as the board lists it. */
+	readonly tasks: Readonly<Record<string, PageTicket>> | undefined;
 	readonly rowOf: (ticket: PageTicket) => ReactNode;
 }) {
 	const { t } = useMessages(messages);
 	const { found, more, again } = useSearch(held, query);
 	const words = wordsOf(query);
-	if (found === undefined)
+	if (found === undefined || tasks === undefined)
 		return (
 			<output className={styles.empty} data-chief-search="loading">
 				{t("searching")}
@@ -105,7 +107,7 @@ export function SearchResults({
 	const page = pages.at(-1);
 	if (page === undefined) return failed;
 	const hits = [...new Map(pages.flatMap((each) => each.hits).map((hit) => [keyOf(hit), hit])).values()];
-	const { tasks } = held.data.overview;
+
 	const tickets = hits.filter((hit) => hit.kind === "ticket").filter(({ taskId }) => tasks[taskId] !== undefined);
 	const said = hits.filter((hit) => hit.kind === "message");
 	return (

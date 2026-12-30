@@ -43,6 +43,7 @@ import {
 	type Board,
 	CHIEF,
 	ChiefKind,
+	type ClosedTicket,
 	type DesignChange,
 	type DesignRound,
 	type Live,
@@ -115,7 +116,7 @@ import {
 	settleDesign,
 	takeBackAnswer,
 } from "./questions.ts";
-import { buildsOnPull, isNotStarted, queuedIn, renumber } from "./queue.ts";
+import { buildsOnPull, isDeploying, isNotStarted, queuedIn, renumber } from "./queue.ts";
 import { Reconciler, serveReconciler } from "./reconcile.ts";
 import { claimFailure, followRuns, settleFailure } from "./repairs.ts";
 import { checkReviewed } from "./reviews.ts";
@@ -155,30 +156,51 @@ export default defineFacet((host) => {
 	keepBoards(host);
 });
 
+function closedRow(ticket: Ticket & ClosedTicket): ClosedTicket {
+	const { id, title, createdAt, updatedAt, workState, execution, childSession, shipped, deploy } = ticket;
+	return {
+		id,
+		title,
+		createdAt,
+		updatedAt,
+		workState,
+		execution,
+		childSession,
+		...(shipped && { shipped }),
+		...(deploy !== undefined && { deploy }),
+	};
+}
+
+function closedRows({ tasks }: Board, select?: { ids: string[] } | { since: number }) {
+	const rows: Record<string, ClosedTicket> = {};
+	const candidates = select && "ids" in select ? select.ids.map((id) => tasks[id]) : Object.values(tasks);
+	for (const ticket of candidates) {
+		if (!ticket || !isClosed(ticket) || (select && "since" in select && ticket.updatedAt <= select.since)) continue;
+		rows[ticket.id] = closedRow(ticket);
+	}
+	return rows;
+}
+
 function pageBoard({ chief, rules, tasks, outages, externalDone, targetsTaken }: Board): PageBoard {
 	const rows: PageBoard["tasks"] = {};
-	for (const ticket of Object.values(tasks)) {
-		const { id, title, createdAt, updatedAt, workState, execution, childSession, shipped, deploy } = ticket;
-		rows[id] =
-			workState === "resolved" || workState === "cancelled"
-				? {
-						id,
-						title,
-						createdAt,
-						updatedAt,
-						workState,
-						execution,
-						childSession,
-						...(shipped && { shipped }),
-						...(deploy !== undefined && { deploy }),
-					}
-				: ticket;
+	const tickets = Object.values(tasks);
+	for (const ticket of tickets) {
+		if (isClosed(ticket)) {
+			if (isDeploying(ticket)) rows[ticket.id] = closedRow(ticket);
+			continue;
+		}
+		rows[ticket.id] = ticket;
+		for (const id of ticket.dependsOn ?? []) {
+			const dependency = tasks[id];
+			if (dependency && isClosed(dependency)) rows[id] = closedRow(dependency);
+		}
 	}
 	const { sending: _sending, ...current } = chief;
 	return {
 		chief: current,
 		rules,
 		tasks: rows,
+		ticketCount: tickets.length,
 		...(outages && { outages }),
 		...(externalDone && { externalDone }),
 		...(targetsTaken && { targetsTaken }),
@@ -302,6 +324,8 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		project: () => reconciler.shown,
 		sessionBoard: () => (caller.kind === "agent" ? reconciler.shown : constant(null)),
 		overview: () => self.derive([reconciler.shown], ([now]) => pageBoard(now)),
+		closed: () => self.derive([reconciler.shown], ([now]) => closedRows(now)),
+		mentioned: async (select, ctx) => closedRows(await until(reconciler.shown, () => true, ctx), select),
 		receipt: async ({ taskId }, ctx) => ticketIn(await until(reconciler.shown, () => true, ctx), taskId),
 		lead: () =>
 			self.derive([reconciler.shown, live], ([now, states]) =>

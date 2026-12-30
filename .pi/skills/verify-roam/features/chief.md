@@ -17,7 +17,7 @@ Chief picks eligible work, coordinates threads and asks for decisions before shi
 - `tidy`: Remove a merged ticket's worktree with its packages, and nothing else.
 - `recover`: Get a stuck thread going again without the person, and clear their list when it is done.
 - `steer`: Reach a thread at work inside its turn unless Chief asks to wait.
-- `receipts` — Fetch a closed ticket’s report when its receipt opens.
+- `receipts` — Load closed tickets when shown and reports when receipts open.
 - `preload`: Load Chief and likely threads before a tap, and keep what was just left.
 
 ## How to get to it (user POV)
@@ -43,7 +43,7 @@ Preconditions: The fixtures create a Chief project with test workers. For histor
 - **steer.** `"$v" run chief/agent "steers a thread inside its turn"` — Send one busy thread a message without `steer` and one with `steer: false`. The first is heard before the turn's next answer, the second after the turn.
 
 - **history.** `"$v" ui chief/page "finds earlier tickets and messages"` — Also hold requests while pressing a found and a cited message of a thread not loaded ahead. Its name and the shapes replace Chief's page, and the first requests ask for its conversation.
-- **receipts.** Run `"$v" ui chief/page "loads closed ticket details"`. Reload Chief with two closed tickets. Check that neither reason crosses the connection until a receipt opens. Only the selected reason arrives. Run `"$v" ui chief/page "shows the conversation or the tickets on a phone"` to check the first switch to Tickets.
+- **receipts.** Run `"$v" ui chief/page "keeps unmentioned closed"`. Reload the phone conversation. Open a linked receipt and check the count in Start fresh. The other closed ticket title must arrive only when Tickets opens. Switch back to chat, close another ticket and check that its title stays off the connection until Tickets reopens. Run `"$v" ui chief/page "loads closed ticket details"`. Reload Chief with two closed tickets. Check that neither reason crosses the connection until a receipt opens. Only the selected reason arrives. Run `"$v" ui chief/page "shows the conversation or the tickets on a phone"` to check the first switch to Tickets.
 - **preload.** `"$v" ui chief/note "loads Chief and two of its threads before a tap"` — Leave the Chief heading in view. Its conversation and two thread conversations load before a tap, the waiting thread among them, with no presence or thread read mark. `"$v" ui chief/note "keeps the last session and Chief's page held"` — Visit Chief and two sessions, wait past 30 seconds and return without asking for their conversations again. `"$v" ui chief/note "shows the held shape and asks"` — Hold requests while tapping Chief's heading, then a thread not loaded ahead. The destination's name and the shapes replace the page before, and the first requests ask for its conversation.
 
 ## Gotchas

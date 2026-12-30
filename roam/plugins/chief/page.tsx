@@ -304,8 +304,7 @@ function useEscape(root: RefObject<HTMLElement | null>, act: () => void) {
 
 const useKept = (held: HeldChief) => {
 	const { t } = useMessages(messages);
-	const { tasks } = held.data.overview;
-	return t("kept", Object.keys(tasks).length);
+	return t("kept", held.data.overview.ticketCount);
 };
 
 function StartFresh({ held }: { readonly held: HeldChief }) {

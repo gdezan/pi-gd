@@ -1,13 +1,13 @@
 // What Chief leaves in its conversation: the threads it started, and what happened while the person was away with what
 // waits for them now, which stays true because it draws the board.
 import { Marker } from "@earendil-works/elanor-react";
-import { formatTime } from "@earendil-works/pi-roam/v1";
+import { type EpochMs, formatTime, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { EntryRendererProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import styles from "./chief.module.css";
-import { hasDetails, type PageTicket } from "./contract.ts";
+import { type ClosedTicket, hasDetails, type PageTicket } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { Rift } from "./page.tsx";
@@ -76,6 +76,64 @@ function TicketChip({ ticket, held }: { readonly ticket: PageTicket; readonly he
 	);
 }
 
+/** A transcript needs only the tickets named in a dispatch or in the latest digest. */
+function Mentioned({
+	held,
+	ids,
+	children,
+}: {
+	readonly held: HeldChief;
+	readonly ids: readonly string[] | undefined;
+	readonly children: (tickets: PageTicket[]) => ReactNode;
+}) {
+	const { t } = useMessages(messages);
+	const { tasks, chief } = held.data.overview;
+	const { read } = held.can;
+	const { overlap } = useAction(held);
+	const [now] = useState(Date.now);
+	const missing = ids?.filter((id) => !tasks[id]);
+	const query = missing === undefined ? { since: ((chief.lastWakeAt ?? now) - DAY_MS) as EpochMs } : { ids: missing };
+	const key = JSON.stringify(query);
+	const [result, setResult] = useState<{
+		key: string;
+		read: typeof read;
+		rows?: Record<string, ClosedTicket>;
+		error?: string;
+	}>();
+	const ready = result?.key === key && result.read === read ? result : undefined;
+	if (result && !ready) setResult(undefined);
+	const needsRows = missing === undefined || missing.length > 0;
+	const load = useEffectEvent(async (signal: AbortSignal) => {
+		if (!read) return;
+		const answer = await overlap((ctx) => read.mentioned(query, withAbortSignal(signal, ctx)));
+		if (!signal.aborted)
+			setResult(answer.kind === "done" ? { key, read, rows: answer.value } : { key, read, error: answer.error });
+	});
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new read handle or set of missing tickets replaces the request.
+	useEffect(() => {
+		if (!needsRows || ready || !read) return;
+		const abort = new AbortController();
+		void load(abort.signal);
+		return () => abort.abort();
+	}, [needsRows, ready, read, key]);
+	if (needsRows && !read) return <ErrorLine text={t("receiptFailed")} />;
+	if (needsRows && ready?.error !== undefined)
+		return (
+			<>
+				<ErrorLine text={ready.error || t("receiptFailed")} />
+				<Act onClick={() => setResult(undefined)}>{t("searchAgain")}</Act>
+			</>
+		);
+	const rows = ready?.rows ?? {};
+	const tickets = ids === undefined ? Object.values(rows) : ids.flatMap((id) => tasks[id] ?? rows[id] ?? []);
+	return (
+		<>
+			{tickets.length || !needsRows || ready ? children(tickets) : null}
+			{needsRows && !ready ? <output>{t("loading")}</output> : null}
+		</>
+	);
+}
+
 export function ChiefDispatchRenderer({
 	entry,
 	session,
@@ -89,10 +147,9 @@ export function ChiefDispatchRenderer({
 			{held === undefined ? null : (
 				<BoardOf session={session}>
 					<div className={styles.chips}>
-						{taskIds.map((id) => {
-							const ticket = held.data.overview.tasks[id];
-							return ticket === undefined ? null : <TicketChip held={held} key={id} ticket={ticket} />;
-						})}
+						<Mentioned held={held} ids={taskIds}>
+							{(tickets) => tickets.map((ticket) => <TicketChip held={held} key={ticket.id} ticket={ticket} />)}
+						</Mentioned>
 					</div>
 				</BoardOf>
 			)}
@@ -155,22 +212,30 @@ function Now({
 }) {
 	const [all, setAll] = useState(false);
 	const { overview: project, lead } = held.data;
-	const { needs, ready, closed } = groupsOf(project, lead);
-	const since = (project.chief.lastWakeAt ?? Date.now()) - DAY_MS;
-	const shipped = closed.filter(({ id, updatedAt }) => outcomes?.includes(id) ?? updatedAt > since);
+	const { needs, ready } = groupsOf(project, lead);
 	const asks = [...needs.filter(({ workState }) => workState === "needs_you"), ...ready];
 	return (
 		<>
 			<HoldLine held={held} />
-			{shipped.length === 0 ? null : (
-				<div className={styles.chips}>
-					{shipped.slice(0, all ? undefined : FEW).map((ticket) => (
-						<TicketChip held={held} key={ticket.id} ticket={ticket} />
-					))}
-					<MoreButton all={all} count={shipped.length} setAll={setAll} />
-				</div>
-			)}
-			{shipped.length + asks.length === 0 ? <Told words={summary} /> : null}
+			<Mentioned held={held} ids={outcomes}>
+				{(tickets) => {
+					const shipped = tickets
+						.filter((ticket) => !hasDetails(ticket))
+						.sort((a, b) => b.updatedAt - a.updatedAt);
+					return shipped.length === 0 ? (
+						asks.length === 0 ? (
+							<Told words={summary} />
+						) : null
+					) : (
+						<div className={styles.chips}>
+							{shipped.slice(0, all ? undefined : FEW).map((ticket) => (
+								<TicketChip held={held} key={ticket.id} ticket={ticket} />
+							))}
+							<MoreButton all={all} count={shipped.length} setAll={setAll} />
+						</div>
+					);
+				}}
+			</Mentioned>
 			{asks.map((ticket) => (
 				<Ask held={held} key={ticket.id} ticket={ticket} />
 			))}

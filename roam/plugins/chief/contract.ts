@@ -939,7 +939,9 @@ export type PageTicket = Ticket | ClosedTicket;
 export const hasDetails = (ticket: PageTicket): ticket is Ticket => "goal" in ticket;
 export const PageBoard = obj({
 	...BOARD,
+	/** Open work, plus closed dependencies and deployments that still affect it. */
 	tasks: map(union([ClosedTicket, Ticket])),
+	ticketCount: int(),
 	targetsTaken: opt(arr(str())),
 });
 export type PageBoard = Static<typeof PageBoard>;
@@ -1114,18 +1116,21 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 35,
+	version: 36,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
 		project: whileFollowed(Board),
 		overview: whileFollowed(PageBoard),
+		closed: whileFollowed(map(ClosedTicket)),
 		/** The worker's synchronous harness hooks run before they can follow a member. */
 		sessionBoard: union([Board, nul()]),
 		/** Small and live, so a page follows it for each project it lists. Pi's says that Chief was not used. */
 		lead: Lead,
 	},
 	methods: {
+		/** The receipts a conversation mentions. Older digests identified them by time. */
+		mentioned: method(union([obj({ ids: arr(str()) }), obj({ since: EpochMs })]), map(ClosedTicket)),
 		receipt: method(Task, Ticket),
 		/**
 		 * Makes the project's board and its conversation where there is none, once however many ask, and answers both. In a
@@ -1285,6 +1290,8 @@ export const ChiefKind = chiefPlugin.thing("board", {
 			gives: [
 				"project",
 				"overview",
+				"closed",
+				"mentioned",
 				"sessionBoard",
 				"receipt",
 				"lead",

@@ -34,6 +34,7 @@ import {
 	type AttemptRecord,
 	type Board,
 	ChiefKind,
+	type ClosedTicket,
 	HISTORY_MAX,
 	type Rules,
 	type RulesChange,
@@ -210,7 +211,8 @@ export function tellOf({ chief }: Board, { id }: Pick<Ticket, "id">): void {
 }
 
 export const latestAttempt = ({ attempts }: Ticket): AttemptRecord => attempts[attempts.length - 1]!;
-export const isClosed = ({ workState }: Ticket) => workState === "resolved" || workState === "cancelled";
+export const isClosed = (ticket: Ticket): ticket is Ticket & ClosedTicket =>
+	ticket.workState === "resolved" || ticket.workState === "cancelled";
 /** Started and not reported yet, whatever its thread does. */
 export const isUnderWay = ({ workState }: Ticket) => workState === "working" || workState === "launching";
 
