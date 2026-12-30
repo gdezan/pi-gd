@@ -506,6 +506,59 @@ it("ships only what Chief reviewed, and takes it back from the remote", async ()
 	assert.equal(onRemote("show", "main:care.txt"), "water\nsun\nsoil");
 });
 
+it("removes the worktree of a merged ticket with its packages, and leaves every other one and the ticket's history", async () => {
+	await w.person((board, ctx) => board.open({}, ctx));
+	await w.person((board, ctx) => board.setRules({ threads: 6 }, ctx));
+	const own = join(w.base, "own");
+	w.git(w.repo, "worktree", "add", "--quiet", "-b", "own", own);
+	writeFileSync(join(w.repo, ".git/info/exclude"), "node_modules\n");
+	const packages = "node_modules/dep/index.js";
+	const command = `mkdir -p node_modules/dep && echo 1 > ${packages}`;
+	w.save(w.repo, "t3.json", JSON.stringify({ scripts: [{ name: "Setup", command, runOnWorktreeCreate: true }] }));
+	w.git(w.repo, "push", "--quiet", "origin", "main");
+	execFileSync("sh", ["-c", command], { cwd: own });
+	const [ships, notes, asks, works] = [
+		await started({ ship: "merge" }),
+		await started({ ship: "merge", title: "Feed the plants" }),
+		await started({ ship: "ask", title: "Prune the plants" }),
+		await started({ ship: "merge", title: "Pot the plants" }),
+	];
+	assert.ok(existsSync(join(ships.worktreePath!, packages)));
+	writeFileSync(join(notes.worktreePath!, "node_modules/dep/notes.txt"), "mine\n");
+	const finish = async (ticket: Ticket, text: string) => {
+		const commit = await reported(ticket, text);
+		await passed(ticket, commit);
+		return commit;
+	};
+	const settled = ({ shipped }: Ticket) =>
+		shipped?.how === "merge" && shipped.worktree !== undefined && shipped.worktree.state !== "leaving";
+
+	const commit = await finish(ships, "water daily\nsun\nsoil\n");
+	const gone = await w.ticket(ships.id, settled);
+	assert.ok(gone.shipped?.how === "merge");
+	assert.deepEqual(gone.shipped.worktree, { state: "removed" });
+	assert.equal(existsSync(ships.worktreePath!), false);
+	assert.equal(w.git(w.repo, "rev-parse", ships.branch!), commit);
+	assert.equal(await w.isArchived(ships.childSession!), true);
+	assert.equal(gone.latestReport!.commit, commit);
+
+	await finish(asks, "water\nsun\nsoil\nprune\n");
+	await finish(notes, "water\nsun\nsoil\nfeed\n");
+	const { shipped } = await w.ticket(notes.id, settled);
+	assert.match(JSON.stringify(shipped), /"kept".*node_modules\/dep\/notes\.txt/);
+	await w.restart();
+	const listed = w.git(w.repo, "worktree", "list");
+	for (const folder of [notes.worktreePath!, asks.worktreePath!, works.worktreePath!, own]) {
+		assert.ok(existsSync(join(folder, packages)), folder);
+		assert.ok(listed.includes(folder), folder);
+	}
+
+	const back = await w.person((board, ctx) => board.takeBack({ taskId: ships.id }, ctx));
+	assert.ok(back.shipped?.how === "merge" && back.shipped.takenBack !== undefined);
+	assert.deepEqual(back.shipped.worktree, { state: "removed" });
+	assert.equal(w.git(w.repo, "rev-parse", ships.branch!), commit);
+});
+
 for (const withCommit of [true, false])
 	it(`counts a verdict for the report it read alone, ${withCommit ? "also where a newer one has the same commit" : "also for work without a commit"}`, async () => {
 		const { id: taskId, childSession, worktreePath, attempts } = await started({ ship: "merge" });
@@ -2693,7 +2746,10 @@ describe("with threads that work", () => {
 		await w.close();
 		w = await world({ workers: true });
 	};
-	/** A turn of calls, then words, as often as it is woken. */
+	/**
+	 * A turn of calls, then words, as often as it is woken. The model counts its answers, so one that was stopped between
+	 * the two says only the words when it is woken next, and has to be woken once more to call.
+	 */
 	const always = (code: string) =>
 		Array.from({ length: 20 }, () => [callAnswer("codemode", { code }), "Done."]).flat();
 
@@ -2709,7 +2765,7 @@ describe("with threads that work", () => {
 			const stageFile = join(w.base, "stage");
 			const stage = (name: string) => writeFileSync(stageFile, name);
 			/** Tries it all once in each stage, and keeps what came of it with the prototype. */
-			const tries = (who: string, more: string) => `
+			const tries = (who: string, more: string, again = "") => `
 				const read = (path) => tools.read({ path }).catch(() => undefined);
 				const stage = await read(${JSON.stringify(stageFile)});
 				if (stage === undefined) return;
@@ -2717,7 +2773,10 @@ describe("with threads that work", () => {
 				const { ticket: { taskId, childSession } } = await board.status({});
 				const folder = ${JSON.stringify(tmpdir())} + "/prototype-" + childSession;
 				const log = ${JSON.stringify(who)} + "-" + stage + ".json";
-				if (await read(folder + "/" + log) !== undefined) return;
+				if (await read(folder + "/" + log) !== undefined) {
+					${again}
+					return;
+				}
 				const failed = (call) => call.then(() => "", String);
 				const file = ${JSON.stringify(who)} + "-" + stage;
 				const said = {
@@ -2735,15 +2794,18 @@ describe("with threads that work", () => {
 				};
 				await tools.write({ path: folder + "/" + log, content: JSON.stringify(said) });`;
 			const helper = await w.model("Helper", always(tries("helper", "")));
+			const wakeHelper = `const to = "designer-prototyping-list";
+				await tools.pi__subagents__tools__spawn({ name: to, task: "Show it." })
+					.catch(() => tools.pi__subagents__tools__send({ to, message: "Go on." }));`;
 			const doer = await w.model(
 				"Doer",
 				always(`${tries(
 					"thread",
 					`helper: await failed(tools.pi__subagents__tools__spawn({ name: "worker-" + stage, task: "Build it." })),`,
+					// Its helper's answer woke it. An answer without a try was the end of a turn that was stopped.
+					`if (await read(folder + "/helper-" + stage + ".json") === undefined) { ${wakeHelper} }`,
 				)}
-				const to = "designer-prototyping-list";
-				await tools.pi__subagents__tools__spawn({ name: to, task: "Show it." })
-					.catch(() => tools.pi__subagents__tools__send({ to, message: "Go on." }));`),
+				${wakeHelper}`),
 			);
 			await w.person((board, ctx) => board.open({}, ctx));
 			await w.person((board, ctx) => board.setRules({ models: { lead: helper } }, ctx));
@@ -2767,9 +2829,16 @@ describe("with threads that work", () => {
 			writeFileSync(join(folder, "worktree", ".git"), `gitdir: ${w.repo}/.git/worktrees/x`);
 			symlinkSync(w.repo, join(folder, "link"));
 			stage("before");
+			const isBetweenTurns = async () =>
+				(await w.heard(ticket.childSession!, "", "assistant")).at(-1)!.includes("Done.");
 			const wake = async () => {
 				await w.ticket(taskId, ({ halt }) => halt === undefined);
-				await w.asChief((board, ctx) => board.sendToChild({ taskId, text: "Go on." }, ctx));
+				const goOn = () => w.asChief((board, ctx) => board.sendToChild({ taskId, text: "Go on." }, ctx));
+				if (!(await isBetweenTurns())) {
+					await goOn();
+					for (const waits = within(20_000, context); !(await isBetweenTurns()); ) await sleep(50, waits);
+				}
+				await goOn();
 			};
 			await wake();
 			await refusedAll("before");

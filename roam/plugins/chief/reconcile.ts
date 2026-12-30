@@ -70,7 +70,7 @@ import { ProofStore } from "./proof.ts";
 import { nextMail, sending, showAgain, undoId, unversioned } from "./questions.ts";
 import { isAtWork, outageOf, queuedIn, startableIn } from "./queue.ts";
 import { isUnkept, keepFailures } from "./repairs.ts";
-import { checkMerge, shipOut } from "./shipping.ts";
+import { checkMerge, isLeaving, removeMerged, shipOut } from "./shipping.ts";
 import { labelled } from "./short.ts";
 import { awaitsMergeCheck, isBlocked, isShipped, isStalled, openQuestions, TOLD } from "./standing.ts";
 import { DeployTargets, endedClaims, releaseTarget } from "./targets.ts";
@@ -501,6 +501,8 @@ export function serveReconciler(host: FacetHost<PiRoamPrincipal>): void {
 				if (old !== undefined && !isClosed(task) && task.childSession !== null && task.execution !== "archived")
 					run(`show ${task.id} again`, (root) => askAnew(side, task, old, root), context);
 				if (isLeftOpen(task)) run(`put away ${task.id}`, (root) => putAway(side, task, root), context);
+				if (isLeaving(task))
+					runThere(`remove the worktree of ${task.id}`, (root) => removeMerged(side, task.id, root), context);
 				if (isLeftBehind(task)) runThere(`drop away ${task.id}`, (root) => dropWorktree(side, task, root), context);
 			}
 			for (const ended of endedClaims(thing, board.value.value, claims.value ?? {}))

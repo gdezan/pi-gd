@@ -414,9 +414,18 @@ export function ReceiptPop({
 				)}
 				<Reported held={held} inPopup ticket={ticket} />
 				{shipped?.how === "merge" ? (
-					<p className={styles.quiet}>
-						{t("mergedTo", shipped.base)} <code title={shipped.commit}>{shipped.commit.slice(0, 7)}</code>
-					</p>
+					<>
+						<p className={styles.quiet}>
+							{t("mergedTo", shipped.base)} <code title={shipped.commit}>{shipped.commit.slice(0, 7)}</code>
+						</p>
+						{shipped.worktree === undefined || shipped.worktree.state === "leaving" ? null : (
+							<p className={styles.quiet} data-chief-worktree={shipped.worktree.state}>
+								{shipped.worktree.state === "kept"
+									? t("worktreeKept", shipped.worktree.why)
+									: t("worktreeRemoved")}
+							</p>
+						)}
+					</>
 				) : shipped?.how === "pull" ? (
 					<p className={styles.quiet}>
 						<a href={shipped.url} rel="noreferrer" target="_blank">

@@ -1,7 +1,7 @@
 // Chief's page in an untidy project, on a real server: threads run, and the test reports in their place.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
@@ -40,7 +40,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { DESK_OFF, DESK_RUNS, Desk } from "../../../test/desk/contract.ts";
-import { assertButtonsReached, tap, tapInGear } from "../../../test/pointer.ts";
+import { assertButtonsReached, press, tap, tapInGear } from "../../../test/pointer.ts";
 import { GAPS, holdRequests, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
 import { GdUiKind, type LookChange } from "../../gd-ui/contract.ts";
 import { prototypePage } from "../../orchestrate/prototype-page.ts";
@@ -1539,6 +1539,43 @@ it("briefs the person on finished work, with pictures to open large", { skip: BR
 	await holdsFocus(`${popup} [data-chief-frame="after"] button`);
 	await pressEscape();
 	await gone(popup);
+	assertNoErrors();
+});
+
+it("removes a merged ticket's worktree, and says so on its receipt", { skip: BROWSER_SKIP }, async () => {
+	const ticket = await atWork(DESKTOP);
+	const folder = ticket.worktreePath!;
+	const row = `[data-git-worktrees] [data-git-worktree="${ticket.branch}"]`;
+	const list = async (name: string) => {
+		const place = `[data-gd-project="${shop.shop}"] [data-coding-item-of=place]`;
+		await press(shop.page.browser, place, "[data-coding-more]");
+		await waits(
+			`[...document.querySelectorAll("[role=menuitem]")].some((each) => each.innerText.includes("Worktrees…"))`,
+		);
+		await still();
+		await shop.page.browser.evaluate(
+			`[...document.querySelectorAll("[role=menuitem]")].find((each) => each.innerText.includes("Worktrees…")).click()`,
+		);
+		await shows(row);
+		await shot(name);
+		const said = await shop.page.browser.evaluate(`document.querySelector(${js(row)}).innerText`);
+		await pressEscape();
+		await gone("[data-git-worktrees]");
+		return String(said);
+	};
+	assert.match(await list("worktree-before-merge"), /clean/);
+
+	await finish(ticket, "Added a gap rule to the series reader.");
+	await click(`${TALK} [data-chief-ask="${ticket.id}"] [data-chief-accept]`);
+	const receipt = `${SIDE} [data-chief-shipped="${ticket.id}"]`;
+	await says(receipt, "Merged");
+	await click(`${receipt} button`);
+	await says('[data-chief-popup="receipt"] [data-chief-worktree]', "Worktree removed. Its branch stays.");
+	assert.equal(existsSync(folder), false);
+	await bothThemes("worktree-receipt");
+	await pressEscape();
+	await gone('[data-chief-popup="receipt"]');
+	assert.match(await list("worktree-after-merge"), /missing/);
 	assertNoErrors();
 });
 

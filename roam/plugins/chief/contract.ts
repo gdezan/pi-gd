@@ -645,6 +645,11 @@ export const Shipped = union([
 		at: EpochMs,
 		/** The commit that reverted it. */
 		takenBack: opt(obj({ commit: str(), at: EpochMs })),
+		/**
+		 * What becomes of the ticket's worktree. `leaving`: it goes once its thread is archived. `kept`: `why` says what is in
+		 * it, or who has it. Left out: from before worktrees went by themselves, so it stays.
+		 */
+		worktree: opt(union([obj({ state: oneOf("leaving", "removed") }), obj({ state: lit("kept"), why: str() })])),
 	}),
 	obj({ how: lit("pull"), number: int(), url: str(), at: EpochMs }),
 	/** Chief merged nothing: work without commits, or accepted before Chief could ship. */
@@ -1089,7 +1094,7 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 32,
+	version: 33,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {

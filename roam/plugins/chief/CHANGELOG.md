@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Once a ticket's work merged and its thread is archived, its worktree goes by itself, with the packages installed in it. The
+  branch, the ticket, its proof and the thread stay. A worktree with anything else in it, packages changed by hand included, or that another session has,
+  stays, and the ticket's receipt says why. Tickets that merged before keep theirs. Agent tools: `shipped.worktree` in
+  `overview`. Update Git first.
+
 - Chief gets a stuck ticket going again by itself, such as after a timeout. If you tell it to try again in the conversation, that is
   enough, also when the ticket already stands under **For you**. Such a purely technical question goes away by itself once the
   work is reported done. Approvals, choices, permissions and your own limits still need your answer on the ticket, and so

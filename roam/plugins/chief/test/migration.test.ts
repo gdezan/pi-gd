@@ -81,6 +81,7 @@ import {
 	PROJECT_22,
 	PROJECT_23,
 	PROJECT_24,
+	PROJECT_25,
 	unsyncedTicket,
 	without,
 } from "./legacy.ts";
@@ -246,7 +247,7 @@ it("opens a version 3 board, keeping archived reports, decisions and docs throug
 // The board's version 2 schema: three levels of tickets and a model for each helper role.
 /** Until version 20: a ticket that claimed nothing. */
 const unclaimedTicket = without(unsyncedTicket, ["claims", "resumes", "questions"], {
-	questions: arr(without(TicketQuestion, ["claim"], {})),
+	questions: arr(without(TicketQuestion, ["claim", "blocker"], {})),
 });
 /** Until version 19: a ticket that did not say which worktree was being made for it. */
 const unmadeTicket = without(unclaimedTicket, ["making"], {});
@@ -285,7 +286,7 @@ const uncheckedTicket = without(singleTicket, ["mergeCheck", "history"], {
 /** Until version 15: pictures with no design beside them, a review that compared none, and no change of a design to agree to. */
 const unpaired = { visuals: opt(arr(without(ReportVisual, ["design"], {}))) };
 const OldReport = without(TicketReport, ["visuals"], unpaired);
-const OldQuestion = without(TicketQuestion, ["change", "claim"], {});
+const OldQuestion = without(TicketQuestion, ["change", "claim", "blocker"], {});
 const OldTicket = without(uncheckedTicket, ["latestReport", "review", "answers", "questions", "designRounds"], {
 	latestReport: union([OldReport, nul()]),
 	review: opt(without(TicketReview, ["designs"], {})),
@@ -1574,6 +1575,7 @@ for (const [version, schema, fingerprint] of [
 	[22, PROJECT_22, "f49fd8fa018d0739"],
 	[23, PROJECT_23, "0c21e37b327ee3ca"],
 	[24, PROJECT_24, "b43c08608a80415f"],
+	[25, PROJECT_25, "9a65899ac853e2fb"],
 ] as const) {
 	const previous = chiefOf(version, schema as unknown as Schema<Board | null>);
 	it(`keeps a version ${version} board's claims, repairs and deployments when moving its tickets`, async () => {
@@ -1630,6 +1632,15 @@ for (const [version, schema, fingerprint] of [
 					...(version >= 22 ? { deploy: "artemis" } : {}),
 					making,
 					claims: ["notes format"],
+				},
+				// It says nothing of its worktree, so that stays.
+				merged: {
+					...task,
+					id: "merged",
+					workState: "resolved",
+					execution: "archived",
+					worktreeId: "old",
+					shipped: { how: "merge", commit: "4c1d2e", base: "main", at },
 				},
 			},
 		} as unknown as Board;

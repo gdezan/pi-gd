@@ -592,6 +592,23 @@ commit on the base, and no checkout is touched.
   starts from the first pull request, and its brief tells the thread to merge the others and the default branch first.
 - **No commit**: the ticket closes with Chief's review. The server refuses that while its worktree has work the thread did
   not report.
+- **The worktree goes after a merge.** Once the thread is archived, Pi removes the ticket's worktree with its installed
+  packages, whatever the project's cleanup rules say. The branch, the ticket, its proof and the archived thread stay, and
+  restoring the thread and writing to it makes the worktree again, without the packages. Only packages that the
+  worktree's setup installed go: Pi records them when it makes the worktree. The receipt says that it was
+  removed, or why it stays. It is never forced. It stays where:
+  - it has uncommitted changes, another branch or a commit that did not ship
+  - it has an ignored file other than those packages and links to the same file of the main checkout, also a note or a
+    build beside or inside the packages
+  - one of those packages was edited, updated or removed since, or there is no record of them, as in a worktree without a
+    setup or from before this version
+  - another git repository is in it, also inside `node_modules`
+  - its session is in use again, or another session has it
+  - the base no longer has the merge, or can't be asked
+  - git refuses, such as for a locked worktree
+
+  It also stays after a pull request, which someone else merges, and for work that merged before this version. A machine
+  that is out is asked again once it is back. What stays, you remove in **Worktrees…**.
 - **Take it back**: a new commit undoes the merge. A ticket without a commit goes back to review. A pull request is closed
   or reverted on GitHub.
 
@@ -786,7 +803,7 @@ Chief and its threads call `gdezan__chief__board__` tools. A thread reads its ow
 | **Waits for** a machine that can't be reached | `overview`, in `outages` | Chief |
 | Which failure a ticket shares, and who repairs it | Chief reads `overview`, in `failures`. A thread gets this from its instructions and `claim_failure`. A thread settles its own with `settle_failure`, and Chief passes one on with it | Chief and threads |
 | Whether its commit merges into the base, or that this could not be checked | `overview`, in `mergeCheck` and `history` | Chief |
-| Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped | `overview` | Chief |
+| Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped, and what became of its worktree | `overview` | Chief |
 | Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | Chief |
 | Press a preset | `rules` with `preset` | Chief |
 | **Save as preset**, delete a preset | `gdezan__orchestrate__mode__save_preset`, `remove_preset` | All |

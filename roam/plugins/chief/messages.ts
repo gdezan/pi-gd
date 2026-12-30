@@ -374,6 +374,8 @@ export const messages = chiefPlugin.messages({
 		takeBackDone: "The ticket goes back to review.",
 		takenBack: "Taken back",
 		takenBackBy: "Taken back with",
+		worktreeRemoved: "Worktree removed. Its branch stays.",
+		worktreeKept: (why: string) => `Worktree kept: ${why}`,
 
 		onlyProject: (project: string) => `Only ${project}`,
 		everyProject: "Every project",

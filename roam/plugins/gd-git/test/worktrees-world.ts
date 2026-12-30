@@ -166,12 +166,13 @@ export async function world(more: readonly string[] = []) {
 		held,
 		at: (folder: string) => ({ machine, folder: ids.folder(folder) }),
 		/** A new managed worktree of the repository. */
-		create: (args: { readonly baseBranch?: string; readonly folder?: string } = {}) =>
+		create: (args: { readonly baseBranch?: string; readonly folder?: string; readonly setUp?: boolean } = {}) =>
 			held((thing, ctx) =>
 				thing.create(
 					{
 						location: { machine, folder: ids.folder(args.folder ?? repo) },
 						...(args.baseBranch === undefined ? {} : { baseBranch: args.baseBranch }),
+						...(args.setUp === undefined ? {} : { setUp: args.setUp }),
 					},
 					ctx,
 				),

@@ -69,7 +69,17 @@ import {
 	removeWorktree,
 	restoreWorktree,
 } from "./git-ops.ts";
-import { blockedBase, checkMerge, hasWork, integrateWork, revertWork, shipWays, shipWork, turnIn } from "./ship.ts";
+import {
+	blockedBase,
+	checkMerge,
+	hasWork,
+	integrateWork,
+	removeShipped,
+	revertWork,
+	shipWays,
+	shipWork,
+	turnIn,
+} from "./ship.ts";
 import { forgetIfGone, removeAbandoned, sessionsOf, sweep, worktreeInfo } from "./sweep.ts";
 import { type Asked, baseNews } from "./upstream.ts";
 
@@ -484,6 +494,24 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 						await store.drop({ thing, id: worktreeId, onlyIfEmpty: true }, ctx);
 						return { removed: true, branch: record.branch };
 					}),
+				removeShipped: async ({ worktreeId, session, ...work }, ctx) => {
+					const now = async () => (await store.of({ thing }, ctx)).find(({ id }) => id === worktreeId);
+					const record = await now();
+					// It went with its session.
+					if (record === undefined) return { kind: "removed" };
+					const heldBy = async () => {
+						const held = await now();
+						if (held?.path !== record.path || held.branch !== record.branch || held.writer !== undefined)
+							return "Its record changed.";
+						if (held.sessions.length > 1) return "Several sessions share it.";
+						if (held.sessions[0] !== session) return "The session that did the work no longer has it.";
+						const { archivedSessions } = await sessionsOf(things, held.sessions, ctx);
+						return archivedSessions.length === 0 ? "Its session is not archived." : undefined;
+					};
+					const result = await removeShipped(await on(record.machine, ctx), record, { ...work, heldBy }, ctx);
+					if (result.kind === "removed") await store.drop({ thing, id: worktreeId, onlyIfEmpty: true }, ctx);
+					return result;
+				},
 				restore: async ({ worktreeId }, ctx) => {
 					const record = await recordOf(worktreeId, ctx);
 					try {

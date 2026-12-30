@@ -15,6 +15,7 @@ import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import { CommandFailed, Machine } from "../git.ts";
 import { branchName } from "../plan.ts";
 import type { BranchChoice, RepoBranches, WorktreePull } from "./contract.ts";
+import { rememberPackages } from "./packages.ts";
 import { setUpWorktree } from "./setup.ts";
 
 export type Host = Pick<MachineHost, "env" | "home" | "platform">;
@@ -49,7 +50,7 @@ export async function line(at: Machine, args: readonly string[], context: Contex
 const hasRef = async (at: Machine, ref: string, context: Context) =>
 	(await line(at, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], context)) !== undefined;
 
-const exists = async (env: ExecutionEnv, path: string, context: Context) => {
+export const exists = async (env: ExecutionEnv, path: string, context: Context) => {
 	const found = await env.exists(path, context);
 	if (!found.ok) throw found.error;
 	return found.value;
@@ -402,6 +403,8 @@ async function addWorktree(
 			accepted !== undefined && (await line(new Machine(env, place.path), isAccepted, context)) !== undefined;
 		// Before the env files: a setup that writes one would write through its link into the main checkout.
 		const setup = setUp ? await setUpWorktree(host, { ...place, trusted }, context) : undefined;
+		// Without the record the worktree works all the same, and only stays after its merge.
+		if (setup?.ran) await rememberPackages(env, place.path, context).catch(() => undefined);
 		const shared = await shareEnvFiles(host, repoRoot, place.path, context);
 		context.abortSignal?.throwIfAborted();
 		return {
@@ -510,18 +513,29 @@ async function pullOf(at: Machine, branch: string, context: Context) {
 
 /** Removes a worktree's folder, or forgets one already gone. Its branch stays. */
 export async function removeWorktree(
+	host: Host,
+	place: { readonly repoRoot: string; readonly path: string },
+	how: { readonly force: boolean },
+	context: Context,
+): Promise<void> {
+	const { env } = host;
+	const { repoRoot, path } = place;
+	// Only this one is forgotten: `git worktree prune` would also drop one on a drive that is away.
+	if (!(await isCheckedOut(env, path, context))) {
+		if (await exists(env, repoRoot, context))
+			await run(new Machine(env, repoRoot), ["git", "worktree", "remove", "--force", "--", path], context);
+		return;
+	}
+	await removeCheckout(host, place, how, context);
+}
+
+/** Removes a worktree as `git worktree remove` does. Without `force`, git refuses one with changes or without its `.git`. */
+export async function removeCheckout(
 	{ env }: Host,
 	{ repoRoot, path }: { readonly repoRoot: string; readonly path: string },
 	{ force }: { readonly force: boolean },
 	context: Context,
 ): Promise<void> {
-	const root = new Machine(env, repoRoot);
-	// Only this one is forgotten: `git worktree prune` would also drop one on a drive that is away.
-	if (!(await isCheckedOut(env, path, context))) {
-		if (await exists(env, repoRoot, context))
-			await run(root, ["git", "worktree", "remove", "--force", "--", path], context);
-		return;
-	}
 	const args = [
 		"-c",
 		"status.showUntrackedFiles=all",
@@ -531,7 +545,7 @@ export async function removeWorktree(
 		"--",
 		path,
 	];
-	await must(root, args, context, CHECKOUT_S);
+	await must(new Machine(env, repoRoot), args, context, CHECKOUT_S);
 }
 
 /**

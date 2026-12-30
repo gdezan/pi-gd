@@ -169,7 +169,12 @@ const NOW = {
 			"Why reviewed work did not ship. `blockedBy`, for `base-in-use`: the changes that are in the way in the base's own checkout. Pi merges by itself once they are gone. `sessions` worked in that folder, which proves nothing about whose the changes are. `decision`: what the person was asked about that",
 		),
 	),
-	shipped: opt(Shipped),
+	shipped: opt(
+		described(
+			Shipped,
+			"How it left the project's hands. `worktree`, of a merge: `removed` once Pi removed the ticket's worktree, whose `worktreePath` is then gone and whose branch stays; `kept` says in `why` what is in it or who has it. Leave a kept one alone",
+		),
+	),
 };
 const TicketNow = obj(NOW);
 const nowOf = (ticket: Ticket) =>

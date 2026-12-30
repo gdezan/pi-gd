@@ -1,13 +1,14 @@
 // Work that goes from a worktree into its base: a merge or a pull request, and taking a merge back. A merge is one
 // commit made from git's objects alone and pushed, so no checkout is touched. Without a remote the repository pushes to
 // itself, which brings a clean checkout of the base along. One with changes keeps the merge out, and stays as it is.
-import { BACKGROUND_CONTEXT, type Context, invalid, sleep } from "@earendil-works/pi-roam/v1";
+import { appendedPath, BACKGROUND_CONTEXT, type Context, invalid, sleep } from "@earendil-works/pi-roam/v1";
 import { CommandFailed, LONG_S, Machine, type Output } from "../git.ts";
 import { openPull, wrapped } from "../run.ts";
 import type {
 	BlockedBase,
 	IntegrateResult,
 	MergeCheck,
+	RemoveShippedResult,
 	RevertResult,
 	ShipRefusal,
 	ShipResult,
@@ -17,16 +18,19 @@ import type {
 } from "./contract.ts";
 import {
 	changesIn,
+	exists,
 	type Host,
 	isCheckedOut,
 	line,
 	must,
 	nativePath,
+	removeCheckout,
 	removeWorktree,
 	repositoryOf,
 	run,
 	worktreesIn,
 } from "./git-ops.ts";
+import { packagesSince } from "./packages.ts";
 
 type Refused = Extract<ShipResult, { kind: "refused" }>;
 type Conflict = Extract<ShipResult, { kind: "conflict" }>;
@@ -79,17 +83,12 @@ export function shipWork(
 			);
 		}
 
-		const marks = [`Ticket: ${work.ticket}`, `Ticket-Commit: ${commit}`];
 		const tip = await tipOf(at, onto, context);
-		const landed = await commitSaying(at, marks, `${commit}..${tip}`, context);
-		if (
-			landed !== undefined &&
-			(await commitSaying(at, [reverts(landed)], `${landed}..${tip}`, context)) === undefined
-		)
-			return { kind: "merged", commit: landed, base: onto.base };
+		const landed = await landedIn(at, { ticket: work.ticket, commit }, tip, context);
+		if (landed !== undefined) return { kind: "merged", commit: landed, base: onto.base };
 		const problem = await unready();
 		if (problem !== undefined) return problem;
-		const message = [work.title.trim(), wrapped(work.body), marks.join("\n")];
+		const message = [work.title.trim(), wrapped(work.body), marksOf({ ticket: work.ticket, commit }).join("\n")];
 		const made = await commitOnto(host, at, onto, tip, { theirs: commit, message }, context);
 		return typeof made === "string" ? { kind: "merged", commit: made, base: onto.base } : made;
 	});
@@ -277,7 +276,7 @@ export async function isUntouched(host: Host, own: OwnWorktree, context: Context
 }
 
 /**
- * Why what is at the worktree's path can't go on as the subagent's work at `commit`: another checkout took its place, it
+ * Why what is at the worktree's path can't go on as the work at `commit`: another checkout took its place, it
  * has changes, or it or its branch is at another commit. A folder that is gone has only its branch to ask.
  */
 async function notOwn(
@@ -307,6 +306,87 @@ async function notOwn(
 	if ((await line(root, ["merge-base", "--is-ancestor", base, commit], context)) === undefined)
 		return refused("failed", `${commit} does not build on ${base}, where the subagent started.`);
 	return undefined;
+}
+
+/** What git keeps of a command that waits to go on, also in a clean worktree (T3 Code's `PAUSED_OPERATION_STATES`). */
+const PAUSED = [
+	"rebase-merge",
+	"rebase-apply",
+	"MERGE_HEAD",
+	"MERGE_AUTOSTASH",
+	"CHERRY_PICK_HEAD",
+	"REVERT_HEAD",
+	"sequencer",
+	"BISECT_LOG",
+];
+
+/**
+ * Removes the worktree of merged work where it holds nothing else. Its branch stays. `heldBy`: who still needs it. The
+ * merge is looked up on `base` as `shipWork` does, so a caller that is wrong about it removes nothing.
+ */
+export function removeShipped(
+	host: Host,
+	record: WorktreeRecord,
+	{
+		ticket,
+		commit,
+		base,
+		heldBy,
+	}: Pick<ShipWork, "ticket" | "commit"> & Pick<Integration, "heldBy"> & { base: string },
+	context: Context,
+): Promise<RemoveShippedResult> {
+	const { repoRoot, path } = record;
+	return inTurn(repoRoot, async () => {
+		if (await isCheckedOut(host.env, path, context)) {
+			const root = new Machine(host.env, repoRoot);
+			const tip = await tipOf(root, { remote: await remoteOf(root, context), base }, context);
+			if ((await landedIn(root, { ticket, commit }, tip, context)) === undefined)
+				return refused("failed", `${base} does not have ${commit} as the work of this ticket.`);
+			const problem = (await notOwn(host, { ...record, base: commit }, commit, context)) ?? (await onlyThere());
+			if (problem !== undefined) return problem;
+			const held = await heldBy();
+			if (held !== undefined) return refused("failed", held);
+			await removeCheckout(host, record, { force: false }, context);
+		}
+		// Also after a removal that was cut short.
+		if (await exists(host.env, path, context)) return refused("failed", `Files are left at ${path}.`);
+		return { kind: "removed" };
+	});
+
+	/** What a removal would lose without git saying so: paused work, ignored files and changes git was told not to look at. */
+	async function onlyThere(): Promise<Refused | undefined> {
+		const at = new Machine(host.env, path);
+		const gitDir = (await must(at, ["rev-parse", "--absolute-git-dir"], context)).trim();
+		for (const state of PAUSED)
+			if (await exists(host.env, appendedPath(gitDir, state)!, context))
+				return refused("dirty", `A git command is not finished there (${state}).`);
+		const hidden = (await must(at, ["ls-files", "-v", "-z"], context))
+			.split("\0")
+			.find((row) => /^[a-zS] /.test(row));
+		if (hidden !== undefined) return refused("dirty", `Git does not look for changes in ${hidden.slice(2)}.`);
+		// Of folders git names only those it does not look into: other repositories, also deep in installed packages.
+		const list = await must(at, ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"], context);
+		const ignored = list.split("\0").filter(Boolean);
+		const repository = ignored.find((file) => file.endsWith("/"));
+		if (repository !== undefined) return refused("dirty", `There is another git repository in ${repository}.`);
+		const { changed, added } = await packagesSince(host.env, path, ignored, context);
+		if (changed[0] !== undefined) return refused("dirty", `${changed[0]} is not as the worktree's setup left it.`);
+		for (const file of added)
+			if (!(await isShared(file)))
+				return refused("dirty", `Git ignores ${file}, and the worktree's setup did not install it.`);
+		return undefined;
+	}
+
+	/** Whether a file is a link to the main checkout's own, such as its `.env`. */
+	async function isShared(file: string): Promise<boolean> {
+		const found = await host.env.fileInfo(appendedPath(path, file)!, context);
+		if (!found.ok) throw found.error;
+		if (found.value.kind !== "symlink") return false;
+		const [target, main] = await Promise.all(
+			[path, repoRoot].map((root) => host.env.canonicalPath(appendedPath(root, file)!, context)),
+		);
+		return target!.ok && main!.ok && target!.value === main!.value;
+	}
 }
 
 /** Removes a worktree just checked, and its branch while that is at `commit`. Answers what stayed, and why. */
@@ -392,7 +472,7 @@ export function turnIn<T>(root: string, work: () => Promise<T>): Promise<T> {
 }
 
 /** In turn, so that tickets shipped together don't use up each other's retries; git's failure is the answer. */
-async function inTurn<T extends ShipResult | RevertResult | MergeCheck | IntegrateResult>(
+async function inTurn<T extends ShipResult | RevertResult | MergeCheck | IntegrateResult | RemoveShippedResult>(
 	root: string,
 	ship: () => Promise<T>,
 ): Promise<T | Refused> {
@@ -444,6 +524,20 @@ async function commitSaying(at: Machine, lines: readonly string[], range: string
 	const having = lines.map((each) => `--grep=${each}`);
 	const args = ["rev-list", "--max-count=1", "--fixed-strings", "--all-match", ...having, range];
 	return (await must(at, args, context)).trim() || undefined;
+}
+
+/** The lines by which a merge commit names the work it has. */
+const marksOf = ({ ticket, commit }: Pick<ShipWork, "ticket" | "commit">) => [
+	`Ticket: ${ticket}`,
+	`Ticket-Commit: ${commit}`,
+];
+
+/** The merge that `shipWork` made of a ticket's `commit` before `tip`, unless it was taken back since. */
+async function landedIn(at: Machine, work: Pick<ShipWork, "ticket" | "commit">, tip: string, context: Context) {
+	const landed = await commitSaying(at, marksOf(work), `${work.commit}..${tip}`, context);
+	if (landed === undefined) return undefined;
+	const undone = await commitSaying(at, [reverts(landed)], `${landed}..${tip}`, context);
+	return undone === undefined ? landed : undefined;
 }
 
 /** What `merge-tree --merge-base` needs: git 2.40. */

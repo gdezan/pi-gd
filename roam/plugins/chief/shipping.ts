@@ -1,7 +1,7 @@
 // How reported work leaves its thread: what a review must find before it passes, the merge or pull request the server
 // makes of passed work, and taking it back. No agent ships anything itself.
 import { epochNow, invalid, until } from "@earendil-works/pi-roam/v1";
-import type { MergeCheck, ShipResult, ShipWork } from "../gd-git/contract.ts";
+import type { MergeCheck, RemoveShippedResult, ShipResult, ShipWork } from "../gd-git/contract.ts";
 import { heldUpBy } from "./checks.ts";
 import { freeClaims } from "./claim-order.ts";
 import { BOARD_NAME, type Board, type ReviewTask, type Ticket } from "./contract.ts";
@@ -25,7 +25,7 @@ import {
 	touch,
 } from "./project-board.ts";
 import { tell } from "./questions.ts";
-import { awaitsMergeCheck, isBlocked, isFullId } from "./standing.ts";
+import { awaitsMergeCheck, isBlocked, isFullId, isShipped } from "./standing.ts";
 import { archiveSession, sendTo, within } from "./thread.ts";
 
 const gitIsOff = () => invalid("args", "chief: the Git plugin is off");
@@ -200,7 +200,12 @@ export const failedWith = (error: unknown) =>
 	}) as const;
 
 /** Whether git failed because its machine went away, which says nothing about the work. */
-export const isLost = async (side: BoardSide, ticket: Ticket, result: ShipResult | MergeCheck, root: Call) =>
+export const isLost = async (
+	side: BoardSide,
+	ticket: Ticket,
+	result: ShipResult | MergeCheck | RemoveShippedResult,
+	root: Call,
+) =>
 	result.kind === "refused" &&
 	result.reason === "failed" &&
 	!(await isReached(side, ticket, root, epochNow()).catch(() => true));
@@ -264,7 +269,10 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 	const at = epochNow();
 	switch (result.kind) {
 		case "merged":
-			await shipped({ how: "merge", commit: result.commit, base: result.base, at });
+			await shipped({
+				...{ how: "merge", commit: result.commit, base: result.base, at },
+				worktree: { state: "leaving" },
+			});
 			break;
 		case "pull":
 			await shipped({ how: "pull", number: result.number, url: result.url, at });
@@ -290,6 +298,45 @@ export async function shipOut(side: BoardSide, id: string, root: Call): Promise<
 			});
 		}
 	}
+	return true;
+}
+
+/** Whether a ticket's work merged, its thread is put away and its worktree is still to go. */
+export const isLeaving = (ticket: Ticket) =>
+	isShipped(ticket) &&
+	ticket.shipped?.how === "merge" &&
+	ticket.shipped.worktree?.state === "leaving" &&
+	ticket.execution === "archived";
+
+/**
+ * Removes the worktree of merged work, or notes on the ticket why it stays. Its branch, thread and record stay. Safe to
+ * repeat. `false`: its machine is out, and it goes once that is back.
+ */
+export async function removeMerged(side: BoardSide, id: string, root: Call): Promise<boolean> {
+	const ticket = ticketIn(side.board.value.value, id);
+	const { worktreeId, latestReport, childSession, shipped } = ticket;
+	// Opened again since the reconciler looked.
+	if (shipped?.how !== "merge") return true;
+	if (!(await isReached(side, ticket, root))) return false;
+	let result: RemoveShippedResult;
+	try {
+		const worktrees = await worktreesAt(await projectOf(side, root), root);
+		if (worktrees === undefined) throw gitIsOff();
+		const { base } = shipped;
+		const work = { worktreeId: worktreeId!, ticket: id, commit: latestReport!.commit!, base, session: childSession! };
+		result = await worktrees.removeShipped(work, root);
+	} catch (error) {
+		root.abortSignal?.throwIfAborted();
+		result = failedWith(error);
+	}
+	if (await isLost(side, ticket, result, root)) return false;
+	await side.board.change((board) => {
+		const now = board.tasks[id]?.shipped;
+		// Opened again meanwhile.
+		if (now?.how === "merge" && now.at === shipped.at)
+			now.worktree = result.kind === "removed" ? { state: "removed" } : { state: "kept", why: result.said };
+		return null;
+	}, root);
 	return true;
 }
 
@@ -336,7 +383,7 @@ export async function takeBack(side: BoardSide, id: string, root: Call): Promise
 	}
 	return board.change((draft) => {
 		const ticket = ticketIn(draft, id);
-		ticket.shipped = { ...shipped, takenBack: { commit: result.commit, at: epochNow() } };
+		if (ticket.shipped?.how === "merge") ticket.shipped.takenBack = { commit: result.commit, at: epochNow() };
 		delete ticket.untold;
 		log(ticket, "takenBack");
 		recheckMerges(draft);

@@ -11,6 +11,7 @@ import { GH, onGitHub } from "../../gd-git/test/fake-gh.ts";
 import { standInGh } from "../../gd-git/test/world.ts";
 import type { NewTicket, Ticket } from "../contract.ts";
 import { HOST_RETRY_MS, type World, world } from "./board-world.ts";
+import { hostFile } from "./hosts/contract.ts";
 
 const LOST = "can't be reached now. Don't try it again yourself";
 const BACK = "is back. Go on where you stopped";
@@ -132,10 +133,12 @@ it("asks once for a lost machine whoever needs it, tells each thread and Chief o
 		const heard = await w.heard(childSession!, ticket.goal);
 		assert.equal(heard.filter((each) => each.includes(ticket.goal)).length, 1, `${ticket.title} is asked for once`);
 	}
+	for (const { id } of [prune, paint])
+		await w.ticket(id, ({ shipped }) => shipped?.how === "merge" && shipped.worktree?.state === "removed");
 	assert.equal(
 		w.git(w.repo, "worktree", "list").split("\n").length,
-		1 + 6,
-		"the repository, and one for each started ticket",
+		1 + 4,
+		"the repository, and one for each started ticket that did not merge",
 	);
 	assert.equal(merges("Prune"), 1);
 	for (const ticket of [water, feed]) {
@@ -172,6 +175,24 @@ it("finds a merge whose result was lost with the machine, and does not make it a
 	w.findAgain(iss);
 	const { shipped } = await w.ticket(water.id, isResolved);
 	assert.equal(shipped?.how, "merge");
+	assert.equal(merges("Water"), 1);
+});
+
+it("removes a merged worktree once its machine is back, also through a restart, and merges once", async () => {
+	const water = await started("Water");
+	await report(water, "water.txt");
+	const ready = await checked(water);
+	w.loseAfter(iss, "worktree,remove");
+	await pass(ready);
+	await w.exists(hostFile("out", iss));
+	await tries();
+	const leaving = await w.ticket(water.id, isResolved);
+	assert.ok(leaving.shipped?.how === "merge");
+	assert.deepEqual(leaving.shipped.worktree, { state: "leaving" });
+	await w.restart();
+	w.findAgain(iss);
+	await w.ticket(water.id, ({ shipped }) => shipped?.how === "merge" && shipped.worktree?.state === "removed");
+	assert.equal(existsSync(water.worktreePath!), false);
 	assert.equal(merges("Water"), 1);
 });
 

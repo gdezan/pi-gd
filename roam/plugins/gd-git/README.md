@@ -148,7 +148,7 @@ there is more by the time you confirm, it asks again. A worktree that can't be c
 
 ### Shipping
 
-Chief ships a finished ticket's worktree with `checkMerge`, `ship`, `revert`, `canShip`, `hasWork`, `baseNews` and `blockedBase` of the worktrees
+Chief ships a finished ticket's worktree with `checkMerge`, `ship`, `removeShipped`, `revert`, `canShip`, `hasWork`, `baseNews` and `blockedBase` of the worktrees
 thing (`worktrees/ship.ts`, `worktrees/upstream.ts`). They run on the machine that holds the repository. They have no control and no agent tool here:
 Chief checks the work first, and its own page and tools are the way in.
 
@@ -187,6 +187,14 @@ Chief checks the work first, and its own page and tools are the way in.
 - **Your `pre-push` hook** decides on each push itself. Git doesn't tell its refusal from a lost connection for sure, so the
   same commit isn't pushed again: push it to its branch yourself and try again, or have the thread report a new commit. What the
   remote itself refused, such as by a protected branch, can be tried again.
+- **After a merge**, `removeShipped` removes the worktree, whatever the cleanup rules, and never its branch. It refuses unless
+  the base has the ticket's merge, the worktree is the one Pi made, clean and at the merged commit, and only the ticket's
+  archived session has it. Ignored files also refuse it, other than links to the same file of the main checkout, such as
+  `.env`, and packages exactly as the setup installed them. So does another git repository in it. Right after a trusted
+  setup, Pi records the name and hash of each file in `node_modules`, in the worktree's git folder. It compares
+  the exact bytes, whatever filters or line ends git is set to convert, and needs git 2.41 or newer for that. A file that
+  was added, edited or removed since keeps the worktree, and so does a missing record. The worktree's own record stays while
+  the session does, so its next request makes the worktree again.
 - **Taking back** adds a commit to the base that undoes the merge, unless later work conflicts with it. A pull request
   isn't taken back here.
 - **What landed on the base**: `baseNews` answers the files that a worktree and its base both changed, and the newest commits

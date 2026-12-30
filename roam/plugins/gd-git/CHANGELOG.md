@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Chief can have the worktree of merged work removed with `removeShipped`, whatever the cleanup rules. It is never forced.
+- A new worktree's setup now ends with a record of the packages it installed, so that `removeShipped` keeps a worktree in
+  which any of them was changed or anything was added.
+
 - A merge without a remote no longer writes over an ignored file in the base's checkout, and a hook that declines it is no
   longer taken for changes there. Chief can ask what is in the way with `blockedBase`.
 

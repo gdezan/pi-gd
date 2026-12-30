@@ -1,10 +1,27 @@
 // Managed worktrees on a real server with real git: making and removing them, the cleanup rules, what a removed session
 // leaves, and what a session's worker does in one.
 import assert from "node:assert/strict";
-import { lstatSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import {
+	lstatSync,
+	readFileSync,
+	readlinkSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, it, mock } from "node:test";
-import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT as context,
+	idOf,
+	type SessionId,
+	ThingsList,
+	until,
+	Workspace,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, ids, testHarness, within } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, NodeExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
@@ -536,4 +553,188 @@ it("names the branch after the first message, records the session and makes a mi
 		assert.equal(w.branchIn(worktree.path), worktree.branch);
 	}
 	assert.equal(w.branches().filter((name) => name.startsWith("pi/")).length, 2);
+});
+
+/** Merges what is committed in a worktree, as a ticket's work, and archives its session. */
+async function shipped({ id: worktreeId, path }: { readonly id: string; readonly path: string }, session: SessionId) {
+	const work = { worktreeId, ticket: worktreeId, commit: w.gitIn(path, "rev-parse", "HEAD"), base: "main" };
+	const result = await w.held((thing, ctx) => thing.ship({ ...work, how: "merge", title: "Water", body: "" }, ctx));
+	assert.equal(result.kind, "merged", JSON.stringify(result));
+	await w.archive(session);
+	return () => w.held((thing, ctx) => thing.removeShipped({ ...work, session }, ctx));
+}
+
+/** Has each new worktree install packages in two folders, with links, and ignore them. A tracked file is ignored too. */
+function installs() {
+	const command =
+		"for at in . sub; do mkdir -p $at/node_modules/dep $at/node_modules/.bin; echo '1' > $at/node_modules/dep/index.js; echo '* text' > $at/node_modules/dep/.gitattributes; ln -s ../dep/index.js $at/node_modules/.bin/dep; done";
+	w.write(join(w.repo, "t3.json"), JSON.stringify({ scripts: [{ name: "S", command, runOnWorktreeCreate: true }] }));
+	w.write(join(w.repo, ".gitignore"), "node_modules\n.env\n.env.local\n*.local\ncare.txt\n");
+	w.git("add", "t3.json", ".gitignore");
+	w.git("commit", "--quiet", "-m", "Setup");
+	w.git("push", "--quiet", "origin", "main");
+}
+
+it("removes a shipped worktree with its packages under any cleanup rules, and gives its session it again", async () => {
+	installs();
+	const { worktree, setup } = await w.create({ setUp: true });
+	assert.equal(setup?.ran, true);
+	const { id: worktreeId, path, branch } = worktree;
+	const session = await w.session(path, worktreeId);
+	w.gitIn(path, "commit", "--allow-empty", "--quiet", "-m", "Work");
+	const commit = w.gitIn(path, "rev-parse", "HEAD");
+	// Installing the same again changes nothing.
+	w.write(join(path, "node_modules/dep/index.js"), "1\n");
+	const removeShipped = await shipped(worktree, session);
+
+	assert.deepEqual(await removeShipped(), { kind: "removed" });
+	assert.equal(w.exists(path), false);
+	assert.ok(!w.git("worktree", "list").includes(path));
+	assert.equal(w.git("rev-parse", branch), commit);
+	assert.equal(readFileSync(join(w.repo, ".env"), "utf8"), "KEY=secret\n", "only the link to it went");
+	assert.deepEqual(await removeShipped(), { kind: "removed" }, "safe to call again");
+
+	await w.held((thing, ctx) => thing.restore({ worktreeId }, ctx));
+	assert.equal(w.gitIn(path, "rev-parse", "HEAD"), commit);
+	assert.equal(w.branchIn(path), branch);
+	await w.asOwner(async (ctx) => {
+		const above = withTicks(await ctx.get(Workspace, { workspace: w.pi }), "move")!;
+		await above.archiveWorkspace({ workspace: session, archived: false }, ctx);
+	});
+	const used = await removeShipped();
+	assert.match(used.kind === "refused" ? used.said : "removed", /not archived/);
+	assert.ok(w.exists(path));
+});
+
+it("keeps a shipped worktree that anyone uses or that holds anything else, whatever git says of it", async () => {
+	type Place = { readonly path: string; readonly id: string };
+	const cases: Readonly<Record<string, readonly [says: RegExp, leave: (at: Place) => unknown]>> = {
+		edited: [/care\.txt/, ({ path }) => w.write(join(path, "care.txt"), "more\n")],
+		untracked: [/new\.txt/, ({ path }) => w.write(join(path, "new.txt"), "new\n")],
+		ignored: [/notes\.local/, ({ path }) => w.write(join(path, "notes.local"), "mine\n")],
+		"a link of someone's own": [/own\.local/, ({ path }) => symlinkSync(w.remote, join(path, "own.local"))],
+		unwatched: [
+			/care\.txt/,
+			({ path }) => {
+				w.gitIn(path, "update-index", "--assume-unchanged", "care.txt");
+				w.write(join(path, "care.txt"), "hidden\n");
+			},
+		],
+		"at another commit": [/is at/, ({ path }) => w.gitIn(path, "commit", "--allow-empty", "--quiet", "-m", "More")],
+		"on another branch": [/not the worktree/, ({ path }) => w.gitIn(path, "switch", "--quiet", "-c", "elsewhere")],
+		paused: [
+			/MERGE_HEAD/,
+			({ path }) => {
+				const tree = w.gitIn(path, "rev-parse", "HEAD^{tree}");
+				const side = w.gitIn(path, "commit-tree", tree, "-p", "HEAD", "-m", "Side");
+				w.gitIn(path, "merge", "--quiet", "--no-ff", "--no-commit", side);
+			},
+		],
+		locked: [/locked/, ({ path }) => w.git("worktree", "lock", path)],
+		shared: [/Several sessions/, async ({ path, id }) => w.archive(await w.session(path, id))],
+		"in use by another": [/Several sessions/, ({ path, id }) => w.session(path, id)],
+		"moved to another session": [
+			/no longer has it/,
+			async ({ path, id }) => {
+				const { sessions } = (await w.info(id))!.record;
+				await w.session(path, id);
+				for (const session of sessions)
+					await w.held((thing, ctx) => thing.syncSession({ session, location: null }, ctx));
+			},
+		],
+		"left by its session": [
+			/no longer has it/,
+			async ({ id }) => {
+				for (const session of (await w.info(id))!.record.sessions)
+					await w.held((thing, ctx) => thing.syncSession({ session, location: null }, ctx));
+			},
+		],
+		"taken back": [
+			/does not have/,
+			async () => {
+				w.git("fetch", "--quiet");
+				const commit = w.git("rev-parse", "origin/main");
+				const at = { location: w.at(w.repo), base: "main", commit, title: "Take back" };
+				assert.equal((await w.held((thing, ctx) => thing.revert(at, ctx))).kind, "reverted");
+			},
+		],
+	};
+	writeFileSync(join(w.repo, ".git/info/exclude"), "*.local\nnode_modules\n");
+	for (const [name, [says, leave]] of Object.entries(cases)) {
+		const { id: worktreeId, path } = (await w.create()).worktree;
+		const session = await w.session(path, worktreeId);
+		w.write(join(path, `${worktreeId}.txt`), "work\n");
+		w.gitIn(path, "add", ".");
+		w.gitIn(path, "commit", "--quiet", "-m", "Work");
+		const work = { worktreeId, ticket: worktreeId, commit: w.gitIn(path, "rev-parse", "HEAD"), base: "main" };
+		const early = await w.held((thing, ctx) => thing.removeShipped({ ...work, session }, ctx));
+		assert.match(early.kind === "refused" ? early.said : "removed", /does not have/, `${name}, before its merge`);
+		const remove = await shipped({ id: worktreeId, path }, session);
+		await leave({ path, id: worktreeId });
+		const result = await remove();
+		assert.match(result.kind === "refused" ? result.said : "removed", says, name);
+		assert.ok(w.exists(path), name);
+	}
+});
+
+it("keeps a shipped worktree whose packages are not exactly what its setup installed", async () => {
+	installs();
+	const inside = (path: string) => join(path, "node_modules/dep/index.js");
+	// Git's own comparison leaves out comments and line ends.
+	w.git("config", "filter.bare.clean", "sed 's, *//.*,,'");
+	w.write(join(w.repo, ".git/info/attributes"), "*.js filter=bare\n");
+	const cases: Readonly<Record<string, readonly [says: RegExp, leave: (path: string) => unknown]>> = {
+		"a note beside the packages": [
+			/node_modules\/notes\.txt/,
+			(path) => w.write(join(path, "node_modules/notes.txt"), "mine\n"),
+		],
+		"a note inside a package": [
+			/node_modules\/dep\/notes\.txt/,
+			(path) => w.write(join(path, "node_modules/dep/notes.txt"), "mine\n"),
+		],
+		"an edited package": [/dep\/index\.js is not as/, (path) => w.write(inside(path), "1 // mine\n")],
+		"an edit of the same size and time": [
+			/dep\/index\.js is not as/,
+			(path) => {
+				const { atime, mtime } = statSync(inside(path));
+				w.write(inside(path), "2\n");
+				utimesSync(inside(path), atime, mtime);
+			},
+		],
+		"an edit that a filter hides": [/dep\/index\.js is not as/, (path) => w.write(inside(path), "1 // his\n")],
+		"a changed line end": [/dep\/index\.js is not as/, (path) => w.write(inside(path), "1\r\n")],
+		"a link that leads elsewhere": [
+			/\.bin\/dep is not as/,
+			(path) => {
+				rmSync(join(path, "node_modules/.bin/dep"));
+				symlinkSync(w.remote, join(path, "node_modules/.bin/dep"));
+			},
+		],
+		"a package removed": [/sub\/node_modules\/dep\/index\.js is not as/, (path) => rmSync(inside(join(path, "sub")))],
+		"packages of a folder that the setup left out": [
+			/other\/node_modules/,
+			(path) => w.write(inside(join(path, "other")), "1\n"),
+		],
+		"a repository among the packages": [
+			/another git repository in node_modules\/@mine\/lib/,
+			(path) => {
+				w.write(join(path, "node_modules/@mine/lib/index.js"), "mine\n");
+				w.gitIn(join(path, "node_modules/@mine/lib"), "init", "--quiet");
+			},
+		],
+		"no record of the setup": [
+			/the worktree's setup did not install it/,
+			(path) => rmSync(join(w.gitIn(path, "rev-parse", "--absolute-git-dir"), "pi-packages"), { recursive: true }),
+		],
+	};
+	for (const [name, [says, leave]] of Object.entries(cases)) {
+		const { worktree } = await w.create({ setUp: true });
+		const session = await w.session(worktree.path, worktree.id);
+		w.gitIn(worktree.path, "commit", "--allow-empty", "--quiet", "-m", name);
+		const remove = await shipped(worktree, session);
+		await leave(worktree.path);
+		const result = await remove();
+		assert.match(result.kind === "refused" ? result.said : "removed", says, name);
+		assert.ok(w.exists(inside(worktree.path)), name);
+	}
 });

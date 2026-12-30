@@ -302,6 +302,10 @@ export type IntegrateResult = Static<typeof IntegrateResult>;
 export const RevertResult = union([obj({ kind: lit("reverted"), commit: str() }), Conflict, Refused]);
 export type RevertResult = Static<typeof RevertResult>;
 
+/** `refused`: the worktree stays, and `said` is why. */
+export const RemoveShippedResult = union([obj({ kind: lit("removed") }), Refused]);
+export type RemoveShippedResult = Static<typeof RemoveShippedResult>;
+
 /** Why a way to ship can't work there; `null`: it can. */
 export const ShipWays = obj({ merge: union([ShipRefusal, nul()]), pull: union([ShipRefusal, nul()]) });
 export type ShipWays = Static<typeof ShipWays>;
@@ -500,7 +504,7 @@ const WorktreesKindV7 = WorktreesKindV6.evolve((e) =>
 		}),
 );
 
-export const WorktreesKind = WorktreesKindV7.evolve((e) =>
+const WorktreesKindV8 = WorktreesKindV7.evolve((e) =>
 	e
 		/**
 		 * What `ship` would refuse with `base-in-use` for now where the work is to go into the local `base`. It only reads.
@@ -521,6 +525,23 @@ export const WorktreesKind = WorktreesKindV7.evolve((e) =>
 				"baseNews",
 				"blockedBase",
 			],
+		}),
+);
+
+export const WorktreesKind = WorktreesKindV8.evolve((e) =>
+	e
+		/**
+		 * Removes the worktree of `commit`, whatever the cleanup rules, and never by force. Its branch and its record stay, so
+		 * its `session` still gets it back. Refused unless `ship` merged that commit of `ticket` into `base`, that session
+		 * alone has the worktree and is archived, and nothing else is in it but what a setup makes again. Safe to call again.
+		 */
+		.addMethod(
+			"removeShipped",
+			obj({ worktreeId: str(), ticket: str(), commit: str(), base: str(), session: SessionId }),
+			RemoveShippedResult,
+		)
+		.changeTick("edit", {
+			gives: ["use", "remove", "removeShipped", "cleanup", "ship", "revert", "integrateWriter", "setSettings"],
 		}),
 );
 
