@@ -51,6 +51,7 @@ import {
 	type TicketStatus,
 	type TrackerBoard,
 	type TrackerKind,
+	type TrackerListing,
 	ticketKey,
 } from "./contract.ts";
 import { labelsOf, TicketDetailDrawer } from "./detail.tsx";
@@ -58,10 +59,10 @@ import { messages } from "./messages.ts";
 import styles from "./tickets.module.css";
 import {
 	Assignee,
-	type BOARD_READ,
 	CreateTicketPopover,
 	type HeldTracker,
 	LabelChip,
+	type LISTING_READ,
 	OverlayCardBadges,
 	PRIORITY_LABEL_KEY,
 	PriorityMark,
@@ -73,7 +74,6 @@ import {
 	useEnclosingProject,
 	useListingAt,
 	useSessionNames,
-	useTrackerAt,
 } from "./ui-state.tsx";
 
 type FilterState = {
@@ -101,7 +101,7 @@ const OpenOnArrival = plugin("gdezan.tickets").pageSlot<{
 	initial: null,
 });
 
-function useTicketQueue(board: TrackerBoard) {
+function useTicketQueue(board: TrackerListing) {
 	const [filter, setFilter] = useState(DEFAULT_FILTER);
 	const change = useCallback((next: Partial<FilterState>) => setFilter((prev) => ({ ...prev, ...next })), []);
 	const visible = useMemo(() => matchingTickets(board, { ...filter, includeClosed: true }), [board, filter]);
@@ -114,7 +114,7 @@ function useTicketQueue(board: TrackerBoard) {
 		setFilter((current) => {
 			const showCancelled = current.showCancelled || ticket.status === "cancelled";
 			const next = { ...current, showCancelled };
-			return matchingTickets(board, { ...next, includeClosed: true }, [ticket]).length
+			return matchingTickets<ListTicket>(board, { ...next, includeClosed: true }, [ticket]).length
 				? next
 				: { ...DEFAULT_FILTER, showCancelled };
 		});
@@ -291,11 +291,11 @@ function ActiveFilters({
 }
 
 /** The project's queue as a board or a list, and beside it the ticket a person follows up on. */
-export function TicketsPage({ workspace, thing, held }: ThingViewProps<typeof TrackerKind, typeof BOARD_READ>) {
+export function TicketsPage({ workspace, thing, held }: ThingViewProps<typeof TrackerKind, typeof LISTING_READ>) {
 	const { t } = useMessages(messages);
 	const narrow = useNarrowViewport();
 	const [mode, setMode] = useState<"board" | "list">("board");
-	const { board } = held.data;
+	const { listing: board } = held.data;
 	const { queue, filter, change, visible, selected, open, close, created } = useTicketQueue(board);
 	const selectedId = selected?.id ?? null;
 	const links = useLinks();
@@ -531,14 +531,14 @@ function TicketBoard({
 }: {
 	readonly workspace: WorkspaceId;
 	readonly held: HeldTracker;
-	readonly tickets: readonly Ticket[];
+	readonly tickets: readonly ListTicket[];
 	readonly selectedId: string | null;
 	readonly showCancelled: boolean;
 	readonly onSelect: (id: string) => void;
 	readonly onCreated: (ticket: Ticket, ownThing: IdOf<typeof TrackerKind>) => void;
 }) {
 	const { t } = useMessages(messages);
-	const { board } = held.data;
+	const { listing: board } = held.data;
 	const action = useAction(held);
 	const canUse = held.can.use;
 	const names = useSessionNames(workspace);
@@ -548,7 +548,7 @@ function TicketBoard({
 	const statuses = showCancelled ? STATUSES : STATUSES.filter((s) => s !== "cancelled");
 
 	const byStatus = useMemo(() => {
-		const map = new Map<TicketStatus, Ticket[]>(statuses.map((s) => [s, []]));
+		const map = new Map<TicketStatus, ListTicket[]>(statuses.map((s) => [s, []]));
 		for (const ticket of tickets) {
 			map.get(ticket.status)?.push(ticket);
 		}
@@ -824,37 +824,20 @@ export function ProjectTickets({
 				onSelect={select}
 				workspace={workspace}
 			/>
-			{selected && <ProjectTicketDrawer key={selected.id} workspace={workspace} id={selected.id} select={select} />}
+			{selected && (
+				<TicketDetailDrawer
+					key={selected.id}
+					workspace={workspace}
+					held={tracker.held}
+					ticket={selected}
+					onClose={() => select(null)}
+					onOpenTicket={select}
+				/>
+			)}
 		</div>
 	);
 }
 
-function ProjectTicketDrawer({
-	workspace,
-	id,
-	select,
-}: {
-	workspace: WorkspaceId;
-	id: string;
-	select: (id: string | null) => void;
-}) {
-	const { t } = useMessages(messages);
-	const tracker = useTrackerAt(workspace);
-	if (tracker === null) return <output>{t("loading")}</output>;
-	const ticket = tracker?.held.data.board.tickets[id];
-	if (!tracker || !ticket) return <NotAvailable />;
-	return (
-		<TicketDetailDrawer
-			held={tracker.held}
-			workspace={workspace}
-			ticket={ticket}
-			onClose={() => select(null)}
-			onOpenTicket={select}
-		/>
-	);
-}
-
-/** In-session side pane (`SessionParts`) for browsing, creating, and linking tickets while working in a session. */
 export function TicketsSidePane({ session }: SidePartProps<undefined>) {
 	const project = useEnclosingProject(session);
 	if (project === undefined) return null;
@@ -869,7 +852,7 @@ function TicketsSidePaneInProject({
 	readonly session: SessionId;
 }) {
 	const { t } = useMessages(messages);
-	const tracker = useTrackerAt(project);
+	const tracker = useListingAt(project);
 	if (tracker === null) return <output>{t("loading")}</output>;
 	if (!tracker) return <NotAvailable />;
 	return <SessionTickets held={tracker.held} project={project} session={session} />;
@@ -885,7 +868,7 @@ function SessionTickets({
 	readonly session: SessionId;
 }) {
 	const { t } = useMessages(messages);
-	const { board } = held.data;
+	const { listing: board } = held.data;
 	const { queue, filter, change, visible: matches, selected, open, close, created } = useTicketQueue(board);
 	const { query } = filter;
 	const linked = query.trim() ? [] : linkedTickets(board, session);

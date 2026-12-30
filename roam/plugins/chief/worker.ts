@@ -45,7 +45,7 @@ import { ASK_TOOL, type Asked, refusal } from "../questions/contract.ts";
 import { ActionHolds, QuestionTakers } from "../questions/contract.worker.ts";
 import { allWellHooks, EndQuietly } from "./all-well.ts";
 import { reviewsItself } from "./checks.ts";
-import { type Board, CHIEF, ChiefKind } from "./contract.ts";
+import { type Board, CHIEF, ChiefKind, type SessionBoard } from "./contract.ts";
 import { ChiefDigest, ChiefDispatch } from "./entry.ts";
 import { heldToDesign, holdsOwnAction } from "./held-to-design.ts";
 import {
@@ -157,7 +157,7 @@ export default defineFacet((host) => {
 			if (shared === undefined || nearest === undefined) return {};
 			const own = roleOf(nearest.value!, session);
 			role.set(own);
-			started.set(startedIn(nearest.value!, own));
+			started.set(nearest.value!.started?.join(" "));
 			/** Parks a call that would ask the person until the thread has the answer, which comes as a message. */
 			const askChief = async (call: ToolHookCall, api: HookApi, context: Context) => {
 				const given = await api.memo<string>(ANSWERED, context);
@@ -180,7 +180,7 @@ export default defineFacet((host) => {
 				if (state === "waits") return { sleep: { until: Date.now() + LOOK_AGAIN_MS } };
 				return { block: await api.memo<string>(ANSWERED, ANSWER_FOLLOWS, context) };
 			};
-			const section = (key: string, render: (board: Board) => string | undefined) => ({
+			const section = (key: string, render: (board: SessionBoard) => string | undefined) => ({
 				key,
 				render: ({ conversationId }: Pick<HookApi, "conversationId">) =>
 					isMain(conversationId) ? render(nearest.value!) : undefined,
@@ -198,7 +198,7 @@ export default defineFacet((host) => {
 					section("chief", () => (own === "chief" ? CHIEF_INSTRUCTIONS : undefined)),
 					section("chief-thread", (board) => {
 						const ticket = ticketOf(board, session);
-						return ticket && threadInstructions(ticket, board);
+						return ticket && threadInstructions(ticket, board.threadContext!);
 					}),
 					// Apart from the rest: only it is sent again when a ticket moves.
 					section("chief-context", (board) =>
@@ -208,7 +208,7 @@ export default defineFacet((host) => {
 				hooks: [
 					pageHook(pageReader(here)),
 					...allWellHooks({
-						isThread: (id) => Object.values(nearest.value!.tasks).some(({ childSession }) => childSession === id),
+						isThread: (id) => nearest.value!.threads?.includes(id) ?? false,
 						speaks: (conversation) =>
 							isMain(conversation) &&
 							(own === "chief" || nearest.value!.chief.past.some((each) => each.session === session)),
@@ -289,7 +289,7 @@ export default defineFacet((host) => {
 					if (!board) return "";
 					const now = roleOf(board, session);
 					// Giving the hooks again wakes the calls they parked.
-					return `${now} ${startedIn(board, now)} ${answeredIn(board, session)}`;
+					return `${now} ${board.started?.join(" ")} ${answeredIn(board, session)}`;
 				}),
 			};
 		});
@@ -355,11 +355,3 @@ const answeredIn = (board: Board, session: SessionId) => {
 		...mail.map(({ id }) => id),
 	].join();
 };
-
-const startedIn = ({ tasks }: Board, role: Role): string | undefined =>
-	role === "chief"
-		? Object.values(tasks)
-				.filter(({ attempts }) => attempts.length > 0)
-				.map(({ id }) => id)
-				.join(" ")
-		: undefined;

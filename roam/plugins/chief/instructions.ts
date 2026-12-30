@@ -17,6 +17,7 @@ import {
 	REVIEW_CHECK,
 	REVIEWER,
 	type Rules,
+	type SessionBoard,
 	type Ticket,
 	type TicketAnswer,
 	type TicketState,
@@ -484,11 +485,16 @@ function designLine(ticket: Ticket): string {
 const deployLine = (target: string) => `
 - **This is a deployment to \`${target}\`:** change nothing on another target, and put live only what is on the base branch now, from a clean copy of it, and change no file of the project. If the work your brief names is not merged there, or something has to change first, report \`blocked\` and say what. Look at the target before you repeat a step: an earlier attempt may have done it. Report \`done\` without a \`commit\`, with what is live now as \`evidence\`. No other deployment starts until yours is reviewed.`;
 
-export function threadInstructions(ticket: Ticket, board: Pick<Board, "tasks" | "failures">): string {
+export function threadInstructions(
+	ticket: Ticket,
+	board: Pick<Board, "tasks" | "failures"> | NonNullable<SessionBoard["threadContext"]>,
+): string {
+	const { claims, failures } =
+		"tasks" in board ? { claims: claimLines(board, ticket), failures: failuresLine(board, ticket) } : board;
 	const { id, title, attempts, answers = [] } = ticket;
 	return `You work on ticket \`${id}\` ("${short(title, 100)}") for this project's Chief, the session that leads the project. This adds to your other instructions, Orchestrate's included: they say how to work, this says who you answer to.
 
-- **The bar:** your brief's \`done\` and \`proof\`, and for a code change "${ARCHITECTURE_TITLE}" in Orchestrate's instructions, within the diff and the modules it touches. Add no other requirements of your own.${ticket.deploy === undefined ? "" : deployLine(ticket.deploy)}${designLine(ticket)}${wishesLine(ticket)}${answersLine(answers)}${withdrawnLine(ticket)}${failuresLine(board, ticket)}
+- **The bar:** your brief's \`done\` and \`proof\`, and for a code change "${ARCHITECTURE_TITLE}" in Orchestrate's instructions, within the diff and the modules it touches. Add no other requirements of your own.${ticket.deploy === undefined ? "" : deployLine(ticket.deploy)}${designLine(ticket)}${wishesLine(ticket)}${answersLine(answers)}${withdrawnLine(ticket)}${failures}
 - **Before you report \`done\`:** for a code change, commit all your work to your branch, leave nothing uncommitted, and run the project's checks on that commit. Your subagents must be finished too.${reviewSaid(ticket)}
 - **Report:** when you are done, blocked, failed or need a decision, call ${tool("report")} in code mode with \`taskId: "${id}"\` and \`attemptId: "${attempts.at(-1)!.id}"\`. Your final text alone does NOT reach Chief. Give the \`outcome\`, the \`evidence\` your brief asks for, the \`commit\` if you made one, each of the \`checks\` with its real \`result\`, and what is \`notVerified\`. A failed check you report is no shame; one you hide reaches everyone.
 - **\`checks\`:** what \`done\`, \`proof\` or the project asks for is \`required\`, also what you could not run: report that as \`skipped\` with the reason. Your work passes review only once each required one passed. Mark other checks \`optional\`, and comparisons \`informational\`. Give a rerun after the run it replaces, with \`rerunOf\`. Pi keeps the checks of earlier reports: the same \`command\` in a new report counts as its rerun, and a required one that failed or was skipped holds the work up until a rerun passes. One that passed on an earlier commit counts for a new one only if you run it again, or name it in \`stillApplies\` with why your changes since don't touch it. So check in proportion: after a small change or a trivial conflict, run the focused checks and name the rest. One run takes the place of one check. Never call a check optional to get past it.
@@ -498,7 +504,7 @@ export function threadInstructions(ticket: Ticket, board: Pick<Board, "tasks" | 
 - **Every \`done\` report stands alone,** also one after fixes: it replaces the last one whole. The \`briefing\` tells of the whole ticket again, not of what changed since your last report, and \`visuals\` shows the work as it is now, attached again. What changed since then goes in \`outcome\`.
 - **Commands:** run each in the foreground with a time limit, and cut its output to what matters. Never look at a log again and again with \`sleep\` and \`tail\`: each look costs a whole request, and a long \`sleep\` is refused. Run focused checks locally. Use the project's verification skill where available. On the integrated result, verify the changed behavior and affected callers.
 - **When the base moves:** Pi tells you once, as a message, when something landed there in files you change too, and says when to merge that base into your ticket's branch. Otherwise leave your branch as it is: other tickets ship all the time, and Pi puts your commit on the newest base. So don't look for it, rebase or run checks again only because the base moved.
-- **Claims:** other tickets change this project at the same time. Before you change a stored data format, its version or its migrations, or rewrite a function or component that others build on, claim it with ${tool("claim")}, also when it turns up late in your work. Claim that one thing by name, never a file, a folder or a feature, and nothing for ordinary edits. The answer says what is yours to change now, what another ticket changes first, what landed since you started and has to be in your branch before you change it, and what others claim: if one of those is the same thing in other words, claim it again in their words.${claimsSaid(ticket, board)}
+- **Claims:** other tickets change this project at the same time. Before you change a stored data format, its version or its migrations, or rewrite a function or component that others build on, claim it with ${tool("claim")}, also when it turns up late in your work. Claim that one thing by name, never a file, a folder or a feature, and nothing for ordinary edits. The answer says what is yours to change now, what another ticket changes first, what landed since you started and has to be in your branch before you change it, and what others claim: if one of those is the same thing in other words, claim it again in their words.${claimsSaid(claims)}
 - **Never ship:** don't merge your work into the base, push, or open a pull request. Pi ships your commit after Chief's review. Merging the base into your own branch is no shipping: do it when a message of a moved base, of a conflict or of your turn at a claim calls for it.
 - **Decisions:** settle yourself what your brief or the project answers. For the rest ask Chief, never the person: report \`needs_decision\` with \`question\`, \`options\`, \`recommendedOption\`, \`reason\` and \`holdsUp\`. With a \`prototype\`, leave out \`recommendedOption\` and \`reason\` and recommend none: the choice is not yours, and nothing is built before it. For any other question, go on with what does not depend on the answer, then end your turn: the answer comes as a message. A question you or a subagent asks with a question tool of your own goes to Chief as well. That call only ends: the answer, and who gave it, is in the message from Chief that follows. Set \`approval: true\` where you need a yes to a destructive, costly or risky step: only the person may give it. An answer that Chief gave is never such a yes.
 - **Consent:** your own guess, or silence, is never the person's approval of a destructive or risky step.`;
@@ -553,7 +559,6 @@ ${REVIEW_FORM}
 Give one \`VERDICT:\` line in your answer, and right under it \`COMMIT: <full id>\` with the commit you read, neither quoted nor in a code block. Otherwise your review counts for nothing. If you can't give a verdict, write neither line.`,
 	);
 
-function claimsSaid(ticket: Ticket, board: Pick<Board, "tasks">): string {
-	const lines = claimLines(board, ticket);
+function claimsSaid(lines: readonly string[]): string {
 	return lines.length === 0 ? "" : ` Yours stand like this:${lines.map((line) => `\n  - ${line}`).join("")}`;
 }

@@ -1,7 +1,7 @@
 // A ticket's reading view: its state, brief, sessions and discussion, with the reply box docked under them. Beside the
 // queue on the Tickets page, over it in a session's side pane and in Chief's column.
 import { Button } from "@earendil-works/elanor-react";
-import type { SessionId, ThingId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type SessionId, type ThingId, type WorkspaceId, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import {
 	ArrowUpwardIcon,
@@ -32,6 +32,7 @@ import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
 	blockersOf,
+	type ListTicket,
 	PRIORITIES,
 	STATUSES,
 	type Ticket,
@@ -92,7 +93,7 @@ const RECENT = 4;
 type DetailProps = {
 	readonly workspace: WorkspaceId;
 	readonly held: HeldTracker;
-	readonly ticket: Ticket;
+	readonly ticket: ListTicket;
 	readonly currentSession?: SessionId;
 	readonly onClose: () => void;
 	readonly onOpenTicket?: (id: string) => void;
@@ -113,7 +114,7 @@ export function TicketDetailDrawer({
 	const { t } = useMessages(messages);
 	const narrow = useNarrowViewport();
 	const { ticket, held, onClose, onOpenTicket } = props;
-	const key = ticketKey(ticket.number, held.data.board.prefix);
+	const key = ticketKey(ticket.number, held.data.listing.prefix);
 	const frame = useRef<HTMLElement>(null);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another ticket takes the focus as the first does.
@@ -194,7 +195,7 @@ export function TicketDetailDrawer({
 						</button>
 					)}
 				</header>
-				<TicketContent key={ticket.id} {...props} />
+				<SelectedTicket key={ticket.id} {...props} />
 			</aside>
 		</div>
 	);
@@ -233,11 +234,54 @@ function More({
 	);
 }
 
-function TicketContent({ workspace, held, ticket, currentSession, onClose, onOpenTicket }: DetailProps) {
+function SelectedTicket(props: DetailProps) {
+	const {
+		held,
+		ticket: { id, updatedAt },
+	} = props;
+	const { t } = useMessages(messages);
+	const { overlap } = useAction(held);
+	const { read } = held.can;
+	const [ticket, setTicket] = useState<Ticket>();
+	const [error, setError] = useState<string>();
+	const [attempt, retry] = useState(0);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a changed row or a retry needs a fresh detail read.
+	useEffect(() => {
+		if (!read) return;
+		const abort = new AbortController();
+		setError(undefined);
+		void overlap((ctx) => read.detail({ ticket: id }, withAbortSignal(abort.signal, ctx))).then((result) => {
+			if (abort.signal.aborted) return;
+			if (result.kind === "done") setTicket(result.value);
+			else setError(result.error);
+		});
+		return () => abort.abort();
+	}, [read, id, updatedAt, attempt, overlap]);
+	if (!read) return <ErrorLine text={t("errorNoTicket")} />;
+	if (error !== undefined)
+		return (
+			<>
+				<ErrorLine text={error} />
+				<Button onClick={() => retry((n) => n + 1)} type="button">
+					{t("retry")}
+				</Button>
+			</>
+		);
+	return ticket ? <TicketContent {...props} ticket={ticket} /> : <output>{t("loading")}</output>;
+}
+
+function TicketContent({
+	workspace,
+	held,
+	ticket,
+	currentSession,
+	onClose,
+	onOpenTicket,
+}: DetailProps & { ticket: Ticket }) {
 	const { t } = useMessages(messages);
 	const links = useLinks();
 	const me = useMe();
-	const { board } = held.data;
+	const { listing: board } = held.data;
 	const canUse = held.can.use;
 	const action = useAction(held);
 	const labelsPopup = usePopup();
@@ -250,6 +294,12 @@ function TicketContent({ workspace, held, ticket, currentSession, onClose, onOpe
 	const fileInput = useRef<HTMLInputElement>(null);
 	const editButton = useRef<HTMLButtonElement>(null);
 	const discussion = useRef<HTMLDivElement>(null);
+	const [postedCount, setPostedCount] = useState(0);
+	useEffect(() => {
+		if (!postedCount || ticket.comments.length < postedCount) return;
+		discussion.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+		setPostedCount(0);
+	}, [ticket.comments.length, postedCount]);
 	const saved = briefOf(ticket);
 
 	// Load signed proof URLs whenever attachments change.
@@ -312,11 +362,7 @@ function TicketContent({ workspace, held, ticket, currentSession, onClose, onOpe
 		const res = await action.run((ctx) => canUse.comment({ ticket: ticket.id, text: commentText.trim() }, ctx));
 		if (res.kind !== "done") return;
 		setCommentText((current) => (current === commentText ? "" : current));
-		requestAnimationFrame(() =>
-			discussion.current?.lastElementChild?.scrollIntoView({
-				block: "nearest",
-			}),
-		);
+		setPostedCount(res.value.comments.length);
 	};
 
 	const startSession = async (useWorktree: boolean) => {

@@ -19,7 +19,6 @@ import {
 	useLocate,
 	useMessages,
 	useRegistry,
-	useSelection,
 	useThings,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
@@ -39,7 +38,6 @@ import {
 } from "react";
 import { cell, put } from "./cell.ts";
 import { InTray } from "./composer-row.tsx";
-import { RecentSessions } from "./contract.ts";
 import {
 	type BeforeSend,
 	type StartWorkspaceHook,
@@ -56,6 +54,7 @@ import { RecentHolds } from "./recent-holds.tsx";
 import { ownLocationCommand } from "./run-on.tsx";
 import { START } from "./session-acts.ts";
 import { choiceKey, keyOf, useMachineList } from "./session-feeds.tsx";
+import { useRecentSessions } from "./session-lists.ts";
 import { useSessionPlace } from "./session-name.tsx";
 import { ManagedAt, startRuns, useStartHooks } from "./start-hooks.tsx";
 
@@ -323,7 +322,7 @@ function MachineInUse(asked: Asked) {
 const NONE: readonly SelectionRow[] = [];
 
 function Lately(known: Known) {
-	const recent = useSelection(RecentSessions, { workspace: known.place });
+	const recent = useRecentSessions(known.place);
 	const lead = useLead(known.place);
 	const listed = useListed(recent.kind === "ready" ? recent.rows : NONE);
 	if (recent.kind === "loading" || lead === null) return null;
@@ -399,7 +398,7 @@ function AmongSessions({
 	readonly machine: string;
 	readonly removed: ReadonlySet<string>;
 }) {
-	const recent = useSelection(RecentSessions, { workspace: place });
+	const recent = useRecentSessions(place);
 	const [seen, setSeen] = useState<ReadonlyMap<SessionId, Location | null>>(new Map());
 	const lead = useLead(place);
 	const listed = useListed(recent.kind === "ready" ? recent.rows : NONE);

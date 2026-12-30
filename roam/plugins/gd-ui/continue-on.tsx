@@ -1,17 +1,9 @@
 import { PI_WORKSPACE, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
-import {
-	createPortal,
-	ErrorLine,
-	useAction,
-	useMessages,
-	useSelection,
-	useWorkspace,
-} from "@earendil-works/pi-roam/v1/web";
+import { createPortal, ErrorLine, useAction, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useConversationLocation, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect, useRef, useState } from "react";
-import { RecentSessions } from "./contract.ts";
 import { useFolders } from "./folders/use-folders.tsx";
 import { useCheckoutWords } from "./machine-words.tsx";
 import { messages } from "./messages.ts";
@@ -27,6 +19,7 @@ import {
 	machines,
 } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
+import { useRecentSessions } from "./session-lists.ts";
 import { useSessionPlace } from "./session-name.tsx";
 
 const NOTHING = [] as const;
@@ -124,7 +117,7 @@ function Feeds({ place }: { readonly place: WorkspaceId | undefined }) {
 }
 
 function PlaceFeeds({ place }: { readonly place: WorkspaceId }) {
-	const recent = useSelection(RecentSessions, { workspace: place });
+	const recent = useRecentSessions(place);
 	// The selection reaches into nested projects, whose folders are not copies of this place.
 	const rows = useListed(recent.kind === "ready" ? recent.rows : NOTHING).filter(({ parent }) => parent === place);
 	const sessions = rows.map((facts) => ({ id: facts.row, facts }));

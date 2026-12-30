@@ -3,7 +3,7 @@
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { plugin } from "@earendil-works/pi-roam/v1/web";
 import type { ComponentType } from "react";
-import type { ListBoard, ListTicket, Ticket, TrackerBoard } from "./contract.ts";
+import type { ListBoard, ListTicket, Ticket } from "./contract.ts";
 import { ticketsPlugin } from "./plugin.ts";
 
 export type TicketCardProps = {
@@ -15,7 +15,7 @@ export type TicketCardProps = {
 export type TicketRunOverlayProps = {
 	readonly workspace: WorkspaceId;
 	readonly ticket: Ticket;
-	readonly board: TrackerBoard;
+	readonly board: ListBoard;
 };
 
 /** What a runner plugin contributes to Tickets cards, list rows, and the ticket detail drawer. */
@@ -31,7 +31,7 @@ export type TicketRunOverlay = {
 
 export const TicketRunOverlays = ticketsPlugin.registry<readonly TicketRunOverlay[], readonly TicketRunOverlay[]>(
 	"run-overlays",
-	{ version: 2 },
+	{ version: 3 },
 );
 
 /** Side pane token for opening Tickets inside a session (`useSessionSide().open`). */

@@ -14,11 +14,9 @@ import {
 	useNarrowViewport,
 	usePageSlot,
 	usePreHold,
-	useSelection,
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem, TitleBarTitle } from "@earendil-works/pi-roam/v1/web/chrome";
 import { cell } from "./cell.ts";
-import { RecentSessions } from "./contract.ts";
 import { Destination, type LeadHeadProps, type ProjectLead } from "./contract.web.ts";
 import { useShows } from "./look.tsx";
 import { messages } from "./messages.ts";
@@ -29,6 +27,7 @@ import styles from "./project-lead.module.css";
 import { ProjectQuickMenuItems, pressLead, useLead } from "./project-lead.tsx";
 import { START } from "./session-acts.ts";
 import { rowOf, useStandingOf } from "./session-list.tsx";
+import { useRecentSessions } from "./session-lists.ts";
 import { StandingSign } from "./session-row.tsx";
 import { RANK } from "./standing.ts";
 
@@ -43,7 +42,7 @@ export function ProjectItems({ place, name, shown }: Props & { readonly shown?: 
 	const preHold = usePreHold();
 	const [, setDestination] = usePageSlot(Destination);
 	const standing = useStandingOf();
-	const recent = useSelection(RecentSessions, { workspace: place });
+	const recent = useRecentSessions(place);
 	const sessions = (recent.kind === "ready" && lead !== null ? recent.rows : [])
 		.filter(({ row, parent }) => parent === place && row !== shown && !lead?.hidden.has(row as SessionId))
 		.map((each) => ({ row: rowOf(each), standing: standing(each.row, each) }))

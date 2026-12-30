@@ -11,10 +11,11 @@ import { ForkRightIcon } from "./parts.tsx";
 import { RemoveConfirm } from "./remove.tsx";
 import {
 	type Managed,
-	useListing,
 	useManaged,
 	useSessionInWorktree,
 	useShortPath,
+	useWorktreePresent,
+	useWorktreeStatus,
 	useWorktreesCan,
 	worktreeChoice,
 } from "./state.tsx";
@@ -26,14 +27,6 @@ function useHere(session: SessionId) {
 	const where = useConversationLocation(session, undefined);
 	const at = where.kind === "ready" ? (where.chosen ?? undefined) : undefined;
 	return { key: where.kind === "ready" ? where.key : undefined, managed: useManaged(at) };
-}
-
-/** A managed worktree as its project's thing has it now. */
-function useWorktree(managed: Managed | undefined) {
-	const held = useWorktreesCan(managed?.project);
-	const listing = useListing(managed?.project);
-	const info = listing.infos?.find((each) => each.record.id === managed?.record.id);
-	return { held, info };
 }
 
 export const WorktreeSection: CardSection["component"] = ({ session, Section }) => {
@@ -50,7 +43,8 @@ function InWorktree({
 }) {
 	const { t } = useMessages(messages);
 	const { record, project } = managed;
-	const { held, info } = useWorktree(managed);
+	const held = useWorktreesCan(project);
+	const { value: info } = useWorktreeStatus(project, record.id);
 	const short = useShortPath(project, record.machine);
 	const start = useSessionInWorktree(project);
 	const [asking, setAsking] = useState(false);
@@ -61,7 +55,7 @@ function InWorktree({
 			? []
 			: info.unavailable !== null
 				? [t("unavailable")]
-				: [!info.exists ? t("missing") : info.dirty ? t("uncommitted", info.dirtyCount) : t("clean")]),
+				: [!info.exists ? t("missing") : info.dirtyCount > 0 ? t("uncommitted", info.dirtyCount) : t("clean")]),
 	].join(" · ");
 	return (
 		<Section facts={facts} icon={<ForkRightIcon />} lead={record.branch}>
@@ -120,14 +114,15 @@ function Gone({
 	readonly at: NonNullable<ReturnType<typeof useHere>["key"]>;
 }) {
 	const { t } = useMessages(messages);
-	const { record } = managed;
-	const { held, info } = useWorktree(managed);
+	const { record, project } = managed;
+	const held = useWorktreesCan(project);
+	const present = useWorktreePresent(project, record.id);
 	const agent = useSessionAgent(session, NOTHING);
 	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
 	const restoring = useAction(held);
 	const moving = useAction(configure);
 	const [failed, setFailed] = useState<string>();
-	if (info === undefined || info.exists) return null;
+	if (present !== false) return null;
 	const restore = held?.can.use?.restore;
 	return (
 		<output className={styles.notice} data-git-missing="">

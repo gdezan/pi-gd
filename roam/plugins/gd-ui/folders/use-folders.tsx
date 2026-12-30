@@ -4,21 +4,13 @@ import { idOf, type SessionId, type Static, type WorkspaceId } from "@earendil-w
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import {
-	useAction,
-	useLinks,
-	useMessages,
-	useSelection,
-	useThing,
-	useThings,
-	useWorkspace,
-} from "@earendil-works/pi-roam/v1/web";
+import { useAction, useLinks, useMessages, useThing, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useEffect, useEffectEvent } from "react";
 import { cell, put } from "../cell.ts";
-import { RecentSessions } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { keyOf, LocationFeed, locations, useMachineList } from "../session-feeds.tsx";
+import { useRecentSessions } from "../session-lists.ts";
 import { TellManaged, useStartHooks } from "../start-hooks.tsx";
 import { type Clone, type Folder, FoldersKind, type Looked } from "./contract.ts";
 
@@ -98,7 +90,7 @@ export function useFolderReads<const R extends readonly (typeof STATE)[number][]
 export function useFolders(place: WorkspaceId): ProjectFolders | undefined {
 	const { held, nearest, own } = useFolderReads(place, STATE);
 	const info = useWorkspace(place, INFO);
-	const recent = useSelection(RecentSessions, { workspace: place });
+	const recent = useRecentSessions(place);
 	// Its own sessions: a project inside it has folders of its own.
 	const rows = recent.kind === "ready" ? recent.rows.filter(({ parent }) => parent === place) : NOTHING;
 	const where = locations.use();

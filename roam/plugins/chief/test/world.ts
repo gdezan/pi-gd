@@ -229,6 +229,10 @@ export async function world({ stallMs, usage, desk, chief }: Options = {}) {
 			asOwner(async (ctx) => run(await edit(project, ctx), ctx)),
 		/** A model that answers with `script`, in turn. */
 		model,
+		sessionBoard: (session: SessionId) =>
+			server.host.root(async (ctx) => (await edit(session, ctx)).sessionBoard.value!, context, {
+				principal: { kind: "worker", session },
+			}),
 		/** One more session in the project. */
 		session: (name: string, model: ModelChoice): Promise<SessionId> =>
 			asServer(async (ctx) => {

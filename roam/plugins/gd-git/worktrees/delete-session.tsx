@@ -7,7 +7,7 @@ import type { RailAction } from "@earendil-works/pi-roam/v1/web/coding";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { messages } from "../messages.ts";
 import { gitPlugin } from "../plugin.ts";
-import { type Managed, records, useListing, useWorktreesCan } from "./state.tsx";
+import { type Managed, records, useWorktreeStatus, useWorktreesCan } from "./state.tsx";
 import { store } from "./store.ts";
 import styles from "./worktrees.module.css";
 
@@ -50,7 +50,7 @@ export function DeleteWithWorktree() {
 function Ask({ workspace, name, project, record }: Target) {
 	const { t } = useMessages(messages);
 	const held = useWorktreesCan(project);
-	const listing = useListing(project);
+	const { value: info, error, refresh } = useWorktreeStatus(project, record.id);
 	const here = useWorkspace(workspace, INFO);
 	const parent = here.kind === "ready" ? here.held.data.info.parent : null;
 	const above = useWorkspace(parent ?? undefined, NOTHING);
@@ -58,10 +58,9 @@ function Ask({ workspace, name, project, record }: Target) {
 	const remove = held?.can.edit?.remove;
 	const links = useLinks();
 	const route = useRoute();
-	const info = listing.infos?.find((each) => each.record.id === record.id);
-	const unchecked = info?.unavailable ?? listing.error;
+	const unchecked = info?.unavailable ?? error;
 	// Asked only once what would be lost is known, or can't be.
-	if (listing.infos === undefined && listing.error === undefined) return null;
+	if (info === undefined && error === undefined) return null;
 	return (
 		<ConfirmSheet
 			act={t("deleteWithTreeAct")}
@@ -74,7 +73,7 @@ function Ask({ workspace, name, project, record }: Target) {
 				const soleSession = sessionOf(workspace);
 				const args = { worktreeId: record.id, soleSession, confirmedDirtyCount: info.dirtyCount };
 				const { removed } = await remove(args, ctx).catch((error: unknown) => {
-					listing.refresh();
+					refresh();
 					throw error;
 				});
 				if (!removed) throw new Error(t("notRemoved"));
@@ -88,7 +87,7 @@ function Ask({ workspace, name, project, record }: Target) {
 			<div className={styles.lost}>
 				{unchecked !== undefined ? (
 					<p className={styles.lostWarm}>{t("cantCheck", unchecked)}</p>
-				) : info?.dirty ? (
+				) : info && info.dirtyCount > 0 ? (
 					<p className={styles.lostWarm}>{t("dirtyLost", info.dirtyCount)}</p>
 				) : null}
 				<p>{t("branchStays", record.branch)}</p>

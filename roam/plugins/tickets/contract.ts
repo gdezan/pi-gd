@@ -175,14 +175,15 @@ export const Ticket = obj({
 });
 export type Ticket = Static<typeof Ticket>;
 
-const TrackerRow = obj({ ...ROW, commentCount: int() });
+const TrackerRow = obj({ ...ROW, commentCount: int(), linkedSessions: arr(SessionId), updatedAt: EpochMs });
 export type ListTicket = Ticket | Static<typeof TrackerRow>;
 export const TrackerListing = obj({
 	prefix: opt(str({ min: 1, max: 10 })),
 	labels: arr(ProjectLabel),
 	tickets: map(TrackerRow),
 });
-export type ListBoard = TrackerBoard | Static<typeof TrackerListing>;
+export type TrackerListing = Static<typeof TrackerListing>;
+export type ListBoard = TrackerBoard | TrackerListing;
 
 export const TrackerBoard = obj({
 	prefix: opt(str({ min: 1, max: 10 })),
@@ -227,13 +228,13 @@ export const byPickupPriority = (
 
 const LinkedTicket = obj({ id: str(), key: str(), title: str(), status: TicketStatus });
 
-function linkedSessions(ticket: Ticket) {
+function linkedSessions(ticket: ListTicket) {
 	return ticket.assignee?.kind === "session"
 		? [...ticket.linkedSessions, ticket.assignee.session]
 		: ticket.linkedSessions;
 }
 
-export function linkedTickets(board: TrackerBoard, session: SessionId): Ticket[] {
+export function linkedTickets<T extends ListTicket>(board: { tickets: Record<string, T> }, session: SessionId): T[] {
 	return Object.values(board.tickets)
 		.filter((ticket) => OPEN_STATUSES.has(ticket.status) && linkedSessions(ticket).includes(session))
 		.sort(byPickupPriority);
@@ -369,7 +370,7 @@ export const TrackerConfigureInput = obj({
 export type TrackerConfigureInput = Static<typeof TrackerConfigureInput>;
 
 export const TrackerKind = ticketsPlugin.thing("tracker", {
-	version: 2,
+	version: 3,
 	override: true,
 	state: {
 		board: whileFollowed(TrackerBoard),
@@ -379,6 +380,7 @@ export const TrackerKind = ticketsPlugin.thing("tracker", {
 		summary: TrackerSummary,
 	},
 	methods: {
+		detail: method(obj({ ticket: str() }), Ticket),
 		/** Ensures the project has its own tracker thing and returns its id. */
 		open: method(obj({}), obj({ thing: ThingId })),
 		/** Creates one or more tickets. Defaults to `backlog` and `none` priority. */
@@ -424,7 +426,7 @@ export const TrackerKind = ticketsPlugin.thing("tracker", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["board", "listing", "summary", "banners", "linkedPrompt", "proofUrls", "proofFile"],
+			gives: ["board", "listing", "detail", "summary", "banners", "linkedPrompt", "proofUrls", "proofFile"],
 			atLeast: viewer,
 		},
 		use: {

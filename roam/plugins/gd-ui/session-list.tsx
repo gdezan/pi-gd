@@ -18,7 +18,7 @@ import { type HeldLevel, type RailModel, type RailRow, RailRowView } from "@eare
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { cell, put } from "./cell.ts";
-import { PINNED, PinnedSessions, RecentSessions } from "./contract.ts";
+import { PINNED, PinnedSessions } from "./contract.ts";
 import { Destination } from "./contract.web.ts";
 import { CloneSign, needsSight } from "./folders/clone-body.tsx";
 import { CloneRows } from "./folders/clone-row.tsx";
@@ -47,6 +47,7 @@ import {
 	useNow,
 } from "./session-feeds.tsx";
 import styles from "./session-list.module.css";
+import { LIST_SCREEN, useRecentSessions } from "./session-lists.ts";
 import { usePlaceName } from "./session-name.tsx";
 import { RowButton, type Session, SessionItem, type SessionRowOf, StandingSign, sessionModel } from "./session-row.tsx";
 import { useSlides } from "./slides.ts";
@@ -57,8 +58,6 @@ type SectionProps = { readonly root: WorkspaceId; readonly model: RailModel };
 const useDrawn = (model: RailModel) => model.thingsShown !== "all";
 
 const FOLDED = "gdezan.gd-ui.folded";
-/** The screen of the sidebar's lists. By default each navigation would read them anew, and they would blink. */
-const PAGE = "pi.page";
 const folded = cell<ReadonlySet<string>>(rememberedFolds());
 /** The lines of quiet sessions that are open, by their part of the list. */
 const shelves = cell<ReadonlyMap<string, true>>(new Map());
@@ -135,7 +134,7 @@ function Waiting({ root }: { readonly root: WorkspaceId }) {
 	const gone = leaving.use();
 	const touch = useTouch();
 	const phone = useNarrowViewport();
-	const sessions = useSelection(RecentSessions, { workspace: root, screen: PAGE });
+	const sessions = useRecentSessions(root);
 	const rows = useListed(sessions.kind === "ready" ? sessions.rows : NONE);
 	const waiting = rows.filter((row) => !gone.has(row.row) && calls(standing(row.row, row)));
 	const others = waiting.filter(({ row }) => row !== shown);
@@ -233,9 +232,9 @@ function Projects({ root, model }: SectionProps) {
 	const answer = model.source.useLevel(root, model.rootPath);
 	const level = answer.kind === "ready" ? answer.value : undefined;
 	const { sessions, places } = level === undefined ? { sessions: NO_ROWS, places: NO_ROWS } : model.level(level);
-	const recent = useSelection(RecentSessions, { workspace: root, screen: PAGE });
+	const recent = useRecentSessions(root);
 	const rows = useListed(recent.kind === "ready" ? recent.rows : NONE);
-	const pins = useSelection(PinnedSessions, { workspace: root, screen: PAGE });
+	const pins = useSelection(PinnedSessions, { workspace: root, screen: LIST_SCREEN });
 	const pinned = useListed(pins.kind === "ready" ? pins.rows : NONE);
 	const { opening, follow } = useOpeningSession();
 	const drawn = useMemo(() => sessionModel(model, opening), [model, opening]);

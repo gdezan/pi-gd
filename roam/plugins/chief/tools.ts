@@ -562,11 +562,11 @@ function overview(here: Here) {
 		execute: async ({ closed = true, workStates = ORDER, taskId }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
-					const [{ sessionBoard, lead }, shared] = await Promise.all([
+					const [{ project, lead }, shared] = await Promise.all([
 						opened(here, "read", "any", ctx),
 						opened(here, "read", "shared", ctx),
 					]);
-					const board = sessionBoard.value!;
+					const board = await until(project, () => true, ctx);
 					const { designRules } = waysOf(shared.sessionBoard.value!.rules, board.rules);
 					const all = Object.values(board.tasks);
 					const queue = queuedIn(board).map(({ id }) => id);
@@ -943,8 +943,7 @@ function saveDesign(here: Here) {
 			if (env === undefined) throw invalid("args", "chief: your conversation works on no machine");
 			const { round, approved, pairs, files } = await chord(async (ctx) => {
 				const board = await opened(here, "read", "any", ctx);
-				const ticket = board.sessionBoard.value!.tasks[taskId];
-				if (ticket === undefined) throw invalid("args", "chief: there is no such ticket on this board");
+				const ticket = await board.receipt({ taskId }, ctx);
 				const approved = approvedRounds(ticket);
 				const round = id === undefined ? approved.at(-1) : ticket.designRounds?.find((each) => each.id === id);
 				if (round === undefined)

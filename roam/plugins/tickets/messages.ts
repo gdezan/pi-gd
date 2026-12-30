@@ -27,6 +27,7 @@ export const messages = ticketsPlugin.messages({
 		searchPlaceholder: "Search tickets",
 		showCancelled: "Show cancelled tickets",
 		loading: "Loading tickets…",
+		retry: "Try again",
 		emptyBoard: "No tickets yet",
 		emptyBoardDetail: "Create a ticket to track work, or let an agent file one from any session.",
 		emptyFilter: "No matching tickets",

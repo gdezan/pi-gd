@@ -5,7 +5,7 @@ import { ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/we
 import { useState } from "react";
 import { messages } from "../messages.ts";
 import type { WorktreeRecord } from "./contract.ts";
-import { useListing, type WorktreesCan } from "./state.tsx";
+import { useWorktreeStatus, type WorktreesCan } from "./state.tsx";
 import styles from "./worktrees.module.css";
 
 export function RemoveConfirm({
@@ -24,21 +24,20 @@ export function RemoveConfirm({
 	const remove = held.can.edit?.remove;
 	const [kept, setKept] = useState(false);
 	// Its own read, made as it opens: what was read before may be stale.
-	const listing = useListing(project);
-	const info = listing.infos?.find((each) => each.record.id === record.id);
-	const sessions = info === undefined ? 0 : info.activeSessions.length + info.archivedSessions.length;
+	const { value: info, error, refresh } = useWorktreeStatus(project, record.id);
+	const sessions = info?.attachedCount ?? 0;
 	return (
 		<div className={styles.confirm} data-git-remove="">
 			<p>{t("removeAsk")}</p>
 			{info === undefined ? null : info.unavailable !== null ? (
 				<p className={styles.warm}>{t("cantCheck", info.unavailable)}</p>
-			) : info.dirty ? (
+			) : info.dirtyCount > 0 ? (
 				<p className={styles.warm}>{t("dirtyLost", info.dirtyCount)}</p>
 			) : null}
 			{sessions === 0 ? null : <p>{t("sharedBy", sessions)}</p>}
 			<p className={styles.sub}>{t("branchStays", record.branch)}</p>
 			{kept ? <p className={styles.warm}>{t("notRemoved")}</p> : null}
-			<ErrorLine text={action.error ?? listing.error} />
+			<ErrorLine text={action.error ?? error} />
 			<div className={styles.confirmActs}>
 				<Button className={styles.button} density="compact" hierarchy="tertiary" onClick={onClose}>
 					{t("keep")}
@@ -55,7 +54,7 @@ export function RemoveConfirm({
 							const confirmed = { confirmedDirtyCount: info!.dirtyCount, confirmedAttachedCount: sessions };
 							const { removed } = await remove!({ worktreeId: record.id, ...confirmed }, ctx).catch(
 								(error: unknown) => {
-									listing.refresh();
+									refresh();
 									throw error;
 								},
 							);

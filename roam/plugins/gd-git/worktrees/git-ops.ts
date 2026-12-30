@@ -482,10 +482,12 @@ export async function inspectWorktree(
 	{ env }: Host,
 	{ path, branch }: { readonly path: string; readonly branch: string },
 	context: Context,
+	withPull = true,
 ): Promise<Inspected> {
 	if (!(await isCheckedOut(env, path, context))) return GONE;
 	const at = new Machine(env, path);
 	const dirtyCount = await changesIn(env, path, context);
+	if (!withPull) return { exists: true, dirty: dirtyCount > 0, dirtyCount, pull: null, headMerged: false };
 	const current = (await line(at, ["branch", "--show-current"], context)) || branch;
 	const pull = await pullOf(at, current, context);
 	return { exists: true, dirty: dirtyCount > 0, dirtyCount, ...pull };

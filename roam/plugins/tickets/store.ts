@@ -12,14 +12,12 @@ import {
 	type IdOf,
 	idOf,
 	invalid,
-	nul,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	type Self,
 	str,
 	ThingPlace,
 	ThingsList,
-	union,
 	until,
 	type Watchable,
 	Workspace,
@@ -28,6 +26,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { storedBoard } from "./board-document.ts";
 import {
 	ACTIVITY_MAX,
 	blockersOf,
@@ -40,7 +39,6 @@ import {
 	type TicketActivity,
 	type TicketStatus,
 	type TrackerBoard,
-	TrackerBoard as TrackerBoardSchema,
 	TrackerKind,
 	type TrackerSummary,
 	ticketKey,
@@ -60,12 +58,6 @@ export const EMPTY_BOARD: TrackerBoard = {
 	tickets: {},
 	revision: 0,
 };
-
-export const TrackerValue = ticketsPlugin.thingValue(TrackerKind, "board", {
-	version: 1,
-	schema: union([TrackerBoardSchema, nul()]),
-	empty: null,
-});
 
 export const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -194,7 +186,7 @@ export function serveTrackerPlace(host: FacetHost<PiRoamPrincipal>): void {
 }
 
 export function trackerSide(self: Self<PiRoamPrincipal>, thing: TrackerThingId): TrackerSide {
-	const stored = TrackerValue.at(self, thing);
+	const stored = storedBoard(self, thing);
 	const runtime = self.registry(ServerRuntime);
 	const { isPis } = self.get(TrackerPlace, { thing });
 	return {
@@ -205,7 +197,7 @@ export function trackerSide(self: Self<PiRoamPrincipal>, thing: TrackerThingId):
 				if (isPis.value) throw refused("this tracker is in no project", "errorNoProject");
 				let answer: T | undefined;
 				await stored.update((now) => {
-					const draft = now === null ? plain(EMPTY_BOARD) : plain(now);
+					const draft = now ?? plain(EMPTY_BOARD);
 					answer = plain(edit(draft));
 					draft.revision += 1;
 					return draft;

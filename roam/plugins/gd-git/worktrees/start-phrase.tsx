@@ -202,7 +202,11 @@ function Phrase({ workspace, at, onLocationChange }: InlineProps & { readonly at
 	const [choice, setChoice] = usePageSlot(Choices, workspace);
 	const popup = usePopup();
 	const mode = modeOf(choice, managed, settings);
-	const listing = useListing(popup.open || mode === "existing" ? workspace : undefined);
+	const id = choice.mode === "existing" ? choice.worktreeId : managed?.record.id;
+	const listing = useListing(
+		popup.open || (mode === "existing" && id !== undefined) ? workspace : undefined,
+		popup.open ? undefined : id,
+	);
 	const short = useShortPath(workspace, source.machine);
 	const picking = repo === undefined ? undefined : sourceKey(source, repo);
 	useEffect(() => {
@@ -212,7 +216,6 @@ function Phrase({ workspace, at, onLocationChange }: InlineProps & { readonly at
 	if (repo === undefined || !repo.isGitRepo || held === undefined || all === undefined) return null;
 
 	const trees = treesOf(all, source, repo);
-	const id = choice.mode === "existing" ? choice.worktreeId : managed?.record.id;
 	const tree = mode === "existing" ? trees.find((each) => each.id === id) : undefined;
 	const pick = (change: Choice) => setChoice((before) => ({ ...before, ...change, repo: sourceKey(source, repo) }));
 	const info = (record: WorktreeRecord) => listing.infos?.find((each) => each.record.id === record.id);

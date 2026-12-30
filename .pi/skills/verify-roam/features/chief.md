@@ -28,7 +28,7 @@ Open the project heading, then the Tickets column or phone tab. A running ticket
 
 Preconditions: The fixtures create a Chief project with test workers. For historical Git upgrades use a local checkout containing the named commit.
 
-- **roles.** `"$v" run chief/agent "starts one Chief for the project"` — List tickets before starting Chief. Confirm the ordinary session lacks the board and the new thread can report.
+- **roles.** `"$v" run chief/agent "starts one Chief for the project"` — List tickets before starting Chief. Check the session data for each role. An ordinary session gets no tasks, Chief gets current work and the thread gets its own task and can report. Check that on-demand queries still see other work.
 - **pickup.** `"$v" run chief/tickets-sync "picks up todo tickets by priority"` — Check urgent work starts before low-priority work. Backlog and person-assigned tickets stay put. Returning the active ticket to Backlog frees its place.
 - **review.** `"$v" ui chief/overlay "starts, tells, answers"` — Open a backlog ticket from Chief’s list. From Tickets, start work, answer the question, accept the report and take it back. Inspect the receipt and the reopened run.
 - **handoff.** `"$v" run chief/failures "owner is moved to Backlog"` — The next claimant receives the repair instead of waiting for the stopped thread.

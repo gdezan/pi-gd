@@ -33,6 +33,7 @@ Preconditions: The shop seeds active, quiet and shared sessions. Phone and deskt
 - **sidebar.** `"$v" ui gd-ui/sessions "keeps every row"` — Move across each row. Check hit targets, including More, beside Shared and New.
 - **phone.** `"$v" ui gd-ui/phone "archives and snoozes a row"` — Swipe and long press; check list membership and the row menu.
 - **phone.** `"$v" ui gd-ui/phone "opens a session from either line"` — Hold requests while tapping the preview or title. The new name and project replace the previous title, messages and message box. Message shapes wait 150 ms, "Still loading messages" 4 s, and the sweep stops with motion off or reduced motion. The first requests must fetch the conversation.
+- **sidebar.** With the session list loaded, record outgoing WebSocket messages while switching between two sessions in the same project. The switch must reuse the existing `recent-sessions` and `project-folders` subscriptions. Check that neither name appears in a new subscription request.
 - **project.** `"$v" ui gd-ui/identity "chooses project icons independently on desktop"` — Check the other project keeps its own icon.
 - **type.** `"$v" ui gd-ui/settings "sets each text size"` — Change each screen size separately and inspect the preview.
 - **favorites.** `"$v" ui gd-ui/favorite-models/picker "lists the favorites alone"` — Compare the initial favorites with typed search results.

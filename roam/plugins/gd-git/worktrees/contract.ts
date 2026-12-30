@@ -528,7 +528,7 @@ const WorktreesKindV8 = WorktreesKindV7.evolve((e) =>
 		}),
 );
 
-export const WorktreesKind = WorktreesKindV8.evolve((e) =>
+const WorktreesKindV9 = WorktreesKindV8.evolve((e) =>
 	e
 		/**
 		 * Removes the worktree of `commit`, whatever the cleanup rules, and never by force. Its branch and its record stay, so
@@ -542,6 +542,34 @@ export const WorktreesKind = WorktreesKindV8.evolve((e) =>
 		)
 		.changeTick("edit", {
 			gives: ["use", "remove", "removeShipped", "cleanup", "ship", "revert", "integrateWriter", "setSettings"],
+		}),
+);
+
+const One = obj({ worktreeId: str() });
+export const WorktreesKind = WorktreesKindV9.evolve((e) =>
+	e
+		.args("list", obj({ machine: opt(MachineId), worktreeId: opt(str()) }))
+		.addMethod("present", One, bool())
+		.addMethod(
+			"status",
+			One,
+			obj({ exists: bool(), dirtyCount: int(), attachedCount: int(), unavailable: union([str(), nul()]) }),
+		)
+		.changeTick("read", {
+			gives: [
+				"settings",
+				"worktrees",
+				"lastSweepAt",
+				"revision",
+				"branches",
+				"list",
+				"canShip",
+				"hasWork",
+				"baseNews",
+				"blockedBase",
+				"present",
+				"status",
+			],
 		}),
 );
 

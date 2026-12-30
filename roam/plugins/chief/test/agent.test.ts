@@ -154,6 +154,15 @@ it("starts one Chief for the project, and gives each session the tools of what i
 	assert.ok(thread.sections["chief-thread"]!.includes(ticket!.attempts[0]!.id));
 	assert.equal(thread.sections.chief, undefined);
 	assert.equal(w.h.sections().has("chief"), false, "another session of the project stays as it was");
+	const ordinaryBoard = await w.sessionBoard(w.h.session);
+	assert.equal(ordinaryBoard.chief.session, session);
+	assert.deepEqual(Object.keys(ordinaryBoard.tasks), []);
+	const [other] = await w.person((board, ctx) =>
+		board.add({ tickets: [{ title: "Unrelated", goal: "Separate task", holdQueue: true }] }, ctx),
+	);
+	assert.deepEqual(Object.keys((await w.sessionBoard(ticket!.childSession!)).tasks), [ticket!.id]);
+	await w.person((board, ctx) => board.cancel({ taskId: other!.id }, ctx));
+	assert.deepEqual(Object.keys((await w.sessionBoard(session)).tasks), [ticket!.id]);
 
 	await w.person((board, ctx) => board.startFresh({}, ctx));
 	const { chief: now, tasks } = await w.board();

@@ -1,4 +1,4 @@
-// A subagent's lines, read from its own conversation, so they are the same after a restart and need no store.
+// A line remembers the start of each message. Its full report stays in the transcript.
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import {
 	type ConversationKey,
@@ -11,34 +11,64 @@ import { type Activity, type End, type Line, START_MAX } from "./contract.ts";
 import { plainText } from "./plain-text.ts";
 import { reviewIn } from "./review.ts";
 
-/** What a line needs of an entry. */
-export type Mark =
-	| { readonly kind: "input"; readonly at: number; readonly text: string; readonly author: InputAuthor | undefined }
-	| { readonly kind: "answer"; readonly at: number; readonly text: string }
-	| { readonly kind: "calls"; readonly at: number; readonly args: Readonly<Record<string, unknown>> };
-
-type Input = Extract<Mark, { kind: "input" }>;
+type Summary = Pick<Line, "said" | "more" | "review"> & { entry: number };
 type Drafted = {
-	readonly first: Input;
-	readonly notes: { readonly by: string; readonly text: string }[];
-	answer: string | undefined;
+	asked: string;
+	startedAt: number;
+	notes: Line["notes"];
+	answer: Summary | null;
 	newest: number;
 };
+type Calls = Record<string, { args: Args; question: string }>;
+export type History = { through: number; drafts: Drafted[]; reports: Report[]; calls: Calls };
+export type Input = { at: number; text: string; author: InputAuthor | undefined };
 
-export function markOf(entry: EntryRecord): Mark | undefined {
+function summary(entry: number, text: string): Summary {
+	const said = startOf(text);
+	return {
+		entry,
+		said,
+		more: text.trim().split("\n").length > 1 || said.endsWith("…"),
+		review: reviewIn(text)?.verdict ?? null,
+	};
+}
+
+export function append(history: History, entry: EntryRecord, main: boolean) {
+	history.through = entry.id;
 	const message = entry.model?.[0];
-	if (message === undefined) return undefined;
+	if (!message) return;
 	const at = message.timestamp ?? 0;
 	if (entry.kind === INPUT_ENTRY) {
 		const { author } = (entry.data ?? {}) as { readonly author?: InputAuthor };
-		return { kind: "input", at, text: saidIn(message), author };
+		if (!main) addInput(history.drafts, { at, text: saidIn(message), author });
+		else if (author?.kind === "subagent") {
+			const { conversation, outcome } = author;
+			history.reports.push({ conversation, outcome, at, ...summary(entry.id, saidIn(message)) });
+		}
+		return;
 	}
-	if (message.role !== "assistant" || message.stopReason === "error" || message.stopReason === "aborted")
-		return undefined;
+	if (main || message.role !== "assistant" || message.stopReason === "error" || message.stopReason === "aborted")
+		return;
+	const last = history.drafts.at(-1);
+	if (!last) return;
+	if (!last.answer) last.newest = at;
 	const calls = message.content.filter((part) => part.type === "toolCall");
-	return calls.length === 0
-		? { kind: "answer", at, text: textOf(message) }
-		: { kind: "calls", at, args: Object.fromEntries(calls.map(({ id, arguments: args }) => [id, args])) };
+	history.calls = Object.fromEntries(
+		calls.map(({ id, arguments: args }) => {
+			const first = Array.isArray(args.questions) ? args.questions[0] : args;
+			return [
+				id,
+				{ args: shortened(args), question: typeof first?.question === "string" ? startOf(first.question) : "" },
+			];
+		}),
+	);
+	if (calls.length === 0) last.answer = summary(entry.id, textOf(message));
+}
+
+export function fullText(entry: EntryRecord | undefined): string {
+	const message = entry?.model?.[0];
+	if (!message) return "";
+	return entry?.kind === INPUT_ENTRY ? saidIn(message) : textOf(message);
 }
 
 function textOf(message: Message): string {
@@ -54,13 +84,13 @@ function saidIn(message: Message): string {
 		.join("\n");
 }
 
-/** The inputs in a conversation's inbox, as the marks they become. */
-export function queuedIn(inbox: Readonly<InboxState> | undefined): Mark[] {
+/** The inputs in a conversation’s inbox. */
+export function queuedIn(inbox: Readonly<InboxState> | undefined): Input[] {
 	return (inbox?.items ?? []).flatMap((item) => {
 		if (item.mode === "write" || item.entry?.kind !== INPUT_ENTRY) return [];
 		const { author } = (item.entry.data ?? {}) as { readonly author?: InputAuthor };
 		const text = saidIn({ role: "user", content: item.content, timestamp: 0 });
-		return [{ kind: "input" as const, at: Date.now(), text, author }];
+		return [{ at: Date.now(), text, author }];
 	});
 }
 
@@ -76,35 +106,25 @@ export function startOf(text: string): string {
 /** Whether the main agent sent it: what puts a subagent to work, as its lines in the main transcript tell. */
 const byMain = ({ author }: Input) => author?.kind === "conversation" && author.main === true;
 
-function drafted(marks: Iterable<Mark>): Drafted[] {
-	const lines: Drafted[] = [];
-	for (const mark of marks) {
-		const last = lines.at(-1);
-		// What comes after an answer is not the line's: its time stands.
-		if (last !== undefined && last.answer === undefined) last.newest = mark.at;
-		if (mark.kind === "answer") {
-			if (last !== undefined) last.answer = mark.text;
-			continue;
-		}
-		if (mark.kind !== "input") continue;
-		if (last === undefined || (last.answer !== undefined && byMain(mark))) {
-			lines.push({ first: mark, notes: [], answer: undefined, newest: mark.at });
-			continue;
-		}
-		// Whoever else writes to it goes on with the line it has: the main transcript shows no other.
-		last.answer = undefined;
-		last.notes.push({ by: byMain(mark) ? "" : (mark.author?.name ?? ""), text: startOf(mark.text) });
+function addInput(lines: Drafted[], input: Input) {
+	const last = lines.at(-1);
+	const text = startOf(input.text);
+	if (!last || (last.answer && byMain(input))) {
+		lines.push({ asked: text, startedAt: input.at, notes: [], answer: null, newest: input.at });
+		return;
 	}
-	return lines;
+	if (!last.answer) last.newest = input.at;
+	last.answer = null;
+	last.notes = [...last.notes.slice(-4), { by: byMain(input) ? "" : (input.author?.name ?? ""), text }];
 }
 
 export type Followed = {
 	readonly conversation: ConversationKey;
 	readonly name: string;
 	readonly model: ModelChoice | null;
-	readonly marks: ReadonlyMap<number, Mark>;
+	readonly history: History;
 	/** The messages that wait for its next step. */
-	readonly queued: readonly Mark[];
+	readonly queued: readonly Input[];
 	readonly live: Readonly<LiveState> | undefined;
 	/** What it was last seen doing: between two tools a line keeps it. */
 	readonly activity: Activity | null;
@@ -112,42 +132,39 @@ export type Followed = {
 	readonly checkAt: number;
 };
 
-export function linesOf({ conversation, name, model, marks, queued, live, activity, checkAt }: Followed): Line[] {
-	const lines = drafted([...marks.values(), ...queued]);
-	return lines.map(({ first, notes, answer, newest }, at): Line => {
+export function linesOf({ conversation, name, model, history, queued, live, activity, checkAt }: Followed): Line[] {
+	const lines = [...history.drafts];
+	const last = lines.at(-1);
+	if (queued.length && last) lines[lines.length - 1] = { ...last };
+	for (const input of queued) addInput(lines, input);
+	return lines.map(({ asked, startedAt, notes, answer, newest }, at): Line => {
 		const line = {
 			conversation,
 			name,
 			model,
 			at,
-			asked: startOf(first.text),
+			asked,
 			activity: null,
 			question: "",
 			said: "",
 			more: false,
 			review: null,
-			notes: notes.slice(-5),
-			startedAt: first.at as EpochMs,
+			notes,
+			startedAt: startedAt as EpochMs,
 			endedAt: newest as EpochMs,
 			checkAt: 0 as EpochMs,
 			reported: false,
 		};
-		if (answer !== undefined) {
-			const said = startOf(answer);
-			return {
-				...line,
-				state: "done",
-				said,
-				more: saysMore(answer, said),
-				review: reviewIn(answer)?.verdict ?? null,
-			};
+		if (answer) {
+			const { said, more, review } = answer;
+			return { ...line, state: "done", said, more, review };
 		}
 		const failure = at === lines.length - 1 && live?.run === undefined ? live?.runFailure : undefined;
 		if (failure !== undefined)
 			return failure.reason === "aborted"
 				? { ...line, state: "stopped" }
 				: { ...line, state: "failed", said: startOf(failure.detail ?? failure.reason) };
-		const question = questionIn(live, marks);
+		const question = questionIn(live, history.calls);
 		return {
 			...line,
 			state: question === "" ? "working" : "asks",
@@ -160,20 +177,11 @@ export function linesOf({ conversation, name, model, marks, queued, live, activi
 }
 
 /** A subagent's report as the main conversation has it. */
-export type Report = {
-	readonly entry: number;
+type Report = Summary & {
 	readonly conversation: ConversationKey;
 	readonly outcome: "answered" | "failed" | "stopped";
-	readonly text: string;
 	readonly at: number;
 };
-
-export function reportIn(entry: EntryRecord): Report | undefined {
-	const mark = markOf(entry);
-	if (mark?.kind !== "input" || mark.author?.kind !== "subagent") return undefined;
-	const { conversation, outcome } = mark.author;
-	return { entry: entry.id, conversation, outcome, text: mark.text, at: mark.at };
-}
 
 const ENDED = { answered: "done", failed: "failed", stopped: "stopped" } as const;
 
@@ -181,11 +189,11 @@ const ENDED = { answered: "done", failed: "failed", stopped: "stopped" } as cons
 export function withReports(lines: readonly Line[], reports: readonly Report[]): { lines: Line[]; ends: End[] } {
 	const reported = new Set<Line>();
 	const next = new Map<ConversationKey, number>();
-	const ends = reports.flatMap(({ entry, conversation, outcome, text, at }): End[] => {
-		const mine = lines.filter((line) => line.conversation === conversation);
+	const groups = Map.groupBy(lines, (line) => line.conversation);
+	const ends = reports.flatMap(({ entry, conversation, outcome, said, more, review, at }): End[] => {
+		const mine = groups.get(conversation) ?? [];
 		const open = mine.filter((line) => line.at >= (next.get(conversation) ?? 0) && line.startedAt <= at);
 		const state = ENDED[outcome];
-		const said = startOf(text);
 		// A person who writes to it after its report has the line go on, with other words.
 		const line =
 			open.find((each) => each.state === state && (state !== "done" || each.said === said)) ??
@@ -201,8 +209,8 @@ export function withReports(lines: readonly Line[], reports: readonly Report[]):
 			question: "",
 			notes: [],
 			said: state === "done" ? said : line.said,
-			more: state === "done" && saysMore(text, said),
-			review: state === "done" ? (reviewIn(text)?.verdict ?? null) : null,
+			more: state === "done" && more,
+			review: state === "done" ? review : null,
 			endedAt: (line.endedAt === 0 ? at : Math.min(line.endedAt, at)) as EpochMs,
 			checkAt: 0 as EpochMs,
 			reported: true,
@@ -212,45 +220,29 @@ export function withReports(lines: readonly Line[], reports: readonly Report[]):
 	return { lines: lines.map((line) => (reported.has(line) ? { ...line, reported: true } : line)), ends };
 }
 
-const saysMore = (text: string, said: string) => text.trim().split("\n").length > 1 || said.endsWith("…");
-
-/** The whole answer that ended line `at`. */
-export const reportOf = (marks: ReadonlyMap<number, Mark>, at: number): string =>
-	drafted(marks.values())[at]?.answer ?? "";
-
 const parked = (status: string) => status === "sleeping" || status === "waiting";
 
 /** The question of a parked call that asks a person, whichever plugin's tool it is. */
-function questionIn(live: Readonly<LiveState> | undefined, marks: ReadonlyMap<number, Mark>): string {
+function questionIn(live: Readonly<LiveState> | undefined, calls: Calls): string {
 	for (const slot of live?.tools ?? []) {
 		// A call that works on beside its question says so in its details.
 		const { asks } = (slot.details ?? {}) as { readonly asks?: unknown };
 		if (typeof asks === "string") return startOf(asks);
 		if (!parked(slot.status)) continue;
-		const args = argsOf(slot.callId, marks);
-		const first = Array.isArray(args.questions) ? (args.questions[0] as { readonly question?: unknown }) : args;
-		if (typeof first?.question === "string") return startOf(first.question);
+		const call = calls[slot.callId];
+		if (call?.question) return call.question;
 	}
 	return "";
 }
 
-function argsOf(callId: string, marks: ReadonlyMap<number, Mark>): Readonly<Record<string, unknown>> {
-	for (const mark of [...marks.values()].reverse())
-		if (mark.kind === "calls" && callId in mark.args) return mark.args[callId] as Readonly<Record<string, unknown>>;
-	return {};
-}
-
 /** What a conversation does now; `undefined` between two steps. */
-export function activityIn(
-	live: Readonly<LiveState> | undefined,
-	marks: ReadonlyMap<number, Mark>,
-): Activity | undefined {
+export function activityIn(live: Readonly<LiveState> | undefined, calls: Calls): Activity | undefined {
 	if (live?.run === undefined) return undefined;
 	if (live.compactions?.some(({ blocking }) => blocking) === true) return { kind: "compacting" };
 	const nested = live.nestedTools?.findLast(({ status }) => status === "running");
 	if (nested !== undefined) return { kind: "tool", tool: nested.name, args: shortened(nested.arguments) };
 	const slot = live.tools?.findLast(({ status }) => status === "running");
-	if (slot !== undefined) return { kind: "tool", tool: slot.name, args: shortened(argsOf(slot.callId, marks)) };
+	if (slot !== undefined) return { kind: "tool", tool: slot.name, args: calls[slot.callId]?.args ?? {} };
 	return undefined;
 }
 

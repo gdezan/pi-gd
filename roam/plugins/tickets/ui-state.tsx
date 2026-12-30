@@ -27,27 +27,27 @@ import {
 import { useEffect, useRef, useState } from "react";
 import {
 	type LabelColor,
+	type ListBoard,
 	PRIORITIES,
 	type ProjectLabel,
 	STATUSES,
 	type Ticket,
 	type TicketPriority,
 	type TicketStatus,
-	type TrackerBoard,
 	TrackerKind,
 } from "./contract.ts";
 import { type TicketCardProps, TicketRunOverlays } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import styles from "./tickets.module.css";
 
-export const BOARD_READ = ["board"] as const;
-const LISTING_READ = ["listing"] as const;
+export const LISTING_READ = ["listing"] as const;
 const BANNERS_READ = ["banners"] as const;
 const SUMMARY_READ = ["summary"] as const;
-export type HeldTracker = Held<typeof TrackerKind.contract, typeof BOARD_READ>;
-function useProjectTracker<
-	R extends typeof BOARD_READ | typeof SUMMARY_READ | typeof BANNERS_READ | typeof LISTING_READ,
->(project: WorkspaceId, read: R) {
+export type HeldTracker = Held<typeof TrackerKind.contract, typeof LISTING_READ>;
+function useProjectTracker<R extends typeof SUMMARY_READ | typeof BANNERS_READ | typeof LISTING_READ>(
+	project: WorkspaceId,
+	read: R,
+) {
 	const listed = useThings(project, { kind: TrackerKind });
 	const row = listed.kind === "ready" ? inEffectOf(listed.rows, TrackerKind.name) : undefined;
 	const thing = row && idOf(TrackerKind, row);
@@ -65,7 +65,6 @@ function useProjectTracker<
 }
 
 export const useListingAt = (project: WorkspaceId) => useProjectTracker(project, LISTING_READ);
-export const useTrackerAt = (project: WorkspaceId) => useProjectTracker(project, BOARD_READ);
 export const useBannersAt = (project: WorkspaceId) => useProjectTracker(project, BANNERS_READ);
 export const useTrackerSummaryAt = (project: WorkspaceId) => useProjectTracker(project, SUMMARY_READ);
 
@@ -228,7 +227,7 @@ export function OverlayDetailSections({
 }: {
 	readonly workspace: WorkspaceId;
 	readonly ticket: Ticket;
-	readonly board: TrackerBoard;
+	readonly board: ListBoard;
 }) {
 	const overlays = useRegistry(TicketRunOverlays) ?? [];
 	if (overlays.length === 0) return null;
@@ -294,7 +293,7 @@ export function CreateTicketPopover({
 	const [selectedLabels, setSelectedLabels] = useState<readonly string[]>([]);
 	const action = useAction(held);
 	const canUse = held.can.use;
-	const { labels } = held.data.board;
+	const { labels } = held.data.listing;
 
 	useEffect(() => {
 		if (popup.open) setStatus(initialStatus);
@@ -447,7 +446,7 @@ export function TrackerSettingsPopover({
 }) {
 	const { t } = useMessages(messages);
 	const canEdit = held.can.edit;
-	const { board } = held.data;
+	const { listing: board } = held.data;
 	const popup = usePopup();
 	const [prefix, setPrefix] = useState(board.prefix ?? "");
 	const [labels, setLabels] = useState<ProjectLabel[]>(board.labels);

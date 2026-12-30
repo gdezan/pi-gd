@@ -183,6 +183,7 @@ it("starts, tells, answers, accepts and takes back from the Tickets drawer", { s
 	await gone("[data-tickets-drawer]");
 	await shot("2-board-dark");
 	await click(card);
+	await shows(`${drawer} [data-chief-option="1"]`);
 	await assertButtonsReached(browser, drawer, [
 		'[data-chief-option="1"]',
 		'[data-chief-option="2"]',

@@ -9,7 +9,7 @@ import { TrackerKind } from "./contract.ts";
 import { TicketRunOverlays, TicketsSidePaneToken } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import { ticketsPlugin } from "./plugin.ts";
-import { BOARD_READ, useTrackerSummaryAt } from "./ui-state.tsx";
+import { LISTING_READ, useTrackerSummaryAt } from "./ui-state.tsx";
 import { LinkedTicketComposer, TicketsPage, TicketsSidePane } from "./views.tsx";
 
 /** gd-ui's optional quick-links registry (bound by name so Tickets works with or without gd-ui). */
@@ -51,7 +51,7 @@ export default defineFacet((host, self) => {
 				title: messages.message("viewTitle"),
 				area: "main",
 				component: TicketsPage,
-				read: BOARD_READ,
+				read: LISTING_READ,
 			},
 		],
 	});

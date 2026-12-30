@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, afterEach, beforeEach, it } from "node:test";
 import {
 	type Ctx,
@@ -433,4 +434,69 @@ it("supports idempotent importTickets preserving UUIDs and refuses Viewer edits"
 		assert.equal(withTicks(held, "use"), undefined);
 		assert.equal(withTicks(held, "edit"), undefined);
 	}, context);
+});
+
+it("stores small ticket edits as deltas and replays them across a checkpoint and restart", async (t) => {
+	const tickets = Array.from({ length: 150 }, (_, index) => ({
+		title: `Water bed ${index}`,
+		goal: "Water the ferns and record the state of the soil. ".repeat(60),
+	}));
+	const made = await asOwner((tracker, ctx) => tracker.create({ tickets }, ctx));
+	const board = () => asOwner((tracker, ctx) => until(tracker.board, () => true, ctx));
+	const bytes = Buffer.byteLength(JSON.stringify(await board()));
+	const db = new DatabaseSync(join(server.dataDir, "server", "store.sqlite"));
+	try {
+		db.exec("PRAGMA busy_timeout = 5000");
+		// The backup outbox records even the revisions that a newer checkpoint replaces.
+		db.exec("UPDATE chord_meta SET outbox = 1, outbox_floor = last_seq");
+		server = await server.restart(context);
+		const changes = (after: number) =>
+			db
+				.prepare(`
+			SELECT json_extract(w.value, '$.content.kind') AS kind, length(CAST(w.value AS BLOB)) AS size
+			FROM chord_outbox o, json_each(o.writes) w
+			JOIN chord_documents d ON d.id = json_extract(w.value, '$.id')
+			WHERE o.seq > ? AND d.kind = 'gdezan.tickets.board' AND json_extract(w.value, '$.kind') = 'document.change'
+		`)
+				.all(after);
+		const sequence = () => Number(db.prepare("SELECT last_seq FROM chord_meta").get()!.last_seq);
+		const start = sequence();
+		await asOwner(async (tracker, ctx) => {
+			for (const [i, ticket] of made.slice(0, 16).entries())
+				await tracker.update({ ticket: ticket.id, title: `Fern ${i}` }, ctx);
+		});
+		const edits = changes(start);
+		const written = edits.reduce((sum, row) => sum + Number(row.size), 0);
+		t.diagnostic(`${bytes}-byte board, ${edits.length} edits, ${written} bytes in the backup outbox`);
+		assert.equal(edits.length, 16);
+		assert.ok(written < bytes / 10, "the backup must not contain every other ticket for each edit");
+		assert.ok(edits.every(({ kind }) => kind === "delta"));
+		const edited = await board();
+		server = await server.restart(context);
+		assert.deepEqual(await board(), edited);
+
+		const before = sequence();
+		await asOwner(async (tracker, ctx) => {
+			for (let i = 0; i < 256; i++) await tracker.update({ ticket: made[0]!.id, goal: `Round ${i}` }, ctx);
+			await Promise.all([
+				tracker.comment({ ticket: made[0]!.id, text: "Watered" }, ctx),
+				tracker.update({ ticket: made[0]!.id, proof: "Photo" }, ctx),
+			]);
+			await tracker.delete({ ticket: made[1]!.id }, ctx);
+		});
+		const log = changes(before);
+		assert.equal(log.filter(({ kind }) => kind === "base").length, 1);
+		assert.equal(log.at(-1)?.kind, "delta");
+		const final = await board();
+		const first = final.tickets[made[0]!.id]!;
+		assert.deepEqual(
+			[first.title, first.goal, first.proof, first.comments[0]!.text],
+			["Fern 0", "Round 255", "Photo", "Watered"],
+		);
+		assert.equal(final.tickets[made[1]!.id], undefined);
+		server = await server.restart(context);
+		assert.deepEqual(await board(), final);
+	} finally {
+		db.close();
+	}
 });

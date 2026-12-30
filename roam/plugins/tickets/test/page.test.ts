@@ -143,7 +143,9 @@ it("shows linked work without downloading the tracker until opened", { skip: BRO
 	await asOwner((tracker, ctx) => tracker.update({ ticket: "SHOP-2", linkSession: session }, ctx));
 	const { browser } = shop.page;
 	const comment = "Verified SQLite WAL mode";
-	const received = await trackReceived(browser, comment);
+	const unrelated = "A separate review on the keyboard shortcuts.";
+	await asOwner((tracker, ctx) => tracker.comment({ ticket: "SHOP-2", text: unrelated }, ctx));
+	const received = await trackReceived(browser, comment, unrelated);
 	await shop.page.open(`/w/${shop.pi}/${shop.shop}/${session}?app=pi.coding.app`);
 	await says("[data-tickets-linked-banner]", "SHOP-2");
 	const link = `[data-gd-project="${shop.shop}"] [data-gd-quick-link="gdezan.tickets.quick-link"]`;
@@ -155,7 +157,14 @@ it("shows linked work without downloading the tracker until opened", { skip: BRO
 	assert.deepEqual(await received(), []);
 	await browser.click(link);
 	await shows("[data-tickets-board]");
+	assert.deepEqual(await received(), []);
+	await browser.click('[data-tickets-column="in_progress"] [data-ticket-card]');
+	await says("[data-tickets-drawer]", comment);
+	const update = "Checked from another session.";
+	await asOwner((tracker, ctx) => tracker.comment({ ticket: "SHOP-1", text: update }, ctx));
+	await says("[data-tickets-drawer]", update);
 	assert.deepEqual(await received(), [comment]);
+	await shot("only-selected-details");
 	assertNoErrors();
 });
 

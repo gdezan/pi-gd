@@ -12,6 +12,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { BoardStore, serveBoards } from "./board-document.ts";
 import {
 	bannersOf,
 	byColumnOrder,
@@ -55,7 +56,6 @@ import {
 	serveTrackerPlace,
 	summaryOf,
 	type TrackerThingId,
-	TrackerValue,
 	ticketIn,
 	touch,
 	trackerOf,
@@ -66,13 +66,14 @@ const PREFIX_RE = /^[A-Za-z][A-Za-z0-9]{0,9}$/;
 
 export default defineFacet((host) => {
 	host.serve(WorktreeCreators, { compose: (table) => table[0]?.value });
+	serveBoards(host);
 	serveTrackerPlace(host);
 	serveSelections(host, [ProjectTrackerThings]);
 	serveTicketProof(host);
 	thingServer(host, TrackerKind, {
-		values: [TrackerValue],
 		implement: ({ thing, workspace, caller, self }) => trackerMembers(self, thing, workspace, caller),
 		deleted: async (thing, ctx) => {
+			await (await ctx.get(BoardStore, {})).clear({ thing }, ctx);
 			await (await ctx.get(TicketProofStore, {})).clear({ thing }, ctx);
 		},
 	});
@@ -92,6 +93,8 @@ function listingOf({ prefix, labels, tickets }: TrackerBoard): Static<typeof Tra
 		assignee,
 		dependsOn,
 		createdAt,
+		updatedAt,
+		linkedSessions,
 		comments,
 	} of Object.values(tickets)) {
 		rows[id] = {
@@ -106,6 +109,8 @@ function listingOf({ prefix, labels, tickets }: TrackerBoard): Static<typeof Tra
 			assignee,
 			...(dependsOn && { dependsOn }),
 			createdAt,
+			updatedAt,
+			linkedSessions,
 			commentCount: comments.length,
 		};
 	}
@@ -130,6 +135,7 @@ function trackerMembers(self: Self<PiRoamPrincipal>, thing: TrackerThingId, work
 
 	return {
 		board: () => board.value,
+		detail: async ({ ticket }: { ticket: string }) => ticketIn(board.value.value, ticket),
 		listing: () => self.derive([board.value], ([now]) => listingOf(now)),
 		banners: () => self.derive([board.value], ([now]) => bannersOf(now)),
 		linkedPrompt: () =>
@@ -376,7 +382,10 @@ function trackerMembers(self: Self<PiRoamPrincipal>, thing: TrackerThingId, work
 					}));
 					const validIds = new Set(draft.labels.map((each) => each.id));
 					for (const ticket of Object.values(draft.tickets)) {
-						ticket.labels = ticket.labels.filter((id) => validIds.has(id));
+						const kept = ticket.labels.filter((id) => validIds.has(id));
+						if (kept.length === ticket.labels.length) continue;
+						ticket.labels = kept;
+						touch(ticket);
 					}
 				}
 				return draft;
@@ -491,8 +500,8 @@ function applyUpdate(
 	if (args.title !== undefined) ticket.title = args.title.trim();
 	if (args.goal !== undefined) ticket.goal = args.goal.trim();
 	for (const key of ["context", "constraints", "done", "proof", "resolvedReason"] as const) {
-		if (args[key] === null) delete ticket[key];
-		else if (args[key] !== undefined) ticket[key] = args[key].trim() || undefined;
+		if (args[key] === null || args[key]?.trim() === "") delete ticket[key];
+		else if (args[key] !== undefined) ticket[key] = args[key].trim();
 	}
 	if (args.status !== undefined && args.status !== ticket.status) {
 		const prev = ticket.status;

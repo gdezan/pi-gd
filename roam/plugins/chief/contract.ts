@@ -923,6 +923,15 @@ export const Board = obj({
 });
 export type Board = Static<typeof Board>;
 
+const SessionBoard = obj({
+	...BOARD,
+	targetsTaken: opt(arr(str())),
+	started: opt(arr(str())),
+	threads: opt(arr(SessionId)),
+	threadContext: opt(obj({ claims: arr(str()), failures: str() })),
+});
+export type SessionBoard = Static<typeof SessionBoard>;
+
 const ClosedTicket = obj({
 	id: str(),
 	title: str(),
@@ -1116,7 +1125,7 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 36,
+	version: 37,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -1124,7 +1133,7 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		overview: whileFollowed(PageBoard),
 		closed: whileFollowed(map(ClosedTicket)),
 		/** The worker's synchronous harness hooks run before they can follow a member. */
-		sessionBoard: union([Board, nul()]),
+		sessionBoard: union([SessionBoard, nul()]),
 		/** Small and live, so a page follows it for each project it lists. Pi's says that Chief was not used. */
 		lead: Lead,
 	},

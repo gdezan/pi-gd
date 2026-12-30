@@ -27,8 +27,8 @@ import { threadsPlugin } from "./plugin.ts";
 import { threadsTools } from "./tools.ts";
 
 type Engine = {
-	readonly report: (conversation: ConversationKey, at: number) => string;
-	readonly reported: (entry: number) => string;
+	readonly report: (conversation: ConversationKey, at: number, ctx: Context) => Promise<string>;
+	readonly reported: (entry: number, ctx: Context) => Promise<string>;
 	readonly activity: (context: Context) => Promise<Line[]>;
 	readonly checkIn: (name: string, minutes: number, context: Context) => Promise<number>;
 };
@@ -49,8 +49,8 @@ export default defineFacet((host, facet) => {
 			return {
 				lines: () => self.derive([lines], ([now]) => now?.lines ?? null),
 				ends: () => self.derive([lines], ([now]) => now?.ends ?? []),
-				report: async ({ conversation, at }, ctx) => (await engine(ctx)).report(conversation, at),
-				reported: async ({ entry }, ctx) => (await engine(ctx)).reported(entry),
+				report: async ({ conversation, at }, ctx) => (await engine(ctx)).report(conversation, at, ctx),
+				reported: async ({ entry }, ctx) => (await engine(ctx)).reported(entry, ctx),
 				activity: async (_args, ctx) => (await engine(ctx)).activity(ctx),
 				checkIn: async ({ name, minutes }, ctx) =>
 					(await (await engine(ctx)).checkIn(name, minutes, ctx)) as EpochMs,
@@ -91,8 +91,8 @@ export default defineFacet((host, facet) => {
 		]);
 		self.contribute(LinesNow, lines);
 		self.contribute(EngineNow, {
-			report: (conversation, at) => follower?.report(conversation, at) ?? "",
-			reported: (entry) => follower?.reported(entry) ?? "",
+			report: async (conversation, at, ctx) => follower?.report(conversation, at, ctx) ?? "",
+			reported: async (entry, ctx) => follower?.reported(entry, ctx) ?? "",
 			activity: async (context) => (await now(context)).lines,
 			checkIn: async (name, minutes, context) => {
 				const open = (await until(harness, (each) => each !== undefined && !each.closing, context))!;

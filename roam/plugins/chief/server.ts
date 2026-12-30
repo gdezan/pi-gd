@@ -39,6 +39,7 @@ import { BoardStore, type StoredBoard, serveBoards } from "./board-document.ts";
 import { OldValue } from "./board-store.ts";
 import { applyChecks, keptChecks, linkChecks } from "./checks.ts";
 import { applyAnswer, checkClaims, claimAgain, claimState, freeClaims, gaveUp, setClaims } from "./claim-order.ts";
+import { claimLines } from "./claims.ts";
 import {
 	type Board,
 	CHIEF,
@@ -51,6 +52,7 @@ import {
 	ProjectChiefThings,
 	ProjectSessions,
 	type ReportTask,
+	type SessionBoard,
 	type Ticket,
 	type TicketEvent,
 	type TicketState,
@@ -58,7 +60,7 @@ import {
 } from "./contract.ts";
 import { answerOf, approvedRounds, isCurrent, pageOf } from "./design-rounds.ts";
 import { changeDesignRules, comesFirst, designRulesOf } from "./design-rules.ts";
-import { ownedBy } from "./failures.ts";
+import { failuresLine, ownedBy } from "./failures.ts";
 import { mismatches } from "./fidelity.ts";
 import { PageStore, pageFor, readConversation, searchHistory, servePages, sourcesFor } from "./history.ts";
 import { conversationOf, startFresh } from "./home.ts";
@@ -207,6 +209,39 @@ function pageBoard({ chief, rules, tasks, outages, externalDone, targetsTaken }:
 	};
 }
 
+/** Worker hooks need a synchronous view. The overview tool follows the full project only when called. */
+function sessionBoard(board: Board, session: SessionId): SessionBoard {
+	const { sending: _sending, ...chief } = board.chief;
+	const { rules } = board;
+	const tickets = Object.values(board.tasks);
+	const own = chief.session === session;
+	const tasks: Board["tasks"] = {};
+	const current: SessionBoard = { chief, rules, tasks };
+	if (own || chief.past.some((each) => each.session === session))
+		current.threads = tickets.flatMap((ticket) => ticket.childSession ?? []);
+	if (!own) {
+		const ticket = tickets.find((ticket) => ticket.childSession === session && !isClosed(ticket));
+		if (ticket) {
+			tasks[ticket.id] = ticket;
+			current.threadContext = { claims: claimLines(board, ticket), failures: failuresLine(board, ticket) };
+		}
+		return current;
+	}
+	const needed = new Set<string>();
+	for (const ticket of tickets) {
+		if (!isClosed(ticket)) for (const id of ticket.dependsOn ?? []) needed.add(id);
+	}
+	for (const outage of Object.values(board.outages ?? {})) for (const id of outage.waiting) needed.add(id);
+	for (const failure of board.failures ?? []) {
+		if (failure.fix !== undefined) continue;
+		if (failure.owner !== null) needed.add(failure.owner);
+		for (const member of failure.members) needed.add(member.taskId);
+	}
+	for (const ticket of tickets)
+		if (!isClosed(ticket) || needed.has(ticket.id) || isDeploying(ticket)) tasks[ticket.id] = ticket;
+	return { ...board, ...current, started: tickets.flatMap((ticket) => (ticket.attempts.length ? [ticket.id] : [])) };
+}
+
 function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspace: WorkspaceId, caller: Caller) {
 	const reconciler = self.get(Reconciler, { thing });
 	const { isPis, live } = reconciler;
@@ -322,7 +357,10 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 
 	return {
 		project: () => reconciler.shown,
-		sessionBoard: () => (caller.kind === "agent" ? reconciler.shown : constant(null)),
+		sessionBoard: () =>
+			caller.kind === "agent"
+				? self.derive([reconciler.shown], ([now]) => sessionBoard(now, caller.session))
+				: constant(null),
 		overview: () => self.derive([reconciler.shown], ([now]) => pageBoard(now)),
 		closed: () => self.derive([reconciler.shown], ([now]) => closedRows(now)),
 		mentioned: async (select, ctx) => closedRows(await until(reconciler.shown, () => true, ctx), select),

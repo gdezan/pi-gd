@@ -54,8 +54,8 @@ const GH = `
 const fs = require("node:fs");
 const [kind, verb, branch] = [basename(process.argv[1]), ...process.argv.slice(2)];
 const file = require("node:path").join(process.env.FAKE_GH_DIR, branch.replaceAll("/", "_") + ".json");
+fs.writeFileSync(file + ".asked", "");
 if (fs.existsSync(file + ".hold")) {
-	fs.writeFileSync(file + ".asked", "");
 	while (fs.existsSync(file + ".hold")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 }
 if (kind !== "pr" || verb !== "view" || !fs.existsSync(file)) process.exit(1);
@@ -220,6 +220,7 @@ export async function world(more: readonly string[] = []) {
 		branches: () => git("for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n"),
 		pull: (branch: string, pull: Record<string, unknown>) =>
 			writeFileSync(join(pulls, `${branch.replaceAll("/", "_")}.json`), JSON.stringify(pull)),
+		askedForPull: (branch: string) => existsSync(join(pulls, `${branch.replaceAll("/", "_")}.json.asked`)),
 		/** Keeps `gh` from answering about `branch` until `give`. */
 		holdPull: (branch: string) => {
 			const file = join(pulls, `${branch.replaceAll("/", "_")}.json`);

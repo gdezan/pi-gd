@@ -1,32 +1,20 @@
 // Follows the conversations of a session's subagents while the session's worker runs.
-import { type Context, reportError } from "@earendil-works/pi-roam/v1";
-import { type ConversationKey, conversationId, type ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { type Context, reportError, withAbortSignal } from "@earendil-works/pi-roam/v1";
+import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import {
 	type ConversationView,
-	type EntryRecord,
 	InboxDoc,
 	type InboxState,
 	LiveDoc,
 	type LiveState,
-	type WatchCall,
 } from "@earendil-works/pi-roam/v1/worker";
 import type { OpenHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import type { Activity, End, Line } from "./contract.ts";
-import {
-	activityIn,
-	linesOf,
-	type Mark,
-	markOf,
-	queuedIn,
-	type Report,
-	reportIn,
-	reportOf,
-	withReports,
-} from "./lines.ts";
+import { emptyHistory, followHistory, readReport } from "./history.ts";
+import { activityIn, type History, type Input, linesOf, queuedIn, withReports } from "./lines.ts";
 
 /** Output streams many commits a second; a line needs few. */
 const TELL_MS = 150;
-const PAGE = 200;
 
 /** What the page follows. */
 export type Told = { readonly lines: Line[]; readonly ends: End[] };
@@ -40,9 +28,8 @@ type Subagent = {
 	name: string;
 	archived: boolean;
 	model: ModelChoice | null;
-	/** By entry id, in the conversation's order. */
-	marks: Map<number, Mark>;
-	queued: Mark[];
+	history: History;
+	queued: Input[];
 	live: Readonly<LiveState> | undefined;
 	activity: Activity | null;
 	/** Its earlier entries are read. */
@@ -50,16 +37,7 @@ type Subagent = {
 	detach: () => void;
 };
 
-type Reader = {
-	readonly view: (view: ConversationView) => void;
-	readonly entry: (entry: EntryRecord) => void;
-	/** Every entry was given. */
-	readonly read: () => void;
-	readonly failed: () => void;
-};
-
-/** The main conversation, read for the reports in it. */
-type Main = { readonly key: ConversationKey; readonly reports: Map<number, Report>; read: boolean; detach: () => void };
+type Main = { readonly key: ConversationKey; history: History; read: boolean; detach: () => void };
 
 export class Follower {
 	readonly #tell: (told: Told) => void;
@@ -69,6 +47,7 @@ export class Follower {
 	#main: Main | undefined;
 	#harness: OpenHarness | undefined;
 	#timer: ReturnType<typeof setTimeout> | undefined;
+	#opening = Promise.resolve();
 
 	constructor(tell: (told: Told) => void, context: Context) {
 		this.#tell = tell;
@@ -101,10 +80,7 @@ export class Follower {
 			linesOf({ conversation, ...subagent, checkAt: this.#checks[conversation] ?? 0 }),
 		);
 		return {
-			...withReports(
-				lines.flat(),
-				[...(this.#main?.reports.values() ?? [])].sort((a, b) => a.entry - b.entry),
-			),
+			...withReports(lines.flat(), this.#main?.history.reports ?? []),
 			starting: all.filter(([, { archived }], at) => !archived && lines[at]!.length === 0).map(([key]) => key),
 		};
 	}
@@ -115,14 +91,16 @@ export class Follower {
 		this.#changed();
 	}
 
-	report(conversation: ConversationKey, at: number): string {
-		const subagent = this.#subagents.get(conversation);
-		return subagent === undefined ? "" : reportOf(subagent.marks, at);
+	async report(conversation: ConversationKey, at: number, context: Context) {
+		const entry = this.#subagents.get(conversation)?.history.drafts[at]?.answer?.entry;
+		return entry && this.#harness ? readReport(this.#harness, conversation, entry, context) : "";
 	}
 
-	/** The whole report of an entry of the main conversation. */
-	reported(entry: number): string {
-		return this.#main?.reports.get(entry)?.text ?? "";
+	async reported(entry: number, context: Context) {
+		const main = this.#main;
+		return this.#harness && main?.history.reports.some((r) => r.entry === entry)
+			? readReport(this.#harness, main.key, entry, context)
+			: "";
 	}
 
 	close(): void {
@@ -136,35 +114,29 @@ export class Follower {
 
 	#followMain(harness: OpenHarness, key: ConversationKey): void {
 		this.#main?.detach();
-		const main: Main = { key, reports: new Map(), read: false, detach: () => {} };
+		const main: Main = { key, history: emptyHistory(), read: false, detach: () => {} };
 		this.#main = main;
-		const record = (entry: EntryRecord) => {
-			const report = main.reports.has(entry.id) ? undefined : reportIn(entry);
-			if (report !== undefined) main.reports.set(entry.id, report);
-			return report !== undefined;
-		};
-		main.detach = this.#read(harness, key, {
-			view: (view) => {
-				if (view.entries.filter(record).length > 0) this.#changed();
-			},
-			entry: record,
-			read: () => {
+		main.detach = this.#read(
+			harness,
+			key,
+			true,
+			(history) => {
+				main.history = history;
 				main.read = true;
 				this.#changed();
 			},
-			failed: () => {
+			() => {
 				if (this.#main === main) this.#main = undefined;
 			},
-		});
+		);
 	}
 
 	#follow(harness: OpenHarness, key: ConversationKey, name: string, archived: boolean): void {
-		const id = conversationId(key);
 		const subagent: Subagent = {
 			name,
 			archived,
 			model: null,
-			marks: new Map(),
+			history: emptyHistory(),
 			queued: [],
 			live: undefined,
 			activity: null,
@@ -172,79 +144,51 @@ export class Follower {
 			detach: () => {},
 		};
 		this.#subagents.set(key, subagent);
-		// A fork's view starts with the entries of the conversation it came from.
-		const record = (entry: EntryRecord) => {
-			if (entry.conversationId !== id || subagent.marks.has(entry.id)) return;
-			const mark = markOf(entry);
-			if (mark !== undefined) subagent.marks.set(entry.id, mark);
-		};
-		subagent.detach = this.#read(harness, key, {
-			view: (view) => {
-				view.entries.forEach(record);
+		subagent.detach = this.#read(
+			harness,
+			key,
+			false,
+			(history, view) => {
+				subagent.history = history;
 				subagent.model = modelIn(view);
 				subagent.queued = queuedIn(view.docs[InboxDoc.definition.kind] as Readonly<InboxState> | undefined);
 				subagent.live = view.docs[LiveDoc.definition.kind] as Readonly<LiveState> | undefined;
 				subagent.activity =
-					activityIn(subagent.live, subagent.marks) ?? (subagent.live?.run ? subagent.activity : null);
-				this.#changed();
-			},
-			entry: record,
-			read: () => {
-				subagent.marks = new Map([...subagent.marks].sort(([a], [b]) => a - b));
+					activityIn(subagent.live, history.calls) ?? (subagent.live?.run ? subagent.activity : null);
 				subagent.read = true;
 				this.#changed();
 			},
-			// The next change of the settings follows it again.
-			failed: () => {
+			() => {
 				this.#subagents.delete(key);
 				this.#changed();
 			},
-		});
+		);
 	}
 
-	/** Reads conversation `key` as it is and goes, then every entry it had before; answers what ends that. */
-	#read(harness: OpenHarness, key: ConversationKey, to: Reader): () => void {
-		const id = conversationId(key);
-		let attached = true;
-		let detachView = () => {};
-		const read = async () => {
-			let advanced = false;
-			const watched = await harness.durable.observeConversation(
-				id,
-				{
-					advance: (call: WatchCall<ConversationView>) => {
-						if (call.kind !== "value" || !attached) return;
-						advanced = true;
-						to.view(call.value);
-					},
-					end: () => {},
-				},
-				this.#context,
-				{ min: 20, max: 60 },
-			);
-			if (!attached) return watched.detach();
-			detachView = watched.detach;
-			if (!advanced) to.view(watched.value);
-			const conversation = await harness.durable.conversation(id, this.#context);
-			let cursor: Parameters<NonNullable<typeof conversation>["entries"]>[2];
-			do {
-				const page = await conversation!.entries({ order: "ascending" }, PAGE, cursor, this.#context);
-				page.items.forEach(to.entry);
-				cursor = page.next;
-			} while (cursor !== undefined && attached);
-			if (attached) to.read();
-		};
-		const detach = () => {
-			attached = false;
-			detachView();
-		};
-		read().catch((error: unknown) => {
-			if (harness.closing || !attached) return;
-			detach();
-			reportError(`subagent-threads: conversation ${key}`, error, this.#context);
-			to.failed();
-		});
-		return detach;
+	#read(
+		harness: OpenHarness,
+		key: ConversationKey,
+		main: boolean,
+		receive: (history: History, view: ConversationView) => void,
+		failed: () => void,
+	): () => void {
+		const stop = new AbortController();
+		const context = withAbortSignal(
+			this.#context.abortSignal ? AbortSignal.any([this.#context.abortSignal, stop.signal]) : stop.signal,
+			this.#context,
+		);
+		// A session can have hundreds of subagents. Only one backfill may hold a page of old tool outputs at a time.
+		this.#opening = this.#opening
+			.then(async () => {
+				if (stop.signal.aborted) return;
+				await followHistory(harness, key, main, context, receive);
+			})
+			.catch((error: unknown) => {
+				if (harness.closing || context.abortSignal?.aborted) return;
+				reportError(`subagent-threads: conversation ${key}`, error, this.#context);
+				failed();
+			});
+		return () => stop.abort();
 	}
 
 	#changed(): void {

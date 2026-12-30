@@ -19,7 +19,6 @@ import {
 	useMessages,
 	useMessageText,
 	useRegistry,
-	useSelection,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import {
@@ -34,7 +33,6 @@ import { markOf, reasonOf, SessionMark, TimeAgo } from "@earendil-works/pi-roam/
 import { WorkingMark } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "./command-menu.module.css";
-import { RecentSessions } from "./contract.ts";
 import { ClockIcon } from "./icons.tsx";
 import { useShortcut, useShows } from "./look.tsx";
 import { grouped } from "./menu-groups.ts";
@@ -43,6 +41,7 @@ import { messages } from "./messages.ts";
 import { gdUiPlugin } from "./plugin.ts";
 import { useHidden, useListed } from "./project-lead.tsx";
 import { useLimitWaits } from "./session-feeds.tsx";
+import { useRecentSessions } from "./session-lists.ts";
 import { useSessionName } from "./session-name.tsx";
 
 const RECENT = 6;
@@ -102,7 +101,7 @@ const NONE: readonly SelectionRow[] = [];
 
 /** Holds the sessions, so they are there as the menu opens. */
 function KeepRecent({ pi }: { readonly pi: WorkspaceId }) {
-	const sessions = useSelection(RecentSessions, { workspace: pi });
+	const sessions = useRecentSessions(pi);
 	useListed(sessions.kind === "ready" ? sessions.rows : NONE);
 	return null;
 }
@@ -195,7 +194,7 @@ function Start({ offered }: { readonly offered: readonly Offered[] }) {
 function Recent({ pi }: { readonly pi: WorkspaceId }) {
 	const route = useRoute();
 	const shown = route.kind === "target" ? route.target.workspace : undefined;
-	const sessions = useSelection(RecentSessions, { workspace: pi });
+	const sessions = useRecentSessions(pi);
 	const listed = useListed(sessions.kind === "ready" ? sessions.rows : NONE);
 	const rows = listed.filter((row) => row.row !== shown).slice(0, RECENT);
 	if (rows.length === 0) return null;

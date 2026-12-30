@@ -37,11 +37,17 @@ export async function sessionsOf(things: ThingsRef, sessions: readonly SessionId
 	return { activeSessions, archivedSessions, running: facts.some(({ attention }) => attention === "working") };
 }
 
-export async function lookAt(things: ThingsRef, reach: ReachRecord, record: WorktreeRecord, context: Context) {
+export async function lookAt(
+	things: ThingsRef,
+	reach: ReachRecord,
+	record: WorktreeRecord,
+	context: Context,
+	withPull = true,
+) {
 	const [sessions, found] = await Promise.all([
 		sessionsOf(things, holdersOf(record), context),
 		reach(record)
-			.then(async (at) => ({ unavailable: null, at, ...(await inspectWorktree(at, record, context)) }))
+			.then(async (at) => ({ unavailable: null, at, ...(await inspectWorktree(at, record, context, withPull)) }))
 			.catch((error: unknown) => {
 				context.abortSignal?.throwIfAborted();
 				const unavailable = error instanceof CommandFailed ? error.said : "its machine can't be reached";

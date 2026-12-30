@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messages } from "../messages.ts";
 import { useMachineList } from "../session-feeds.tsx";
+import { LIST_SCREEN } from "../session-lists.ts";
 import { CloneProblem, phaseOf } from "./clone-body.tsx";
 import { noticed } from "./clone-notice.tsx";
 import { type Clone, FoldersKind, ProjectFolderThings } from "./contract.ts";
@@ -30,7 +31,7 @@ const DONE_MS = 8000;
 type Ended = { readonly project: WorkspaceId; readonly clone: Clone };
 
 export function CloneCards() {
-	const things = useSelection(ProjectFolderThings, { workspace: PI_WORKSPACE });
+	const things = useSelection(ProjectFolderThings, { workspace: PI_WORKSPACE, screen: LIST_SCREEN });
 	const { overlap } = useAction();
 	const more = things.kind === "ready" && things.moreAfter ? things.more : undefined;
 	useEffect(() => {

@@ -14,6 +14,7 @@ import {
 	invalid,
 	json,
 	method,
+	nul,
 	obj,
 	opt,
 	PI_WORKSPACE,
@@ -26,6 +27,7 @@ import {
 	SessionId,
 	str,
 	ThingId,
+	union,
 	untilAborted,
 	uuidv7,
 	WorkspaceId,
@@ -80,7 +82,7 @@ import {
 	shipWork,
 	turnIn,
 } from "./ship.ts";
-import { forgetIfGone, removeAbandoned, sessionsOf, sweep, worktreeInfo } from "./sweep.ts";
+import { forgetIfGone, lookAt, removeAbandoned, sessionsOf, sweep, worktreeInfo } from "./sweep.ts";
 import { type Asked, baseNews } from "./upstream.ts";
 
 /** Long enough that a restart's own work comes first. */
@@ -116,7 +118,7 @@ const Home = obj({ thing: ThingId, workspace: WorkspaceId });
 
 /** Server code of this plugin only: it checks no caller. */
 export const Store = gitPlugin.local("worktrees-store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		records: queries(WorktreeRecord, { of: OfThing }),
@@ -125,6 +127,7 @@ export const Store = gitPlugin.local("worktrees-store", {
 		/** Says that `list` may answer differently; the methods that change a record say so themselves. */
 		touch: method(OfThing),
 		of: method(OfThing, arr(WorktreeRecord)),
+		one: method(obj({ thing: ThingId, id: str() }), union([WorktreeRecord, nul()])),
 		all: method(obj({}), arr(obj({ thing: ThingId, record: WorktreeRecord }))),
 		put: method(obj({ thing: ThingId, record: WorktreeRecord })),
 		/** These three answer whether the worktree is there. */
@@ -202,6 +205,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>) {
 					await bump(tx, thing);
 					return null;
 				}, ctx),
+			one: (key, ctx) => self.tx(async (tx) => (await tx.get(records, key))?.record ?? null, ctx),
 			of: ({ thing }, ctx) =>
 				self.tx(async (tx) => {
 					const found: WorktreeRecord[] = [];
@@ -329,8 +333,8 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 				return connect(things, keep.value, workspace, machine, context);
 			};
 			const recordOf = async (id: string, context: Ctx<PiRoamPrincipal>) => {
-				const record = (await store.of({ thing }, context)).find((each) => each.id === id);
-				if (record === undefined) throw invalid("args", "git: there is no such worktree");
+				const record = await store.one({ thing, id }, context);
+				if (record === null) throw invalid("args", "git: there is no such worktree");
 				return record;
 			};
 			const found = (there: boolean) => {
@@ -386,10 +390,31 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 					),
 				branches: ({ location }, ctx) =>
 					said(async () => inspectBranches(await on(location.machine, ctx), location.folder, ctx)),
-				list: async ({ machine }, ctx) => {
-					const records = (await store.of({ thing }, ctx)).filter(
-						(record) => machine === undefined || record.machine === machine,
+				present: async ({ worktreeId }, ctx) => {
+					const record = await recordOf(worktreeId, ctx);
+					const { env } = await on(record.machine, ctx);
+					return isCheckedOut(env, record.path, ctx);
+				},
+				status: async ({ worktreeId }, ctx) => {
+					const record = await recordOf(worktreeId, ctx);
+					const { exists, dirtyCount, unavailable, activeSessions, archivedSessions } = await lookAt(
+						things,
+						(each) => on(each.machine, ctx),
+						record,
+						ctx,
+						false,
 					);
+					return {
+						exists,
+						dirtyCount,
+						unavailable,
+						attachedCount: activeSessions.length + archivedSessions.length,
+					};
+				},
+				list: async ({ machine, worktreeId }, ctx) => {
+					const candidates =
+						worktreeId === undefined ? await store.of({ thing }, ctx) : [await recordOf(worktreeId, ctx)];
+					const records = candidates.filter((record) => machine === undefined || record.machine === machine);
 					return Promise.all(
 						records.map((record) => worktreeInfo(things, (each) => on(each.machine, ctx), record, ctx)),
 					);
@@ -398,14 +423,14 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 				createOnce: ({ id, ...args }, ctx) =>
 					// A call that was cut off may still be taking its worktree back.
 					turnIn(`create ${thing} ${id}`, async () => {
-						const there = (await store.of({ thing }, ctx)).find((each) => each.id === id);
-						if (there !== undefined)
+						const there = await store.one({ thing, id }, ctx);
+						if (there !== null)
 							return { worktree: there, envSymlinked: 0, envCopied: 0, fetchedRemote: there.startFromOrigin };
 						return createIn(args, ctx, id);
 					}),
 				isBegun: ({ location: { machine, folder }, id }, ctx) =>
 					said(async () => {
-						if ((await store.of({ thing }, ctx)).some((each) => each.id === id)) return true;
+						if (await store.one({ thing, id }, ctx)) return true;
 						return (await begunFor(await on(machine, ctx), folder, id, ctx)) !== undefined;
 					}),
 				createForWriter: ({ location: { machine, folder }, session, name }, ctx) =>
@@ -530,7 +555,7 @@ function serveKind(host: FacetHost<PiRoamPrincipal>) {
 						{
 							things,
 							records: records.filter(({ id }) => worktreeIds?.includes(id) ?? true),
-							current: async ({ id }) => (await store.of({ thing }, ctx)).find((each) => each.id === id),
+							current: async ({ id }) => (await store.one({ thing, id }, ctx)) ?? undefined,
 							rules: async () => (await store.effective({ thing }, ctx)).cleanup,
 							reach: (record) => on(record.machine, ctx),
 							drop: (record) => store.drop({ thing, id: record.id, onlyIfEmpty: true }, ctx),

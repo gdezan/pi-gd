@@ -305,6 +305,33 @@ it("leaves a worktree a session came to while cleanup was looking at it", async 
 	assert.deepEqual((await w.info(worktree.id))!.record.sessions, [session]);
 });
 
+it("checks one worktree locally and reads only its pull request when asked", async () => {
+	const tree = (await w.create()).worktree;
+	const other = (await w.create()).worktree;
+	const worktreeId = tree.id;
+	const one = () => w.held((thing, ctx) => thing.list({ worktreeId }, ctx));
+	const status = () => w.held((thing, ctx) => thing.status({ worktreeId }, ctx));
+	const present = () => w.held((thing, ctx) => thing.present({ worktreeId }, ctx));
+	w.write(join(tree.path, "new.txt"), "changed");
+	assert.equal(await present(), true);
+	assert.deepEqual(await status(), { exists: true, dirtyCount: 1, attachedCount: 0, unavailable: null });
+	assert.ok(!w.askedForPull(tree.branch));
+	w.pull(tree.branch, { number: 53, url: "https://example.org/53", state: "MERGED" });
+	const [info] = await one();
+	assert.equal(info?.pull?.number, 53);
+	assert.equal(info?.pull?.merged, true);
+	assert.ok(!w.askedForPull(other.branch));
+	assert.equal((await w.list()).length, 2);
+	assert.ok(w.askedForPull(other.branch));
+	await w.session(tree.path, worktreeId);
+	assert.equal((await status()).attachedCount, 1);
+	writeFileSync(join(tree.path, ".git"), "gitdir: /nowhere\n");
+	assert.match((await status()).unavailable!, /valid repository/);
+	rmSync(tree.path, { recursive: true });
+	assert.equal(await present(), false);
+	assert.equal((await status()).exists, false);
+});
+
 it("says that a worktree it can't check is unchecked, never clean, and leaves it", async () => {
 	const broken = (await w.create()).worktree;
 	writeFileSync(join(broken.path, ".git"), "gitdir: /nowhere\n");

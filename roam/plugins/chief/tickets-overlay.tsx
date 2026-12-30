@@ -30,7 +30,7 @@ import { useChiefPress } from "./warm.tsx";
 
 /** Bound by name so Chief contributes to Tickets' run overlay seam. */
 export const TicketRunOverlays: typeof TicketsOverlays = plugin("gdezan.tickets").registry("run-overlays", {
-	version: 2,
+	version: 3,
 });
 
 /** Neither the badge nor finding the ticket needs the lead. */

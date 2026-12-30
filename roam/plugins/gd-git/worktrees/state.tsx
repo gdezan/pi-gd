@@ -1,6 +1,15 @@
 // The worktrees things as the page reads them: the one in effect at a place, every project's records, and the managed
 // worktree a folder is.
-import { fromHome, idOf, PI_WORKSPACE, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	type Context,
+	fromHome,
+	idOf,
+	PI_WORKSPACE,
+	type SessionId,
+	sessionOf,
+	type WorkspaceId,
+	withAbortSignal,
+} from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { Files } from "@earendil-works/pi-roam/v1/files";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
@@ -17,12 +26,11 @@ import {
 	useThings,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import type { ManagedWorktree } from "../../gd-ui/contract.web.ts";
 import { messages } from "../messages.ts";
 import {
 	DEFAULT_PROJECT_WORKTREE_OVERRIDES,
-	type WorktreeInfo,
 	type WorktreeRecord,
 	type WorktreeSettings,
 	WorktreesKind,
@@ -154,29 +162,59 @@ function PlaceFeed({ place }: { readonly place: WorkspaceId }) {
 }
 const NONE: readonly WorktreeRecord[] = [];
 
-/** The managed worktrees at `workspace` as they are now, read again as they change and on `refresh`. */
-export function useListing(workspace: WorkspaceId | undefined) {
+type WorktreeRead = NonNullable<WorktreesCan["can"]["read"]>;
+
+/** Read on open, when a worktree changes or after the server refused an outdated confirmation. */
+function useWorktreeRead<T>(
+	workspace: WorkspaceId | undefined,
+	worktreeId: string | undefined,
+	request: (read: WorktreeRead, ctx: Context) => Promise<T>,
+) {
 	const held = useInEffect(workspace, REVISION);
 	const read = held?.can.read;
-	const action = useAction(held);
-	const [infos, setInfos] = useState<readonly WorktreeInfo[]>();
+	const { overlap } = useAction(held);
+	const [reply, setReply] = useState<{
+		workspace: WorkspaceId;
+		worktreeId: string | undefined;
+		value?: T;
+		error?: string;
+	}>();
 	const [turn, setTurn] = useState(0);
 	const revision = held?.data.revision;
-	const asked = useRef(0);
-	const list = useEffectEvent(() => {
-		if (read === undefined) return;
-		const request = ++asked.current;
-		void action
-			.overlap((ctx) => read.list({}, ctx))
-			.then((result) => {
-				// An answer that comes after a later read was asked for is stale.
-				if (result.kind === "done" && request === asked.current) setInfos(result.value);
-			});
+	const load = useEffectEvent(async (signal: AbortSignal) => {
+		if (read === undefined || workspace === undefined) return;
+		const result = await overlap((ctx) => request(read, withAbortSignal(signal, ctx)));
+		if (signal.aborted) return;
+		setReply(
+			result.kind === "done"
+				? { workspace, worktreeId, value: result.value }
+				: { workspace, worktreeId, error: result.error },
+		);
 	});
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `revision` and `turn` say when to read again.
-	useEffect(() => list(), [read === undefined, revision, turn]);
-	return { infos, error: action.error, refresh: () => setTurn((now) => now + 1) };
+	// biome-ignore lint/correctness/useExhaustiveDependencies: refetch when the requested record or its revision changes.
+	useEffect(() => {
+		if (!read) return;
+		const abort = new AbortController();
+		void load(abort.signal);
+		return () => abort.abort();
+	}, [read, workspace, worktreeId, revision, turn]);
+	const current =
+		read && reply && reply.workspace === workspace && reply.worktreeId === worktreeId ? reply : undefined;
+	return { value: current?.value, error: current?.error, refresh: () => setTurn((now) => now + 1) };
 }
+
+export function useListing(workspace: WorkspaceId | undefined, worktreeId?: string) {
+	const { value, ...rest } = useWorktreeRead(workspace, worktreeId, (read, ctx) =>
+		read.list(worktreeId === undefined ? {} : { worktreeId }, ctx),
+	);
+	return { infos: value, ...rest };
+}
+
+export const useWorktreeStatus = (workspace: WorkspaceId, worktreeId: string) =>
+	useWorktreeRead(workspace, worktreeId, (read, ctx) => read.status({ worktreeId }, ctx));
+
+export const useWorktreePresent = (workspace: WorkspaceId, worktreeId: string) =>
+	useWorktreeRead(workspace, worktreeId, (read, ctx) => read.present({ worktreeId }, ctx)).value;
 
 export const folderChoice = ({ machine, folder }: Location): LocationChoice => ({
 	kind: "folder",
