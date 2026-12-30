@@ -40,6 +40,8 @@ import {
 import {
 	blockersOf,
 	byColumnOrder,
+	type ListBoard,
+	type ListTicket,
 	linkedTickets,
 	matchingTickets,
 	PRIORITIES,
@@ -67,7 +69,9 @@ import {
 	STATUS_LABEL_KEY,
 	StatusSign,
 	TrackerSettingsPopover,
+	useBannersAt,
 	useEnclosingProject,
+	useListingAt,
 	useSessionNames,
 	useTrackerAt,
 } from "./ui-state.tsx";
@@ -122,7 +126,7 @@ function useTicketQueue(board: TrackerBoard) {
 const LIST_ORDER: readonly TicketStatus[] = ["in_review", "in_progress", "todo", "backlog", "done", "cancelled"];
 
 /** The tickets as the list shows them: by who has to act first, then by the column's own order. */
-const groupsOf = (tickets: readonly Ticket[], showCancelled: boolean) =>
+const groupsOf = <T extends ListTicket>(tickets: readonly T[], showCancelled: boolean) =>
 	LIST_ORDER.filter((status) => showCancelled || status !== "cancelled")
 		.map((status) => ({
 			status,
@@ -668,13 +672,14 @@ function TicketFacts({
 	names,
 	children,
 }: {
-	readonly board: TrackerBoard;
-	readonly ticket: Ticket;
+	readonly board: ListBoard;
+	readonly ticket: ListTicket;
 	readonly names: ReturnType<typeof useSessionNames>;
 	readonly children?: ReactNode;
 }) {
 	const { t } = useMessages(messages);
-	const blockers = blockersOf(board, ticket);
+	const blockers = blockersOf<ListTicket>(board, ticket);
+	const commentCount = "comments" in ticket ? ticket.comments.length : ticket.commentCount;
 	return (
 		<span className={styles.facts}>
 			{labelsOf(board, ticket.labels).map((label) => (
@@ -683,7 +688,7 @@ function TicketFacts({
 			{blockers.length > 0 ? (
 				<span className={styles.blockedTag}>{t("blockedByCount", blockers.length)}</span>
 			) : null}
-			{ticket.comments.length > 0 ? <span>{t("commentsCount", ticket.comments.length)}</span> : null}
+			{commentCount > 0 ? <span>{t("commentsCount", commentCount)}</span> : null}
 			{children}
 			<Assignee names={names} ticket={ticket} />
 		</span>
@@ -716,8 +721,8 @@ export function TicketList({
 	onSelect,
 }: {
 	readonly workspace: WorkspaceId;
-	readonly board: TrackerBoard;
-	readonly tickets?: readonly Ticket[];
+	readonly board: ListBoard;
+	readonly tickets?: readonly ListTicket[];
 	readonly selectedId: string | null;
 	readonly showCancelled?: boolean;
 	readonly compact?: boolean;
@@ -797,11 +802,10 @@ export function ProjectTickets({
 	readonly children?: ReactNode;
 	readonly query?: string;
 }) {
-	const tracker = useTrackerAt(workspace);
+	const tracker = useListingAt(workspace);
 	const [selectedId, select] = useState<string | null>(null);
 	if (!tracker) return null;
-	const { held } = tracker;
-	const { board } = held.data;
+	const board = tracker.held.data.listing;
 	const selected = selectedId && board.tickets[selectedId];
 	const tickets = matchingTickets(board, {
 		...DEFAULT_FILTER,
@@ -820,17 +824,33 @@ export function ProjectTickets({
 				onSelect={select}
 				workspace={workspace}
 			/>
-			{selected && (
-				<TicketDetailDrawer
-					held={held}
-					key={selected.id}
-					workspace={workspace}
-					ticket={selected}
-					onClose={() => select(null)}
-					onOpenTicket={select}
-				/>
-			)}
+			{selected && <ProjectTicketDrawer key={selected.id} workspace={workspace} id={selected.id} select={select} />}
 		</div>
+	);
+}
+
+function ProjectTicketDrawer({
+	workspace,
+	id,
+	select,
+}: {
+	workspace: WorkspaceId;
+	id: string;
+	select: (id: string | null) => void;
+}) {
+	const { t } = useMessages(messages);
+	const tracker = useTrackerAt(workspace);
+	if (tracker === null) return <output>{t("loading")}</output>;
+	const ticket = tracker?.held.data.board.tickets[id];
+	if (!tracker || !ticket) return <NotAvailable />;
+	return (
+		<TicketDetailDrawer
+			held={tracker.held}
+			workspace={workspace}
+			ticket={ticket}
+			onClose={() => select(null)}
+			onOpenTicket={select}
+		/>
 	);
 }
 
@@ -982,12 +1002,9 @@ function LinkedTicketBar({
 	focus,
 }: LinkedTicketProps & { readonly project: WorkspaceId }) {
 	const { t } = useMessages(messages);
-	const tracker = useTrackerAt(project);
-	if (!tracker) return null;
-	const { board } = tracker.held.data;
-	const [linked] = linkedTickets(board, session);
+	const linked = useBannersAt(project)?.held.data.banners[session];
 	if (linked === undefined) return null;
-	const key = ticketKey(linked.number, board.prefix);
+	const { key } = linked;
 	return (
 		<div className={styles.linkedBanner} data-tickets-linked-banner={linked.id}>
 			<StatusSign status={linked.status} />

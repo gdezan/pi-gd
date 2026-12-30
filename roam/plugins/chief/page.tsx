@@ -41,7 +41,7 @@ type Beside = "rules" | SideView;
 
 export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof ChiefKind, typeof READ>) {
 	const { t } = useMessages(messages);
-	const { project: board, lead } = held.data;
+	const { overview: board, lead } = held.data;
 	const name = useProjectName(workspace) ?? "";
 	const setup = useSetup(held, workspace);
 	const [tab, setTab] = useState<"talk" | "tickets">("talk");
@@ -199,6 +199,7 @@ export function ChiefPage({ workspace, thing, held }: ThingViewProps<typeof Chie
 							setup={setup}
 							toCard={toCard}
 							workspace={workspace}
+							shown={ticketsShown}
 						/>
 					</TicketColumn>
 				</div>
@@ -303,7 +304,7 @@ function useEscape(root: RefObject<HTMLElement | null>, act: () => void) {
 
 const useKept = (held: HeldChief) => {
 	const { t } = useMessages(messages);
-	const { tasks } = held.data.project;
+	const { tasks } = held.data.overview;
 	return t("kept", Object.keys(tasks).length);
 };
 

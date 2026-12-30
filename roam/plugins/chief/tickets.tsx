@@ -17,7 +17,7 @@ import {
 import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
 import { ProjectTickets } from "../tickets/views.tsx";
 import styles from "./chief.module.css";
-import type { Outage, Ticket, TicketQuestion } from "./contract.ts";
+import { hasDetails, type Outage, type PageTicket, type Ticket, type TicketQuestion } from "./contract.ts";
 import { comesFirst } from "./design-rules.ts";
 import { SearchResults, useSearchQuery } from "./history.tsx";
 import { messages } from "./messages.ts";
@@ -66,6 +66,7 @@ export const FEW = 3;
 const UNDO_MS = 8_000;
 
 type ListProps = {
+	readonly shown: boolean;
 	readonly workspace: WorkspaceId;
 	readonly held: HeldChief;
 	readonly setup: Setup;
@@ -75,19 +76,19 @@ type ListProps = {
 	readonly toCard: (id: string) => boolean;
 };
 
-export function Tickets({ held, workspace, setup, opened, setOpened, toCard }: ListProps) {
+export function Tickets({ shown, held, workspace, setup, opened, setOpened, toCard }: ListProps) {
 	const { t } = useMessages(messages);
 	const [all, setAll] = useState(false);
 	const [search, setSearch] = useSearchQuery(workspace);
 	const query = search.trim();
 	const [saveRef, leave] = useTicketExit(setOpened);
-	const { project: board, lead } = held.data;
+	const { overview: board, lead } = held.data;
 	const { needs, asks, ready, working, queued, closed } = groupsOf(board, lead);
 	const root = useRef<HTMLDivElement>(null);
 	useMotion(
 		root,
 		Object.values(board.tasks)
-			.map(({ id, workState, queueOrder }) => `${id}${workState}${queueOrder}`)
+			.map((ticket) => `${ticket.id}${ticket.workState}${hasDetails(ticket) ? ticket.queueOrder : ""}`)
 			.join(),
 	);
 	const { row, zone, error } = useDrag(held, queued);
@@ -123,7 +124,10 @@ export function Tickets({ held, workspace, setup, opened, setOpened, toCard }: L
 			)}
 		</Row>
 	);
-	const projectTickets = (
+	// Keep the tracker drawer and its drafts once opened, but do not fetch it behind the phone conversation.
+	const [visited, setVisited] = useState(false);
+	if (shown && !visited) setVisited(true);
+	const projectTickets = visited && (
 		<ProjectTickets workspace={workspace} shown={board.tasks} query={query}>
 			{!lead.used && <p className={styles.empty}>{t("ticketsAppear")}</p>}
 		</ProjectTickets>
@@ -148,7 +152,11 @@ export function Tickets({ held, workspace, setup, opened, setOpened, toCard }: L
 					query={query}
 					rowOf={(ticket) => {
 						const group = groupOf(ticket, lead);
-						return group === "closed" ? <Receipt held={held} ticket={ticket} /> : rowOf(ticket, group);
+						return !hasDetails(ticket) || group === "closed" ? (
+							<Receipt held={held} ticket={ticket} />
+						) : (
+							rowOf(ticket, group)
+						);
 					}}
 					workspace={workspace}
 				/>
@@ -367,7 +375,7 @@ export function Row({
 }
 
 /** A closed ticket: what came of it on its line, and its receipt behind it. */
-export function Receipt({ ticket, held }: { readonly ticket: Ticket; readonly held: HeldChief }) {
+export function Receipt({ ticket, held }: { readonly ticket: PageTicket; readonly held: HeldChief }) {
 	const { t } = useMessages(messages);
 	const { shipped, workState } = ticket;
 	const takenBack = shipped?.how === "merge" ? shipped.takenBack : undefined;
@@ -396,88 +404,117 @@ export function ReceiptPop({
 	className,
 	children,
 }: {
-	readonly ticket: Ticket;
+	readonly ticket: PageTicket;
 	readonly held: HeldChief;
 	readonly className: string | undefined;
 	readonly children: ReactNode;
 }) {
-	const { t } = useMessages(messages);
-	const { use } = held.can;
-	const { shipped, approval, review, resolvedReason } = ticket;
-	const takenBack = shipped?.how === "merge" ? shipped.takenBack : undefined;
 	return (
 		<Pop className={className} label={ticket.title} name="receipt" trigger={children}>
-			<div className={styles.receipt} data-selectable="">
-				<h3>{ticket.title}</h3>
-				{resolvedReason === undefined || resolvedReason === ticket.latestReport?.outcome ? null : (
-					<p>{resolvedReason}</p>
-				)}
-				<Reported held={held} inPopup ticket={ticket} />
-				{shipped?.how === "merge" ? (
-					<>
-						<p className={styles.quiet}>
-							{t("mergedTo", shipped.base)} <code title={shipped.commit}>{shipped.commit.slice(0, 7)}</code>
-						</p>
-						{shipped.worktree === undefined || shipped.worktree.state === "leaving" ? null : (
-							<p className={styles.quiet} data-chief-worktree={shipped.worktree.state}>
-								{shipped.worktree.state === "kept"
-									? t("worktreeKept", shipped.worktree.why)
-									: t("worktreeRemoved")}
-							</p>
-						)}
-					</>
-				) : shipped?.how === "pull" ? (
-					<p className={styles.quiet}>
-						<a href={shipped.url} rel="noreferrer" target="_blank">
-							{t("pullOpened", shipped.number)}
-						</a>
-					</p>
-				) : null}
-				{takenBack === undefined ? null : (
-					<p className={styles.quiet}>
-						{t("takenBackBy")} <code title={takenBack.commit}>{takenBack.commit.slice(0, 7)}</code>
-					</p>
-				)}
-				<ul>
-					{review?.pass === true ? (
-						<li className={styles.proven}>
-							<Sign name="check" />
-							{t("reviewed")}
-						</li>
-					) : null}
-					{approval === undefined ? null : (
-						<li className={styles.proven} data-chief-accepted-by="">
-							<Sign name="check" />
-							<span>
-								{t("acceptedBy", approval.by)}
-								{approval.words === undefined ? null : <q>{approval.words}</q>}
-							</span>
-						</li>
-					)}
-				</ul>
-				<div className={styles.acts}>
-					{use === undefined ||
-					shipped === undefined ||
-					shipped.how === "pull" ||
-					takenBack !== undefined ? null : (
-						<ConfirmPopover
-							act={t("takeBack")}
-							data={{ "data-chief-take-back-confirm": "" }}
-							onConfirm={async (ctx) => {
-								await use.takeBack({ taskId: ticket.id }, ctx);
-							}}
-							text={shipped.how === "merge" ? t("takeBackMerge", shipped.base) : t("takeBackDone")}
-							title={t("takeBackAsk")}
-							trigger={
-								<button className={styles.act} data-chief-take-back="" data-look="plain" type="button">
-									{t("takeBack")}
-								</button>
-							}
-						/>
-					)}
-				</div>
-			</div>
+			<ReceiptDetails key={`${ticket.id}/${ticket.updatedAt}`} row={ticket} held={held} />
 		</Pop>
+	);
+}
+
+function ReceiptDetails({ row, held }: { row: PageTicket; held: HeldChief }) {
+	const { id, shipped } = row;
+	const { t } = useMessages(messages);
+	const { overlap } = useAction(held);
+	const { use, read } = held.can;
+	const [result, setResult] = useState<{ ticket: Ticket } | { error: string }>();
+	useEffect(() => {
+		if (!read || result) return;
+		let current = true;
+		void overlap((ctx) => read.receipt({ taskId: id }, ctx)).then((answer) => {
+			if (current)
+				setResult(
+					answer.kind === "done" ? { ticket: answer.value } : { error: "error" in answer ? answer.error : "" },
+				);
+		});
+		return () => {
+			current = false;
+		};
+	}, [read, id, overlap, result]);
+	if (!read) return <ErrorLine text={t("receiptFailed")} />;
+	if (!result) return <output>{t("loading")}</output>;
+	if ("error" in result)
+		return (
+			<>
+				<ErrorLine text={result.error || t("receiptFailed")} />
+				<Act onClick={() => setResult(undefined)}>{t("searchAgain")}</Act>
+			</>
+		);
+	const { ticket } = result;
+	const { approval, review, resolvedReason } = ticket;
+	const takenBack = shipped?.how === "merge" ? shipped.takenBack : undefined;
+	return (
+		<div className={styles.receipt} data-selectable="">
+			<h3>{ticket.title}</h3>
+			{resolvedReason === undefined || resolvedReason === ticket.latestReport?.outcome ? null : (
+				<p>{resolvedReason}</p>
+			)}
+			<Reported held={held} inPopup ticket={ticket} />
+			{shipped?.how === "merge" ? (
+				<>
+					<p className={styles.quiet}>
+						{t("mergedTo", shipped.base)} <code title={shipped.commit}>{shipped.commit.slice(0, 7)}</code>
+					</p>
+					{shipped.worktree === undefined || shipped.worktree.state === "leaving" ? null : (
+						<p className={styles.quiet} data-chief-worktree={shipped.worktree.state}>
+							{shipped.worktree.state === "kept"
+								? t("worktreeKept", shipped.worktree.why)
+								: t("worktreeRemoved")}
+						</p>
+					)}
+				</>
+			) : shipped?.how === "pull" ? (
+				<p className={styles.quiet}>
+					<a href={shipped.url} rel="noreferrer" target="_blank">
+						{t("pullOpened", shipped.number)}
+					</a>
+				</p>
+			) : null}
+			{takenBack === undefined ? null : (
+				<p className={styles.quiet}>
+					{t("takenBackBy")} <code title={takenBack.commit}>{takenBack.commit.slice(0, 7)}</code>
+				</p>
+			)}
+			<ul>
+				{review?.pass === true ? (
+					<li className={styles.proven}>
+						<Sign name="check" />
+						{t("reviewed")}
+					</li>
+				) : null}
+				{approval === undefined ? null : (
+					<li className={styles.proven} data-chief-accepted-by="">
+						<Sign name="check" />
+						<span>
+							{t("acceptedBy", approval.by)}
+							{approval.words === undefined ? null : <q>{approval.words}</q>}
+						</span>
+					</li>
+				)}
+			</ul>
+			<div className={styles.acts}>
+				{use === undefined || shipped === undefined || shipped.how === "pull" || takenBack !== undefined ? null : (
+					<ConfirmPopover
+						act={t("takeBack")}
+						data={{ "data-chief-take-back-confirm": "" }}
+						onConfirm={async (ctx) => {
+							await use.takeBack({ taskId: ticket.id }, ctx);
+						}}
+						text={shipped.how === "merge" ? t("takeBackMerge", shipped.base) : t("takeBackDone")}
+						title={t("takeBackAsk")}
+						trigger={
+							<button className={styles.act} data-chief-take-back="" data-look="plain" type="button">
+								{t("takeBack")}
+							</button>
+						}
+					/>
+				)}
+			</div>
+		</div>
 	);
 }
 
@@ -493,7 +530,9 @@ export function UndoBar({ held }: { readonly held: HeldChief }) {
 		return () => clearTimeout(timer);
 	}, [answered, setAnswered]);
 	const isIt = ({ answer }: TicketQuestion) => answer !== undefined && answer.decisionId === answered;
-	const ticket = Object.values(held.data.project.tasks).find(({ questions }) => questions.some(isIt));
+	const ticket = Object.values(held.data.overview.tasks)
+		.filter(hasDetails)
+		.find(({ questions }) => questions.some(isIt));
 	const question = ticket?.questions.find(isIt);
 	if (ticket === undefined || question?.answer === undefined || use === undefined) return null;
 	const { id: questionId, answer } = question;
@@ -532,7 +571,7 @@ function useDrag(held: HeldChief, queued: readonly Ticket[]) {
 	};
 	const canStart = (id: string) => {
 		const ticket = queued.find((each) => each.id === id);
-		return ticket !== undefined && !cantStart(standingOf(held.data.project, ticket, "self"));
+		return ticket !== undefined && !cantStart(standingOf(held.data.overview, ticket, "self"));
 	};
 	const row = (ticket: Ticket): HTMLAttributes<HTMLElement> | undefined =>
 		move === undefined

@@ -2,6 +2,7 @@
 // Kanban board (desktop default), grouped list (phone & desktop toggle), filters, settings (prefix + labels),
 // detail drawer (brief, status/priority/labels/comments, Start session), gd-ui sidebar quick link, Chief overlay,
 // and in-session Tickets side pane. Captures dark and light screenshots.
+
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
@@ -18,6 +19,7 @@ import {
 import { BROWSER_SKIP, DESKTOP, PHONE, SHOTS, within } from "@earendil-works/pi-roam/v1/testing";
 import { assertButtonsReached, press, tap } from "../../../test/pointer.ts";
 import { CERTIFICATES, EXPORT, GAPS, OUTAGES, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
+import { trackReceived } from "../../../test/traffic.ts";
 import { type Ticket, TrackerKind } from "../contract.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -133,6 +135,29 @@ async function seedBoard() {
 		await tracker.comment({ ticket: first!.id, text: "Verified SQLite WAL mode handles power cuts cleanly." }, ctx);
 	});
 }
+
+it("shows linked work without downloading the tracker until opened", { skip: BROWSER_SKIP }, async () => {
+	shop = await openShop(PLUGINS, DESKTOP);
+	await seedBoard();
+	const session = shop.sessions[GAPS]!;
+	await asOwner((tracker, ctx) => tracker.update({ ticket: "SHOP-2", linkSession: session }, ctx));
+	const { browser } = shop.page;
+	const comment = "Verified SQLite WAL mode";
+	const received = await trackReceived(browser, comment);
+	await shop.page.open(`/w/${shop.pi}/${shop.shop}/${session}?app=pi.coding.app`);
+	await says("[data-tickets-linked-banner]", "SHOP-2");
+	const link = `[data-gd-project="${shop.shop}"] [data-gd-quick-link="gdezan.tickets.quick-link"]`;
+	await shows(link);
+	await assertButtonsReached(browser, `[data-gd-project="${shop.shop}"] [data-coding-item="${shop.shop}"]`, [
+		'[data-gd-quick-link="gdezan.tickets.quick-link"]',
+		"[data-gd-new-in]",
+	]);
+	assert.deepEqual(await received(), []);
+	await browser.click(link);
+	await shows("[data-tickets-board]");
+	assert.deepEqual(await received(), [comment]);
+	assertNoErrors();
+});
 
 it(
 	"renders the desktop Kanban board, detail drawer, List toggle, and captures dark and light screenshots",

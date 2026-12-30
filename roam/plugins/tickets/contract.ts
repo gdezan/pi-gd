@@ -21,6 +21,7 @@ import {
 	ThingId,
 	union,
 	viewer,
+	whileFollowed,
 } from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { ticketsPlugin } from "./plugin.ts";
@@ -147,29 +148,41 @@ export const TicketActivity = obj({
 });
 export type TicketActivity = Static<typeof TicketActivity>;
 
-export const Ticket = obj({
+const ROW = {
 	id: str(),
 	number: int({ min: 1 }),
 	title: str({ min: 1 }),
 	goal: str(),
-	...TICKET_BRIEF,
 	status: TicketStatus,
 	priority: TicketPriority,
 	labels: arr(str()),
 	order: int(),
 	assignee: TicketAssignee,
-	linkedSessions: arr(SessionId),
 	dependsOn: opt(arr(str(), { min: 1 })),
+	createdAt: EpochMs,
+};
+export const Ticket = obj({
+	...ROW,
+	...TICKET_BRIEF,
+	linkedSessions: arr(SessionId),
 	comments: arr(TicketComment),
 	docs: arr(TicketDocLink),
 	attachments: arr(TicketAttachment),
 	activity: arr(TicketActivity),
 	resolvedReason: opt(str()),
 	requestId: opt(str()),
-	createdAt: EpochMs,
 	updatedAt: EpochMs,
 });
 export type Ticket = Static<typeof Ticket>;
+
+const TrackerRow = obj({ ...ROW, commentCount: int() });
+export type ListTicket = Ticket | Static<typeof TrackerRow>;
+export const TrackerListing = obj({
+	prefix: opt(str({ min: 1, max: 10 })),
+	labels: arr(ProjectLabel),
+	tickets: map(TrackerRow),
+});
+export type ListBoard = TrackerBoard | Static<typeof TrackerListing>;
 
 export const TrackerBoard = obj({
 	prefix: opt(str({ min: 1, max: 10 })),
@@ -212,19 +225,35 @@ export const byPickupPriority = (
 	b: Pick<Ticket, "priority" | "order" | "createdAt">,
 ) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || byColumnOrder(a, b);
 
+const LinkedTicket = obj({ id: str(), key: str(), title: str(), status: TicketStatus });
+
+function linkedSessions(ticket: Ticket) {
+	return ticket.assignee?.kind === "session"
+		? [...ticket.linkedSessions, ticket.assignee.session]
+		: ticket.linkedSessions;
+}
+
 export function linkedTickets(board: TrackerBoard, session: SessionId): Ticket[] {
 	return Object.values(board.tickets)
-		.filter(
-			(ticket) =>
-				OPEN_STATUSES.has(ticket.status) &&
-				(ticket.linkedSessions.includes(session) ||
-					(ticket.assignee?.kind === "session" && ticket.assignee.session === session)),
-		)
+		.filter((ticket) => OPEN_STATUSES.has(ticket.status) && linkedSessions(ticket).includes(session))
 		.sort(byPickupPriority);
 }
 
-export function matchingTickets(
-	board: TrackerBoard,
+/** The first open ticket for each session, in the same order as the side pane. */
+export function bannersOf(board: TrackerBoard) {
+	const banners: Record<string, Static<typeof LinkedTicket>> = {};
+	for (const ticket of Object.values(board.tickets)
+		.filter((t) => OPEN_STATUSES.has(t.status))
+		.sort(byPickupPriority)) {
+		const { id, number, title, status } = ticket;
+		for (const session of linkedSessions(ticket))
+			banners[session] ??= { id, key: ticketKey(number, board.prefix), title, status };
+	}
+	return banners;
+}
+
+export function matchingTickets<T extends ListTicket>(
+	board: Pick<TrackerBoard, "prefix" | "labels"> & { tickets: Record<string, T> },
 	filter: {
 		readonly status?: TicketStatus;
 		readonly priority?: TicketPriority | "all";
@@ -234,7 +263,7 @@ export function matchingTickets(
 		readonly includeClosed?: boolean;
 		readonly showCancelled?: boolean;
 	},
-	tickets: readonly Ticket[] = Object.values(board.tickets),
+	tickets: readonly T[] = Object.values(board.tickets),
 ) {
 	const { status, priority, label, assignee } = filter;
 	const q = filter.query?.trim().toLowerCase();
@@ -262,7 +291,10 @@ export function wouldCycle(board: Pick<TrackerBoard, "tickets">, ticketId: strin
 }
 
 /** Unfinished dependencies (`status !== "done"`). */
-export function blockersOf(board: Pick<TrackerBoard, "tickets">, ticket: Pick<Ticket, "dependsOn">): Ticket[] {
+export function blockersOf<T extends Pick<Ticket, "status">>(
+	board: { tickets: Record<string, T> },
+	ticket: Pick<Ticket, "dependsOn">,
+): T[] {
 	return (ticket.dependsOn ?? []).flatMap((id) => {
 		const dep = board.tickets[id];
 		return dep !== undefined && dep.status !== "done" ? [dep] : [];
@@ -337,10 +369,13 @@ export const TrackerConfigureInput = obj({
 export type TrackerConfigureInput = Static<typeof TrackerConfigureInput>;
 
 export const TrackerKind = ticketsPlugin.thing("tracker", {
-	version: 1,
+	version: 2,
 	override: true,
 	state: {
-		board: TrackerBoard,
+		board: whileFollowed(TrackerBoard),
+		listing: whileFollowed(TrackerListing),
+		banners: whileFollowed(map(LinkedTicket)),
+		linkedPrompt: union([str(), nul()]),
 		summary: TrackerSummary,
 	},
 	methods: {
@@ -389,7 +424,7 @@ export const TrackerKind = ticketsPlugin.thing("tracker", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["board", "summary", "proofUrls", "proofFile"],
+			gives: ["board", "listing", "summary", "banners", "linkedPrompt", "proofUrls", "proofFile"],
 			atLeast: viewer,
 		},
 		use: {

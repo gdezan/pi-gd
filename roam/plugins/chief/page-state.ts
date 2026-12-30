@@ -21,11 +21,14 @@ import type { ShipWays } from "../gd-git/worktrees/contract.ts";
 import { useDefaults } from "../orchestrate/contract.web.ts";
 import {
 	type AttemptRecord,
-	type Board,
 	ChiefKind,
+	type ClosedTicket,
+	hasDetails,
 	type Lead,
 	type Outage,
 	type OwnRules,
+	type PageBoard,
+	type PageTicket,
 	type Rules,
 	type Ticket,
 	type TicketChange,
@@ -36,11 +39,11 @@ import { openQuestions, waitsForYou } from "./standing.ts";
 
 const page = webPlugin("gdezan.chief");
 
-export const READ = ["project", "lead"] as const;
+export const READ = ["overview", "lead"] as const;
 export type HeldChief = Held<typeof ChiefKind.contract, typeof READ>;
 
 const INFO = ["info"] as const;
-const BOARD_READ = ["project"] as const;
+const BOARD_READ = ["overview"] as const;
 
 /** Pi's own id, which a thing's params need in place of `PI_WORKSPACE`. */
 export function usePi(): WorkspaceId | undefined {
@@ -84,7 +87,7 @@ export function useShared() {
 
 /** What applies in a project whose own rules are `own`; `undefined` while the shared ones load. */
 export function useRules(own: OwnRules): Rules | undefined {
-	const shared = useShared()?.held.data.project.rules;
+	const shared = useShared()?.held.data.overview.rules;
 	const defaults = useDefaults()?.data.models;
 	return useMemo(
 		() => (shared === undefined || defaults === undefined ? undefined : rulesOf(defaults, shared, own)),
@@ -95,7 +98,7 @@ export function useRules(own: OwnRules): Rules | undefined {
 /** Which ways to ship can't work in a project, and why; `undefined` while its machine has not answered. */
 export function useShipWays(held: HeldChief): ShipWays | undefined {
 	const { read } = held.can;
-	const out = Object.keys(held.data.project.outages ?? {}).join();
+	const out = Object.keys(held.data.overview.outages ?? {}).join();
 	const { overlap } = useAction(held);
 	const [ways, setWays] = useState<ShipWays>();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a machine that comes back is asked anew.
@@ -133,7 +136,8 @@ export function useModels(place: WorkspaceId): {
 
 /** `asks`: its thread waits for an answer to a question of its own, asked there. */
 export type Group = "needs" | "asks" | "ready" | "working" | "queued" | "closed";
-export function groupOf(ticket: Ticket, { threads }: Lead): Group {
+export function groupOf(ticket: PageTicket, { threads }: Lead): Group {
+	if (!hasDetails(ticket)) return "closed";
 	switch (ticket.workState) {
 		case "queued":
 			return "queued";
@@ -146,10 +150,22 @@ export function groupOf(ticket: Ticket, { threads }: Lead): Group {
 }
 
 /** The tickets by where they stand: what waits longest first, what was closed last first, the queue in its order. */
-export function groupsOf(board: Board, lead: Lead): Readonly<Record<Group, readonly Ticket[]>> {
-	const groups: Record<Group, Ticket[]> = { needs: [], asks: [], ready: [], working: [], queued: [], closed: [] };
-	for (const ticket of Object.values(board.tasks)) groups[groupOf(ticket, lead)].push(ticket);
-	groups.queued = queuedIn(board);
+export function groupsOf(board: PageBoard, lead: Lead) {
+	const groups: Record<Exclude<Group, "closed">, Ticket[]> & { closed: ClosedTicket[] } = {
+		needs: [],
+		asks: [],
+		ready: [],
+		working: [],
+		queued: queuedIn(board).filter(hasDetails),
+		closed: [],
+	};
+	for (const ticket of Object.values(board.tasks)) {
+		if (!hasDetails(ticket)) groups.closed.push(ticket);
+		else {
+			const group = groupOf(ticket, lead);
+			if (group !== "closed" && group !== "queued") groups[group].push(ticket);
+		}
+	}
 	for (const group of [groups.needs, groups.asks, groups.ready]) group.sort((a, b) => a.updatedAt - b.updatedAt);
 	groups.working.sort((a, b) => a.createdAt - b.createdAt);
 	groups.closed.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -175,7 +191,7 @@ export const attemptOf = (ticket: Ticket): AttemptRecord | undefined => ticket.a
 
 /** Where a queued ticket stands: the first in `line` starts next, a `manual` one starts only by hand. */
 /** The outage that a ticket's line tells of. What it asks a person comes first. */
-export const outageShown = (board: Board, { id }: Ticket, group: Group): Outage | undefined =>
+export const outageShown = (board: PageBoard, { id }: Ticket, group: Group): Outage | undefined =>
 	group === "needs" || group === "asks" ? undefined : outageOf(board, id);
 
 export type Standing =
@@ -188,7 +204,7 @@ export type Standing =
 	| { readonly kind: "held" | "manual" };
 /** Not even by hand. */
 export const cantStart = ({ kind }: Standing) => kind === "blocked" || kind === "deploying";
-export function standingOf(board: Board, ticket: Ticket, start: Rules["start"]): Standing {
+export function standingOf(board: PageBoard, ticket: Ticket, start: Rules["start"]): Standing {
 	const blockers = blockersOf(board, ticket);
 	const gone = blockers.find((id) => board.tasks[id]?.workState === "cancelled");
 	const by = gone ?? blockers[0];

@@ -10,6 +10,7 @@ Plan work without starting a runner. Hand a ticket to a session or to Chief when
 - `pane`: Create and link a ticket inside a session.
 - `order`: Reorder a column.
 - `phone`: Read the grouped list and detail on a narrow screen.
+- `banner` — Show linked work without transferring other tickets’ details.
 - `link`: Link an existing session without assigning it.
 - `start`: Launch a session with or without its own checkout.
 - `agent`: Use the tracker without Chief.
@@ -30,6 +31,7 @@ Preconditions: The first-write case starts with empty projects. Other board case
 - **comment.** `"$v" ui tickets/page "renders the desktop Kanban"` — Open SHOP-1, save the edited goal, then post and read a comment. Compare the board and list captures.
 - **order.** `"$v" ui tickets/page "reorders cards by dragging"` — Drag a card and check its new place, not just the drag preview.
 - **phone.** `"$v" ui tickets/page "renders the grouped list on phones"` — Check 16 px fields, Back, focus, restored search and comment draft, and enlarged text after Next.
+- **banner.** Run `"$v" ui tickets/page "shows linked work"`. Open a linked session. Check that the banner shows SHOP-2 and the project shortcut works. SHOP-1’s comment arrives only after opening Tickets.
 - **link.** `"$v" ui tickets/page "links and assigns"` — Check links before assignment, then verify the chosen session owns the ticket.
 - **start.** `"$v" run tickets/server "starts a normal session"` — Compare session folders, worktree and saved ticket links.
 - **agent.** `"$v" run tickets/agent "exercises every Linear-style"` — Read the created ticket by key, then inspect the linked session prompt for its brief.

@@ -60,7 +60,7 @@ function Tickets({ held, project, Machine, threads }: ListProps) {
 	const openThread = useOpenThread();
 	const [opened, setOpened] = useOpened(project);
 	const [saveRef, leave] = useTicketExit(setOpened);
-	const { project: board, lead } = held.data;
+	const { overview: board, lead } = held.data;
 	const { needs, asks, ready, working } = groupsOf(board, lead);
 	const route = useRoute();
 	const shown = route.kind === "target" && route.target.kind === "workspace" ? route.target.workspace : undefined;
@@ -90,7 +90,7 @@ function Tickets({ held, project, Machine, threads }: ListProps) {
 			} as HTMLAttributes<HTMLElement>,
 			sign: waits && !failed ? <span className={styles.outlineDot} /> : undefined,
 			standing: undefined,
-			outage: outageShown(held.data.project, ticket, group),
+			outage: outageShown(held.data.overview, ticket, group),
 			ticket,
 		};
 		if ((group === "asks" || group === "working") && thread !== null) {

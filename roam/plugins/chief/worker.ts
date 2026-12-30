@@ -129,8 +129,8 @@ export default defineFacet((host) => {
 		};
 		let ownBoard: HeldBoard | undefined;
 		self.contribute(QuestionTakers, (asked, asker, context) => {
-			const board = ownBoard && withTicks(ownBoard, "read")?.project.value;
-			const ticket = board && ticketOf(board, session);
+			const board = ownBoard && withTicks(ownBoard, "read")?.sessionBoard.value;
+			const ticket = board ? ticketOf(board, session) : undefined;
 			return ticket && askedInCall(ownBoard!, ticket, asked, { ...asker, ...nameOf(asker.conversation) }, context);
 		});
 
@@ -152,17 +152,17 @@ export default defineFacet((host) => {
 		};
 		thingHarness(self, ChiefKind, (held, { here }) => {
 			ownBoard = held.at(-1)?.ref;
-			const boards = held.flatMap(({ ref }) => withTicks(ref, "read")?.project ?? []);
+			const boards = held.flatMap(({ ref }) => withTicks(ref, "read")?.sessionBoard ?? []);
 			const [shared, nearest] = [boards[0], boards.at(-1)];
 			if (shared === undefined || nearest === undefined) return {};
-			const own = roleOf(nearest.value, session);
+			const own = roleOf(nearest.value!, session);
 			role.set(own);
-			started.set(startedIn(nearest.value, own));
+			started.set(startedIn(nearest.value!, own));
 			/** Parks a call that would ask the person until the thread has the answer, which comes as a message. */
 			const askChief = async (call: ToolHookCall, api: HookApi, context: Context) => {
 				const given = await api.memo<string>(ANSWERED, context);
 				if (given !== undefined) return { block: given };
-				const ticket = ticketOf(nearest.value, session);
+				const ticket = ticketOf(nearest.value!, session);
 				if (ticket === undefined) return undefined;
 				const { questions, context: said, approval } = call.arguments as AskArguments;
 				const wrong = refusal({ questions });
@@ -183,7 +183,7 @@ export default defineFacet((host) => {
 			const section = (key: string, render: (board: Board) => string | undefined) => ({
 				key,
 				render: ({ conversationId }: Pick<HookApi, "conversationId">) =>
-					isMain(conversationId) ? render(nearest.value) : undefined,
+					isMain(conversationId) ? render(nearest.value!) : undefined,
 			});
 			const tools = roleTools(own, here);
 			return {
@@ -202,16 +202,16 @@ export default defineFacet((host) => {
 					}),
 					// Apart from the rest: only it is sent again when a ticket moves.
 					section("chief-context", (board) =>
-						own === "chief" ? chiefContext(board, shared.value.rules, currentLimits()) : undefined,
+						own === "chief" ? chiefContext(board, shared.value!.rules, currentLimits()) : undefined,
 					),
 				],
 				hooks: [
 					pageHook(pageReader(here)),
 					...allWellHooks({
-						isThread: (id) => Object.values(nearest.value.tasks).some(({ childSession }) => childSession === id),
+						isThread: (id) => Object.values(nearest.value!.tasks).some(({ childSession }) => childSession === id),
 						speaks: (conversation) =>
 							isMain(conversation) &&
-							(own === "chief" || nearest.value.chief.past.some((each) => each.session === session)),
+							(own === "chief" || nearest.value!.chief.past.some((each) => each.session === session)),
 						...tellingOf(here),
 						remind: async (conversation, text, requestId, context) => {
 							const data = { batchId: requestId, taskIds: [], outcomes: [] };
@@ -226,7 +226,7 @@ export default defineFacet((host) => {
 						beforeTool: async (call, api, context) => {
 							if (own === "session") return undefined;
 							if (own === "thread" && call.name === ASK_TOOL) return askChief(call, api, context);
-							const ticket = own === "thread" ? ticketOf(nearest.value, session) : undefined;
+							const ticket = own === "thread" ? ticketOf(nearest.value!, session) : undefined;
 							const reviewed = ticket !== undefined && reviewsItself(ticket) ? ticket : undefined;
 							const roleNamed =
 								own === "chief" ? readerRole : reviewed === undefined ? () => undefined : reviewerRole;
@@ -255,7 +255,7 @@ export default defineFacet((host) => {
 							}
 							if (call.name !== SPAWN) return undefined;
 							const defaults = await chord((ctx) => defaultsOf(here, ctx), context);
-							const { models } = rulesOf(defaults, shared.value.rules, nearest.value.rules);
+							const { models } = rulesOf(defaults, shared.value!.rules, nearest.value!.rules);
 							if (reviewed === undefined) return { arguments: asHelper(args, helper, (slot) => models[slot]) };
 							// Fresh, in the thread's own folder and with an answer in words that stays, whatever the call asked for.
 							const { context: _fork, location: _elsewhere, once: _archived, schema: _data, ...given } = args;
@@ -286,6 +286,7 @@ export default defineFacet((host) => {
 						}
 					: {}),
 				again: againWhen([nearest], (board) => {
+					if (!board) return "";
 					const now = roleOf(board, session);
 					// Giving the hooks again wakes the calls they parked.
 					return `${now} ${startedIn(board, now)} ${answeredIn(board, session)}`;

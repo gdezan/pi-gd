@@ -1002,7 +1002,7 @@ function TicketContent({ workspace, held, ticket, currentSession, onClose, onOpe
 }
 
 /** Label lookup helper for callers rendering cards/rows. */
-export function labelsOf(board: TrackerBoard, ids: readonly string[]) {
+export function labelsOf(board: Pick<TrackerBoard, "labels">, ids: readonly string[]) {
 	const map = new Map(board.labels.map((each) => [each.id, each]));
 	return ids.flatMap((id) => {
 		const found = map.get(id);

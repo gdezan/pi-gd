@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
 	BACKGROUND_CONTEXT,
 	type Caller,
+	constant,
 	contribute,
 	defineFacet,
 	type EpochMs,
@@ -45,6 +46,7 @@ import {
 	type DesignChange,
 	type DesignRound,
 	type Live,
+	type PageBoard,
 	ProjectChiefThings,
 	ProjectSessions,
 	type ReportTask,
@@ -152,6 +154,36 @@ export default defineFacet((host) => {
 	serveReconciler(host);
 	keepBoards(host);
 });
+
+function pageBoard({ chief, rules, tasks, outages, externalDone, targetsTaken }: Board): PageBoard {
+	const rows: PageBoard["tasks"] = {};
+	for (const ticket of Object.values(tasks)) {
+		const { id, title, createdAt, updatedAt, workState, execution, childSession, shipped, deploy } = ticket;
+		rows[id] =
+			workState === "resolved" || workState === "cancelled"
+				? {
+						id,
+						title,
+						createdAt,
+						updatedAt,
+						workState,
+						execution,
+						childSession,
+						...(shipped && { shipped }),
+						...(deploy !== undefined && { deploy }),
+					}
+				: ticket;
+	}
+	const { sending: _sending, ...current } = chief;
+	return {
+		chief: current,
+		rules,
+		tasks: rows,
+		...(outages && { outages }),
+		...(externalDone && { externalDone }),
+		...(targetsTaken && { targetsTaken }),
+	};
+}
 
 function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspace: WorkspaceId, caller: Caller) {
 	const reconciler = self.get(Reconciler, { thing });
@@ -268,6 +300,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 
 	return {
 		project: () => reconciler.shown,
+		sessionBoard: () => (caller.kind === "agent" ? reconciler.shown : constant(null)),
+		overview: () => self.derive([reconciler.shown], ([now]) => pageBoard(now)),
+		receipt: async ({ taskId }, ctx) => ticketIn(await until(reconciler.shown, () => true, ctx), taskId),
 		lead: () =>
 			self.derive([reconciler.shown, live], ([now, states]) =>
 				leadOf(now, new Map(Object.entries(states) as [SessionId, Live][])),

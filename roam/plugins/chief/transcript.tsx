@@ -7,7 +7,7 @@ import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { EntryRendererProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useState } from "react";
 import styles from "./chief.module.css";
-import type { Ticket } from "./contract.ts";
+import { hasDetails, type PageTicket } from "./contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { Rift } from "./page.tsx";
@@ -43,9 +43,9 @@ export function ChiefSwitchedRenderer({ entry }: EntryRendererProps<{ readonly o
 }
 
 /** A ticket that was spoken of, with where it stands now; it opens its thread, or its receipt once closed. */
-function TicketChip({ ticket, held }: { readonly ticket: Ticket; readonly held: HeldChief }) {
+function TicketChip({ ticket, held }: { readonly ticket: PageTicket; readonly held: HeldChief }) {
 	const open = useOpenThread();
-	const session = openThreadOf(ticket);
+	const session = hasDetails(ticket) ? openThreadOf(ticket) : null;
 	const group = groupOf(ticket, held.data.lead);
 	const words = (
 		<>
@@ -90,7 +90,7 @@ export function ChiefDispatchRenderer({
 				<BoardOf session={session}>
 					<div className={styles.chips}>
 						{taskIds.map((id) => {
-							const ticket = held.data.project.tasks[id];
+							const ticket = held.data.overview.tasks[id];
 							return ticket === undefined ? null : <TicketChip held={held} key={id} ticket={ticket} />;
 						})}
 					</div>
@@ -107,11 +107,18 @@ export function ChiefDigestRenderer({
 	const { t } = useMessages(messages);
 	const { batchId, summary, outcomes } = entry.data;
 	const held = useChief(session);
-	const chief = held?.data.project.chief;
+	const chief = held?.data.overview.chief;
 	const live = chief?.session === session && chief.lastDigestBatchId === batchId;
 	const routine = outcomes?.length === 0;
 	const mark = routine ? <span data-chief-routine="" hidden ref={quietTurns} /> : null;
-	if (routine && !(live && held !== undefined && Object.values(held.data.project.tasks).some(waitsForYou)))
+	if (
+		routine &&
+		!(
+			live &&
+			held !== undefined &&
+			Object.values(held.data.overview.tasks).some((ticket) => hasDetails(ticket) && waitsForYou(ticket))
+		)
+	)
 		return <span data-chief-hidden="news">{mark}</span>;
 	return (
 		<section className={styles.news} data-chief-digest={live ? "live" : "past"}>
@@ -147,7 +154,7 @@ function Now({
 	readonly summary: string | undefined;
 }) {
 	const [all, setAll] = useState(false);
-	const { project, lead } = held.data;
+	const { overview: project, lead } = held.data;
 	const { needs, ready, closed } = groupsOf(project, lead);
 	const since = (project.chief.lastWakeAt ?? Date.now()) - DAY_MS;
 	const shipped = closed.filter(({ id, updatedAt }) => outcomes?.includes(id) ?? updatedAt > since);
@@ -176,7 +183,7 @@ function HoldLine({ held }: { readonly held: HeldChief }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const { use } = held.can;
-	const { holdUntil: until, holdReason } = held.data.project.chief;
+	const { holdUntil: until, holdReason } = held.data.overview.chief;
 	if (until === null || until <= Date.now()) return null;
 	return (
 		<div className={styles.hold} data-chief-hold="">

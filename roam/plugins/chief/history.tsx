@@ -6,7 +6,7 @@ import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ItemCall, type ToolCard, TranscriptEntryLink } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import styles from "./chief.module.css";
-import type { Ticket } from "./contract.ts";
+import type { PageTicket } from "./contract.ts";
 import { MESSAGES_MAX, type MessageHit, type SearchPage, type Source, type TicketHit } from "./history-contract.ts";
 import { ChiefIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
@@ -81,7 +81,7 @@ export function SearchResults({
 	readonly workspace: WorkspaceId;
 	readonly query: string;
 	/** A ticket as the board lists it. */
-	readonly rowOf: (ticket: Ticket) => ReactNode;
+	readonly rowOf: (ticket: PageTicket) => ReactNode;
 }) {
 	const { t } = useMessages(messages);
 	const { found, more, again } = useSearch(held, query);
@@ -105,7 +105,7 @@ export function SearchResults({
 	const page = pages.at(-1);
 	if (page === undefined) return failed;
 	const hits = [...new Map(pages.flatMap((each) => each.hits).map((hit) => [keyOf(hit), hit])).values()];
-	const { tasks } = held.data.project;
+	const { tasks } = held.data.overview;
 	const tickets = hits.filter((hit) => hit.kind === "ticket").filter(({ taskId }) => tasks[taskId] !== undefined);
 	const said = hits.filter((hit) => hit.kind === "message");
 	return (
@@ -176,7 +176,7 @@ function ToConversation({
 	again,
 }: {
 	readonly hit: TicketHit;
-	readonly ticket: Ticket;
+	readonly ticket: PageTicket;
 	readonly workspace: WorkspaceId;
 	readonly again: () => void;
 }) {

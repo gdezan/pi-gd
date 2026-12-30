@@ -74,14 +74,14 @@ export async function askedInCall(
 	asker: Asker,
 	context: Context,
 ): Promise<string> {
-	const { project } = withTicks(board, "read")!;
+	const { sessionBoard } = withTicks(board, "read")!;
 	const call = callKey(asker.conversation, asker.call);
 	const stands = ({ tasks }: Board) =>
 		tasks[ticket.id] &&
 		JSON.stringify([tasks[ticket.id]!.questions.filter((each) => each.call === call), tasks[ticket.id]!.mail.length]);
 	for (;;) {
-		const before = stands(project.value);
+		const before = stands(sessionBoard.value!);
 		if ((await askInCall(board, ticket, asked, asker, context)) === "told") return ANSWER_FOLLOWS;
-		await until(project, (now) => stands(now) !== before, context);
+		await until(sessionBoard, (now) => stands(now!) !== before, context);
 	}
 }

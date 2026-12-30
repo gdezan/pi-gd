@@ -11,12 +11,13 @@ import {
 	useThing,
 } from "@earendil-works/pi-roam/v1/web";
 import type {
+	TicketCardProps,
 	TicketRunOverlay,
 	TicketRunOverlayProps,
 	TicketRunOverlays as TicketsOverlays,
 } from "../tickets/contract.web.ts";
 import styles from "./chief.module.css";
-import { ChiefKind, type Ticket } from "./contract.ts";
+import { ChiefKind, hasDetails, type PageTicket, type Ticket } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { groupOf, type HeldChief, READ, useThingInEffect } from "./page-state.ts";
 import { Act, followsHere, StateSign } from "./parts.tsx";
@@ -29,22 +30,23 @@ import { useChiefPress } from "./warm.tsx";
 
 /** Bound by name so Chief contributes to Tickets' run overlay seam. */
 export const TicketRunOverlays: typeof TicketsOverlays = plugin("gdezan.tickets").registry("run-overlays", {
-	version: 1,
+	version: 2,
 });
 
 /** Neither the badge nor finding the ticket needs the lead. */
-const BOARD = ["project"] as const;
+const BOARD = ["overview"] as const;
 
 /** The ticket as Chief runs it; none where Chief does not have it. */
 function useRun(workspace: WorkspaceId, id: string) {
 	const thing = useThingInEffect(workspace);
 	const hold = useThing(ChiefKind, workspace, thing, BOARD);
-	const task = hold.kind === "ready" ? hold.held.data.project.tasks[id] : undefined;
+	const task = hold.kind === "ready" ? hold.held.data.overview.tasks[id] : undefined;
 	return thing === undefined || task === undefined ? undefined : { thing, task };
 }
 
 /** How its run stands in a word, and the sign for that; none while it waits in line, or once closed with nothing shipped. */
-function standsAt(task: Ticket) {
+function standsAt(task: PageTicket) {
+	if (!hasDetails(task)) return isShipped(task) ? (["closed", "shipped"] as const) : undefined;
 	if (waitsForYou(task)) return ["needs", "needsYou"] as const;
 	if (isBlocked(task)) return ["working", "waitsToMerge"] as const;
 	switch (task.workState) {
@@ -59,7 +61,7 @@ function standsAt(task: Ticket) {
 	return isShipped(task) ? (["closed", "shipped"] as const) : undefined;
 }
 
-function ChiefCardBadge({ workspace, ticket }: TicketRunOverlayProps) {
+function ChiefCardBadge({ workspace, ticket }: TicketCardProps) {
 	const { t } = useMessages(messages);
 	const task = useRun(workspace, ticket.id)?.task;
 	const stands = task && standsAt(task);
@@ -68,15 +70,16 @@ function ChiefCardBadge({ workspace, ticket }: TicketRunOverlayProps) {
 	return (
 		<span
 			data-chief-overlay-badge={task.workState}
-			data-warm={waitsForYou(task) ? "" : undefined}
+			data-warm={group === "needs" ? "" : undefined}
 			style={{
 				display: "inline-flex",
 				alignItems: "center",
 				gap: "var(--gd-gap-fused, var(--semantic-dimension-space-gap-xx-small))",
 				fontSize: "calc(11 * var(--gd-u, 1px))",
-				color: waitsForYou(task)
-					? "var(--gd-warm, var(--semantic-color-icon-warning))"
-					: "var(--gd-text-quiet, var(--semantic-color-text-secondary))",
+				color:
+					group === "needs"
+						? "var(--gd-warm, var(--semantic-color-icon-warning))"
+						: "var(--gd-text-quiet, var(--semantic-color-text-secondary))",
 			}}
 		>
 			<StateSign group={group} ticket={task} />
@@ -93,7 +96,7 @@ function ChiefDetailSection({ workspace, ticket }: TicketRunOverlayProps) {
 type RunProps = {
 	readonly project: WorkspaceId;
 	readonly thing: NonNullable<ReturnType<typeof useThingInEffect>>;
-	readonly task: Ticket;
+	readonly task: PageTicket;
 };
 
 function ChiefRun({ project, thing, task }: RunProps) {
@@ -143,7 +146,7 @@ function ChiefRun({ project, thing, task }: RunProps) {
 					</a>
 				</div>
 
-				{group === "closed" ? (
+				{!hasDetails(task) || group === "closed" ? (
 					<Receipt held={held} ticket={task} />
 				) : (
 					<div className={styles.body} style={{ padding: 0 }}>

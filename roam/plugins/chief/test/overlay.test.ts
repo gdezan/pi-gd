@@ -128,9 +128,7 @@ it("starts, tells, answers, accepts and takes back from the Tickets drawer", { s
 			shared.setRules({ chiefModel: model, models: { lead: model, worker: model, reviewer: model } }, ctx),
 		shop.pi,
 	);
-	await asOwner(async (chief, ctx) => {
-		await chief.open({}, ctx);
-	});
+	const { thing: chiefThing } = await asOwner((chief, ctx) => chief.open({}, ctx));
 	await asOwner(async (chief, ctx) => {
 		await chief.setRules({ start: "hand" }, ctx);
 		await chief.add(
@@ -144,6 +142,13 @@ it("starts, tells, answers, accepts and takes back from the Tickets drawer", { s
 		await held.create({ tickets: [{ title: ELSEWHERE, goal: ELSEWHERE, status: "backlog" }] }, ctx);
 		return thing;
 	});
+	await shop.page.open(`/w/${shop.pi}/${shop.shop}/t/${chiefThing}?app=pi.coding.app`);
+	const backlog = '[data-chief-side] [data-tickets-group="backlog"]';
+	await says(backlog, ELSEWHERE);
+	await assertButtonsReached(browser, backlog, ["button[aria-expanded]", "[data-ticket-row]"]);
+	await click(`${backlog} [data-ticket-row]`);
+	await says("[data-tickets-detail-title]", ELSEWHERE);
+	await shot("embedded-ticket");
 	await shop.page.open(`/w/${shop.pi}/${shop.shop}/t/${thing}?app=pi.coding.app`);
 
 	const card = `[data-ticket-card="${id}"]`;

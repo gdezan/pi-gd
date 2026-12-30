@@ -48,7 +48,7 @@ export const TOLD = 2;
 export const isStalled = ({ workState, stalledNudges }: Ticket) => workState === "working" && stalledNudges >= TOLD;
 
 /** Whether a ticket's work left the project's hands and stays there. */
-export const isShipped = ({ workState, shipped }: Ticket) =>
+export const isShipped = ({ workState, shipped }: Pick<Ticket, "workState" | "shipped">) =>
 	workState === "resolved" && shipped !== undefined && !(shipped.how === "merge" && shipped.takenBack !== undefined);
 
 /** Whether a prototype's directions wait for a choice, or for the other directions that were asked for in its place. */

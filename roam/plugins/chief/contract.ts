@@ -23,6 +23,7 @@ import {
 	ThingId,
 	union,
 	viewer,
+	whileFollowed,
 } from "@earendil-works/pi-roam/v1";
 import { ConversationKey, type InputAuthor, Location, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { WidgetId, WidgetVersion } from "@earendil-works/pi-roam/v1/html-widgets";
@@ -657,7 +658,7 @@ export const Shipped = union([
 ]);
 export type Shipped = Static<typeof Shipped>;
 
-/** How much of an event's words a ticket keeps, and how many events: the whole board goes to each of its readers. */
+/** How much of an event's words a ticket keeps, and how many events. */
 export const SAID_MAX = 300;
 export const HISTORY_MAX = 60;
 
@@ -922,6 +923,27 @@ export const Board = obj({
 });
 export type Board = Static<typeof Board>;
 
+const ClosedTicket = obj({
+	id: str(),
+	title: str(),
+	createdAt: EpochMs,
+	updatedAt: EpochMs,
+	workState: oneOf("resolved", "cancelled"),
+	execution: ExecutionState,
+	childSession: TICKET.childSession,
+	shipped: TICKET.shipped,
+	deploy: TICKET.deploy,
+});
+export type ClosedTicket = Static<typeof ClosedTicket>;
+export type PageTicket = Ticket | ClosedTicket;
+export const hasDetails = (ticket: PageTicket): ticket is Ticket => "goal" in ticket;
+export const PageBoard = obj({
+	...BOARD,
+	tasks: map(union([ClosedTicket, Ticket])),
+	targetsTaken: opt(arr(str())),
+});
+export type PageBoard = Static<typeof PageBoard>;
+
 /** What a session does now. `asks`: it waits for a person's answer to a question of its own, not to a report. */
 export const Live = oneOf("rest", "busy", "asks", "failed");
 export type Live = Static<typeof Live>;
@@ -1092,15 +1114,19 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 34,
+	version: 35,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
-		project: Board,
+		project: whileFollowed(Board),
+		overview: whileFollowed(PageBoard),
+		/** The worker's synchronous harness hooks run before they can follow a member. */
+		sessionBoard: union([Board, nul()]),
 		/** Small and live, so a page follows it for each project it lists. Pi's says that Chief was not used. */
 		lead: Lead,
 	},
 	methods: {
+		receipt: method(Task, Ticket),
 		/**
 		 * Makes the project's board and its conversation where there is none, once however many ask, and answers both. In a
 		 * project without a board, `open`, `tell` and `add` called on Pi's thing there go to the board they make. The page
@@ -1258,6 +1284,9 @@ export const ChiefKind = chiefPlugin.thing("board", {
 			label: messages.message("tickRead"),
 			gives: [
 				"project",
+				"overview",
+				"sessionBoard",
+				"receipt",
 				"lead",
 				"shipWays",
 				"proofUrls",

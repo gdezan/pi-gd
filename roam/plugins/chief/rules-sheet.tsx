@@ -55,10 +55,10 @@ export function RulesSheet({
 	// A project without a board is seen through Pi's own, which holds no rules of the project's.
 	const own = project?.held.data.lead.used ? project : undefined;
 	const here = own !== undefined && scope === "here" ? own : undefined;
-	const ownRules = own?.held.data.project.rules ?? {};
-	const sharedRules = rulesOf(defaults.data.models, shared.held.data.project.rules);
+	const ownRules = own?.held.data.overview.rules ?? {};
+	const sharedRules = rulesOf(defaults.data.models, shared.held.data.overview.rules);
 	const rules =
-		here === undefined ? sharedRules : rulesOf(defaults.data.models, shared.held.data.project.rules, ownRules);
+		here === undefined ? sharedRules : rulesOf(defaults.data.models, shared.held.data.overview.rules, ownRules);
 	const target = here?.held ?? shared.held;
 	const { edit } = target.can;
 	const change =
@@ -104,7 +104,7 @@ export function RulesSheet({
 	);
 	const count = ownCount(ownRules);
 	const { edit: editDefaults } = defaults.can;
-	const old = shared.held.data.project.rules.models ?? {};
+	const old = shared.held.data.overview.rules.models ?? {};
 	// The shared ones are Orchestrate's own setting. One still in the rules, from before, would hide the new one.
 	const changeShared =
 		change === undefined || editDefaults === undefined

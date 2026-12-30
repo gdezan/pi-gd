@@ -1,4 +1,5 @@
 // Chief's page in an untidy project, on a real server: threads run, and the test reports in their place.
+
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -42,6 +43,7 @@ import {
 import { DESK_OFF, DESK_RUNS, Desk } from "../../../test/desk/contract.ts";
 import { assertButtonsReached, press, tap, tapInGear } from "../../../test/pointer.ts";
 import { GAPS, holdRequests, openShop, type Shop, STORAGE } from "../../../test/shop.ts";
+import { trackReceived } from "../../../test/traffic.ts";
 import { GdUiKind, type LookChange } from "../../gd-ui/contract.ts";
 import { prototypePage } from "../../orchestrate/prototype-page.ts";
 import { type Board, ChiefKind, type DesignVerdict, type Ticket } from "../contract.ts";
@@ -3212,3 +3214,35 @@ for (const [where, viewport] of Object.entries({ desktop: DESKTOP, phone: PHONE 
 			delete process.env[DESK_OFF];
 		}
 	});
+
+it("loads closed ticket details only when their receipt opens", { skip: BROWSER_SKIP }, async () => {
+	await openFirst(DESKTOP);
+	await sendFirst();
+	const reason = "The ferries now share a single gauge.";
+	const cancelled = "The tide chart was retired.";
+	const [first, second] = await asOwner((chief, ctx) =>
+		chief.add(
+			{
+				tickets: [DOES, LATER].map((title) => ({ title, goal: title, holdQueue: true })),
+			},
+			ctx,
+		),
+	);
+	await asOwner(async (chief, ctx) => {
+		await chief.resolve({ taskId: first!.id, reason }, ctx);
+		await chief.cancel({ taskId: second!.id, reason: cancelled }, ctx);
+	});
+	const { browser } = shop.page;
+	const received = await trackReceived(browser, reason, cancelled);
+	await browser.reload();
+	await says(TALK, SPLIT);
+	const row = `${SIDE} [data-chief-shipped="${first!.id}"]`;
+	await says(row, DOES);
+	await assertButtonsReached(browser, row, ["button"]);
+	assert.deepEqual(await received(), []);
+	await click(`${row} button`);
+	await says('[data-chief-popup="receipt"]', reason);
+	assert.deepEqual(await received(), [reason]);
+	await shot("on-demand-receipt");
+	assertNoErrors();
+});

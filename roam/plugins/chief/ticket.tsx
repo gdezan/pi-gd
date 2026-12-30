@@ -109,7 +109,7 @@ export type Setup = {
 const NOTHING_OWN = {};
 
 export function useSetup(held: HeldChief, workspace: WorkspaceId): Setup {
-	const { project, lead } = held.data;
+	const { overview: project, lead } = held.data;
 	return {
 		rules: useRules(lead.used ? project.rules : NOTHING_OWN),
 		ways: useShipWays(held),
@@ -794,7 +794,7 @@ export function Work({ ticket, held, setup }: TicketProps & { readonly setup: Se
 export function useMoveTicket(held: HeldChief) {
 	const action = useAction(held);
 	const { use } = held.can;
-	const queue = queuedIn(held.data.project).map(({ id }) => id);
+	const queue = queuedIn(held.data.overview).map(({ id }) => id);
 	return {
 		queue,
 		error: action.error,
@@ -949,7 +949,7 @@ export function TicketEditor({
 	const saving = useRef<ReturnType<SaveTicket>>(undefined);
 	const fields = draft?.changes ?? {};
 	const failed = draft?.failed;
-	const { project: board } = held.data;
+	const { overview: board } = held.data;
 	const { use } = held.can;
 	const edit = (patch: TicketChanges) =>
 		setDraft((now = { base: ticket, changes: {} }) => ({ ...now, changes: { ...now.changes, ...patch } }));
@@ -1158,7 +1158,7 @@ function SetupSentence({
 }: {
 	readonly ticket: Ticket;
 	readonly fields: TicketChanges;
-	readonly board: HeldChief["data"]["project"];
+	readonly board: HeldChief["data"]["overview"];
 	readonly rules: Rules;
 	readonly setup: Setup;
 	readonly change: (patch: TicketChanges) => void;

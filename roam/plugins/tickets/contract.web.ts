@@ -3,8 +3,14 @@
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { plugin } from "@earendil-works/pi-roam/v1/web";
 import type { ComponentType } from "react";
-import type { Ticket, TrackerBoard } from "./contract.ts";
+import type { ListBoard, ListTicket, Ticket, TrackerBoard } from "./contract.ts";
 import { ticketsPlugin } from "./plugin.ts";
+
+export type TicketCardProps = {
+	readonly workspace: WorkspaceId;
+	readonly ticket: ListTicket;
+	readonly board: ListBoard;
+};
 
 export type TicketRunOverlayProps = {
 	readonly workspace: WorkspaceId;
@@ -16,7 +22,7 @@ export type TicketRunOverlayProps = {
 export type TicketRunOverlay = {
 	readonly id: string;
 	/** Compact status pill/indicator rendered on Kanban cards and grouped list rows. */
-	readonly CardBadge?: ComponentType<TicketRunOverlayProps>;
+	readonly CardBadge?: ComponentType<TicketCardProps>;
 	/** Full runner controls (thread status, open questions, design rounds, review/ship) inside the ticket detail view. */
 	readonly DetailSection?: ComponentType<TicketRunOverlayProps>;
 	/** Optional highlight flag: whether this ticket is currently waiting for the person (for sorting/badges). */
@@ -25,7 +31,7 @@ export type TicketRunOverlay = {
 
 export const TicketRunOverlays = ticketsPlugin.registry<readonly TicketRunOverlay[], readonly TicketRunOverlay[]>(
 	"run-overlays",
-	{ version: 1 },
+	{ version: 2 },
 );
 
 /** Side pane token for opening Tickets inside a session (`useSessionSide().open`). */

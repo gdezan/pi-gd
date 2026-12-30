@@ -477,13 +477,13 @@ function status(here: Here) {
 		execute: async (_args, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
-					const { project, lead } = await opened(here, "read", "any", ctx);
+					const { sessionBoard, lead } = await opened(here, "read", "any", ctx);
 					const own = sessionOf(here.info.value.workspace);
-					const ticket = ticketOf(project.value, own);
-					const { session, past, lastDigestBatchId: _id, sending: _sending, ...told } = project.value.chief;
+					const ticket = ticketOf(sessionBoard.value!, own);
+					const { session, past, lastDigestBatchId: _id, sending: _sending, ...told } = sessionBoard.value!.chief;
 					const { live, used, waiting, working } = lead.value;
 					return {
-						...{ you: roleOf(project.value, own), used, session, live, waiting, working, ...told },
+						...{ you: roleOf(sessionBoard.value!, own), used, session, live, waiting, working, ...told },
 						past: past.map((each) => each.session),
 						ticket: ticket && {
 							taskId: ticket.id,
@@ -562,12 +562,12 @@ function overview(here: Here) {
 		execute: async ({ closed = true, workStates = ORDER, taskId }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
-					const [{ project, lead }, shared] = await Promise.all([
+					const [{ sessionBoard, lead }, shared] = await Promise.all([
 						opened(here, "read", "any", ctx),
 						opened(here, "read", "shared", ctx),
 					]);
-					const board = project.value;
-					const { designRules } = waysOf(shared.project.value.rules, board.rules);
+					const board = sessionBoard.value!;
+					const { designRules } = waysOf(shared.sessionBoard.value!.rules, board.rules);
 					const all = Object.values(board.tasks);
 					const queue = queuedIn(board).map(({ id }) => id);
 					const asks = new Set(lead.value.threads.flatMap(({ taskId, waits }) => (waits ? [taskId] : [])));
@@ -784,8 +784,8 @@ function rules(here: Here) {
 						presetsOf(here, ctx),
 					]);
 					const refused = refusedWays(await board.shipWays({}, ctx));
-					const own = board.project.value.rules;
-					const rules = rulesOf(defaults, shared.project.value.rules, whose === "every" ? {} : own);
+					const own = board.sessionBoard.value!.rules;
+					const rules = rulesOf(defaults, shared.sessionBoard.value!.rules, whose === "every" ? {} : own);
 					return { rules, preset: presetOf(presets, rules.models)?.name ?? null, own, ...refused };
 				}, context),
 			),
@@ -943,7 +943,7 @@ function saveDesign(here: Here) {
 			if (env === undefined) throw invalid("args", "chief: your conversation works on no machine");
 			const { round, approved, pairs, files } = await chord(async (ctx) => {
 				const board = await opened(here, "read", "any", ctx);
-				const ticket = board.project.value.tasks[taskId];
+				const ticket = board.sessionBoard.value!.tasks[taskId];
 				if (ticket === undefined) throw invalid("args", "chief: there is no such ticket on this board");
 				const approved = approvedRounds(ticket);
 				const round = id === undefined ? approved.at(-1) : ticket.designRounds?.find((each) => each.id === id);

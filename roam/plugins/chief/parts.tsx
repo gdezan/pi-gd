@@ -40,7 +40,16 @@ import { conditionWords } from "../orchestrate/contract.web.ts";
 import type { PausedSession, UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import styles from "./chief.module.css";
 import { isHeldUp } from "./condition.ts";
-import type { DesignRules, Outage, Ship, Ticket, TicketEvent, TicketSlot } from "./contract.ts";
+import {
+	type DesignRules,
+	hasDetails,
+	type Outage,
+	type PageTicket,
+	type Ship,
+	type Ticket,
+	type TicketEvent,
+	type TicketSlot,
+} from "./contract.ts";
 import { chooserOf, designRulesOf } from "./design-rules.ts";
 import { messages } from "./messages.ts";
 import { attemptOf, type Group, openThreadOf, questionOf, type Standing, useSeconds } from "./page-state.ts";
@@ -218,14 +227,23 @@ export function StateSign({
 	group,
 	outage,
 }: {
-	readonly ticket: Ticket;
+	readonly ticket: PageTicket;
 	readonly group: Group;
 	readonly outage?: Outage | undefined;
 }) {
-	const paused = pausedOf(ticket, usePausedSessions());
+	const sessions = usePausedSessions();
+	if (group === "closed" || !hasDetails(ticket)) {
+		const how = ticket.shipped?.how;
+		return (
+			<Sign
+				name={how === "merge" || how === "pull" ? how : ticket.workState === "cancelled" ? "cancelled" : "resolved"}
+			/>
+		);
+	}
+	const paused = pausedOf(ticket, sessions);
 	if (outage !== undefined) return <Sign name="waiting" warm />;
 	if (paused) return <Sign name="waiting" warm={paused.longWait} />;
-	const { workState, execution, shipped } = ticket;
+	const { workState, execution } = ticket;
 	const name = (): SignName => {
 		switch (group) {
 			case "needs":
@@ -246,9 +264,6 @@ export function StateSign({
 					isHeldUp(ticket.condition)
 					? "paused"
 					: EXECUTION_SIGN[execution];
-			case "closed":
-				if (shipped?.how === "merge" || shipped?.how === "pull") return shipped.how;
-				return workState === "cancelled" ? "cancelled" : "resolved";
 		}
 	};
 	return <Sign name={name()} warm={isStopped(ticket, group)} />;

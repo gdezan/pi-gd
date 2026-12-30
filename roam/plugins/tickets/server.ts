@@ -1,16 +1,19 @@
 // Tickets server facet: TrackerKind implementation, proof HTTP route, and project tracker selection.
 import {
 	type Caller,
+	constant,
 	defineFacet,
 	epochNow,
 	invalid,
 	type PiRoamPrincipal,
 	type Self,
+	type Static,
 	uuidv7,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import {
+	bannersOf,
 	byColumnOrder,
 	findTicket,
 	type ImportTicketInput,
@@ -21,11 +24,14 @@ import {
 	type TicketAssignee,
 	type TicketProofFile,
 	type TicketUpdateInput,
+	type TrackerBoard,
 	type TrackerConfigureInput,
 	TrackerKind,
+	type TrackerListing,
 	ticketKey,
 	type VisualUpload,
 } from "./contract.ts";
+import { linkedTicketsPrompt } from "./prompt.ts";
 import {
 	attachmentFrom,
 	fileOf,
@@ -72,6 +78,40 @@ export default defineFacet((host) => {
 	});
 });
 
+function listingOf({ prefix, labels, tickets }: TrackerBoard): Static<typeof TrackerListing> {
+	const rows: Static<typeof TrackerListing>["tickets"] = {};
+	for (const {
+		id,
+		number,
+		title,
+		goal,
+		status,
+		priority,
+		labels,
+		order,
+		assignee,
+		dependsOn,
+		createdAt,
+		comments,
+	} of Object.values(tickets)) {
+		rows[id] = {
+			id,
+			number,
+			title,
+			goal,
+			status,
+			priority,
+			labels,
+			order,
+			assignee,
+			...(dependsOn && { dependsOn }),
+			createdAt,
+			commentCount: comments.length,
+		};
+	}
+	return { ...(prefix && { prefix }), labels, tickets: rows };
+}
+
 function trackerMembers(self: Self<PiRoamPrincipal>, thing: TrackerThingId, workspace: WorkspaceId, caller: Caller) {
 	const side = trackerSide(self, thing);
 	const { board, isPis } = side;
@@ -90,6 +130,12 @@ function trackerMembers(self: Self<PiRoamPrincipal>, thing: TrackerThingId, work
 
 	return {
 		board: () => board.value,
+		listing: () => self.derive([board.value], ([now]) => listingOf(now)),
+		banners: () => self.derive([board.value], ([now]) => bannersOf(now)),
+		linkedPrompt: () =>
+			caller.kind === "agent"
+				? self.derive([board.value], ([now]) => linkedTicketsPrompt(now, caller.session) ?? null)
+				: constant(null),
 		summary: () => self.derive([board.value, isPis], ([now, only]) => summaryOf(now, only)),
 
 		open: async (_args: Record<string, never>, ctx: Call) => {

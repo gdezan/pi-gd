@@ -29,6 +29,7 @@ export const messages = chiefPlugin.messages({
 		searchMore: "Show more results",
 		searchFirst: (count: number) =>
 			`Only the ${count} best messages of all your projects were looked at. Add a word to find others.`,
+		receiptFailed: "Could not load the receipt.",
 		searchFailed: "The search failed.",
 		messagesFailed: "The messages could not be searched.",
 		searchAgain: "Try again",

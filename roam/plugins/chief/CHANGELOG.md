@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Opening a conversation on a slow connection transfers less data. The project heading gets only Chief's status.
+  Closed tickets show a short summary until you open a receipt. On a phone, the project list loads the first time
+  you switch to Tickets.
+
 - Chief writes far less to the server's store and its backup. A change stores only what changed, not the whole board, and a
   change that changes nothing stores nothing. What a thread does now is shown as before and is no longer stored: after a
   restart it shows once the thread is read again.
