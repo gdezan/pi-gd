@@ -24,7 +24,8 @@ const ROUNDS = 24;
 const EDITS = 60;
 /** As many changes as the store keeps before it writes the whole board again. */
 const HOLDS = 256;
-const BOARD = "gdezan.chief.project";
+const CHIEF = "gdezan.chief.project";
+const TICKETS_BOARD = "gdezan.tickets.board";
 
 type Write = {
 	readonly kind: string;
@@ -32,15 +33,8 @@ type Write = {
 	readonly record?: { readonly kind: string };
 	readonly content?: { readonly kind: "base" | "delta" };
 };
-type Cost = {
-	readonly step: string;
-	/** Of the board alone. */
-	readonly writes: number;
-	readonly wholeBoards: number;
-	readonly kB: number;
-	/** Of everything else the server stored meanwhile. */
-	readonly otherKB: number;
-};
+const totals = () => ({ writes: 0, wholeBoards: 0, bytes: 0 });
+type Cost = { step: string; chief: ReturnType<typeof totals>; tickets: ReturnType<typeof totals> };
 
 it(
 	"stores a large board's changes alone, nothing of what its threads do now, and all of it through a restart",
@@ -80,25 +74,17 @@ it(
 					const rows = db.prepare("SELECT writes FROM chord_outbox WHERE seq > ?").all(from) as {
 						writes: string;
 					}[];
-					let [writes, wholeBoards, bytes, other] = [0, 0, 0, 0];
+					const chief = totals();
+					const tickets = totals();
 					for (const write of rows.flatMap((row) => JSON.parse(row.writes) as Write[])) {
 						const kind = write.record?.kind ?? (write.kind === "document.change" ? of.get(write.id!)?.kind : "");
-						const size = Buffer.byteLength(JSON.stringify(write));
-						if (kind !== BOARD) {
-							other += size;
-							continue;
-						}
-						writes++;
-						bytes += size;
-						if (write.content?.kind !== "delta") wholeBoards++;
+						const board = kind === CHIEF ? chief : kind === TICKETS_BOARD ? tickets : undefined;
+						if (!board) continue;
+						board.writes++;
+						board.bytes += Buffer.byteLength(JSON.stringify(write));
+						if (write.content?.kind !== "delta") board.wholeBoards++;
 					}
-					return {
-						step,
-						writes,
-						wholeBoards,
-						kB: Math.round(bytes / 100) / 10,
-						otherKB: Math.round(other / 100) / 10,
-					};
+					return { step, chief, tickets };
 				});
 				costs.push(cost);
 				return cost;
@@ -132,7 +118,7 @@ it(
 			// As the backup does once a Pi has one. The server reads it as it starts.
 			sql((db) => db.exec("UPDATE chord_meta SET outbox = 1, outbox_floor = last_seq"));
 			await w.restart();
-			const boardKB = Math.round(JSON.stringify(await w.board()).length / 1000);
+			const boardBytes = Buffer.byteLength(JSON.stringify(await w.board()));
 
 			const lines = new Set<string>();
 			let shown = 0;
@@ -206,7 +192,7 @@ it(
 					await w.person((board, ctx) => board.hold({ until: (tomorrow + at) as EpochMs, reason: "Rain" }, ctx));
 			});
 			t.diagnostic(
-				`a board of ${boardKB} kB; what the thread does was shown ${shown} times: ${[...lines].join(", ")}`,
+				`a board of ${boardBytes} bytes; what the thread does was shown ${shown} times: ${[...lines].join(", ")}`,
 			);
 			for (const each of costs) t.diagnostic(JSON.stringify(each));
 
@@ -223,13 +209,17 @@ it(
 			for (const [id, ticket] of Object.entries(tasks)) assert.deepEqual(asKept(after[id]!), asKept(ticket));
 
 			assert.ok(lines.has("Using bash") && shown > ROUNDS / 2, `its line changed ${shown} times: ${[...lines]}`);
-			assert.equal(nothing.writes, 0);
-			assert.ok(activity.writes < ROUNDS, "no write for what it does now");
-			assert.equal(many.wholeBoards, 1);
-			for (const { step, wholeBoards, kB } of [activity, edits, together, synced]) {
-				assert.equal(wholeBoards, 0, step);
-				assert.ok(kB < boardKB / 10, `${step}: ${kB} kB of a board of ${boardKB} kB`);
+			assert.equal(nothing.chief.writes + nothing.tickets.writes, 0);
+			assert.ok(activity.chief.writes < ROUNDS, "no write for what it does now");
+			assert.equal(many.chief.wholeBoards, 1);
+			assert.equal(many.tickets.writes, 0, "a Chief hold leaves Tickets alone");
+			for (const { step, chief, tickets } of [activity, edits, together, synced]) {
+				assert.equal(chief.wholeBoards + tickets.wholeBoards, 0, step);
+				const bytes = chief.bytes + tickets.bytes;
+				assert.ok(chief.bytes < boardBytes / 10, step);
+				assert.ok(bytes < boardBytes / 4, `${step}: ${bytes} bytes across both boards`);
 			}
+			assert.ok(edits.tickets.writes > 0 && synced.tickets.writes > 0, "count both directions of ticket sync");
 			assert.deepEqual(w.errors(), []);
 		} finally {
 			await w.close();

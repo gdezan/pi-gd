@@ -3215,7 +3215,7 @@ for (const [where, viewport] of Object.entries({ desktop: DESKTOP, phone: PHONE 
 		}
 	});
 
-it("loads closed ticket details only when their receipt opens", { skip: BROWSER_SKIP }, async () => {
+it("loads closed ticket details only when their receipt opens", { skip: BROWSER_SKIP }, async (t) => {
 	await openFirst(DESKTOP);
 	await sendFirst();
 	const reason = "The ferries now share a single gauge.";
@@ -3239,18 +3239,29 @@ it("loads closed ticket details only when their receipt opens", { skip: BROWSER_
 	const row = `${SIDE} [data-chief-shipped="${first!.id}"]`;
 	await says(row, DOES);
 	await assertButtonsReached(browser, row, ["button"]);
-	assert.deepEqual(await received(), []);
+	await received.checkBytes(t);
+	assert.deepEqual(await received.markers(), []);
 	await click(`${row} button`);
 	await says('[data-chief-popup="receipt"]', reason);
-	assert.deepEqual(await received(), [reason]);
+	assert.deepEqual(await received.markers(), [reason]);
 	await shot("on-demand-receipt");
 	assertNoErrors();
 });
 
-it("keeps unmentioned closed tickets off a phone until Tickets opens", { skip: BROWSER_SKIP }, async () => {
+it("keeps unmentioned closed tickets off a phone until Tickets opens", { skip: BROWSER_SKIP }, async (t) => {
 	await openFirst(PHONE);
 	await sendFirst();
 	const { browser } = shop.page;
+	const archive = Array.from({ length: 24 }, (_, i) => ({
+		title: `Past trip ${i}`,
+		goal: "Reconcile the trip expenses.",
+		context: "Archive this completed trip. ".repeat(500),
+		holdQueue: true,
+	}));
+	await asOwner(async (chief, ctx) => {
+		const old = await chief.add({ tickets: archive }, ctx);
+		for (const ticket of old) await chief.cancel({ taskId: ticket.id }, ctx);
+	});
 	const [started, other] = await asOwner((chief, ctx) =>
 		chief.add(
 			{
@@ -3268,7 +3279,7 @@ it("keeps unmentioned closed tickets off a phone until Tickets opens", { skip: B
 		await chief.cancel({ taskId: other!.id, reason: "We no longer need the chart." }, ctx);
 	});
 	await boardWhen((now) => now.tasks[started!.id]?.execution === "archived");
-	const received = await trackReceived(browser, LATER, LAST);
+	const received = await trackReceived(browser, LATER, LAST, "Archive this completed trip.");
 	await browser.reload();
 	await says(TALK, SPLIT);
 	const chip = `${TALK} [data-chief-dispatch] [data-chief-pop="receipt"]`;
@@ -3280,14 +3291,15 @@ it("keeps unmentioned closed tickets off a phone until Tickets opens", { skip: B
 	await tap(browser, "[data-chief-more]");
 	await shows("[data-chief-menu]");
 	await tap(browser, '[data-chief-pop="fresh"]');
-	await says("[data-chief-fresh-sheet] [data-chief-kept]", "2 tickets");
+	await says("[data-chief-fresh-sheet] [data-chief-kept]", `${archive.length + 2} tickets`);
 	await browser.back();
 	await gone("[data-chief-fresh-sheet]");
-	assert.deepEqual(await received(), []);
+	await received.checkBytes(t);
+	assert.deepEqual(await received.markers(), []);
 	await turnTickets();
 	const row = `${SIDE} [data-chief-shipped="${other!.id}"]`;
 	await says(row, LATER);
-	assert.deepEqual(await received(), [LATER]);
+	assert.deepEqual(await received.markers(), [LATER]);
 	await assertButtonsReached(browser, row, ["button"]);
 	await tap(browser, `${row} button`);
 	await says('[data-chief-popup="receipt"]', "We no longer need the chart.");
@@ -3304,7 +3316,7 @@ it("keeps unmentioned closed tickets off a phone until Tickets opens", { skip: B
 	await asOwner((chief, ctx) => chief.cancel({ taskId: added!.id }, ctx));
 	await gone(rowOf(added!));
 	await still();
-	assert.deepEqual(await received(), []);
+	assert.deepEqual(await received.markers(), []);
 	await turnTickets();
 	await says(row, LATER);
 	await says(`${SIDE} [data-chief-shipped="${added!.id}"]`, LAST);

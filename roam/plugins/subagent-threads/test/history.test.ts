@@ -72,10 +72,31 @@ it("resumes line history after restart and reads the full report only on demand"
 	assert.equal((await again.snapshot(HistoryDoc, main, context))?.through, end);
 	await again.commit(async (tx) => {
 		await tx.appendEntry(child, ask("Add tests"));
+		for (let i = 0; i < 10; i++) await tx.appendEntry(child, { kind: "example.output" });
 		await tx.appendEntry(child, reply("Tests passed"));
 	}, context);
+	const open = again.conversation.bind(again);
+	const fetched: number[] = [];
+	t.mock.method(again, "conversation", async (...args: Parameters<typeof open>) => {
+		const conversation = await open(...args);
+		if (conversation) {
+			const entries = conversation.entries.bind(conversation);
+			t.mock.method(conversation, "entries", async (...args: Parameters<typeof entries>) => {
+				const page = await entries(...args);
+				for (const item of page.items) fetched.push(item.id);
+				return page;
+			});
+		}
+		return conversation;
+	});
 	const second = await start();
 	try {
+		t.diagnostic(`Fetched ${fetched.length} entries beyond the live window on restart`);
+		assert.ok(fetched.length > 0 && fetched.length <= 12, "read at most the 12 new entries");
+		assert.ok(
+			fetched.every((id) => id > end),
+			"restart reread saved history",
+		);
 		assert.deepEqual(
 			second.now()?.lines.map((l) => [l.asked, l.said]),
 			[

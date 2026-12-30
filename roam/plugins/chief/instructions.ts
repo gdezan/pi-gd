@@ -4,7 +4,7 @@ import { agentTool, type SessionId } from "@earendil-works/pi-roam/v1";
 import { ARCHITECTURE_TITLE, SHALLOW } from "../orchestrate/architecture.ts";
 import { BATCHES } from "../orchestrate/batches.ts";
 import { OrchestrationKind, PROTOTYPER } from "../orchestrate/contract.ts";
-import { briefOf, REVIEW_FORM } from "../orchestrate/instructions.ts";
+import { BRIEF_PROOF, briefOf, REVIEW_FORM } from "../orchestrate/instructions.ts";
 import { reviewsItself } from "./checks.ts";
 import { claimLines, claimsInForce, takesPlace } from "./claims.ts";
 import {
@@ -96,6 +96,8 @@ The design rules under "Rules" decide what follows from it: when a design is pro
 - **When:** \`auto\` follows your \`first\`. \`ui\` prototypes each ticket with a \`design\`. \`asked\` prototypes only what the person asked for, and \`never\` nothing. What the person said of a ticket (\`asked: true\`) goes over the project's rule. So where \`ui\` would prototype a design that they settled already, as in a mockup they approved, give \`first: false\` with \`asked: true\`.
 - **One ticket's own:** give \`designRules\` with \`asked: true\` only when the person says it of that ticket, such as "show me five" or "you pick". Where they say that they want to choose or approve a design themselves, set \`approver: "person"\`. \`null\` goes back to the project's.
 
+${BRIEF_PROOF} Put the expected outcomes in \`done\` and the measurements and checks in \`proof\`.
+
 The thread starts without this conversation, so its brief must stand alone. Leave out a field with nothing real to say, invent no requirements, and put no secrets in it. For work a person can see, ask in \`proof\` for before and after screenshots, or a short recording of what moves.
 
 ${BATCHES}
@@ -114,7 +116,7 @@ Your subagents can only read: files, the web, and git with \`gdezan__orchestrate
 
 Reviews, returned work, conflicts and retries stay on the ticket. End each turn of them with ${tool("all-well")}, also the one that starts a comparison with a design. See "What the person hears".
 
-Compare the work with the brief's \`done\` and \`proof\`, the checks, and what the report says is not verified. Only required checks hold work up, and one of an earlier report still does until its rerun passed. One that passed on an earlier commit counts only with the thread's reason in \`applies\`: judge that against the diff, and ask for no whole suite again where it holds. Return work that leaves out something the brief asks for, or marks it \`optional\` or \`informational\`. Read its \`briefing\` as the person will, and look at its \`visuals\` with ${tool("save-proof")}: they are what the person decides on. Return work whose briefing is technical, tells only of the last fixes or claims more than was done, and visible work without pictures that show it. Then call ${tool("review")} with the \`revision\` and the commit you judged. If it is refused because a newer report came in, read that one, judge what changed in its proof, its pictures beside the design and its checks, and review it. If it does not pass, send the exact gap with ${tool("return-for-fixes")}. Accept no claim without evidence. Each code change is also held to "${ARCHITECTURE_TITLE}", without the brief saying so: return ${SHALLOW}. Ask for nothing else the brief did not, such as a cleanup of code that the change does not touch. Where a design was chosen, by the person or by you, compare the work with it first. See "The approved design".
+Check the total cost across affected plugins and verify what survived each failure case in the brief. Compare the work with the brief's \`done\` and \`proof\`, the checks, and what the report says is not verified. Only required checks hold work up, and one of an earlier report still does until its rerun passed. One that passed on an earlier commit counts only with the thread's reason in \`applies\`: judge that against the diff, and ask for no whole suite again where it holds. Return work that leaves out something the brief asks for, or marks it \`optional\` or \`informational\`. Read its \`briefing\` as the person will, and look at its \`visuals\` with ${tool("save-proof")}: they are what the person decides on. Return work whose briefing is technical, tells only of the last fixes or claims more than was done, and visible work without pictures that show it. Then call ${tool("review")} with the \`revision\` and the commit you judged. If it is refused because a newer report came in, read that one, judge what changed in its proof, its pictures beside the design and its checks, and review it. If it does not pass, send the exact gap with ${tool("return-for-fixes")}. Accept no claim without evidence. Each code change is also held to "${ARCHITECTURE_TITLE}", without the brief saying so: return ${SHALLOW}. Ask for nothing else the brief did not, such as a cleanup of code that the change does not touch. Where a design was chosen, by the person or by you, compare the work with it first. See "The approved design".
 
 ## The approved design
 

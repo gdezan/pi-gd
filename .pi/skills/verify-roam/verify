@@ -1,8 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/../../../roam"
+verify="$(cd "$(dirname "$0")" && pwd)/verify"
+cd "$(dirname "$verify")/../../../roam"
 export CHROMIUM_BIN=${CHROMIUM_BIN:-/opt/google/chrome/chrome}
 case ${1:-} in
+  performance)
+    shift
+    paths=$(printf '%s\n' "$@")
+    if grep -Fxq '.pi/skills/verify-roam/verify' <<<"$paths"; then paths=; fi
+    check_paths() {
+      local pattern=$1
+      shift
+      if [[ -z $paths ]] || grep -Eq "^roam/($pattern)" <<<"$paths"; then
+        "$verify" "$@"
+      fi
+    }
+    tickets='plugins/tickets/(board-|store|server|contract|test/server)'
+    chief='plugins/chief/(board-|project-board|reconcile|server|contract|tickets-sync|test/storage)'
+    traffic='test/traffic|plugins/(chief/(contract|server|tickets-|page|outline|ticket|conversation|transcript|web|test/page)|tickets/(contract|server|ui-state|views|detail|sessions|web|test/page))'
+    check_paths "$chief|$tickets" run chief/storage 'stores a large board'
+    check_paths "$tickets" run tickets/server 'stores small ticket edits'
+    check_paths 'plugins/subagent-threads/(follow|worker|history|lines|test/history)' run subagent-threads/history restart
+    check_paths 'plugins/gd-git/(worktrees/|test/worktrees)' run gd-git/worktrees 'checks one worktree locally'
+    check_paths "$traffic" ui chief/page 'loads closed ticket details'
+    check_paths "$traffic" ui chief/page 'keeps unmentioned closed'
+    check_paths "$traffic" ui tickets/page 'shows linked work without'
+    exit ;;
   doctor)
     timeout 25 node ../scripts/setup-worktree.mjs --check roam
     node_modules/.bin/node --version
@@ -11,7 +34,7 @@ case ${1:-} in
     exit ;;
   ui) export PI_ROAM_BROWSER_TESTS=1 ;;
   run) unset PI_ROAM_BROWSER_TESTS ;;
-  *) echo "Usage: verify doctor | verify ui|run plugin[/area]/file 'test name fragment'" >&2; exit 2 ;;
+  *) echo "Usage: verify doctor | verify performance [paths...] | verify ui|run plugin[/area]/file 'test name fragment'" >&2; exit 2 ;;
 esac
 [[ $# == 3 && $2 =~ ^[a-z0-9-]+(/[a-z0-9-]+){1,2}$ && -n $3 ]] || exit 2
 file="plugins/${2%/*}/test/${2##*/}.test.ts"

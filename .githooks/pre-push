@@ -10,8 +10,10 @@ while read -r _ local _ remote; do
   node scripts/setup-worktree.mjs --check . </dev/null
   npm run lint </dev/null
   npm test </dev/null
-  if printf '%s\n' "$changed" | grep -q '^roam/'; then
+  if grep -Eq '^(roam/|\.pi/skills/verify-roam/verify$)' <<<"$changed"; then
     node scripts/setup-worktree.mjs --check roam </dev/null
     npm --prefix roam run check </dev/null
+    mapfile -t paths <<<"$changed"
+    .pi/skills/verify-roam/verify performance "${paths[@]}" </dev/null
   fi
 done

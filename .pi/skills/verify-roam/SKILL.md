@@ -42,6 +42,20 @@ Check the printed test names. If nothing matches or a case skips, fix the select
 When a map lacks the relevant case, find it in the plugin's tests and add the verified path. For a
 new behavior, drive it through the actual UI or agent tool before documenting the result.
 
+## Performance
+
+Run `"$v" performance` for the full set or pass repository-relative paths to select affected
+journeys. Pre-push passes the changed paths. Keep the measurements in each run log.
+
+- Storage. Edit 60 tickets on a 150-ticket board. Count bytes and full copies in both Chief and
+  Tickets. Check that unchanged saves write nothing and the boards survive a restart.
+- Network. Reload conversations on desktop and phone and open a linked session. Each must
+  receive less than 256 KiB of WebSocket data before requesting details. Check the markers too.
+  Unrelated details must stay off the connection even when their text is short.
+- Worker restart. Add entries after a checkpoint. Read the new lines without fetching saved
+  history. Request an earlier report and verify the full text.
+- Worktrees. Check one folder locally. Verify that no GitHub lookup runs for its status.
+
 ## Evidence
 
 Both `npm test` and this skill print `Evidence:` followed by a new directory under `PI_ROAM_SHOTS`

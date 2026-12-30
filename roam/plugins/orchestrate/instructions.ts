@@ -23,7 +23,7 @@ export const REVIEW_FORM = `Read surrounding code. Find bugs, broken callers, mi
 Skip cosmetic preferences. For each new directory, test setup, or implementation pattern, compare it with the closest example in the owning package on the base branch. If none exists, identify the requirement for the new convention and how the project will maintain or run it. Flag an unjustified departure as a should, even if the code works. Hold to the smallest change.
 Flag ${SHALLOW}. Judge only the diff and the module interfaces it touches. A module is a pass-through if deleting it would remove complexity instead of moving it to its callers. A single-use helper that clarifies a domain rule or owns a clean boundary stays. Earlier problems and wider refactors are out of scope.
 Flag code, tests, guards, settings, opt-ins, or default-off switches the intent does not need.
-Other paths, rare cases, small perf, extra compat: nits.
+Trace frequent operations through callers, storage and network requests. Check how often they run and how much unrelated data they touch as usage grows. Judge the total cost at realistic scale. Flag a material slowdown or excessive resource use as a should, or a blocker if it breaks the intended use. Cite a measurement or a reproducible estimate.
 blocker = intended case wrong. should = real bug callers will hit, unjustified departure from package conventions, or a module or interface flagged as above. nit = rest.
 Reply:
 VERDICT: APPROVE or CHANGES, with the number of blockers, shoulds and nits
@@ -45,7 +45,7 @@ See, with gdezan__orchestrate__mode__read_git in code mode: diff <base> [-- <pat
 ${REVIEW_FORM}
 \`\`\`
 
-Check each finding and severity yourself. Another path, rare case or small cost is a nit, whatever label it came with.
+Check each finding and severity yourself. A small cost per call can dominate the whole workload.
 
 - Agree: request the smallest fix for the observed case. Prefer deleting or narrowing over adding a lock, cache, helper or option.
 - Disagree: say why, with evidence (file:line, test, output).
@@ -63,7 +63,12 @@ The commits on this run's worktree branches, their merges and the one commit the
 
 Preserve staged and unstaged work. Before committing or fast-forwarding to the integration branch, check whether it moved since the recorded starting commit; if it did, rebase onto it and delegate fresh verification of the affected work. Verify that the final commit's parent is the starting commit, or the integration-branch tip you rebased onto, and its tree matches the pre-squash tip. If the range includes unrelated commits or rewriting it would change published history, ask first.`;
 
+export const BRIEF_PROOF =
+	"For recurring work or growing collections, name a representative workload and what to measure across all affected components. For deletion, migration or recovery, identify what must survive an interruption, a retry or a change of owner. Include the relevant failure cases and observable outcomes in the brief before assigning work. Reuse existing verification journeys.";
+
 const PROOF = `# Proof
+
+${BRIEF_PROOF}
 
 Ask subagents for evidence you can inspect, not just a verdict. Review the evidence rather than repeating their work. If it is incomplete or contradicts the result, dispatch a focused follow-up. State what remains unverified if further proof is unavailable. For code changes, specify the verification deliverable in the brief:
 

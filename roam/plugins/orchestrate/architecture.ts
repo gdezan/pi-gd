@@ -9,6 +9,7 @@ export const ARCHITECTURE = `# ${ARCHITECTURE_TITLE}
 
 Hold project code that you write or change to this standard, within the diff and the modules it touches. Where these skills are available, load \`codebase-design\` before you shape a module or its interface, and \`simplify\` once the change works.
 
+- **Check scale before choosing the design.** For repeated work, estimate calls and bytes per action at realistic data sizes, including downstream reads and writes. Verify the estimate on that workload before review.
 - **Deepen modules and simplify interfaces:** more behavior behind fewer entry points, parameters and facts that a caller must know. Where deleting a module would remove complexity instead of moving it to its callers, delete it.
 - **Inline single-use helpers.** Keep one only where it clarifies a domain rule or owns a clean boundary.
 - **Flatten nesting:** merge and invert conditionals.

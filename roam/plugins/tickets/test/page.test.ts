@@ -136,7 +136,7 @@ async function seedBoard() {
 	});
 }
 
-it("shows linked work without downloading the tracker until opened", { skip: BROWSER_SKIP }, async () => {
+it("shows linked work without downloading the tracker until opened", { skip: BROWSER_SKIP }, async (t) => {
 	shop = await openShop(PLUGINS, DESKTOP);
 	await seedBoard();
 	const session = shop.sessions[GAPS]!;
@@ -154,16 +154,17 @@ it("shows linked work without downloading the tracker until opened", { skip: BRO
 		'[data-gd-quick-link="gdezan.tickets.quick-link"]',
 		"[data-gd-new-in]",
 	]);
-	assert.deepEqual(await received(), []);
+	await received.checkBytes(t);
+	assert.deepEqual(await received.markers(), []);
 	await browser.click(link);
 	await shows("[data-tickets-board]");
-	assert.deepEqual(await received(), []);
+	assert.deepEqual(await received.markers(), []);
 	await browser.click('[data-tickets-column="in_progress"] [data-ticket-card]');
 	await says("[data-tickets-drawer]", comment);
 	const update = "Checked from another session.";
 	await asOwner((tracker, ctx) => tracker.comment({ ticket: "SHOP-1", text: update }, ctx));
 	await says("[data-tickets-drawer]", update);
-	assert.deepEqual(await received(), [comment]);
+	assert.deepEqual(await received.markers(), [comment]);
 	await shot("only-selected-details");
 	assertNoErrors();
 });
