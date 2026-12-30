@@ -169,7 +169,9 @@ it("starts, tells, answers, accepts and takes back from the Tickets drawer", { s
 		recommendedOption: "SQLite",
 	});
 	const asked = await boardWhen((now) => now.tasks[id]!.workState === "needs_you");
-	await asOwner((chief, ctx) => chief.askPerson({ taskId: id, questionId: asked.tasks[id]!.questions[0]!.id }, ctx));
+	await asOwner((chief, ctx) =>
+		chief.askPerson({ taskId: id, questionId: asked.tasks[id]!.questions[0]!.id, technical: false }, ctx),
+	);
 	await says(drawer, "Which store should keep the readings?");
 	await says(card, "Needs you");
 	await click("[data-tickets-drawer-close]");

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Chief gets a stuck ticket going again by itself, such as after a timeout. If you tell it to try again in the conversation, that is
+  enough, also when the ticket already stands under **For you**. Such a purely technical question goes away by itself once the
+  work is reported done. Approvals, choices, permissions and your own limits still need your answer on the ticket, and so
+  does each question you had before this update. Agent tools: `ask_person` takes `technical`, and a question in `overview` can be a `blocker`.
+
 - Reviewed work no longer asks you to act when someone's uncommitted changes in the project folder keep it from merging. It
   says what is in the way, Chief looks into it, and Pi merges it by itself once the way is clear. The changes are never
   touched. You are asked only when Chief has a question for you. Tickets that were stopped by this already go on too. Agent

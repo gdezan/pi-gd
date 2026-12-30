@@ -119,7 +119,7 @@ const asks = async ({ childSession, id: taskId, attempts }: Ticket, question: st
 		context,
 		{ principal: { kind: "worker", session: childSession! } },
 	);
-	await asOwner((chief, ctx) => chief.askPerson({ taskId, questionId: questions[0]!.id }, ctx));
+	await asOwner((chief, ctx) => chief.askPerson({ taskId, questionId: questions[0]!.id, technical: false }, ctx));
 };
 const boardWhen = (test: (board: Board) => boolean) =>
 	asOwner(async (chief, ctx) => (await until(chief.project, test, within("the board", ctx)))!);
@@ -585,7 +585,7 @@ it(
 			adds(asks, false),
 			"That started too.",
 			code(`const { tickets: [{ id, questions }] } = await board.overview({ workStates: ["needs_you"] });
-			await board.ask_person({ taskId: id, questionId: questions[0].id });`),
+			await board.ask_person({ taskId: id, questionId: questions[0].id, technical: false });`),
 			question,
 		]);
 		const { browser } = shop.page;

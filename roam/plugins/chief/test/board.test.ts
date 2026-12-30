@@ -2956,8 +2956,8 @@ for (const cut of ["before", "after"] as const)
 					board.answerDecision({ ...approval, choice: "Yes", ...(customText ? { customText } : {}) }, ctx),
 					refusal("errorPersons"),
 				);
-			await board.askPerson(product, ctx);
-			await assert.rejects(board.askPerson(product, ctx), refusal("errorAsked"));
+			await board.askPerson({ ...product, technical: false }, ctx);
+			await assert.rejects(board.askPerson({ ...product, technical: false }, ctx), refusal("errorAsked"));
 			await assert.rejects(board.answerDecision({ ...product, choice: "By mail" }, ctx), refusal("errorPersons"));
 		});
 
@@ -3001,8 +3001,8 @@ it("keeps an escalated question and an untold answer through the reports after t
 	const second = await asks(ticket, "Which pot?");
 	await w.asChief(async (board, ctx) => {
 		await assert.rejects(board.answerDecision({ ...first, choice: "Mail" }, ctx), refusal("errorNotWaiting"));
-		await assert.rejects(board.askPerson(first, ctx), refusal("errorNotWaiting"));
-		await board.askPerson(second, ctx);
+		await assert.rejects(board.askPerson({ ...first, technical: false }, ctx), refusal("errorNotWaiting"));
+		await board.askPerson({ ...second, technical: false }, ctx);
 	});
 	const again = await asks(ticket, "Which pot?");
 	assert.equal(again.questionId, second.questionId, "the person is asked once");
@@ -3029,6 +3029,122 @@ it("keeps an escalated question and an untold answer through the reports after t
 	const told = await w.heard(own, "The blue one");
 	assert.equal(told.filter((each) => each.includes("Answer: ")).length, 2);
 	await w.ticket(ticket.id, isAtWork);
+});
+
+/** Has the ticket's thread report that it is stuck. */
+const stuck = async (ticket: Ticket, outcome: string, more: Partial<ReportTask> = {}) => {
+	const report = {
+		taskId: ticket.id,
+		attemptId: ticket.attempts.at(-1)!.id,
+		status: "blocked",
+		outcome,
+		...more,
+	} as const;
+	const { questions } = await w.agent(ticket.childSession!, (board, ctx) => board.report(report, ctx));
+	return { taskId: ticket.id, questionId: questionIn({ questions } as Ticket, more.question ?? outcome).id };
+};
+const openIds = ({ questions }: Ticket) => questions.filter(({ answer }) => answer === undefined).map(({ id }) => id);
+
+it("lets Chief settle a technical blocker that the person has, and ends it with the work", async () => {
+	await w.person((board, ctx) => board.open({}, ctx));
+	const ticket = await started({ useWorktree: false });
+	const own = ticket.childSession!;
+	const waiting = async () => (await w.lead(() => true)).waiting;
+	const first = await stuck(ticket, "Sending to the phone timed out.");
+	await w.asChief((board, ctx) => board.askPerson({ ...first, technical: true }, ctx));
+	assert.equal(await waiting(), 1);
+	await w.restart();
+	await assert.rejects(
+		w.agent(own, (board, ctx) => board.answerDecision({ ...first, choice: "", customText: "Again." }, ctx)),
+		isForbidden,
+	);
+	const again = await w.asChief((board, ctx) =>
+		board.answerDecision({ ...first, choice: "", customText: "Look whether it arrived, then try once more." }, ctx),
+	);
+	assert.deepEqual([again.workState, again.questions[0]!.answer!.byPerson], ["working", false]);
+	assert.equal(await waiting(), 0);
+	await w.heard(own, "No person gave this answer");
+	await mailGone(ticket.id);
+
+	const second = await stuck(ticket, "Sending to the phone timed out again.");
+	await w.asChief((board, ctx) => board.askPerson({ ...second, technical: true }, ctx));
+	const approval = await asks(ticket, "May I delete the old build?", { approval: true });
+	const third = await stuck(ticket, "Sending to the phone timed out again.");
+	assert.equal(third.questionId, second.questionId, "the person is asked once");
+	const done = { taskId: ticket.id, attemptId: ticket.attempts.at(-1)!.id, status: "done", outcome: "Sent." } as const;
+	const sent = await w.agent(own, (board, ctx) => board.report(done, ctx));
+	assert.deepEqual([sent.workState, openIds(sent)], ["needs_you", [approval.questionId]]);
+	assert.equal(sent.answers!.length, 1, "nobody is said to have answered the second");
+	await w.restart();
+	assert.deepEqual(openIds(await w.ticket(ticket.id, () => true)), [approval.questionId]);
+	assert.equal(await waiting(), 1);
+	await assert.rejects(
+		w.asChief((board, ctx) => board.answerDecision({ ...approval, choice: "Yes" }, ctx)),
+		refusal("errorPersons"),
+	);
+	await w.person((board, ctx) => board.answerDecision({ ...approval, choice: "Yes" }, ctx));
+	await mailGone(ticket.id);
+	const ready = await w.agent(own, (board, ctx) => board.report(done, ctx));
+	assert.deepEqual([ready.workState, openIds(ready)], ["ready", []]);
+	assert.equal(await waiting(), 0);
+});
+
+it("keeps each question that only the person may answer from Chief, through more reports and a restart", async () => {
+	await w.person((board, ctx) => board.open({}, ctx));
+	await w.person((board, ctx) => board.setRules({ threads: 5 }, ctx));
+	const start = (title: string) => started({ title, useWorktree: false });
+	const [marked, choice, forgot, raised, undone] = [
+		await start("Marked"),
+		await start("Choice"),
+		await start("Forgot the mark"),
+		await start("Raised later"),
+		await start("Undone"),
+	];
+	const words = "It needs the old build gone.";
+	const ids = {
+		marked: await stuck(marked, words, { approval: true }),
+		choice: await stuck(choice, words, { options: [{ label: "Delete it" }, { label: "Keep it" }] }),
+		forgot: await stuck(forgot, words),
+		raised: await stuck(raised, words),
+		undone: await stuck(undone, words),
+	};
+	await w.asChief(async (board, ctx) => {
+		await assert.rejects(board.askPerson({ ...ids.choice, technical: true }, ctx), refusal("errorNotTechnical"));
+		await board.askPerson({ ...ids.choice, technical: false }, ctx);
+		await board.askPerson({ ...ids.forgot, technical: false }, ctx);
+		await board.askPerson({ ...ids.raised, technical: true }, ctx);
+		await board.askPerson({ ...ids.raised, technical: false }, ctx);
+		await board.answerDecision({ ...ids.undone, choice: "", customText: "Go on." }, ctx);
+	});
+	const answered = await given(ids.undone);
+	await w.person((board, ctx) => board.undoDecision(answered, ctx));
+	const tickets = [marked, choice, forgot, raised, undone];
+	const asked = Object.values(ids);
+	for (const [at, ticket] of tickets.entries()) {
+		if (ticket !== marked && ticket !== choice)
+			assert.equal((await stuck(ticket, words)).questionId, asked[at]!.questionId, ticket.title);
+		const report = {
+			taskId: ticket.id,
+			attemptId: ticket.attempts.at(-1)!.id,
+			status: "done",
+			outcome: "Done.",
+		} as const;
+		await w.agent(ticket.childSession!, (board, ctx) => board.report(report, ctx));
+	}
+	await w.restart();
+	for (const [at, { id, title }] of tickets.entries()) {
+		const now = await w.ticket(id, () => true);
+		assert.deepEqual([now.workState, openIds(now)], ["needs_you", [asked[at]!.questionId]], title);
+		await w.asChief(async (board, ctx) => {
+			await assert.rejects(board.askPerson({ ...asked[at]!, technical: true }, ctx), refusal("errorAsked"), title);
+			await assert.rejects(
+				board.answerDecision({ ...asked[at]!, choice: "", customText: "They said yes." }, ctx),
+				refusal("errorPersons"),
+				title,
+			);
+		});
+	}
+	assert.equal((await w.lead(() => true)).waiting, tickets.length);
 });
 
 for (const [when, cut, seen] of [

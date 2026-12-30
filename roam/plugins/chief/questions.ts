@@ -185,6 +185,7 @@ function forgetDirections(ticket: Ticket, of?: TicketQuestion["prototype"]): voi
 /**
  * What stays when the thread reports again: what the person was shown, untold answers, what a call asked, and the newest
  * directions of each prototype, chosen or not, which can still be refined. Only a new round of the same widget ends them.
+ * A technical blocker ends with work that is done: the thread got past it.
  * Returns whether the round before was the person's: then the new one is too.
  */
 export function keepAsked(ticket: Ticket, round?: Pick<TicketQuestion, "prototype" | "version">): boolean {
@@ -195,12 +196,14 @@ export function keepAsked(ticket: Ticket, round?: Pick<TicketQuestion, "prototyp
 		forgetDirections(ticket, round.prototype);
 		retireChosen(ticket, round.prototype, "wait for the choice from the newer round");
 	}
+	const isDone = ticket.latestReport?.status === "done";
 	ticket.questions = ticket.questions.filter((asked) => {
-		const { call, answer, waitsFor, prototype, version } = asked;
+		const { call, answer, waitsFor, blocker, prototype, version } = asked;
 		if (isUndecided(asked))
 			return round?.prototype !== prototype || (answer === undefined && version === round?.version);
 		if (prototype !== undefined) return true;
-		return call !== undefined || (answer === undefined ? waitsFor === "person" : answer.told !== true);
+		if (answer !== undefined) return call !== undefined || answer.told !== true;
+		return call !== undefined || (waitsFor === "person" && !(blocker === true && isDone));
 	});
 	return wasPersons;
 }
@@ -243,9 +246,12 @@ export function askInReport(
 				: { prototype, version, options: options?.map(({ recommended: _recommended, ...option }) => option) }),
 	});
 	const isPersons = approval || change !== undefined || (prototype !== undefined && wasPersons);
+	const isBlocker = report.status === "blocked" && !isPersons && question === undefined && options === undefined;
 	const open = openQuestions(ticket).filter(({ call }) => call === undefined);
 	const same =
-		open.find(({ id: _id, waitsFor: _waitsFor, at: _at, ...each }) => isDeepStrictEqual(plain(each), asked)) ??
+		open.find(({ id: _id, waitsFor: _waitsFor, blocker: _blocker, at: _at, ...each }) =>
+			isDeepStrictEqual(plain(each), asked),
+		) ??
 		// The person was not shown it, so it can become theirs with the words of the approval.
 		(isPersons && prototype !== undefined
 			? open.find(
@@ -261,6 +267,8 @@ export function askInReport(
 		...asked,
 		id: same?.id ?? uuidv7(),
 		waitsFor: isPersons ? "person" : (same?.waitsFor ?? "chief"),
+		// The same words don't take back that only the person may answer.
+		...(isBlocker && (same === undefined || same.blocker === true) ? { blocker: true } : {}),
 		// Its pictures are the new report's.
 		at,
 	};
@@ -357,7 +365,7 @@ export function answer(
 ): void {
 	const asked = answeredIn(ticket, id);
 	guardDesign(ticket);
-	if (asked.waitsFor === "person" && !given.byPerson)
+	if (asked.waitsFor === "person" && asked.blocker !== true && !given.byPerson)
 		throw refused("only the person answers this question, on its card", "errorPersons");
 	const { prototype, version, options = [] } = asked;
 	keepRound(ticket, asked, { page });
@@ -544,9 +552,17 @@ export function guardDesign(ticket: Ticket): void {
 	for (const asked of shown) if (isTheirs || theirs.has(asked.prototype)) asked.waitsFor = "person";
 }
 
-export function leaveToPerson(ticket: Ticket, id: string): void {
+/** Without `technical` it is the person's alone from then on, also one they have as technical. It never goes back. */
+export function leaveToPerson(ticket: Ticket, id: string, technical: boolean): void {
 	const asked = answeredIn(ticket, id);
-	if (asked.waitsFor === "person") throw refused("the person has this question already", "errorAsked");
+	if (asked.waitsFor === "person" && (technical || asked.blocker !== true))
+		throw refused("the person has this question already", "errorAsked");
+	if (technical && asked.blocker !== true)
+		throw refused(
+			"this is no technical blocker: only a `blocked` report without a question, options or `approval` is one. Settle it yourself where you may, or ask with `technical: false`",
+			"errorNotTechnical",
+		);
+	if (!technical) delete asked.blocker;
 	asked.waitsFor = "person";
 }
 
@@ -641,7 +657,10 @@ export function takeBackAnswer(
 	withdraw(ticket, asked, before);
 	delete asked.answer;
 	if (asked.prototype !== undefined) holdDesign(ticket, "all");
-	if (byPerson) asked.waitsFor = "person";
+	if (byPerson) {
+		asked.waitsFor = "person";
+		delete asked.blocker;
+	}
 	guardDesign(ticket);
 	forgetAnswer(ticket, before);
 	endChanges(ticket);

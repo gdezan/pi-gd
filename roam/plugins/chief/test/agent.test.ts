@@ -1276,6 +1276,46 @@ it("shows what a thread and its subagents do now", async () => {
 	assert.equal(now.subagents[0]!.args!.length, 240, "a long command is cut");
 });
 
+it("gets a stuck thread going again, also once the person was asked, and clears their list when it is done", async () => {
+	await w.lead();
+	const timedOut = (outcome: string) => reports({ status: "blocked", outcome });
+	const model = await w.model("Sender", [
+		timedOut("Sending timed out."),
+		"I wait.",
+		timedOut("It timed out again."),
+		"I wait.",
+		reports(DONE),
+		"It arrived.",
+	]);
+	const [{ id } = { id: "" }] = await w.script<Ticket[]>(`return ${adding({ title: "Send the build", model })};`);
+	const isStuck = (outcome: string) => (ticket: Ticket) =>
+		ticket.workState === "needs_you" && ticket.latestReport?.outcome === outcome;
+	const brings = (outcome: string) =>
+		w.script<{ forYou: string[]; blocker?: boolean; question: string }>(`
+			const { tickets: [{ questions }] } = await board.overview({ taskId: ${js(id)} });
+			const questionId = questions.find(({ question }) => question === ${js(outcome)}).id;
+			await board.ask_person({ taskId: ${js(id)}, questionId, technical: true });
+			const { forYou, tickets: [now] } = await board.overview({ taskId: ${js(id)} });
+			return { forYou, blocker: now.questions.at(-1).blocker, question: questionId };`);
+
+	const { childSession } = await w.ticket(id, isStuck("Sending timed out."));
+	const { question, ...first } = await brings("Sending timed out.");
+	assert.deepEqual(first, { forYou: [id], blocker: true });
+	assert.match(chiefContext(await w.board(), {}), /the person's help, a technical blocker you can still answer/);
+	await w.script(
+		`return board.answer_decision({ taskId: ${js(id)}, questionId: ${js(question)}, choice: "", customText: "Try again now." });`,
+	);
+	const heard = await heardOnce(childSession!, ({ inputs }) => inputs.some((each) => each.includes("Try again now.")));
+	assert.match(heard.inputs.at(-1)!, /Decided by Chief, an agent\. No person gave this answer/);
+
+	await w.ticket(id, isStuck("It timed out again."));
+	await brings("It timed out again.");
+	await w.script(`return board.send_to_child({ taskId: ${js(id)}, text: "Look whether it arrived." });`);
+	const { questions, answers } = await w.ticket(id, ({ workState }) => workState === "ready");
+	assert.deepEqual([questions, answers!.map(({ by }) => by)], [[], ["Chief"]]);
+	assert.deepEqual((await w.script<{ forYou: string[] }>("return board.overview({});")).forYou, []);
+});
+
 it("takes what a thread and its subagent ask the person to Chief, and gives each its answer where it asked", async () => {
 	await w.lead();
 	const asks = (question: string, more = {}) =>
@@ -1309,7 +1349,7 @@ it("takes what a thread and its subagent ask the person to Chief, and gives each
 	const refused = await w.script<Record<string, string & string[]>>(`return {
 		forYou: (await board.overview({})).forYou,
 		own: await failed(board.answer_decision({ ...${at(burn.id)}, choice: "New" })),
-		twice: await failed(board.ask_person(${at(burn.id)})) };`);
+		twice: await failed(board.ask_person({ ...${at(burn.id)}, technical: false })) };`);
 	assert.deepEqual(refused.forYou, [id]);
 	assert.match(refused.own!, /only the person answers/);
 	assert.match(refused.twice!, /has this question already/);

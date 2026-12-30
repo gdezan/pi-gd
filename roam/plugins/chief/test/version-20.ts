@@ -13,7 +13,7 @@ export function atVersion20(plugin: string): () => void {
 	mkdirSync(join(plugin, "test"), { recursive: true });
 	copyFileSync(join(import.meta.dirname, "legacy.ts"), join(plugin, "test/legacy.ts"));
 	const change = (from: string, to: string) => changeCopy(plugin, "project-board.ts", from, to);
-	change("version: 24,\n\tschema: ProjectValue,", "version: 20,\n\tschema: PROJECT_20,");
+	change("version: 25,\n\tschema: ProjectValue,", "version: 20,\n\tschema: PROJECT_20,");
 	change("import ", 'import { PROJECT_20 } from "./test/legacy.ts";\nimport ');
 	change("baseTold: _told,", "baseTold: _told,\n\t\t\t\t\tdecisions: _decisions,\n\t\t\t\t\tdocs: _docs,");
 	// Version 20 kept nothing in step with Tickets.

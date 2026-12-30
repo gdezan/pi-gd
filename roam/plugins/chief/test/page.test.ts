@@ -305,10 +305,10 @@ async function withTickets(viewport: Viewport): Promise<{ readonly asks: Ticket;
 }
 
 /** Chief brings the ticket's newest question to the person. */
-const leftToPerson = async ({ id }: Ticket) => {
+const leftToPerson = async ({ id }: Ticket, technical = false) => {
 	const { chief, tasks } = await boardWhen(() => true);
 	const questionId = tasks[id]!.questions.at(-1)!.id;
-	await asAgent(chief.session!, (held, ctx) => held.askPerson({ taskId: id, questionId }, ctx));
+	await asAgent(chief.session!, (held, ctx) => held.askPerson({ taskId: id, questionId, technical }, ctx));
 };
 const rowOf = (ticket: Ticket) => `${SIDE} [data-chief-ticket="${ticket.id}"]`;
 /** Opens a row in the column, whichever way the pointer comes. */
@@ -1710,6 +1710,21 @@ it(
 		assertNoErrors();
 	},
 );
+
+it("clears a technical blocker from For you once its thread is done", { skip: BROWSER_SKIP }, async () => {
+	const ticket = await atWork(DESKTOP);
+	const forYou = `${SIDE} [data-chief-section="for-you"]`;
+	const outcome = "Sending the build to the phone timed out twice.";
+	await report(ticket, { status: "blocked", outcome });
+	await leftToPerson(ticket, true);
+	await says(forYou, outcome);
+	await bothThemes("technical-blocker-asked");
+	await report(ticket, { status: "done", outcome: "The build is on the phone." });
+	await says(rowOf(ticket), "Chief reviews it");
+	await gone(forYou);
+	await bothThemes("technical-blocker-cleared");
+	assertNoErrors();
+});
 
 it("briefs the person on a phone", { skip: BROWSER_SKIP }, async () => {
 	const ticket = await atWork(PHONE);

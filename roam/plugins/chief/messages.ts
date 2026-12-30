@@ -406,6 +406,7 @@ export const messages = chiefPlugin.messages({
 		errorNotWaiting: "This thread asks for no decision now.",
 		errorPersons: "Only a person can do that: this question is theirs.",
 		errorAsked: "The person has this question already.",
+		errorNotTechnical: "This question is no technical blocker.",
 		errorNotReady: "This thread has nothing to review now.",
 		errorNoUndo: "That can no longer be undone.",
 		errorNotAtWork: "This thread is not at work now.",

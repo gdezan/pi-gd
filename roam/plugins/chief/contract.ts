@@ -216,6 +216,11 @@ export const TicketQuestion = obj({
 	id: str(),
 	/** Whose answer it waits for. Of a `person`'s no agent gives one. */
 	waitsFor: oneOf("chief", "person"),
+	/**
+	 * A thread's report of being stuck, which marked no choice or yes. It may need one all the same. Chief can settle it also while the person has it,
+	 * and a `done` report ends it. Left out: whoever it waits for answers it, also where a board from before did not say.
+	 */
+	blocker: opt(bool()),
 	...QUESTION,
 	/** Where a person tries the `options`, as its report named it. */
 	prototype: opt(WidgetId),
@@ -1081,11 +1086,10 @@ export const SettleFailure = obj({
 export type SettleFailure = Static<typeof SettleFailure>;
 
 const Task = obj({ taskId: str() });
-const Question = obj({ taskId: str(), questionId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 31,
+	version: 32,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -1205,7 +1209,8 @@ export const ChiefKind = chiefPlugin.thing("board", {
 		/** One of the same files, for agents. */
 		proofFile: method(obj({ taskId: str(), file: str() }), obj({ mime: str(), data: bytes() })),
 		/** Shows the person the question a thread asked Chief, and leaves its answer to them. */
-		askPerson: method(Question, Ticket),
+		/** `technical` keeps a `blocker` one, which Chief can still settle. Without it only the person answers from then on. */
+		askPerson: method(obj({ taskId: str(), questionId: str(), technical: bool() }), Ticket),
 		/**
 		 * For the ticket's own worker, whose call asks and waits. The same call again asks nothing twice, and takes the
 		 * answers once they are there.

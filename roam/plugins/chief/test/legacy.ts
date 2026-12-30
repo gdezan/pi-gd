@@ -1,9 +1,9 @@
-// The schemas of the board as versions up to 23 stored it, made from today's.
+// The schemas of the board as versions up to 24 stored it, made from today's.
 import { arr, EpochMs, map, nul, obj, opt, type Schema, str, union } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { BaseTold } from "../../gd-git/contract.ts";
 import { ShipRefusal } from "../../gd-git/worktrees/contract.ts";
-import { BOARD, StoredTicket } from "../contract.ts";
+import { BOARD, StoredTicket, TicketQuestion } from "../contract.ts";
 
 export const without = (
 	{ properties, required, ...schema }: Schema,
@@ -40,8 +40,12 @@ export const LegacyDecision = obj({
 });
 const LegacyDocLink = obj({ thingId: str(), title: str(), note: opt(str()), addedAt: EpochMs });
 
+/** Until version 25: no question said that it was only technical. */
+const beforeBlockers = without(StoredTicket, ["questions"], {
+	questions: arr(without(TicketQuestion, ["blocker"], {})),
+});
 /** Until version 24: a refused merge had only its reason. */
-const beforeBlocked = without(StoredTicket, ["shipProblem", "landsOn"], {
+const beforeBlocked = without(beforeBlockers, ["shipProblem", "landsOn"], {
 	shipProblem: opt(obj({ reason: ShipRefusal, said: str() })),
 });
 /** Until version 23: a ticket that was not kept in step with Tickets. */
@@ -72,3 +76,4 @@ export const PROJECT_20 = project(unsyncedTicket, BOARD_20);
 export const PROJECT_21 = project(beforeDeploy, { ...BOARD_20, failures: BOARD.failures });
 export const PROJECT_22 = project(beforeTickets, { ...BOARD_20, failures: BOARD.failures });
 export const PROJECT_23 = project(beforeBlocked, BOARD);
+export const PROJECT_24 = project(beforeBlockers, BOARD);

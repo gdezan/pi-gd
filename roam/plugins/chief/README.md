@@ -406,6 +406,12 @@ not with how the screen looked before.
    Each option of a question needs a label of its own; a report where two share one is refused. An answer to an older
    question like that approves neither unless your words say which, and the thread has to ask again.
    You answer what is yours on the ticket: an answer in the conversation does not count, because no agent can prove it.
+   A thread that is only stuck, such as after a timeout, is Chief's to get going again. If Chief is out of safe tries and
+   needs your help, it can bring you that as a technical blocker. Chief can still settle that one, so "try again now" in the
+   conversation is enough, and its answer says that no person gave it. Such a blocker leaves **For you** by itself once
+   the thread reports the work done. Only a `blocked` report without a question, options or the mark of an approval can be one, and
+   only while neither Chief nor you made it yours alone: Chief does that when going on needs your yes, and you do by taking an
+   answer to it back. It never goes back.
    The thread or subagent that asked gets each answer as one message in its conversation, also when Pi restarts meanwhile.
    It says which question it is about, with its target, prototype and what the chosen option said, and whether a person
    gave it. The word that takes an answer back says the same, once for each answer. A restart still ends the turn that ran:
@@ -837,7 +843,7 @@ These have no control on the page:
 
 | Tool | What it does | Who has it |
 | --- | --- | --- |
-| `ask_person` | Brings a thread's question to you, once | Chief |
+| `ask_person` | Brings a thread's question to you, as yours alone or, with `technical`, as a blocker that Chief can still settle | Chief |
 | `cite` | Shows the person messages as **Sources**, each a link to the original | Chief and threads, with access to that session |
 | `queue` | Adds tickets. A person asks Chief for them | Chief |
 | `resolve` | Closes a ticket that needs no more work, with a reason | Chief |
@@ -897,6 +903,8 @@ person's own view, so they have no tool.
   ticket stands under **For you**.
 - Chief judges which questions are yours, except those a thread marked as an approval or asked with a prototype. It can't end
   a turn in silence while one of that turn waits for it. One it still leaves without an answer stays under **At work**, where you can open the ticket and answer it.
+- Pi can't check that a blocker which Chief calls technical needs no yes. A thread's marks and Chief's judgment decide that,
+  and a question from before Pi kept this stays yours alone.
 - Of the approvals, only a marked one is kept from Chief, and Antigravity's question tool can't set the mark. Chief is
   told to bring you one that needs your yes. Antigravity's permission cards are always yours.
 - An agent can't save rules for a project where Chief was never used. `tell` and `queue`

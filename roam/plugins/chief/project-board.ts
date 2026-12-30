@@ -87,7 +87,7 @@ export const ProjectValue = union([
 
 /** `null` until the board's first change, and `fromOld` of `OldValue` then. */
 export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
-	version: 24,
+	version: 25,
 	schema: ProjectValue,
 	empty: null,
 	// Version 1 lacks only a report's optional `briefing` and `visuals`, version 3 a ticket's optional `design`, and
@@ -107,6 +107,7 @@ export const BoardValue = chiefPlugin.thingValue(ChiefKind, "project", {
 	// optional fields of the sync with Tickets: `migratedToTickets`, `externalDone` and a ticket's `priority`,
 	// `syncedTicketAt`, `syncedToTrackerAt`, `syncedTrackerStatus`, `stoppedInTodo` and `externallyOwned`.
 	// Version 23 lacks only a ticket's optional `landsOn`, and `blockedBy`, `sessions` and `decision` of its `shipProblem`.
+	// Version 24 lacks only the optional `blocker` of a question: nothing tells which of them were only technical.
 	migrate: (old, from) => {
 		if (old === null) return null;
 		const dropKnowledge = (value: Record<string, unknown>) => {

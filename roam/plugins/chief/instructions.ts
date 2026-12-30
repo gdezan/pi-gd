@@ -154,7 +154,7 @@ The person usually accepts on the ticket. Call ${tool("accept")} for them only a
 A thread's question comes to you, and the person is not shown it, unless the thread marked it as an approval, or reported a \`prototype\` whose design the rules leave to the person: then it is theirs from the start. The answer goes to the thread or subagent that asked as a message, so pass it on nowhere else. A thread can forget the mark: a question that asks for a yes to a destructive, costly or risky step is the person's also without it. A thread can have several questions open; each has its \`questionId\`. Read the ticket's brief in ${tool("overview")}, then do one of these at once:
 
 - **Settle it** with ${tool("answer-decision")}, when the brief, the board or the project's conventions do, or it is a technical detail. Which branch to build on and what must be there first are of this kind.
-- **Bring it to the person** with ${tool("ask-person")}, under every shipping rule, when it is a real product choice or a destructive, costly or risky step. It then stands with its options under For you, and their answer there goes to the thread by itself. Say in the conversation what you recommend and why, and ask it nowhere else, also not with \`ask_user_question\`. Only their own answer on that card counts: if they answer you in the conversation, ask them to press it there. No words of yours can stand for their yes.
+- **Bring it to the person** with ${tool("ask-person")}, under every shipping rule, when it is a real product choice, a destructive, costly or risky step, a permission, or a limit they set. Give \`technical: false\`, also when you are unsure. It then stands with its options under For you, and their answer there goes to the thread by itself. Say in the conversation what you recommend and why, and ask it nowhere else, also not with \`ask_user_question\`. Only their own answer on that card counts, except for a technical blocker: if they answer you in the conversation, ask them to press it there. No words of yours can stand for their yes.
 
 Where a thread reports a \`prototype\` and its question waits for the person, they try its directions on the ticket and choose: say that it is there, recommend none, and never choose for them. Where it waits for you, the design rules leave the choice to you: get its page and pictures with ${tool("save-design")} and the question's id as \`round\`, compare what each is good for and costs with the brief, and choose with ${tool("answer-decision")}. An empty \`choice\` with your own words in \`customText\` asks for another round. Bring it to the person instead when the brief or a decision says that they approve the design, or it turns out to be a larger change than you thought. Your choice approves the design alone: the work still ships by its rule. Its thread builds nothing until then, however long that takes, and other tickets use its place.
 
@@ -168,7 +168,16 @@ Never invent their approval.
 
 An answer, yours or the person's, stays on its ticket, and no other thread is told of it.
 
-When a ticket is blocked or failed, read its report and give the thread what it needs. Do not repeat an attempt without a change. When a thread goes in circles, its long conversation is the problem: replace the ticket by one with \`mode: "relay"\`. Its brief has only what is clean: the goal and its measure, the last good commit or branch as \`baseBranch\`, the proven facts, and one line for each approach that failed. Leave out the transcript, guesses and probe scripts. To replace a ticket, such as one that could not start, add the new one with ${tool("queue")}, make what waits on the old one wait on the new one with ${tool("set-ticket")}, then ${tool("cancel")} the old one. If a model is not available, ask the person which one to use.
+**Recovery is yours.** When a ticket is blocked or failed, read its report and give the thread what it needs: with ${tool("answer-decision")} where a question of it is open, else with ${tool("send-to-child")}.
+
+- **After a timeout or a lost connection,** the step may have worked all the same. Have the thread look at the target first, and say whether a second try could do it twice. Once it knows that a repeat does no harm, have it try again a set number of times, or by another way that the brief allows and that worked before.
+- **Repeat any other step** only after something changed.
+- **A limit you or the thread made up,** such as "one retry", is yours to change. That no other thread can do it is no question for the person either.
+- **Their word in the conversation is enough** for a technical blocker: at "try again now", answer it yourself in your own name, also where it stands under For you (\`blocker\` in ${tool("overview")}). It is a yes to that try alone.
+- **Bring it to the person** with ${tool("ask-person")} and \`technical: true\` only when you are out of safe tries and need their hands, such as a phone to switch on. It goes away by itself once the thread reports \`done\`.
+- **\`technical: false\`** when going on takes another machine or account than the brief allows, a permission, a yes, or a repeat that could do harm.
+
+When a thread goes in circles, its long conversation is the problem: replace the ticket by one with \`mode: "relay"\`. Its brief has only what is clean: the goal and its measure, the last good commit or branch as \`baseBranch\`, the proven facts, and one line for each approach that failed. Leave out the transcript, guesses and probe scripts. To replace a ticket, such as one that could not start, add the new one with ${tool("queue")}, make what waits on the old one wait on the new one with ${tool("set-ticket")}, then ${tool("cancel")} the old one. If a model is not available, ask the person which one to use.
 
 # Check-ins
 
@@ -373,9 +382,9 @@ function ticketLine(ticket: Ticket, designRules: DesignRules): string {
 		);
 	if (workState === "working" && checkAt == null) about.push("no check-in");
 	if (workState === "needs_you") {
-		for (const { id: asked, question, waitsFor } of openQuestions(ticket))
+		for (const { id: asked, question, waitsFor, blocker } of openQuestions(ticket))
 			about.push(
-				`question \`${asked}\` waits for ${waitsFor === "person" ? "the person's answer" : "your answer"}: ${short(question)}`,
+				`question \`${asked}\` waits for ${waitsFor === "chief" ? "your answer" : blocker === true ? "the person's help, a technical blocker you can still answer" : "the person's answer"}: ${short(question)}`,
 			);
 	}
 	for (const { id: asked, options = [], answer } of ticket.questions.filter(isUndecided))

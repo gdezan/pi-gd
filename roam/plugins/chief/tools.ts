@@ -126,7 +126,6 @@ const BRIEF =
 	"A `requestId` sent again adds nothing twice.";
 
 const TaskId = obj({ taskId: str() });
-const QuestionId = obj({ taskId: str(), questionId: str() });
 const QUESTION = `${TICKET} \`questionId\` is the \`id\` of one of its \`questions\`.`;
 
 /** A ticket after a change, without its brief and report. */
@@ -152,7 +151,7 @@ const NOW = {
 	branch: union([str(), nul()]),
 	questions: described(
 		arr(TicketQuestion),
-		"What its thread asked. One without an `answer` is open; `waitsFor` says who answers it",
+		"What its thread asked. One without an `answer` is open; `waitsFor` says who answers it. `blocker`: from a `blocked` report that marked no choice or approval, so it can be recovered as technical. That is no proof that it is safe: the thread can have forgotten the mark. Check the brief's scope and whether going on needs a permission or a yes before you answer it, and if so bring it to the person with `technical: false`. A `blocker` that waits for the `person` was brought to them as technical: Chief may still answer it, after the same check, and it ends once the thread reports `done`",
 	),
 	dependsOn: opt(described(arr(str()), "The tickets that must all be resolved before it starts, by `id`")),
 	claims: opt(described(arr(str()), "What no other open ticket may change meanwhile, by name")),
@@ -320,7 +319,7 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 						"Answers a question that waits for you, and its thread goes on. `choice` is the `label` of one of its options, " +
 						"or empty with the whole answer in `customText`. The thread is told that no person gave the answer. It counts on " +
 						`this ticket only. A prototype whose design the rules leave to you is chosen the same way, ` +
-						`which approves no shipping. Refused for a question that is the person's: only their own answer on its card counts. ${QUESTION}`,
+						`which approves no shipping. Refused for a question that is the person's, unless it is a \`blocker\`: only their own answer on its card counts. ${QUESTION}`,
 					parameters: obj({ taskId: str(), questionId: str(), choice: str(), customText: opt(str()) }),
 					act: (board, args, ctx) => board.answerDecision(args, ctx),
 				}),
@@ -360,9 +359,12 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 					name: "ask-person",
 					description:
 						"Brings a thread's question to the person: it stands under For you with its options, and their answer there " +
-						"goes to the thread. For a real product choice or a destructive, costly or risky step; settle anything else " +
-						`with ${named("answer-decision")}. Once for each question, and not to be taken back. ${QUESTION}`,
-					parameters: QuestionId,
+						"goes to the thread. Settle what you can " +
+						`with ${named("answer-decision")} instead. \`technical: false\` for all that only they may give: a real product choice, a yes to a destructive, costly or risky step, a permission, ` +
+						"a change of a limit they set, and whenever you are unsure. Only their answer on the card counts then, and that is not to be taken back. " +
+						"`technical: true` for a `blocker` that only needs their help, such as a phone to switch on: you can still answer it, and it goes away by itself once the thread reports `done`. " +
+						`Ask again with \`technical: false\` if it turns out to need their yes. ${QUESTION}`,
+					parameters: obj({ taskId: str(), questionId: str(), technical: bool() }),
 					act: (board, args, ctx) => board.askPerson(args, ctx),
 				}),
 				ticketTool(here, {
@@ -409,7 +411,7 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 							"difference in words the person understands, and the `round` where several are approved. Pi asks the person to agree to it or to keep the design. For a design with a prototype, leave out " +
 							`\`recommendedOption\` and \`reason\`, and give its widget as \`prototype\`, from ${agentTool(OrchestrationKind.name, "make-prototype")}: the person ` +
 							"opens it from the ticket, or Chief where the design rules say so, and chooses. Each option's `label` is a direction's name. Where the design comes first, `done` is refused until then. `blocked` or `failed`: say in " +
-							`\`outcome\` what you tried and what you need. \`briefing\` is for the person, at most ${BRIEFING_MAX} ` +
+							`\`outcome\` what you tried, what it may have changed already and what you need. What asks for a choice is \`needs_decision\`, and what needs a yes or a permission has \`approval: true\`. \`briefing\` is for the person, at most ${BRIEFING_MAX} ` +
 							"characters: what the whole ticket changed for them, in plain words. It stands alone: no commits, " +
 							`files, commands or test counts, and nothing about an earlier report. \`visuals\`, up to ${VISUALS_MAX}: ` +
 							"each a `caption`, the `path` of a PNG, JPEG, GIF, WebP, AVIF (10 MB), MP4 or WebM (25 MB) that shows " +

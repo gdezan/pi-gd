@@ -80,6 +80,7 @@ import {
 	PROJECT_21,
 	PROJECT_22,
 	PROJECT_23,
+	PROJECT_24,
 	unsyncedTicket,
 	without,
 } from "./legacy.ts";
@@ -1572,6 +1573,7 @@ for (const [version, schema, fingerprint] of [
 	[21, PROJECT_21, "d65b031685952c8f"],
 	[22, PROJECT_22, "f49fd8fa018d0739"],
 	[23, PROJECT_23, "0c21e37b327ee3ca"],
+	[24, PROJECT_24, "b43c08608a80415f"],
 ] as const) {
 	const previous = chiefOf(version, schema as unknown as Schema<Board | null>);
 	it(`keeps a version ${version} board's claims, repairs and deployments when moving its tickets`, async () => {
@@ -1614,6 +1616,10 @@ for (const [version, schema, fingerprint] of [
 					claims: ["notes format"],
 					resumes: at,
 					...(version >= 21 ? { restsForRepair: true } : {}),
+					// Nothing says whether it is only technical, so it stays the person's.
+					...(version >= 24
+						? { questions: [{ id: "q", waitsFor: "person", question: "The phone did not answer", at }] }
+						: {}),
 				},
 				next: {
 					...task,

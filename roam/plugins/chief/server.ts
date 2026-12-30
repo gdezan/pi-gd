@@ -780,9 +780,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 		},
 		proofUrls: ({ taskId }, ctx) => urlsOf(ticketIn(board.value.value, taskId), workspace, thing, ctx),
 		proofFile: ({ taskId, file }, ctx) => fileOf(ticketIn(board.value.value, taskId), thing, file, ctx),
-		askPerson: async ({ taskId, questionId }, ctx) => {
+		askPerson: async ({ taskId, questionId, technical }, ctx) => {
 			checkSteers();
-			return direct(taskId, ctx, (ticket) => leaveToPerson(ticket, questionId));
+			return direct(taskId, ctx, (ticket) => leaveToPerson(ticket, questionId, technical));
 		},
 		askInCall: async ({ taskId, ...asked }, ctx) => {
 			const own = (ticket: Ticket) => {
