@@ -10,6 +10,7 @@ export const messages = sequencePlugin.messages({
 		listing: "Listing the conversation's images",
 		listedTimes: (_count: number, place: "first" | "later") =>
 			`${place === "first" ? "Listed" : "listed"} the conversation's images`,
+		answerImages: "Images in this answer",
 		count: (count: number) => (count === 1 ? "1 image" : `${count} images`),
 		compare: "Compare",
 		backTo: (label: string) => `Back to ${label}`,

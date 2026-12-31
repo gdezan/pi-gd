@@ -1,5 +1,28 @@
 # Image sequence
 
+Images in the transcript: the image files an answer names show in the answer itself, and the agent can put related
+images from different tool calls beside its answer as one labeled sequence, to compare two and open each one's source.
+
+## Images in an answer
+
+An image file that an answer names shows in the answer itself, right after the line that names it. It works for every
+model, whatever way the answer writes the file:
+
+- a Markdown image: `![Before](/tmp/shots/before.png)`
+- a link, also to a `file:` URL: `[before.png](file:///tmp/shots/before.png)`
+- a path in backticks, full or in the conversation's folder: `` `shots/before.png` ``
+- a full path in the text: `/tmp/shots/before.png`
+
+PNG, JPEG, WebP, GIF, AVIF, BMP and SVG files show. Paths in code blocks and web addresses do not. A file is read as
+the person who looks, and one that is gone or that they may not open shows nothing. A press opens the image full size,
+among the answer's other images, to compare two and step through them.
+
+Pi Roam has no part inside an answer's text, so the row under each finished answer reads its Markdown and puts the
+images into the answer's page elements. Should the answer be drawn with other lines than its Markdown has (raw HTML
+blocks, for one), its images go after its text instead.
+
+## Sequences
+
 Related images from different tool calls, side by side with the answer they support. The agent names them, in order and
 each with a label, right before it answers: a before screenshot, a generated design, a test result.
 
@@ -29,6 +52,8 @@ A file no call names shows "No source call found". One that changed after the se
 
 ## Agent tools
 
+An answer's images need no tool: the agent writes the path, and nothing about them can be changed.
+
 | Tool | What a person does instead |
 | --- | --- |
 | `show_image_sequence` | Nothing: only the agent makes a sequence. Its result says which images were found, and from what |
@@ -38,6 +63,10 @@ Which image is open, the pair and the size belong to each person's own view, so 
 
 ## Limits
 
+- An answer's images follow the transcript's page elements. A Pi Roam update that draws answers differently can put
+  them after the text, or leave them out, until this plugin follows it.
+- Only the row under an answer can be replaced, by one plugin at a time. Another plugin that replaces it too turns
+  answer images off.
 - A script cannot show a sequence: Pi Roam keeps no details for a script's calls, and the card is drawn from them.
 - A source is the call as a whole. A script that showed several pictures is the source of each.
 - A call that names a file only through a pattern or a variable is not found.

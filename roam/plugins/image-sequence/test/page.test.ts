@@ -384,3 +384,98 @@ it("leaves out only the file a reader may not open", { skip: BROWSER_SKIP }, asy
 		await rm(outside, { recursive: true, force: true });
 	}
 });
+
+/** An answer that names images as agents write them, from a folder of their own, and one that is gone. */
+async function answered(viewport: Viewport) {
+	const shots = await mkdtemp(join(tmpdir(), "named-"));
+	const answer = [
+		"Here are the screens.",
+		"",
+		"### UI Screenshots",
+		`- Before: [before.png](file://${shots}/before.png)`,
+		`- Design and result: \`${shots}/design.png\`, ![Result](${shots}/result.png)`,
+		"- Logo: `logo.png`",
+		`- Gone: \`${shots}/gone.png\``,
+		"",
+		"Let me know if you want any tweaks.",
+	].join("\n");
+	page = await openPage({ plugins: PLUGINS, as: owner, viewport, colorScheme: "dark" }, context);
+	const world = { server: page.server, owner: await owner(page.server, context) };
+	const made = await newSession(world, {}, () => [answer]);
+	folder = made.folder;
+	for (const [name, bytes] of Object.entries({ "before.png": BEFORE, "design.png": DESIGN, "result.png": RESULT }))
+		await writeFile(join(shots, name), bytes);
+	await writeFile(join(folder, "logo.png"), LOGO);
+	await page.open(made.address);
+	await page.browser.wait(`document.querySelector('[data-composer] [data-message]') !== null`);
+	await say(world, made.session, "Show me the screens.");
+	await says("Let me know if you want any tweaks.");
+	await page.browser.wait(`document.querySelectorAll('${INLINE} img').length === 4`);
+	await page.browser.wait(`[...document.querySelectorAll('${INLINE} img')].every((each) => each.complete)`);
+	await page.browser.wait(`document.querySelector('[data-image-sequence-inline] [role=img]') === null`);
+	return shots;
+}
+
+const INLINE = "[data-transcript-answer] [data-image-sequence-inline-image]";
+
+it("draws the images an answer names right after their lines", { skip: BROWSER_SKIP }, async () => {
+	const shots = await answered(DESKTOP);
+	const { browser } = page;
+	try {
+		// Each image in its list item, after its words, in the order written; the gone one leaves no trace.
+		assert.deepEqual(
+			await browser.evaluate(
+				`[...document.querySelectorAll('[data-transcript-answer] li')].map((item) => [
+					item.textContent.trim().split(' ')[0],
+					[...item.querySelectorAll('img')].map((each) => each.alt),
+					item.lastElementChild.matches('[data-image-sequence-inline]'),
+				])`,
+			),
+			[
+				["Before:", ["before.png"], true],
+				["Design", ["design.png", "Result"], true],
+				["Logo:", ["logo.png"], true],
+				["Gone:", [], false],
+			],
+		);
+		await shot("answer");
+		await assertButtonsReached(browser, "[data-transcript-answer] li:nth-of-type(2)", [
+			"[data-image-sequence-inline-image]",
+		]);
+
+		// A press opens it full size, among the answer's other images.
+		await browser.click(`[data-transcript-answer] li:nth-of-type(2) [data-image-sequence-inline-image]:nth-child(2)`);
+		await position("3 of 4");
+		assert.deepEqual(await drawn(), ["3Result"]);
+		await shot("answer-review");
+		await browser.click("[data-image-review-pair]");
+		assert.deepEqual(await drawn(), ["1before.png", "3Result"]);
+		await browser.evaluate(`document.querySelector('${REVIEW} [aria-label="Close"]').click()`);
+		await shut();
+
+		// The transcript drawing the answer again keeps each image in its place.
+		await browser.evaluate(`document.querySelector('[data-transcript-answer] li').append(' again')`);
+		await browser.wait(
+			`document.querySelector('[data-transcript-answer] li').lastElementChild?.matches('[data-image-sequence-inline]') === true`,
+		);
+	} finally {
+		await rm(shots, { recursive: true, force: true });
+	}
+});
+
+it("draws an answer's images on a phone", { skip: BROWSER_SKIP }, async () => {
+	const shots = await answered(PHONE);
+	try {
+		await shot("phone-answer");
+		const fits = `[...document.querySelectorAll('${INLINE}')].every((each) => {
+			const { left, right } = each.getBoundingClientRect();
+			return left >= 0 && right <= innerWidth;
+		})`;
+		assert.equal(await page.browser.evaluate(fits), true);
+		await page.browser.click(`${INLINE}`);
+		await position("1 of 4");
+		await shot("phone-answer-review");
+	} finally {
+		await rm(shots, { recursive: true, force: true });
+	}
+});

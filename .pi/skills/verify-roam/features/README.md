@@ -11,7 +11,7 @@ for the changed path. Cover each affected entry point. A server call does not pr
 | Summary threshold or model context limit | [Compaction](compaction.md) |
 | Commit, pull request, worktree or merge | [Git](gd-git.md) |
 | Sidebar, mobile, settings, icons, favorites, citations or project folders | [Coding UI](gd-ui.md) |
-| Compare images and return to sources | [Image sequence](image-sequence.md) |
+| Compare images, return to sources, images in answers | [Image sequence](image-sequence.md) |
 | Mode, roles, presets, pauses or writer integration | [Orchestrate](orchestrate.md) |
 | Astra reasoning level or turn deadline | [Persistent](persistent.md) |
 | Usage display, reset or model recovery | [Provider usage](provider-usage.md) |

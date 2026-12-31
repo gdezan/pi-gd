@@ -1,7 +1,8 @@
 /* The card in the transcript and the review over the page. */
 
 .card,
-.review {
+.review,
+.inline {
 	--seq-quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	--seq-text: var(--gd-text, var(--semantic-color-text-primary));
 	--seq-line: var(--gd-line, var(--semantic-color-border-secondary));
@@ -427,4 +428,49 @@
 	.link {
 		padding-block: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 	}
+}
+
+/* An answer's images, right after the line of text that names them. */
+.inline {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	margin-block: var(--gd-space-2, var(--semantic-dimension-space-gap-small));
+}
+
+.inline:empty {
+	display: none;
+}
+
+.inlineImage {
+	max-inline-size: 100%;
+	padding: 0;
+	overflow: clip;
+	border: 1px solid var(--seq-edge);
+	border-radius: var(--gd-radius-control, 8px);
+	background: var(--seq-panel);
+	cursor: zoom-in;
+	line-height: 0;
+}
+
+.inlineImage img {
+	display: block;
+	inline-size: auto;
+	max-inline-size: 100%;
+	block-size: auto;
+	max-block-size: 280px;
+}
+
+.inlineImage:focus-visible {
+	outline: 2px solid var(--gd-field-edge, var(--semantic-color-border-primary));
+	outline-offset: 2px;
+}
+
+.inlineLoading {
+	inline-size: 200px;
+	max-inline-size: 100%;
+	block-size: 120px;
+	border-radius: var(--gd-radius-control, 8px);
+	background: var(--gd-shape, var(--semantic-color-background-fill-ghost-neutral-active));
 }

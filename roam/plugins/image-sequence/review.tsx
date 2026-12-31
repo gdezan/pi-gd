@@ -1,18 +1,24 @@
 // The sequence over the whole page: one image or two beside each other, whole or at their own pixels, and all of them in
 // a strip to step through.
 import { Button, IconButton, Modal, SegmentedControl } from "@earendil-works/elanor-react";
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	ChevronLeftIcon,
+	ChevronRightIcon,
+	CloseIcon,
+	useMessages,
+	usePageSlot,
+	useSheet,
+} from "@earendil-works/pi-roam/v1/web";
 import { CommandScopeProvider, useOverlayCommandScope } from "@earendil-works/pi-roam/v1/web/kit";
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
-import type { Item } from "./contract.ts";
 import { messages } from "./messages.ts";
 import type { Shown } from "./pictures.ts";
-import { chosen, type Pan, type Position, paired, stepped } from "./position.ts";
+import { chosen, type Pan, type Position, PositionOf, paired, START, stepped } from "./position.ts";
 import styles from "./sequence.module.css";
 
 /** What is drawn of one image. */
 export type Entry = {
-	readonly item: Item;
+	readonly label: string;
 	readonly shown: Shown;
 	readonly retry: () => void;
 	readonly provenance: ReactNode;
@@ -27,6 +33,39 @@ type Props = {
 	readonly onPosition: (next: (now: Position) => Position) => void;
 	readonly onClose: () => void;
 };
+
+const REVIEW = "review";
+
+/**
+ * A review over the page, its position kept under `key` while the person looks at a source: `open` it with a change of
+ * position, from a region in sight; `left` says the person went to a source from it.
+ */
+export function useReview(key: string) {
+	const sheet = useSheet();
+	const [position, setPosition] = usePageSlot(PositionOf, key);
+	const closed = useRef(false);
+	// Follows every scroll, so it is drawn from only when the review opens.
+	const pan = useRef<Pan>(START);
+	const open = (change: (now: Position) => Position, from = START) => {
+		pan.current = from;
+		setPosition((now) => ({ ...change(now), left: false }));
+		closed.current = false;
+		// A source opened from the review takes the page there, which ends the review without a press on Close.
+		sheet.open(REVIEW, {
+			ended: () => closed.current || setPosition((now) => ({ ...now, pan: pan.current, left: true })),
+		});
+	};
+	const onClose = () => {
+		closed.current = true;
+		sheet.close();
+	};
+	return {
+		position,
+		open,
+		/** What `Review` takes besides its title and entries. */
+		review: { open: sheet.isOpen(REVIEW), position, pan, onPosition: setPosition, onClose },
+	};
+}
 
 export function Review({ open, ...props }: Props & { readonly open: boolean }) {
 	return (
@@ -90,22 +129,24 @@ function Popup({ title, entries, position, pan, onPosition }: Props) {
 						{t("position", at + 1, entries.length)}
 					</span>
 					<span className={styles.gap} />
-					<SegmentedControl.Root<Position["layout"]>
-						aria-label={t("layout")}
-						density="compact"
-						onValueChange={([next]) => {
-							if (next === "one") onPosition((now) => ({ ...now, layout: "one" }));
-							else if (next === "pair") onPosition(paired);
-						}}
-						value={[layout]}
-					>
-						<SegmentedControl.Item data-image-review-one="" value="one">
-							{t("one")}
-						</SegmentedControl.Item>
-						<SegmentedControl.Item data-image-review-pair="" value="pair">
-							{t("compare")}
-						</SegmentedControl.Item>
-					</SegmentedControl.Root>
+					{entries.length < 2 ? null : (
+						<SegmentedControl.Root<Position["layout"]>
+							aria-label={t("layout")}
+							density="compact"
+							onValueChange={([next]) => {
+								if (next === "one") onPosition((now) => ({ ...now, layout: "one" }));
+								else if (next === "pair") onPosition(paired);
+							}}
+							value={[layout]}
+						>
+							<SegmentedControl.Item data-image-review-one="" value="one">
+								{t("one")}
+							</SegmentedControl.Item>
+							<SegmentedControl.Item data-image-review-pair="" value="pair">
+								{t("compare")}
+							</SegmentedControl.Item>
+						</SegmentedControl.Root>
+					)}
 					<SegmentedControl.Root<Position["size"]>
 						aria-label={t("size")}
 						density="compact"
@@ -131,26 +172,26 @@ function Popup({ title, entries, position, pan, onPosition }: Props) {
 				</header>
 				<div className={styles.panes} data-layout={layout} ref={panes}>
 					{drawn.map((index, place) => {
-						const { item, shown, retry, provenance } = entries[index]!;
+						const { label, shown, retry, provenance } = entries[index]!;
 						return (
 							// biome-ignore lint/suspicious/noArrayIndexKey: a side keeps its scroll while its image changes.
 							<figure className={styles.pane} data-active={layout === "pair" && index === at} key={place}>
 								<figcaption className={styles.caption}>
 									{layout === "pair" ? (
 										<button
-											aria-label={t("pick", item.label)}
+											aria-label={t("pick", label)}
 											aria-pressed={index === at}
 											className={styles.pick}
 											onClick={() => onPosition((now) => chosen(now, index))}
 											type="button"
 										>
 											<span className={styles.number}>{index + 1}</span>
-											{item.label}
+											{label}
 										</button>
 									) : (
 										<span className={styles.label} data-selectable="">
 											<span className={styles.number}>{index + 1}</span>
-											{item.label}
+											{label}
 										</span>
 									)}
 									{provenance}
@@ -165,7 +206,7 @@ function Popup({ title, entries, position, pan, onPosition }: Props) {
 										onScroll={size === "full" ? (event) => together(event.currentTarget) : undefined}
 										tabIndex={size === "full" ? 0 : undefined}
 									>
-										<img alt={item.label} height={shown.height} src={shown.src} width={shown.width} />
+										<img alt={label} height={shown.height} src={shown.src} width={shown.width} />
 									</div>
 								) : (
 									<div className={styles.empty} data-image-review-unavailable={index} aria-live="polite">
@@ -198,12 +239,12 @@ function Popup({ title, entries, position, pan, onPosition }: Props) {
 						<ChevronLeftIcon />
 					</IconButton>
 					<ol className={styles.film} ref={strip}>
-						{entries.map(({ item, shown }, index) => (
+						{entries.map(({ label, shown }, index) => (
 							// biome-ignore lint/suspicious/noArrayIndexKey: a sequence never changes once it is shown.
 							<li key={index}>
 								<button
 									aria-current={index === at}
-									aria-label={t("showImage", index + 1, entries.length, item.label)}
+									aria-label={t("showImage", index + 1, entries.length, label)}
 									className={styles.frame}
 									data-beside={layout === "pair" && index === other}
 									data-image-review-frame={index}

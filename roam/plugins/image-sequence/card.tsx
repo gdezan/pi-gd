@@ -2,7 +2,7 @@
 import { Button } from "@earendil-works/elanor-react";
 import { checkValue, lastName, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { UndoIcon, useMessages, usePageSlot, useSheet } from "@earendil-works/pi-roam/v1/web";
+import { UndoIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
 import {
 	type ItemCall,
 	PathChip,
@@ -10,15 +10,14 @@ import {
 	TranscriptEntryLink,
 	useSessionSide,
 } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { type Item, Sequence } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { PictureLoad, type Shown, useReach } from "./pictures.ts";
-import { type Pan, type Position, PositionOf, paired, START } from "./position.ts";
-import { type Entry, Review, Thumb } from "./review.tsx";
+import { type Bytes, PictureLoad, type Shown, useReach } from "./pictures.ts";
+import { paired } from "./position.ts";
+import { type Entry, Review, Thumb, useReview } from "./review.tsx";
 import styles from "./sequence.module.css";
 
-const REVIEW = "review";
 const LOADING: Shown = { kind: "loading" };
 
 export function SequenceCard({ call }: { readonly call: ItemCall }) {
@@ -31,31 +30,14 @@ export function SequenceCard({ call }: { readonly call: ItemCall }) {
 function Card({ sequence, session }: { readonly sequence: Sequence; readonly session: SessionId }) {
 	const { t } = useMessages(messages);
 	const { title, items } = sequence;
-	const sheet = useSheet();
-	const reach = useReach(session, sequence);
+	const reach = useReach(session, sequence.conversation as ConversationKey);
 	const [shown, setShown] = useState<ReadonlyMap<number, Shown>>(new Map());
 	const [attempts, setAttempts] = useState<ReadonlyMap<number, number>>(new Map());
-	const [position, setPosition] = usePageSlot(PositionOf, `${session}/${sequence.call}`);
-	const closed = useRef(false);
-	// Follows every scroll, so it is drawn from only when the review opens.
-	const pan = useRef<Pan>(START);
-	const open = (change: (now: Position) => Position, from = START) => {
-		pan.current = from;
-		setPosition((now) => ({ ...change(now), left: false }));
-		closed.current = false;
-		// A source opened from the review takes the page there, which ends the review without a press on Close.
-		sheet.open(REVIEW, {
-			ended: () => closed.current || setPosition((now) => ({ ...now, pan: pan.current, left: true })),
-		});
-	};
-	const close = () => {
-		closed.current = true;
-		sheet.close();
-	};
+	const { position, open, review } = useReview(`${session}/${sequence.call}`);
 
 	const entries = items.map(
 		(item, index): Entry => ({
-			item,
+			label: item.label,
 			shown: shown.get(index) ?? LOADING,
 			retry: () => setAttempts((now) => new Map(now).set(index, (now.get(index) ?? 0) + 1)),
 			provenance: (
@@ -70,7 +52,7 @@ function Card({ sequence, session }: { readonly sequence: Sequence; readonly ses
 			{items.map((item, index) => (
 				<PictureLoad
 					attempt={attempts.get(index) ?? 0}
-					item={item}
+					bytes={bytesOf(item)}
 					// biome-ignore lint/suspicious/noArrayIndexKey: a sequence never changes once it is shown.
 					key={index}
 					onShown={(next) => setShown((now) => new Map(now).set(index, next))}
@@ -104,11 +86,11 @@ function Card({ sequence, session }: { readonly sequence: Sequence; readonly ses
 				</Button>
 			</header>
 			<ol className={styles.strip}>
-				{entries.map(({ item, shown, provenance }, index) => (
+				{entries.map(({ label, shown, provenance }, index) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: a sequence never changes once it is shown.
 					<li className={styles.tile} data-image-sequence-item={shown.kind} key={index}>
 						<button
-							aria-label={t("openImage", index + 1, items.length, item.label)}
+							aria-label={t("openImage", index + 1, items.length, label)}
 							className={styles.thumb}
 							onClick={() => open((now) => ({ ...now, at: index, layout: "one" }))}
 							type="button"
@@ -117,21 +99,13 @@ function Card({ sequence, session }: { readonly sequence: Sequence; readonly ses
 						</button>
 						<span className={styles.label} data-selectable="">
 							<span className={styles.number}>{index + 1}</span>
-							{item.label}
+							{label}
 						</span>
 						{provenance}
 					</li>
 				))}
 			</ol>
-			<Review
-				entries={entries}
-				onClose={close}
-				onPosition={setPosition}
-				open={sheet.isOpen(REVIEW)}
-				pan={pan}
-				position={position}
-				title={title}
-			/>
+			<Review {...review} entries={entries} title={title} />
 		</section>
 	);
 }
@@ -172,12 +146,24 @@ function Provenance(props: {
 					{t("sourceCall", source.tool)}
 				</button>
 			)}
-			{path === null ? null : (
-				<span className={styles.file} data-image-sequence-file="" title={path}>
-					<PathChip label={lastName(path)} path={path} />
-				</span>
-			)}
-			{shown?.kind === "shown" && shown.changed ? <span className={styles.warm}>{t("fileChanged")}</span> : null}
+			{path === null ? null : <FileChip path={path} />}
+			{shown?.kind === "shown" && item.picture.kind === "file" && shown.modified !== item.picture.modified ? (
+				<span className={styles.warm}>{t("fileChanged")}</span>
+			) : null}
 		</span>
 	);
+}
+
+/** The file an image is, opening beside the conversation. */
+export function FileChip({ path }: { readonly path: string }) {
+	return (
+		<span className={styles.file} data-image-sequence-file="" title={path}>
+			<PathChip label={lastName(path)} path={path} />
+		</span>
+	);
+}
+
+function bytesOf({ picture, path }: Item): Bytes {
+	if (picture.kind !== "file") return picture;
+	return path === null ? { kind: "missing" } : { kind: "file", path };
 }

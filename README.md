@@ -144,7 +144,7 @@ them.
 | [`provider-usage`](roam/plugins/provider-usage/README.md)     | What is left of your provider limits, and resuming after one stops a conversation                  |
 | [`questions`](roam/plugins/questions/README.md)               | The agent's questions in a card above the message box: options, several picks, previews            |
 | [`gd-git`](roam/plugins/gd-git/README.md)                     | Commit, push and open a pull request, as one commit or split, in the text generator's words        |
-| [`image-sequence`](roam/plugins/image-sequence/README.md)     | Related images from several tool calls beside the answer: compare two, open each one's source      |
+| [`image-sequence`](roam/plugins/image-sequence/README.md)     | Images an answer names, shown in place; images of several calls beside it to compare               |
 | [`subagent-threads`](roam/plugins/subagent-threads/README.md) | Each subagent where it started and ended, reviews with badges, and a pill above the message box    |
 | [`tickets`](roam/plugins/tickets/README.md)                   | One project tracker for people, ordinary sessions and Chief                                       |
 | [`chief`](roam/plugins/chief/README.md)                       | Optional lead agent that runs, reviews and ships tickets                                          |

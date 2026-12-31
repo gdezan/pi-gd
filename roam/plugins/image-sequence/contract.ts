@@ -6,6 +6,9 @@ export const LIST_TOOL = "list_conversation_images";
 export const IMAGES_MIN = 2;
 export const IMAGES_MAX = 12;
 
+/** A file name that a browser draws as an image. */
+export const IMAGE_FILE = /\.(?:png|jpe?g|webp|gif|avif|bmp|svg)$/i;
+
 /** Where an image's bytes are: in a committed entry of the conversation, in a file, or nowhere that was found. */
 export const Picture = union([
 	obj({

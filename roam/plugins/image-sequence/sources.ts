@@ -3,9 +3,7 @@
 import { posix, win32 } from "node:path";
 import type { JsonValue } from "@earendil-works/pi-roam/v1";
 import type { EntryRecord } from "@earendil-works/pi-roam/v1/worker";
-import type { Picture, Source } from "./contract.ts";
-
-const IMAGE_FILE = /\.(?:png|jpe?g|webp|gif|avif|bmp|svg)$/i;
+import { IMAGE_FILE, type Picture, type Source } from "./contract.ts";
 
 export type ImagePart = Extract<Picture, { readonly kind: "entry" }>;
 
