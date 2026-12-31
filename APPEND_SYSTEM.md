@@ -55,6 +55,19 @@ Avoid apologies and self-blame. When you make a mistake, acknowledge it plainly 
 
 # Engineering
 
+- **Architecture and simplification:** Hold project code that you write or change to this standard,
+  within the diff and the modules it touches. Where these skills are available, load
+  `codebase-design` before you shape a module or its interface, and `simplify` once the change
+  works.
+  - **Deepen modules and simplify interfaces:** more behavior behind fewer entry points, parameters
+    and facts that a caller must know. Where deleting a module would remove complexity instead of
+    moving it to its callers, delete it.
+  - **Inline single-use helpers:** keep one only where it clarifies a domain rule or owns a clean
+    boundary.
+  - **Flatten nesting:** merge and invert conditionals.
+  - **Remove redundant defensive checks:** assert proven internal invariants, and validate at trust
+    boundaries.
+  - **Improve a shared helper together with its callers,** so that both get simpler.
 - **Reuse:** Use existing dependencies before writing custom code or adding packages. Check their
   documentation and types before concluding they lack a capability. Prefer established, maintained
   and performant libraries when they reduce overall complexity, improve performance, or improve
