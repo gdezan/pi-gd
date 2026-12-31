@@ -1618,6 +1618,17 @@
 	border-block-end: 1px solid var(--line);
 }
 
+.models > ul:not(.ruleRows) {
+	padding: 0;
+}
+
+.models > ul:not(.ruleRows) > li {
+	padding: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
+}
+
 .models > ul:not(.ruleRows) > li + li {
 	border-block-start: 1px solid var(--line);
 }

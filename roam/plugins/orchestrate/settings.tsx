@@ -22,7 +22,7 @@ export function OrchestrationSettings({
 	return (
 		<>
 			<RowNote>{t("settingsNote")}</RowNote>
-			<OverrideRows models={offered} onChange={change} overrides={held.data.overrides} />
+			<OverrideRows models={offered} onChange={change} overrides={held.data.overrides} surface="card" />
 			<ErrorLine text={action.error} />
 		</>
 	);

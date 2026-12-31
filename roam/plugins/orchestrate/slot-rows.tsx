@@ -2,7 +2,16 @@
 // Reader also supports a thinking-level override on the session's model (`{ thinking }`).
 import { Stack } from "@earendil-works/elanor-react";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { ErrorLine, Menu, NotAvailable, RowNote, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	CheckIcon,
+	CloseIcon,
+	ErrorLine,
+	KeyboardArrowDownIcon,
+	Menu,
+	NotAvailable,
+	RowNote,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, type ModelPickerHandle, type SessionModelsHold } from "@earendil-works/pi-roam/v1/web/providers";
 import { useEffect, useRef, useState } from "react";
 import { isReaderThinking, type Overrides, type OverridesChange, THINKING_LEVELS } from "./contract.ts";
@@ -17,11 +26,13 @@ export function OverrideRows({
 	overrides,
 	models,
 	sessionModel,
+	surface = "plain",
 	onChange,
 }: {
 	readonly overrides: Overrides;
 	readonly models: SessionModelsHold;
 	readonly sessionModel?: ModelChoice | null;
+	readonly surface?: "plain" | "card";
 	readonly onChange: ((change: OverridesChange) => void) | undefined;
 }) {
 	const { t } = useMessages(messages);
@@ -58,10 +69,10 @@ export function OverrideRows({
 	const reviewerMatchesSession = sameModel(reviewer, sessionModel);
 
 	return (
-		<ul className={styles.roles}>
+		<ul className={styles.roles} data-surface={surface}>
 			<li data-orchestrate-slot="reader">
 				<span className={styles.role}>
-					{t("reader")}
+					<span className={styles.roleName}>{t("reader")}</span>
 					<small>{t("readerDoes")}</small>
 				</span>
 				<span className={styles.pickerWrap}>
@@ -99,39 +110,69 @@ export function OverrideRows({
 									title={t("clearOverride")}
 									type="button"
 								>
-									×
+									<CloseIcon className={styles.clearIcon} />
 								</button>
 							) : null}
 						</>
 					) : onChange === undefined ? (
-						<span className={styles.inherited}>
+						<span className={styles.inherited} data-orchestrate-active={reader === null ? undefined : ""}>
 							{reader === null ? t("sameAsSession") : t("sessionThinking", reader.thinking)}
 						</span>
 					) : (
 						<Menu.Root>
 							<Menu.Trigger
 								render={
-									<button className={styles.pick} data-orchestrate-pick="reader" type="button">
-										{reader === null ? t("sameAsSession") : t("sessionThinking", reader.thinking)}
+									<button
+										className={styles.pick}
+										data-orchestrate-active={reader === null ? undefined : ""}
+										data-orchestrate-pick="reader"
+										type="button"
+									>
+										<span>
+											{reader === null ? t("sameAsSession") : t("sessionThinking", reader.thinking)}
+										</span>
+										<KeyboardArrowDownIcon className={styles.chevron} />
 									</button>
 								}
 							/>
 							<Menu.Portal>
 								<Menu.Positioner align="end" sideOffset={4}>
 									<Menu.Popup className={styles.menu} data-orchestrate-reader-menu="">
-										<Menu.Item data-orchestrate-reader="same" onClick={() => onChange({ reader: null })}>
+										<Menu.Item
+											data-orchestrate-reader="same"
+											icon={
+												reader === null ? (
+													<CheckIcon className={styles.menuCheck} />
+												) : (
+													<span className={styles.menuCheck} />
+												)
+											}
+											onClick={() => onChange({ reader: null })}
+										>
 											{t("sameAsSession")}
 										</Menu.Item>
 										{THINKING_LEVELS.map((level) => (
 											<Menu.Item
 												data-orchestrate-reader={level}
+												icon={
+													isReaderThinking(reader) && reader.thinking === level ? (
+														<CheckIcon className={styles.menuCheck} />
+													) : (
+														<span className={styles.menuCheck} />
+													)
+												}
 												key={level}
 												onClick={() => onChange({ reader: { thinking: level } })}
 											>
 												{t("sessionThinking", level)}
 											</Menu.Item>
 										))}
-										<Menu.Item data-orchestrate-reader="model" onClick={() => setPickingReader(true)}>
+										<Menu.Separator />
+										<Menu.Item
+											data-orchestrate-reader="model"
+											icon={<span className={styles.menuCheck} />}
+											onClick={() => setPickingReader(true)}
+										>
 											{t("chooseModel")}
 										</Menu.Item>
 									</Menu.Popup>
@@ -144,7 +185,7 @@ export function OverrideRows({
 
 			<li data-orchestrate-slot="reviewer">
 				<span className={styles.role}>
-					{t("reviewer")}
+					<span className={styles.roleName}>{t("reviewer")}</span>
 					<small>{t("reviewerDoes")}</small>
 					{reviewerMatchesSession ? (
 						<small className={styles.warn} data-orchestrate-reviewer-same="">
@@ -187,7 +228,7 @@ export function OverrideRows({
 									title={t("clearOverride")}
 									type="button"
 								>
-									×
+									<CloseIcon className={styles.clearIcon} />
 								</button>
 							) : null}
 						</>
@@ -200,7 +241,8 @@ export function OverrideRows({
 							onClick={() => setPickingReviewer(true)}
 							type="button"
 						>
-							{t("sameAsSession")}
+							<span>{t("sameAsSession")}</span>
+							<KeyboardArrowDownIcon className={styles.chevron} />
 						</button>
 					)}
 				</span>

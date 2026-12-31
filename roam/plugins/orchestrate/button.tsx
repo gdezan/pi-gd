@@ -6,6 +6,7 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	ChevronRightIcon,
 	type Command,
 	ErrorLine,
 	Popover,
@@ -15,6 +16,7 @@ import {
 	useMessageText,
 	usePageSlot,
 	usePopup,
+	WarningIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { type SessionModelsHold, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -267,8 +269,6 @@ function OrchestrationMenu({
 					<Popover.Popup className={styles.panel} data-orchestrate-panel="">
 						<header className={styles.head}>
 							<Popover.Title className={styles.title}>{t("title")}</Popover.Title>
-						</header>
-						<div className={styles.mode}>
 							<SegmentedControl.Root<Toggle>
 								aria-label={t("modeLabel")}
 								className={styles.segments}
@@ -287,18 +287,21 @@ function OrchestrationMenu({
 									{t("on")}
 								</SegmentedControl.Item>
 							</SegmentedControl.Root>
-							<small aria-live="polite">{t(on ? "onDoes" : "offDoes")}</small>
-						</div>
+						</header>
 						{experiment === null ? null : (
-							<div className={styles.banner} data-orchestrate-experiment="">
-								{t("activeExperiment", experiment)}
+							<div className={styles.banner} data-orchestrate-experiment="" data-selectable="">
+								<span className={styles.bannerLabel}>{t("experimentLabel")}</span>
+								<span className={styles.bannerGoal}>{experiment}</span>
 							</div>
 						)}
 						{alerts.length === 0 ? null : (
 							<ul className={styles.alerts} data-orchestrate-alerts="">
 								{alerts.map((alert) => (
-									<li key={`${alert.conversation}:${alert.kind}:${alert.at}`}>
-										<strong>{alert.name}</strong> {alert.summary}
+									<li data-selectable="" key={`${alert.conversation}:${alert.kind}:${alert.at}`}>
+										<WarningIcon className={styles.alertIcon} />
+										<span>
+											<strong>{alert.name}</strong> {alert.summary}
+										</span>
 									</li>
 								))}
 							</ul>
@@ -424,6 +427,7 @@ function Running({ rows, paused, heldUp, onOpen }: RunningProps) {
 						<WorkingMark working={wait === undefined} />
 						<span className={styles.name}>{name}</span>
 						{wait === undefined ? null : <small>{wait}</small>}
+						{open === undefined ? null : <ChevronRightIcon className={styles.agentChevron} />}
 					</button>
 				))}
 		</div>
