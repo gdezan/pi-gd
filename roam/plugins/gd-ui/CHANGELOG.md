@@ -2,8 +2,8 @@
 
 ## [Unreleased]
 
-- The dark look is now Charcoal: a warm, nearly black page, darker slabs for the message box and menus, soft warm text
-  and a brass main button and focus ring. The light look stays as it was.
+- The dark look is now Charcoal: a neutral, nearly black page, darker slabs for the message box and menus, soft gray text
+  and a light gray main button and focus ring. The light look stays as it was.
 
 - Going back to one of your last two sessions or lead pages is faster for two minutes. A project heading in view also
   loads its lead's page ahead while something happens there.

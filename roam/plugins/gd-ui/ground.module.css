@@ -3,34 +3,34 @@
  * tests use; its class names are private. */
 
 :root:root {
-	--gd-ground: light-dark(oklch(96% 0 0), oklch(14.5% 0.007 60));
-	--gd-line: light-dark(oklch(0% 0 0 / 0.1), oklch(94% 0.03 75 / 0.07));
-	--gd-line-strong: light-dark(oklch(0% 0 0 / 0.18), oklch(94% 0.03 75 / 0.16));
+	--gd-ground: light-dark(oklch(96% 0 0), oklch(14.5% 0 0));
+	--gd-line: light-dark(oklch(0% 0 0 / 0.1), oklch(94% 0 0 / 0.07));
+	--gd-line-strong: light-dark(oklch(0% 0 0 / 0.18), oklch(94% 0 0 / 0.16));
 	--gd-text: light-dark(
 		color-mix(in oklab, var(--semantic-color-text-primary) 92%, var(--semantic-color-background-canvas)),
-		oklch(92% 0.012 80)
+		oklch(92% 0 0)
 	);
-	--gd-main: light-dark(var(--gd-text), oklch(84% 0.085 88));
-	--gd-text-quiet: light-dark(oklch(45% 0 0), oklch(74% 0.016 75));
-	--gd-text-dim: light-dark(oklch(48% 0 0), oklch(68% 0.017 72));
-	--gd-work: light-dark(oklch(38% 0 0), oklch(78% 0.02 75));
-	--gd-work-track: light-dark(oklch(0% 0 0 / 0.12), oklch(94% 0.03 75 / 0.17));
-	--gd-shape: light-dark(oklch(0% 0 0 / 0.085), oklch(94% 0.03 75 / 0.1));
-	--gd-panel: light-dark(oklch(100% 0 0), oklch(9% 0.005 60));
-	--gd-panel-hover: light-dark(oklch(0% 0 0 / 0.04), oklch(94% 0.03 75 / 0.08));
-	--gd-panel-active: light-dark(oklch(0% 0 0 / 0.08), oklch(94% 0.03 75 / 0.14));
+	--gd-main: light-dark(var(--gd-text), oklch(84% 0 0));
+	--gd-text-quiet: light-dark(oklch(45% 0 0), oklch(74% 0 0));
+	--gd-text-dim: light-dark(oklch(48% 0 0), oklch(68% 0 0));
+	--gd-work: light-dark(oklch(38% 0 0), oklch(78% 0 0));
+	--gd-work-track: light-dark(oklch(0% 0 0 / 0.12), oklch(94% 0 0 / 0.17));
+	--gd-shape: light-dark(oklch(0% 0 0 / 0.085), oklch(94% 0 0 / 0.1));
+	--gd-panel: light-dark(oklch(100% 0 0), oklch(9% 0 0));
+	--gd-panel-hover: light-dark(oklch(0% 0 0 / 0.04), oklch(94% 0 0 / 0.08));
+	--gd-panel-active: light-dark(oklch(0% 0 0 / 0.08), oklch(94% 0 0 / 0.14));
 	/* light-dark() takes only colors, so each look's layers are transparent in the other. */
 	--gd-panel-shadow:
-		inset 0 1px 0 light-dark(transparent, oklch(94% 0.03 75 / 0.1)),
+		inset 0 1px 0 light-dark(transparent, oklch(94% 0 0 / 0.1)),
 		0 16px 48px -12px light-dark(rgb(0 0 0 / 0.2), transparent),
 		0 4px 12px -4px light-dark(rgb(0 0 0 / 0.12), transparent),
 		0 28px 64px -12px light-dark(transparent, rgb(0 0 0 / 0.85)),
 		0 8px 20px -6px light-dark(transparent, rgb(0 0 0 / 0.6));
 	--gd-shadow-low:
-		inset 0 1px 0 light-dark(transparent, oklch(94% 0.03 75 / 0.06)), 0 4px 12px -4px
+		inset 0 1px 0 light-dark(transparent, oklch(94% 0 0 / 0.06)), 0 4px 12px -4px
 		light-dark(rgb(0 0 0 / 0.12), transparent), 0 8px 20px -8px light-dark(transparent, rgb(0 0 0 / 0.6));
-	--gd-field-edge: light-dark(oklch(56% 0 0), oklch(64% 0.03 75));
-	--gd-selected: light-dark(oklch(0% 0 0 / 0.1), oklch(94% 0.03 75 / 0.13));
+	--gd-field-edge: light-dark(oklch(56% 0 0), oklch(64% 0 0));
+	--gd-selected: light-dark(oklch(0% 0 0 / 0.1), oklch(94% 0 0 / 0.13));
 	--gd-radius-chip: 4px;
 	--gd-radius-control: 8px;
 	--gd-radius-card: 12px;
@@ -67,8 +67,8 @@
 
 /* A finger's screens are read at arm's length and outdoors: their quiet words stand out more. */
 :root:root:where([data-gd-touch]) {
-	--gd-text-quiet: light-dark(oklch(42% 0 0), oklch(77% 0.016 75));
-	--gd-text-dim: light-dark(oklch(46% 0 0), oklch(72% 0.017 72));
+	--gd-text-quiet: light-dark(oklch(42% 0 0), oklch(77% 0 0));
+	--gd-text-dim: light-dark(oklch(46% 0 0), oklch(72% 0 0));
 	--gd-ask-tint: light-dark(
 		color-mix(in oklab, var(--semantic-color-icon-information) 11%, transparent),
 		color-mix(in oklab, var(--semantic-color-icon-information) 12%, transparent)

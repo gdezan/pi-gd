@@ -3,8 +3,9 @@
 How UI in our Pi Roam plugins looks, so a new card, dialog or menu belongs beside gd-ui's own. Elanor's defaults alone
 don't: its main button is teal, its dialogs are roomier, and its text is larger.
 
-The dark look is Charcoal: a warm, nearly black page, with darker slabs on it for what you work with (the message box,
-New session, every menu), and one brass accent for the main action and the focus ring.
+The dark look is Charcoal: a neutral, nearly black page, with darker slabs on it for what you work with (the message
+box, New session, every menu). Surfaces, text, edges, the main action and the focus ring are grays without chroma. Hue is
+for meaning: status, links, diffs, code and icons that identify something.
 
 ## What to make obvious
 
@@ -66,7 +67,7 @@ for a Pi without gd-ui:
 | Asks for care: a warning, a time that has come | `--gd-warm` | `icon-warning` |
 
 On the ground and on sheets, hover and press use the host's `background-fill-ghost-neutral-` colors. On panels,
-hover uses 4% black in light mode / 8% warm white in dark mode, press 8% / 14%, and selection 10% / 13%.
+hover uses 4% black in light mode / 8% light gray in dark mode, press 8% / 14%, and selection 10% / 13%.
 Use hover only where a pointer can hover. Keep a visible focus ring for keyboard actions. Add weight or a check
 for selection and use the host's current, highlighted or selected state. Never use faded text for an available
 session. Disabled controls keep the host's disabled behavior. Send stays in place when the draft is empty.
@@ -138,7 +139,7 @@ icon button. Keep each icon button's translated accessible name. Keep project ar
 ## Parts
 
 - **Main button:** one per panel, an Elanor `Button` with `data-gd-solid`. It has Send's color, `--gd-main`:
-  neutral in light, brass in dark.
+  near-black in light, light gray in dark.
 - **Other buttons:** no fill until hovered, or a `--gd-line-strong` outline when they stand alone.
 - **Color:** only for meaning, as a small tint: a kind of change, a warning, lines added and removed. Checks and chosen
   rows are neutral.
