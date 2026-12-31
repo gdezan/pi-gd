@@ -1,17 +1,18 @@
 // Prototypes: working directions of one design in one widget, for a person to flip through and choose from.
 // Any agent can call `make_prototype` and `try_prototype` directly; prototype files stay outside the project.
-import { basename, dirname } from "node:path/posix";
 import {
+	appendedPath,
 	arr,
 	bool,
 	type Context,
 	described,
 	invalid,
+	lastName,
 	obj,
 	oneOf,
 	opt,
+	parentPath,
 	pathBelow,
-	resolvedPath,
 	type SessionId,
 	str,
 } from "@earendil-works/pi-roam/v1";
@@ -56,8 +57,8 @@ export async function prototypeFolder(
 	const made = await env.createTempDir(PREFIX, context);
 	if (!made.ok) return undefined;
 	await env.remove(made.value, { recursive: true }, context);
-	const placed = await env.canonicalPath(dirname(made.value), context);
-	return placed.ok ? `${placed.value}/${prototypeFolderName(session)}` : undefined;
+	const placed = await env.canonicalPath(parentPath(made.value)!, context);
+	return placed.ok ? appendedPath(placed.value, prototypeFolderName(session)) : undefined;
 }
 
 /**
@@ -72,14 +73,17 @@ export async function inPrototypeFolder(
 ): Promise<boolean> {
 	const project = await env.canonicalPath(env.cwd, context);
 	if (!project.ok || pathBelow(project.value, folder) || pathBelow(folder, project.value)) return false;
-	const full = typeof path === "string" ? resolvedPath(env.cwd, path) : undefined;
+	if (typeof path !== "string") return false;
+	// As `write` and `edit` place it: only the machine knows what `~`, or a leading `/` on Windows, stands for.
+	const full = await env.absolutePath(path, context);
+	if (!full.ok) return false;
 	const rest: string[] = [];
-	for (let at = full; at !== undefined && at !== dirname(at); at = dirname(at)) {
+	for (let at = full.value; at !== parentPath(at); at = parentPath(at)!) {
 		// What is not there yet lies below the first folder that is. A link to nothing is there.
 		const there = await env.fileInfo(at, context);
 		if (!there.ok) {
 			if (there.error.code !== "not_found") return false;
-			rest.unshift(basename(at));
+			rest.unshift(lastName(at));
 			continue;
 		}
 		const found = await env.canonicalPath(at, context);
@@ -139,7 +143,7 @@ export function makePrototype(here: SessionObjects["here"]) {
 			const project = await placed(env.cwd);
 			const read: Direction[] = [];
 			for (const { file, ...direction } of directions) {
-				const path = await placed(resolvedPath(env.cwd, file) ?? file);
+				const path = await placed(file);
 				if (pathBelow(project, path) !== undefined)
 					throw invalid(
 						"args",

@@ -8,7 +8,7 @@ import type { ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 const hostsPlugin = plugin("test.hosts");
 export const TestHost = hostsPlugin.thing("host", { version: 1, implements: Machine, input: obj({}), ticks: {} });
 
-export const hostFile = (kind: "out" | "tried" | "lost-after", machine: string) =>
+export const hostFile = (kind: "out" | "tried" | "lost-after" | "windows", machine: string) =>
 	join(process.env.CHIEF_TEST_HOSTS!, `${kind}-${machine}`);
 
 /**

@@ -21,6 +21,7 @@ import {
 	type EpochMs,
 	epochNow,
 	isChordError,
+	type JsonObject,
 	type Reference,
 	type SessionId,
 	sleep,
@@ -55,6 +56,7 @@ import { choosesNow } from "../standing.ts";
 import { agentOf, within } from "../thread.ts";
 import { type World, world } from "./board-world.ts";
 import { asKept, earlierChief } from "./copied.ts";
+import { onWindows, SIMULATED } from "./hosts/windows.ts";
 
 let w: World;
 beforeEach(async () => {
@@ -2882,6 +2884,86 @@ describe("with threads that work", () => {
 			rmSync(join(tmpdir(), "helper-chosen.ts"), { force: true });
 		}
 	});
+
+	it(
+		"lets a thread and its helper write a prototype on a Windows machine, in its temporary folder alone",
+		SIMULATED,
+		async () => {
+			await w.close();
+			w = await world({ workers: true, hosts: true });
+			await w.person((board, ctx) => board.open({}, ctx));
+			const machine = await w.host("iss");
+			w.asWindows(machine);
+			await w.workOn(machine);
+			const { ticket, own, taskId } = await designAsked();
+			const folder = join(tmpdir(), `prototype-${own}`);
+			try {
+				const windows = onWindows(folder);
+				const calls = (who: string): readonly (readonly [string, JsonObject])[] => [
+					["write", { path: `${windows}\\pages\\${who}.html`, content: "Tabs" }],
+					["write", { path: `${windows.replaceAll("\\", "/")}/pages/${who}-2.html`, content: "Tabs" }],
+					["edit", { path: `${windows}\\pages\\${who}.html`, edits: [{ oldText: "Tabs", newText: "Edited" }] }],
+					["write", { path: `${who}.html`, content: "built" }],
+					[
+						"write",
+						{ path: `${onWindows(ticket.worktreePath!)}\\prototype-${own}\\${who}.html`, content: "built" },
+					],
+					["write", { path: `${windows}\\..\\${who}.html`, content: "built" }],
+					[
+						"edit",
+						{ path: `${onWindows(ticket.worktreePath!)}\\care.txt`, edits: [{ oldText: "water", newText: "x" }] },
+					],
+				];
+				const direct = (who: string) => calls(who).map(([tool, args]) => callAnswer(tool, args));
+				const scripted = (who: string) =>
+					callAnswer("codemode", {
+						code: `const said = [];
+						for (const [tool, args] of ${JSON.stringify(calls(who))}) said.push(await tools[tool](args).then(() => "", String));
+						await tools.write({ path: ${JSON.stringify(`${windows}\\${who}.json`)}, content: JSON.stringify(said) });`,
+					});
+				const helper = await w.model("Helper", [...direct("helper"), scripted("helper-script"), "Done."]);
+				const spawn = { name: "read-pages", task: "Look.", model: helper };
+				const script = [
+					...direct("thread"),
+					scripted("thread-script"),
+					callAnswer("codemode", { code: `await tools.pi__subagents__tools__spawn(${JSON.stringify(spawn)});` }),
+				];
+				const answered = (await w.heard(own, "", "assistant")).length;
+				await w.setModel(
+					own,
+					await w.model("Doer", [...Array<string>(answered).fill("Done."), ...script, "Done."]),
+				);
+				await w.asChief((board, ctx) => board.sendToChild({ taskId, text: "Go on." }, ctx));
+
+				await w.exists(join(folder, "helper-script.json"));
+				const hint = `in no checkout: \`${windows}\`, as in \`${windows}\\tabs.html\`.`;
+				for (const who of ["thread", "helper"]) {
+					const said = JSON.parse(readFileSync(join(folder, `${who}-script.json`), "utf8")) as string[];
+					assert.deepEqual(said.slice(0, 3), ["", "", ""], who);
+					for (const why of said.slice(3)) assert.ok(why.includes(hint), why);
+					const told = await w.heard(
+						own,
+						"in no checkout",
+						"toolResult",
+						who === "helper" ? "read-pages" : undefined,
+					);
+					assert.equal(told.filter((each) => each.includes(JSON.stringify(hint).slice(1, -1))).length, 4, who);
+					for (const by of [who, `${who}-script`])
+						assert.deepEqual(
+							[by, `${by}-2`].map((name) => readFileSync(join(folder, "pages", `${name}.html`), "utf8")),
+							["Edited", "Tabs"],
+						);
+				}
+				assert.equal(w.git(ticket.worktreePath!, "status", "--porcelain"), "");
+				assert.deepEqual(
+					readdirSync(tmpdir()).filter((name) => /^(thread|helper)/.test(name)),
+					[],
+				);
+			} finally {
+				rmSync(folder, { recursive: true, force: true });
+			}
+		},
+	);
 
 	it("makes a prototype and tries it in a browser while the design waits", async () => {
 		await open();

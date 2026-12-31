@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- On a Windows machine, a thread whose design is open can write its prototype's files again. Every write was refused, and
+  the refusal named a folder in the ticket's worktree instead of the machine's temporary folder.
 - A ticket is **Solo** or **Orchestrate**, which replaces Solo, Team and Relay. Tickets that had a team or a relay have
   Orchestrate on. Agent tools: `queue` and `set_ticket` take `orchestrate` instead of `mode`.
 - The Simple model and the model slot of a ticket are gone: a ticket runs on the model named for it, or on **Default**.

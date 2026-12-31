@@ -410,6 +410,8 @@ export async function world({
 				const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
 				await withTicks(agent, "configure")!.moveLocation({ location: location.location }, ctx);
 			}),
+		/** Has the agents on `machine` see it as a Windows one from now on. */
+		asWindows: (machine: MachineId) => writeFileSync(hostFile("windows", machine), ""),
 		/** `silent`: it answers nothing, where it would refuse otherwise. */
 		lose: (machine: MachineId, how: "silent" | "" = "") => writeFileSync(hostFile("out", machine), how),
 		/** Takes it away right after a command with `words` did its work there. */
@@ -426,6 +428,15 @@ export async function world({
 						.split("\n")
 						.flatMap((each) => (each.startsWith(`${by} `) ? [Number(each.split(" ")[1])] : []))
 				: [],
+		/** Has `session` answer with `model` from its next request on. */
+		setModel: (session: SessionId, model: ModelChoice) =>
+			asServer(async (ctx) => {
+				const agents = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+				const [row] = (await until(agents.list, (now) => now.rows.length > 0, within("the agent", ctx))).rows;
+				const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
+				const conversation = (await until(agent.main, (key) => key !== null, within("the conversation", ctx)))!;
+				await withTicks(agent, "configure")!.setModel({ conversation, model }, ctx);
+			}),
 		/** What `session`, or its subagent `name`, was told, once `text` is part of it. */
 		heard: (
 			session: SessionId,
