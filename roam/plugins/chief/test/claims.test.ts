@@ -46,7 +46,6 @@ const added = (...wanted: Wanted[]): Promise<Ticket[]> =>
 			{
 				tickets: wanted.map((each) => ({
 					goal: `${each.title}.`,
-					slot: "worker" as const,
 					ship: "merge" as const,
 					...each,
 				})),

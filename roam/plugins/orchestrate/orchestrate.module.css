@@ -1,11 +1,12 @@
-/* The message box's button and its panel, as gd-ui draws its own. Without gd-ui the colors are Elanor's. */
+/* The message box's button and its panel, matching gd-ui's tokens with Elanor fallbacks. */
 
 .button,
 .panel,
-.presets,
-.roles {
+.roles,
+.menu {
 	--quiet: var(--gd-text-quiet, var(--semantic-color-text-secondary));
 	--text: var(--gd-text, var(--semantic-color-text-primary));
+	--warm: var(--gd-warm, var(--semantic-color-icon-warning));
 	--line: var(--gd-line, var(--semantic-color-border-secondary));
 	--line-strong: var(--gd-line-strong, var(--semantic-color-border-secondary));
 	--panel: var(--gd-panel, var(--semantic-color-background-canvas));
@@ -17,7 +18,9 @@
 
 .button,
 .agent,
-.act {
+.act,
+.pick,
+.clear {
 	border: 0;
 	background: none;
 	color: inherit;
@@ -38,7 +41,7 @@
 	color: var(--quiet);
 }
 
-.button:not([data-orchestrate="solo"]) {
+.button[data-orchestrate="on"] {
 	background: var(--active);
 	color: var(--text);
 }
@@ -46,31 +49,28 @@
 .button:focus-visible,
 .agent:focus-visible,
 .act:focus-visible,
-.presets input:focus-visible {
+.pick:focus-visible,
+.clear:focus-visible {
 	outline: 2px solid var(--semantic-color-focus-ring);
 	outline-offset: 1px;
-}
-
-.preset > button:focus-visible {
-	outline: 2px solid var(--semantic-color-focus-ring);
-	outline-offset: -2px;
 }
 
 @media (hover: hover) {
 	.button:hover,
 	.agent:not(:disabled):hover,
-	.preset > button:not(:disabled):hover,
-	.act:not(:disabled):hover {
+	.act:not(:disabled):hover,
+	.pick:hover,
+	.clear:hover {
 		background: var(--hover);
 	}
 
-	.button:not([data-orchestrate="solo"]):hover {
+	.button[data-orchestrate="on"]:hover {
 		background: var(--active);
 	}
 }
 
 .panel.panel {
-	inline-size: min(460px, calc(100vw - 16px));
+	inline-size: min(440px, calc(100vw - 16px));
 	padding: 0;
 	border: 1px solid var(--line-strong);
 	border-radius: 14px;
@@ -131,83 +131,26 @@
 	color: var(--text);
 }
 
-.presets {
-	display: grid;
-	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
-	color: var(--text);
-	font: 400 calc(13 * var(--u)) / calc(20 * var(--u)) var(--ui);
+.banner {
+	padding: var(--gd-space-2, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
+	border-block-end: 1px solid var(--line);
+	color: var(--quiet);
+	font-size: calc(12 * var(--u));
+	line-height: calc(16 * var(--u));
 }
 
-.panel .presets {
-	padding: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large))
-		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large))
-		var(--gd-space-1, var(--semantic-dimension-space-padding-x-small));
-}
-
-.presets > fieldset,
-.presets > form {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
-	min-inline-size: 0;
+.alerts {
 	margin: 0;
-	padding: 0;
-	border: 0;
-}
-
-.preset {
-	display: inline-flex;
-	max-inline-size: 100%;
-	border: 1px solid var(--line-strong);
-	border-radius: 7px;
-	overflow: hidden;
-}
-
-.preset[data-used] {
-	background: var(--active);
-}
-
-.preset > button {
-	display: inline-grid;
-	place-items: center;
-	min-inline-size: 28px;
-	min-block-size: max(26px, calc(26 * var(--u)));
-	padding: 0 var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
-	border: 0;
-	background: none;
-	color: inherit;
-	font: inherit;
-	cursor: pointer;
-	transition: background-color 120ms ease;
-}
-
-.preset > button:disabled {
-	color: var(--quiet);
-	opacity: 0.6;
-	cursor: default;
-}
-
-.preset > button + button {
-	padding: 0 var(--gd-pad-chip, var(--semantic-dimension-space-padding-x-small));
-	color: var(--quiet);
-}
-
-.preset > button + button > svg {
-	inline-size: 14px;
-	block-size: 14px;
-}
-
-.presets input {
-	flex: 1;
-	min-inline-size: 0;
-	block-size: max(28px, calc(28 * var(--u)));
-	padding-inline: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
-	border: 1px solid var(--line-strong);
-	border-radius: 7px;
-	background: none;
-	color: inherit;
-	font: inherit;
+	padding: var(--gd-space-2, var(--semantic-dimension-space-padding-medium))
+		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
+	border-block-end: 1px solid var(--line);
+	list-style: none;
+	display: grid;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
+	color: var(--warm);
+	font-size: calc(12 * var(--u));
+	line-height: calc(16 * var(--u));
 }
 
 .running {
@@ -273,6 +216,47 @@
 	line-height: calc(16 * var(--u));
 }
 
+.role > .warn {
+	color: var(--warm);
+}
+
+.pickerWrap {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--gd-gap-atomic, var(--semantic-dimension-space-gap-x-small));
+	flex: none;
+}
+
+.pick {
+	min-block-size: max(28px, calc(28 * var(--u)));
+	padding-inline: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
+	border-radius: 7px;
+	color: var(--quiet);
+}
+
+.clear {
+	display: inline-grid;
+	place-items: center;
+	min-inline-size: 24px;
+	min-block-size: 24px;
+	border-radius: 6px;
+	color: var(--quiet);
+}
+
+.inherited {
+	color: var(--quiet);
+}
+
+.menu {
+	padding: var(--gd-pad-panel-shell, var(--semantic-dimension-space-padding-x-small));
+	border: 1px solid var(--line-strong);
+	border-radius: 10px;
+	background: var(--panel);
+	box-shadow: var(--gd-panel-shadow, var(--semantic-shadow-popup));
+	color: var(--text);
+	font: 400 calc(13 * var(--u)) / calc(20 * var(--u)) var(--ui);
+}
+
 .foot {
 	display: flex;
 	justify-content: space-between;
@@ -301,17 +285,13 @@
 
 @media (width < 48rem), (pointer: coarse) {
 	.segments.segments [data-orchestrate-mode],
-	.preset > button,
-	.presets input,
+	.pick,
 	.act {
 		min-block-size: 36px;
 	}
 
-	.preset > button {
+	.clear {
 		min-inline-size: 36px;
-	}
-
-	.presets input {
-		font-size: 16px;
+		min-block-size: 36px;
 	}
 }

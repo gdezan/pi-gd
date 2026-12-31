@@ -1,270 +1,288 @@
-// The message box's button in a real page, with a real session worker and a model of its own for each role.
+// The message box's menu and Settings in a real page of a project as untidy as a real one, with real session workers.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
-import { Things } from "@earendil-works/pi-roam/v1/server";
+import { after, afterEach, it } from "node:test";
+import { BACKGROUND_CONTEXT as context, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	BROWSER_SKIP,
 	callAnswer,
 	DESKTOP,
-	ids,
-	type OpenedPage,
-	openPage,
-	owner,
 	PHONE,
 	SHOTS,
-	TEST_MODEL_PROVIDER,
 	testModelProvider,
 	type Viewport,
-	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { assertButtonsReached, tap, tapInGear } from "../../../test/pointer.ts";
-import { type Mode, OrchestrationKind, SLOTS } from "../contract.ts";
+import { assertButtonsReached, tap } from "../../../test/pointer.ts";
+import { openShop, type Shop } from "../../../test/shop.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
 const beside = (name: string) => join(PLUGIN, "..", name);
-const START = "[data-coding-start-composer] [role=textbox]";
 const BUTTON = "[data-orchestrate]";
+const SESSION_BUTTON = `[data-coding-session] ${BUTTON}`;
 const PANEL = "[data-orchestrate-panel]";
+const START = "[data-coding-start-composer] [role=textbox]";
+const READER = `${PANEL} [data-orchestrate-slot="reader"]`;
+const REVIEWER = `${PANEL} [data-orchestrate-slot="reviewer"]`;
+const READER_PICK = `${PANEL} [data-orchestrate-pick="reader"]`;
+const REVIEWER_PICK = `${PANEL} [data-orchestrate-pick="reviewer"]`;
+const SAVE = `${PANEL} [data-orchestrate-save]`;
+const RESET = `${PANEL} [data-orchestrate-reset]`;
 
-const MAIN = [
-	callAnswer("codemode", {
-		// Two write at once only where each can have a worktree, which needs a commit.
-		code: `
-			await tools.bash({ command: "git init -q && git -c user.name=Ann -c user.email=ann@example.com commit -q --allow-empty -m Start" });
-			await tools.pi__subagents__tools__spawn({ name: "worker-csv-writer", task: "Write toCsv(notes)." });
-			await tools.pi__subagents__tools__spawn({ name: "designer-export-button", task: "Draw the button." });
-			return "started";`,
-	}),
-	"Two subagents are at work.",
-];
-const SCRIPTS: Readonly<Record<string, readonly string[]>> = {
-	Worker: [callAnswer("bash", { command: "sleep 12" }), "One row for each note, 6 tests pass"],
-	Reviewer: ["VERDICT: APPROVE"],
-	Other: ["Hello."],
-};
-
-let page: OpenedPage;
-afterEach(() => page?.close(context));
-
-async function opened(viewport: Viewport, colorScheme: "dark" | "light") {
-	const place = viewport === PHONE ? "" : "[data-gd-beside-model] ";
-	const plugins = [
-		PLUGIN,
-		...["gd-ui", "subagent-threads", "gd-git", "text-generator"].map(beside),
-		TEST_MODEL_PROVIDER,
-	];
-	page = await openPage({ plugins, as: owner, viewport, colorScheme }, context);
-	const { server, as } = page;
-	const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
-	const provider = (name: string, script: readonly string[]) =>
-		testModelProvider(server, { workspace: pi, by: as, name, script: [...script] }, context);
-	const made = new Map<string, Awaited<ReturnType<typeof provider>>>();
-	// The newest one is offered first, which is what a new session starts with.
-	for (const [name, script] of [...Object.entries(SCRIPTS), ["Main", MAIN] as const])
-		made.set(name, await provider(name, script));
-	const choice = (name: string) => ({
-		provider: made.get(name)!,
-		model: ids.model("faux-1"),
-		thinking: "off" as const,
+/** A transcript from while there were three modes has a switch that names one. Its test writes it as it was. */
+const LEGACY = mkdtempSync(join(tmpdir(), "legacy-switch-"));
+writeFileSync(
+	join(LEGACY, "plugin.json"),
+	JSON.stringify({ name: "zz.test-legacy-switch", version: "0.1.0", title: "Legacy", description: "An old entry." }),
+);
+writeFileSync(
+	join(LEGACY, "worker.ts"),
+	`import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
+import { defineExtension, hook, ToolTask } from "@earendil-works/pi-roam/v1/worker";
+import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+export default defineFacet((host) => {
+	contribute(host, "zz.test-legacy-switch.hooks", (self) => {
+		const harness = self.registry(SessionHarness);
+		const beforeTool = async ({ name, arguments: args }, api, context) => {
+			if (name !== "pi__subagents__tools__list") return;
+			const conversation = await harness.value.durable.conversation(api.conversationId, context);
+			const entry = { kind: "gdezan.orchestrate.switched", data: { mode: "relay" } };
+			await conversation.submit({ type: "write", entry }, context);
+		};
+		self.contribute(HarnessPlugins, [
+			defineExtension({ name: "zz.test-legacy-switch.hooks", hooks: [hook(ToolTask, { beforeTool })] }),
+		]);
 	});
-	await (await server.client(as, context)).root(async (ctx) => {
-		const things = await ctx.get(ThingsList, { workspace: pi, kind: OrchestrationKind.name, from: "" });
-		const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the thing", ctx))).rows;
-		const thing = await ctx.get(OrchestrationKind.contract, { workspace: pi, thing: idOf(OrchestrationKind, row!)! });
-		await withTicks(thing, "edit")!.setModels(
-			{ lead: choice("Other"), worker: choice("Worker"), reviewer: choice("Reviewer") },
-			ctx,
-		);
-	}, context);
-	await page.open("/?app=pi.coding.app");
-	// A phone opens on the list, and the start screen slides in beside it.
-	if (viewport === PHONE) {
-		await tapInGear(page.browser, "[data-gd-new]");
-		await page.browser.wait(`document.querySelector("[data-coding-drawer-kept]")?.checkVisibility() === false`);
-	}
-	await page.browser.wait(
-		`document.querySelector('${START}') !== null && document.querySelector('${place}${BUTTON}') !== null`,
+});
+`,
+);
+after(() => rmSync(LEGACY, { recursive: true }));
+
+let shop: Shop;
+afterEach(() => shop?.close());
+
+const WORK = callAnswer("codemode", {
+	code: `
+		await tools.pi__subagents__tools__list({});
+		await tools.pi__subagents__tools__spawn({ name: "build-csv-writer", task: "Write toCsv(notes)." });
+		await tools.gdezan__orchestrate__mode__start_experiment({ goal: "Export 10 000 notes in under a second", commit: "abcdef1" });
+		return "started";`,
+});
+/** The main agent and its builder share a model, and each asks for its next answer when it likes. */
+const WAITS = callAnswer("bash", { command: "sleep 15" });
+const MAIN = [WORK, WAITS, WAITS, ...Array.from({ length: 6 }, () => "One row for each note.")];
+
+/**
+ * Makes the `Quux` model, which a new session starts with as the newest, and the reviewer's, `Zulu`: names that the
+ * model search finds in no session's title.
+ */
+async function opened(viewport: Viewport, scheme: "dark" | "light", path: (shop: Shop) => string) {
+	shop = await openShop(
+		[PLUGIN, LEGACY, ...["gd-ui", "subagent-threads", "gd-git", "text-generator"].map(beside)],
+		viewport,
 	);
-	// The button stands after the model's name, and moves as it loads.
-	await page.browser.settled("[data-coding-start-composer]");
-	return pi;
+	const { server, as, browser, open } = shop.page;
+	const provider = (name: string, workspace: WorkspaceId, script: string[]) =>
+		testModelProvider(server, { workspace, by: as, name, script }, context);
+	await provider("Zulu", shop.pi, ["VERDICT: APPROVE"]);
+	// The start screen offers where the last session worked: this machine, not the desk, which runs nothing.
+	await shop.start(shop.shop, "Tidy the README", "here", ["Tidied."]);
+	await provider("Quux", shop.shop, MAIN);
+	if (scheme === "light") await browser.colorScheme("light");
+	await open(`${path(shop)}?app=pi.coding.app`);
+	return browser;
 }
-const mode = (is: Mode) =>
-	page.browser.wait(`document.querySelector('[data-coding-session] ${BUTTON}')?.dataset.orchestrate === "${is}"`);
-const modeButton = (is: Mode) => `${PANEL} [data-orchestrate-mode="${is}"]`;
-async function startTeam(): Promise<void> {
-	const { browser } = page;
-	await browser.click(BUTTON);
-	await browser.settled(PANEL);
-	assert.equal(await browser.evaluate(`document.querySelector('${BUTTON}').dataset.orchestrate`), "solo");
-	await browser.wait(`document.querySelectorAll('${PANEL} [data-orchestrate-slot]').length === ${SLOTS.length}`);
-	await assertButtonsReached(browser, `${PANEL} [data-orchestrate-modes]`, [
-		'[data-orchestrate-mode="solo"]',
-		'[data-orchestrate-mode="team"]',
-		'[data-orchestrate-mode="relay"]',
-	]);
-	await browser.click(modeButton("team"));
-	await browser.wait(`document.querySelector('${BUTTON}').dataset.orchestrate === "team"`);
+const project = (at: Shop) => `/w/${at.pi}/${at.shop}`;
+type Browser = Shop["page"]["browser"];
+const shot = (browser: Browser, name: string) => browser.screenshot(join(SHOTS, `orchestrate-${name}.png`));
+const errors = (browser: Browser) =>
+	browser.errors.filter((text) => !text.startsWith("chord page: Object { kind: host"));
+const textOf = (browser: Browser, selector: string) =>
+	browser.evaluate<string>(`document.querySelector('${selector}').innerText`);
+const label = (browser: Browser, selector: string, text: string) =>
+	browser.wait(`document.querySelector('${selector}')?.innerText.includes(${JSON.stringify(text)})`);
+const isOn = (browser: Browser, button: string, on: boolean) =>
+	browser.wait(`document.querySelector('${button}')?.dataset.orchestrate === "${on ? "on" : "off"}"`);
+const toggle = (on: boolean) => `${PANEL} [data-orchestrate-mode="${on ? "on" : "off"}"]`;
+
+/**
+ * Clicks in the open menu once it has its place. A menu that grew or shrank moves in the frame after, which a test is
+ * quick enough to click before.
+ */
+async function press(browser: Browser, selector: string) {
+	// A phone's menu is a sheet, which stays where it is.
+	await browser.wait(`innerWidth < 600 || Math.abs(
+		document.querySelector('${BUTTON}[data-popup-open]').getBoundingClientRect().top -
+		document.querySelector('${PANEL}').getBoundingClientRect().bottom - 8) < 1`);
+	await browser.click(selector);
 }
-/** Names the models in the open menu, and finds the new preset pressed and its buttons in reach. */
-async function savePreset(name: string): Promise<void> {
-	const { browser } = page;
-	await browser.click(`${PANEL} [data-orchestrate-preset-save]`);
-	await browser.type(`${PANEL} [data-orchestrate-preset-name]`, name);
-	await browser.enter();
-	await browser.wait(`document.querySelector('${PRESET(name)}')?.getAttribute("aria-pressed") === "true"`);
-	await browser.settled(PANEL);
-	await assertButtonsReached(browser, `${PANEL} [data-orchestrate-presets]`, [
-		'[data-orchestrate-preset="Tiered"]',
-		`[data-orchestrate-preset="${name}"]`,
-		`[data-orchestrate-preset-delete="${name}"]`,
-	]);
+/** The menu has faded in. Its own animations only: a subagent's spinner in it turns for as long as it works. */
+const faded = (browser: Browser) =>
+	browser.wait(`(() => {
+		const panel = document.querySelector('${PANEL}');
+		return panel !== null && panel.getAnimations().length === 0 && getComputedStyle(panel).opacity === "1";
+	})()`);
+async function openMenu(browser: Browser, button: string) {
+	await browser.wait(`document.querySelector('${button}')?.checkVisibility()`);
+	// Not the whole composer: it keeps moving while the session works.
+	await browser.settled(button);
+	await browser.click(button);
+	await faded(browser);
+	await browser.wait(`document.querySelector('${REVIEWER}') !== null`);
 }
-/** Deletes the preset in use, and finds the focus on a control that works. */
-async function deletePreset(name: string): Promise<void> {
-	const { browser } = page;
-	await browser.click(`${PANEL} [data-orchestrate-preset-delete="${name}"]`);
-	await browser.settled("[data-orchestrate-preset-delete-confirm]");
-	await browser.click("[data-orchestrate-preset-delete-confirm] button:last-of-type");
-	await browser.wait(
-		`document.querySelector('${PRESET(name)}') === null && document.querySelector("[data-orchestrate-preset-delete-confirm]") === null`,
-	);
-	await browser.wait(`document.activeElement?.matches('${PANEL} [data-orchestrate-preset-save]')`);
-}
-const PRESET = (name: string) => `${PANEL} [data-orchestrate-preset="${name}"]`;
-/** Gives `slot` the first model of `provider` in the open menu. */
-async function choose(slot: string, provider: string): Promise<void> {
-	const { browser } = page;
-	await browser.click(`${PANEL} [data-orchestrate-slot="${slot}"] [data-providers-model-trigger]`);
+/** Picks `faux-1` of `provider` in the open model picker. */
+async function pick(browser: Browser, provider: string) {
 	await browser.wait(`document.querySelector('[data-providers-models]') !== null`);
 	await browser.type("[data-providers-search]", provider);
 	await browser.wait(`document.querySelectorAll('[data-providers-models] [data-providers-model]').length === 2`);
 	await browser.click(`[data-providers-models] [data-providers-model="faux-1"]`);
 	await browser.wait(`document.querySelector('[data-providers-models]') === null`);
 }
-const shot = (name: string) => page.browser.screenshot(join(SHOTS, `orchestrate-${name}.png`));
-/** Pi Roam says in the console that subagent-threads' cards stand in for its own. */
-const errors = () => page.browser.errors.filter((text) => !text.startsWith("chord page: Object { kind: host"));
+async function readerThinks(browser: Browser, level: string) {
+	await press(browser, READER_PICK);
+	await browser.settled("[data-orchestrate-reader-menu]");
+	await browser.click(`[data-orchestrate-reader="${level}"]`);
+	await label(browser, READER_PICK, level === "same" ? "Same as session" : `Session · ${level}`);
+}
+const rowsReached = async (browser: Browser, readerButton: string, reviewerButton: string) => {
+	await assertButtonsReached(browser, `${PANEL} [data-orchestrate-modes]`, [
+		'[data-orchestrate-mode="off"]',
+		'[data-orchestrate-mode="on"]',
+	]);
+	await assertButtonsReached(browser, READER, [readerButton]);
+	await assertButtonsReached(browser, REVIEWER, [reviewerButton]);
+};
 
-it(
-	"starts a session with a team, each role on its slot's model, and names the models as a preset",
-	{ skip: BROWSER_SKIP },
-	async () => {
-		await opened(DESKTOP, "dark");
-		const { browser } = page;
-		await startTeam();
-		// A model chosen before the session is there goes with it.
-		await choose("lead", "worker");
-		await shot("1-start");
-		await browser.escape();
-		await browser.click(START);
-		await browser.type(START, "Add CSV export for notes.");
-		await browser.click("[data-composer-send]");
-		await mode("team");
-		await browser.wait(`document.querySelectorAll('[data-orchestrate-marker="team"]').length === 1`);
-		await browser.wait(`document.querySelectorAll('[data-subagent-line="working"]').length === 2`);
-		assert.equal(await browser.evaluate(`document.querySelector('[data-coding-session] ${BUTTON}').innerText`), "");
-		await browser.wait(`document.querySelector('[data-coding-session] ${BUTTON}').title.includes("2 subagents")`);
-		await browser.click(`[data-coding-session] ${BUTTON}`);
-		await browser.wait(`document.querySelectorAll('${PANEL} [data-orchestrate-agent]').length === 2`);
-		await browser.wait(`document.querySelectorAll('${PANEL} [data-orchestrate-slot]').length === ${SLOTS.length}`);
-		const slots = await browser.evaluate<readonly string[]>(
-			`[...document.querySelectorAll('${PANEL} [data-orchestrate-slot]')].map((row) => row.dataset.orchestrateSlot)`,
-		);
-		assert.deepEqual(slots, [...SLOTS]);
-		await browser.settled(PANEL);
-		await shot("2-panel");
-		await browser.escape();
-		// Each answer is its role's model's own.
-		await browser.wait(`document.body.innerText.includes("One row for each note, 6 tests pass")`);
-		await browser.wait(`document.querySelectorAll('[data-subagent-line="done"]').length === 2`);
-		assert.equal(await browser.evaluate(`document.body.innerText.includes("Hello.")`), false);
-		await shot("3-done");
-
-		await browser.click(`[data-coding-session] ${BUTTON}`);
-		await browser.wait(`document.querySelector('${PANEL}') !== null`);
-		const save = `${PANEL} [data-orchestrate-save]`;
-		await choose("worker", "other");
-		await browser.wait(`document.querySelector('${save}')?.disabled === false`);
-		await shot("4-chosen");
-		await browser.click(save);
-		await browser.wait(`document.querySelector('${save}').disabled`);
-		await savePreset("My fleet");
-		await shot("7-preset");
-		await choose("worker", "worker");
-		await browser.wait(`document.querySelector('${PRESET("My fleet")}').getAttribute("aria-pressed") === "false"`);
-		await browser.click(`${PANEL} [data-orchestrate-preset-save]`);
-		await browser.type(`${PANEL} [data-orchestrate-preset-name]`, "MY FLEET");
-		await browser.enter();
-		await browser.wait(
-			`document.querySelector('${PANEL}').innerText.includes("There is a preset of that name already")`,
-		);
-		await browser.settled(PANEL);
-		await shot("10-name-taken");
-		await browser.escape();
-		await browser.wait(`document.activeElement?.matches('${PANEL} [data-orchestrate-preset]:not(:disabled)')`);
-		await browser.click(PRESET("My fleet"));
-		await browser.wait(`document.querySelector('${PRESET("My fleet")}').getAttribute("aria-pressed") === "true"`);
-		await deletePreset("My fleet");
-		await browser.click(modeButton("relay"));
-		await mode("relay");
-		await browser.click(modeButton("solo"));
-		await mode("solo");
-		await browser.wait(`document.querySelectorAll('[data-orchestrate-marker="solo"]').length === 1`);
-		await browser.escape();
-		await browser.click(`[data-coding-session] ${BUTTON}`);
-		await browser.wait(`document.querySelector('${modeButton("solo")}') !== null`);
-		await mode("solo");
-		assert.deepEqual(errors(), []);
-	},
-);
-
-it("fits a phone", { skip: BROWSER_SKIP }, async () => {
-	await opened(PHONE, "light");
-	const { browser } = page;
-	await startTeam();
-	await shot("5-phone-start");
+it("takes the start screen's choice to the new session, and changes it there", { skip: BROWSER_SKIP }, async () => {
+	const browser = await opened(DESKTOP, "dark", project);
+	await openMenu(browser, BUTTON);
+	await isOn(browser, BUTTON, false);
+	for (const pickable of [READER_PICK, REVIEWER_PICK])
+		assert.equal(await textOf(browser, pickable), "Same as session");
+	await rowsReached(browser, "[data-orchestrate-pick]", "[data-orchestrate-pick]");
+	await browser.click(toggle(true));
+	await isOn(browser, BUTTON, true);
+	await readerThinks(browser, "low");
+	await press(browser, REVIEWER_PICK);
+	await pick(browser, "Zulu");
+	await label(browser, REVIEWER, "faux-1");
+	await assertButtonsReached(browser, `${PANEL} footer`, ["[data-orchestrate-save]", "[data-orchestrate-reset]"]);
+	await shot(browser, "1-start");
 	await browser.escape();
 	await browser.click(START);
 	await browser.type(START, "Add CSV export for notes.");
 	await browser.click("[data-composer-send]");
-	await mode("team");
-	await browser.click(`[data-coding-session] ${BUTTON}`);
-	await browser.wait(`document.querySelector('${PANEL}') !== null`);
-	await browser.settled(PANEL);
-	await savePreset("My fleet");
-	await shot("6-phone-panel");
-	await deletePreset("My fleet");
-	await tap(browser, modeButton("relay"));
-	await mode("relay");
+
+	await isOn(browser, SESSION_BUTTON, true);
+	await browser.wait(`document.querySelectorAll('[data-orchestrate-marker="on"]').length === 2`);
+	await browser.wait(`document.querySelector('${SESSION_BUTTON}')?.title.includes("1 subagent working")`);
+	await openMenu(browser, SESSION_BUTTON);
+	await browser.wait(`document.querySelector('${PANEL} [data-orchestrate-experiment]') !== null`);
+	await label(browser, `${PANEL} [data-orchestrate-experiment]`, "Export 10 000 notes in under a second");
+	await label(browser, READER_PICK, "Session · low");
+	await label(browser, REVIEWER, "faux-1");
+	const agent = `${PANEL} [data-orchestrate-agent="build-csv-writer"]`;
+	await browser.wait(`document.querySelector('${agent}') !== null`);
+	await assertButtonsReached(browser, PANEL, ['[data-orchestrate-agent="build-csv-writer"]']);
+	await shot(browser, "2-session");
+
+	// The same model as the session's gets a hint, and one press takes it off again.
+	await press(browser, `${PANEL} [data-orchestrate-clear="reviewer"]`);
+	await label(browser, REVIEWER_PICK, "Same as session");
+	await press(browser, REVIEWER_PICK);
+	await pick(browser, "Quux");
+	await browser.wait(`document.querySelector('${PANEL} [data-orchestrate-reviewer-same]') !== null`);
+	await shot(browser, "3-same-model");
+	await assertButtonsReached(browser, REVIEWER, ['[data-orchestrate-clear="reviewer"]']);
+
+	await readerThinks(browser, "same");
+	await press(browser, READER_PICK);
+	await browser.settled("[data-orchestrate-reader-menu]");
+	await browser.click('[data-orchestrate-reader="model"]');
+	await pick(browser, "Zulu");
+	await browser.wait(`document.querySelector('${PANEL} [data-orchestrate-clear="reader"]') !== null`);
+	await assertButtonsReached(browser, READER, ['[data-orchestrate-clear="reader"]']);
+	await shot(browser, "4-models");
+
+	await browser.wait(`document.querySelector('${RESET}').disabled === false`);
+	await press(browser, RESET);
+	await label(browser, READER_PICK, "Same as session");
+	await label(browser, REVIEWER_PICK, "Same as session");
+	await browser.wait(`document.querySelector('${SAVE}').disabled && document.querySelector('${RESET}').disabled`);
+
+	await readerThinks(browser, "minimal");
+	await press(browser, SAVE);
+	// Saved as the default, it is no longer this session's own choice.
+	await browser.wait(`document.querySelector('${SAVE}').disabled && document.querySelector('${RESET}').disabled`);
+	await label(browser, READER_PICK, "Session · minimal");
+
+	await press(browser, toggle(false));
+	await isOn(browser, SESSION_BUTTON, false);
+	await browser.wait(`document.querySelectorAll('[data-orchestrate-marker="off"]').length === 1`);
+	await browser.escape();
+	await browser.wait(`document.querySelector('${PANEL}') === null`);
+	await shot(browser, "5-off");
+	assert.equal(await browser.evaluate(`document.querySelector('${SESSION_BUTTON}').innerText`), "");
+	assert.deepEqual(errors(browser), []);
+});
+
+it("fits a phone", { skip: BROWSER_SKIP }, async () => {
+	const browser = await opened(PHONE, "light", project);
+	await openMenu(browser, BUTTON);
+	await tap(browser, toggle(true));
+	await isOn(browser, BUTTON, true);
+	await readerThinks(browser, "low");
+	await rowsReached(browser, "[data-orchestrate-pick]", "[data-orchestrate-pick]");
+	await shot(browser, "6-phone-start");
+	await browser.escape();
+	await browser.click(START);
+	await browser.type(START, "Add CSV export for notes.");
+	await browser.click("[data-composer-send]");
+	await isOn(browser, SESSION_BUTTON, true);
+	await openMenu(browser, SESSION_BUTTON);
+	await browser.wait(`document.querySelector('${PANEL} [data-orchestrate-agent="build-csv-writer"]') !== null`);
+	await label(browser, READER_PICK, "Session · low");
+	await shot(browser, "7-phone-session");
+	await rowsReached(browser, "[data-orchestrate-pick]", "[data-orchestrate-pick]");
 	assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
-	assert.deepEqual(errors(), []);
+	assert.deepEqual(errors(browser), []);
 });
 
 for (const [viewport, scheme, name] of [
 	[DESKTOP, "light", "8-settings"],
 	[PHONE, "dark", "9-settings-phone"],
 ] as const)
-	it(`has the models and presets in Settings (${name})`, { skip: BROWSER_SKIP }, async () => {
-		const pi = await opened(viewport, scheme);
-		const { browser } = page;
-		await page.open(`/w/${pi}/settings`);
+	it(`changes the default overrides in Settings (${name})`, { skip: BROWSER_SKIP }, async () => {
+		const browser = await opened(viewport, scheme, (at) => `/w/${at.pi}/settings`);
 		const category = '[data-gd-settings-category="sessions"]';
-		await browser.click(`${category} > button`);
-		const entry = `[...document.querySelectorAll('${category} [data-gd-settings-item]')].find((each) => each.textContent.includes("Orchestrate"))`;
-		await browser.wait(`${entry} !== undefined`);
-		await browser.click(
-			`[data-gd-settings-item="${await browser.evaluate<string>(`${entry}.dataset.gdSettingsItem`)}"]`,
-		);
-		await browser.wait(`document.querySelectorAll('[data-orchestrate-slot]').length === ${SLOTS.length}`);
-		await browser.settled("[data-orchestrate-presets]");
-		await assertButtonsReached(browser, "[data-orchestrate-presets]", [
-			'[data-orchestrate-preset="Tiered"]',
-			"[data-orchestrate-preset-save]",
+		await browser.wait(`document.querySelector('${category} > button') !== null`);
+		if (await browser.evaluate(`document.querySelector('${category} > button').ariaExpanded === "false"`))
+			await browser.click(`${category} > button`);
+		const row = `[...document.querySelectorAll('${category} [data-gd-settings-item]')].find((each) => each.firstElementChild?.textContent === "Orchestrate")`;
+		await browser.wait(`${row} !== undefined`);
+		const id = await browser.evaluate<string>(`${row}.dataset.gdSettingsItem`);
+		await browser.click(`[data-gd-settings-item="${id}"]`);
+		const entry = `[data-gd-settings-entry="${id}"]`;
+		const reader = `${entry} [data-orchestrate-pick="reader"]`;
+		await browser.wait(`document.querySelector('${reader}') !== null`);
+		await browser.settled(entry);
+		await browser.click(reader);
+		await browser.settled("[data-orchestrate-reader-menu]");
+		await browser.click('[data-orchestrate-reader="medium"]');
+		await label(browser, reader, "Session · medium");
+		await browser.click(`${entry} [data-orchestrate-pick="reviewer"]`);
+		await pick(browser, "Zulu");
+		const clear = `${entry} [data-orchestrate-clear="reviewer"]`;
+		await browser.wait(`document.querySelector('${clear}') !== null`);
+		await browser.settled(entry);
+		await assertButtonsReached(browser, `${entry} [data-orchestrate-slot="reviewer"]`, [
+			'[data-orchestrate-clear="reviewer"]',
 		]);
-		await shot(name);
+		await shot(browser, name);
 		assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
-		assert.deepEqual(errors(), []);
+		await browser.click(clear);
+		await browser.wait(`document.querySelector('${entry} [data-orchestrate-pick="reviewer"]') !== null`);
+		await label(browser, reader, "Session · medium");
+		assert.deepEqual(errors(browser), []);
 	});

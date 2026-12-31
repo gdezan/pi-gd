@@ -1,8 +1,7 @@
 // Deployments of merged work beside the threads that the rules allow: on a real server, with nothing really deployed.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { isChordError, until, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
@@ -11,6 +10,7 @@ import { takesPlace } from "../claims.ts";
 import type { Board, NewTicket, Ticket, TicketChange } from "../contract.ts";
 import { chiefContext, threadInstructions } from "../instructions.ts";
 import { type World, world } from "./board-world.ts";
+import { earlierChief } from "./copied.ts";
 
 /** The last Chief that knew no deployments. */
 const LAST = "78eead6e7f794eac1333ab794eea48a4557ce5a5";
@@ -96,7 +96,7 @@ describe("with this Chief", () => {
 			{ title: "Next deploy", goal: "Next deploy.", deploy: HOST, dependsOn: done },
 		);
 		const running = await w.ticket(deploy!, isAtWork);
-		assert.deepEqual([running.worktreeId, running.branch, running.mode], [null, null, "solo"]);
+		assert.deepEqual([running.worktreeId, running.branch, running.orchestrate], [null, null, false]);
 		const waiting = { Unmarked: "queued", "Next deploy": "queued" };
 		assert.partialDeepStrictEqual(await states(), { One: "working", Two: "working", Deploy: "working", ...waiting });
 		assert.match(threadInstructions(running, await w.board()), /This is a deployment to `artemis`/);
@@ -281,7 +281,7 @@ describe("with this Chief", () => {
 		await w.ticket(await add("Work"), isAtWork);
 		for (const more of [
 			{},
-			{ dependsOn: done, mode: "team" },
+			{ dependsOn: done, orchestrate: true },
 			{ dependsOn: done, useWorktree: true },
 			{ dependsOn: done, branch: "fix" },
 			{ dependsOn: done, design: { first: false, why: "Settled" } },
@@ -450,32 +450,18 @@ describe("two projects that deploy to one target", () => {
 });
 
 describe("a server that runs the last Chief which knew no deployments", () => {
-	const git = (...args: string[]) =>
-		execFileSync("git", args, {
-			cwd: join(import.meta.dirname, ".."),
-			maxBuffer: 2 ** 28,
-			stdio: ["ignore", "pipe", "ignore"],
-		});
-	const isKnown = (() => {
-		try {
-			git("cat-file", "-e", LAST);
-			return true;
-		} catch {
-			return false;
-		}
-	})();
+	const [last, lastOrchestrate] = [earlierChief(LAST), earlierChief(LAST, "orchestrate")];
 	afterEach(() => w.close());
 
 	it(
 		"has a deployment wait for a place, and after the update keeps every ticket and starts it",
-		{ skip: !isKnown },
+		{ skip: !last },
 		async (t) => {
-			const folder = realpathSync(mkdtempSync(join(tmpdir(), "last-chief-")));
+			const [from, fromOrchestrate] = [last!(), lastOrchestrate!()];
 			try {
-				execFileSync("tar", ["-x", "-C", folder], { input: git("archive", LAST) });
-				w = await world({ from: folder });
+				w = await world({ from, fromOrchestrate });
 			} finally {
-				rmSync(folder, { recursive: true });
+				for (const folder of [from, fromOrchestrate]) rmSync(folder, { recursive: true });
 			}
 			const order = async () =>
 				Object.values((await w.board()).tasks)
@@ -507,8 +493,12 @@ describe("a server that runs the last Chief which knew no deployments", () => {
 						syncedTicketAt: _read,
 						syncedToTrackerAt: _written,
 						syncedTrackerStatus: _status,
+						// Until the update a ticket had a model slot and a mode, and from then on whether it orchestrates.
+						slot: _slot,
+						mode: _mode,
+						orchestrate: _orchestrate,
 						...ticket
-					}) => ticket,
+					}: Ticket & { readonly slot?: string; readonly mode?: string }) => ticket,
 				);
 			const old = await kept();
 			await w.upgrade();

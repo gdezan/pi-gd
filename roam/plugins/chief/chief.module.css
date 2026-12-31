@@ -1603,13 +1603,28 @@
 	margin-block-start: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
 }
 
-.rules > [data-orchestrate-presets] {
-	margin-block-end: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
-}
-
-.ruleRows {
+.ruleRows,
+.models {
 	border: 1px solid var(--line);
 	border-radius: 12px;
+}
+
+.models > .ruleRows {
+	border: 0;
+	border-radius: 0;
+}
+
+.models > .ruleRows:first-child {
+	border-block-end: 1px solid var(--line);
+}
+
+.models > ul:not(.ruleRows) > li + li {
+	border-block-start: 1px solid var(--line);
+}
+
+.models > p {
+	padding-inline: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
+	padding-block-end: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium));
 }
 
 .ruleRows > li {

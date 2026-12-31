@@ -1,11 +1,10 @@
 import { ErrorLine, RowNote, type ThingSettingsProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import type { OrchestrationKind, SlotModelsChange } from "./contract.ts";
+import type { OrchestrationKind, OverridesChange } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { Presets } from "./presets-row.tsx";
-import { SlotRows } from "./slot-rows.tsx";
+import { OverrideRows } from "./slot-rows.tsx";
 
-export const SETTINGS_READ = ["models"] as const;
+export const SETTINGS_READ = ["overrides"] as const;
 
 export function OrchestrationSettings({
 	held,
@@ -19,12 +18,11 @@ export function OrchestrationSettings({
 	const change =
 		edit === undefined
 			? undefined
-			: (models: SlotModelsChange) => void action.overlap((ctx) => edit.setModels(models, ctx));
+			: (overrides: OverridesChange) => void action.overlap((ctx) => edit.setOverrides(overrides, ctx));
 	return (
 		<>
 			<RowNote>{t("settingsNote")}</RowNote>
-			<Presets models={offered} now={held.data.models} onChange={change} />
-			<SlotRows chosen={held.data.models} models={offered} onChange={change} />
+			<OverrideRows models={offered} onChange={change} overrides={held.data.overrides} />
 			<ErrorLine text={action.error} />
 		</>
 	);

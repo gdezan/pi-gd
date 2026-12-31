@@ -29,10 +29,10 @@ import type { Condition, SessionNow } from "../orchestrate/condition.ts";
 import { agentOf, callsOf, questionOf, slotsOf } from "../orchestrate/session-agent.ts";
 import { reviewsItself } from "./checks.ts";
 import { lineBeside } from "./condition.ts";
-import { CHIEF, type ExecutionState, type ThreadSnapshot, type Ticket } from "./contract.ts";
+import { CHIEF, type ExecutionState, isReviewer, type ThreadSnapshot, type Ticket } from "./contract.ts";
 import { type BoardSide, type Call, infoOf, isClosed, plain, projectOf, ticketIn } from "./project-board.ts";
 import { isAtWork } from "./queue.ts";
-import { answersOf, isReviewer } from "./reviews.ts";
+import { answersOf } from "./reviews.ts";
 import { short } from "./short.ts";
 import { callKey } from "./standing.ts";
 
@@ -292,7 +292,7 @@ export async function snapshotOf(
 	task: Ticket,
 	{ condition, session: held }: Holds,
 	root: Call,
-	/** With the whole answers of a solo thread's own reviewers, and all of these. */
+	/** With the whole answers of a thread's own code reviewers, and all of these. */
 	{ reviews = false }: { readonly reviews?: boolean } = {},
 ): Promise<ThreadSnapshot> {
 	const { id: taskId, title, workState, branch, checkAt = null, updatedAt, childSession: session } = task;

@@ -79,7 +79,7 @@ const ASKING = {
 	gdezan__git__commits: "commit configure draft split",
 	gdezan__git__worktrees: "cleanup configure create remove restore",
 	gdezan__orchestrate__mode:
-		"configure integrate_writer make_prototype read_git read_handoff record_leg remove_preset save_preset start_relay try_prototype",
+		"configure end_experiment integrate_writer make_prototype read_experiment read_git record_attempt start_experiment try_prototype",
 	gdezan__provider_usage__usage:
 		"arm_auto_resume cancel_all_auto_resume cancel_auto_resume refresh resume_all resume_now set_auto_resume_default",
 	gdezan__subagent_threads__lines: "all_well check_in",
@@ -120,7 +120,7 @@ async function begin(pace = 1, more: readonly string[] = []) {
 	await fakeAgy(pace);
 	const plugins = [
 		...PLUGINS,
-		...["orchestrate", "subagent-threads"].map(beside),
+		...["orchestrate", "gd-git", "text-generator", "subagent-threads"].map(beside),
 		PROBE,
 		...more,
 		TEST_MODEL_PROVIDER,
@@ -386,7 +386,7 @@ it("lets an agent that orchestrates edit as its settings say", async () => {
 	]);
 	const { session } = await newSession(world);
 	await as(world, async (ctx) => {
-		await withTicks(await ctx.get(SessionOrchestration, { session }), "send")!.choose({ mode: "team" }, ctx);
+		await withTicks(await ctx.get(SessionOrchestration, { session }), "send")!.choose({ on: true }, ctx);
 	});
 	await say(world, session, "Write them.");
 	const view = await idle(world, session);
@@ -493,7 +493,7 @@ it("lets Pi's tools act on the computer only after the same question", async () 
 });
 
 it("asks for every tool of Pi and of our plugins but those that read, or write in Pi alone", async () => {
-	await begin(1, ["gd-ui", "text-generator", "gd-git", "provider-usage"].map(beside));
+	await begin(1, ["gd-ui", "provider-usage"].map(beside));
 	const { session } = await newSession(world);
 	await say(world, session, "Hi.");
 	await idle(world, session);

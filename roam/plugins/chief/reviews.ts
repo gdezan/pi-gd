@@ -1,17 +1,14 @@
-// What the reviewers of a solo thread answered, read from their own conversations: the thread's word for it is no evidence.
+// What the reviewers of a ticket's thread answered, read from their own conversations: the thread's word for it is no evidence.
 import { invalid, type SessionId, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { type ConversationKey, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import type { EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { agentOf } from "../orchestrate/session-agent.ts";
 import { reviewsItself } from "./checks.ts";
-import { REVIEW_CHECK, REVIEWER, type ReportTask, type Ticket } from "./contract.ts";
+import { isReviewer, REVIEW_CHECK, REVIEWER, type ReportTask, type Ticket } from "./contract.ts";
 import type { Call } from "./project-board.ts";
 
 const PAGE = 100;
-
-/** Chief's worker holds each subagent of such a name to the reviewer's role, task and model. */
-export const isReviewer = (name: string) => `${name}-`.startsWith(REVIEWER);
 
 type Answers = {
 	/** When it got its first message. */
@@ -72,7 +69,7 @@ export function reviewedIn(answer: string): string | undefined {
 }
 
 /**
- * Refuses a solo thread's word that its review passed where no reviewer of its own gave a verdict on that commit. A ticket
+ * Refuses a thread's word that its review passed where no reviewer of its own gave a verdict on that commit. A ticket
  * that is tried again can keep its session and its commit, so only a reviewer that started in this attempt counts.
  */
 export async function checkReviewed(

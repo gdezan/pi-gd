@@ -124,17 +124,13 @@ it("starts, tells, answers, accepts and takes back from the Tickets drawer", { s
 		thinking: "off" as const,
 	};
 	await asOwner(
-		(shared, ctx) =>
-			shared.setRules({ chiefModel: model, models: { lead: model, worker: model, reviewer: model } }, ctx),
+		(shared, ctx) => shared.setRules({ chiefModel: model, defaultModel: model, reviewer: model }, ctx),
 		shop.pi,
 	);
 	const { thing: chiefThing } = await asOwner((chief, ctx) => chief.open({}, ctx));
 	await asOwner(async (chief, ctx) => {
 		await chief.setRules({ start: "hand" }, ctx);
-		await chief.add(
-			{ tickets: [{ title: TITLE, goal: `${TITLE}, for every station.`, useWorktree: true, slot: "worker" }] },
-			ctx,
-		);
+		await chief.add({ tickets: [{ title: TITLE, goal: `${TITLE}, for every station.`, useWorktree: true }] }, ctx);
 	});
 	const { id } = Object.values((await boardWhen((now) => Object.keys(now.tasks).length === 1)).tasks)[0]!;
 	const thing = await asTracker(async ({ thing, held }, ctx) => {

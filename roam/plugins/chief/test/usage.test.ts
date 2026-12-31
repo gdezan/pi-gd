@@ -44,15 +44,11 @@ it("holds automatic starts on the resolved provider until its limit resets", asy
 			const cooldowns = await until(usage.cooldowns, (now) => !!now[provider], within("the cooldown", root));
 			return cooldowns[provider]!.resetAt;
 		}, context);
-		await w.person((board, ctx) => board.setRules({ models: { worker: model } }, ctx));
+		await w.person((board, ctx) => board.setRules({ defaultModel: model }, ctx));
 		const [simple, named, other] = await w.person((board, ctx) =>
 			board.add(
 				{
-					tickets: [
-						{ ...ticket, slot: "worker" },
-						{ ...ticket, model },
-						{ ...ticket, model: w.quiet },
-					],
+					tickets: [{ ...ticket }, { ...ticket, model }, { ...ticket, model: w.quiet }],
 				},
 				ctx,
 			),

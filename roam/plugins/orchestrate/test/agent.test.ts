@@ -26,10 +26,9 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { defineDoc, fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { ARCHITECTURE } from "../architecture.ts";
-import { type Chosen, type Mode, OrchestrationKind } from "../contract.ts";
+import { type Chosen, OrchestrationKind } from "../contract.ts";
 import { Switched } from "../entry.ts";
-import { INSTRUCTIONS } from "../instructions.ts";
+import { ON_INSTRUCTIONS } from "../instructions.ts";
 import { orchestratePlugin } from "../plugin.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
@@ -103,7 +102,7 @@ async function script(code: string, ...then: Parameters<TestHarness["respond"]>[
 	return JSON.parse(text.slice(text.indexOf("Output:") + 7)) as Record<string, unknown>;
 }
 const instructed = () => h.sections().get("orchestration");
-const tagged = (mode: Mode) => `<orchestration>\n${INSTRUCTIONS[mode]}\n</orchestration>`;
+const ON = `<orchestration>\n${ON_INSTRUCTIONS}\n</orchestration>`;
 /** Text as it stands in a request written as JSON. */
 const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
 const MINE =
@@ -111,89 +110,125 @@ const MINE =
 const OFFERED =
 	"const [provider] = await tools.pi__providers__model_provider__models({}); const model = { provider: provider.provider, model: provider.models[0].model, thinking: 'off' };";
 
-it("delegates by role in a team, and gives it only the architecture standard while it works solo", async () => {
-	const before = await script(`${MINE}
-		const { mode, preset, presets, models, defaults } = await mine.status({});
-		return { mode, preset, presets: presets.map(({ name }) => name), same: JSON.stringify(models) === JSON.stringify(defaults), worker: models.worker.model };`);
-	assert.deepEqual(before, {
-		mode: "solo",
-		preset: "Tiered",
-		presets: ["Tiered", "DeepSeek"],
-		same: true,
-		worker: "deepseek-v4.1-flash",
-	});
-	assert.equal(instructed(), tagged("solo"));
+it("is off with nothing in its prompt until it is turned on, and keeps the choice and the defaults", async () => {
+	const before = await script(`${MINE} const { conditions, ...status } = await mine.status({}); return status;`);
+	const same = { reader: null, reviewer: null };
+	assert.deepEqual(before, { on: false, overrides: same, defaults: same, paused: [], alerts: [], experiment: null });
+	assert.equal(instructed(), undefined);
 
-	const refused = await script(`${MINE}
-		await mine.configure({ mode: "team" });
-		return { unnamed: await failed(spawn({ name: "csv-writer", task: "Write it." })), missing: await failed(spawn({ name: "worker-csv-writer", task: "Write it." })) };`);
-	assert.match(String(refused.unnamed), /begin the subagent's name with its role/);
-	assert.match(String(refused.missing), /deepseek-v4\.1-flash/);
-	const team = instructed()!;
-	assert.match(team, /Team mode is on/, "they come with the next request");
-
-	const made = await script(
-		`${MINE} ${OFFERED}
-		const other = await failed(mine.configure({ models: { worker: { ...model, model: "none" } } }));
-		const status = await mine.configure({ models: { worker: model } });
-		const answer = await spawn({ name: "worker-csv-writer", task: "Write it.", model: { ...model, model: "wrong" }, wait: true });
+	const made = await script(`${MINE} ${OFFERED}
+		const other = { ...model, model: "faux-thinking" };
+		const empty = await failed(mine.configure({}));
+		const unoffered = await failed(mine.configure({ reviewer: { ...model, model: "none" } }));
+		const reader = await failed(mine.configure({ reader: { ...model, model: "none" } }));
+		const session = await mine.configure({ on: true, reader: { thinking: "low" }, reviewer: model });
+		const saved = await mine.configure({ reviewer: other, for: "default" });
 		const reset = await mine.configure({ reset: true });
-		return { other, set: status.models.worker.model === model.model, preset: status.preset, kept: status.defaults.worker.model, answer, reset: reset.models.worker.model };`,
-		says("Wrote it."),
-	);
-	assert.match(String(made.other), /none is not offered here/);
+		return { empty, unoffered, reader, session: [session.on, session.overrides, session.defaults], saved: [saved.overrides.reviewer.model, saved.defaults.reviewer.model], reset: [reset.overrides, reset.defaults], model: model.model };`);
+	assert.match(String(made.empty), /give `on`, `reader`, `reviewer` or `reset`/);
+	for (const refused of [made.unoffered, made.reader]) assert.match(String(refused), /none is not offered here/);
+	const [on, overrides, defaults] = made.session as [boolean, Record<string, { model?: string }>, unknown];
 	assert.deepEqual(
-		{ ...made, other: "" },
-		{
-			other: "",
-			set: true,
-			preset: null,
-			kept: "deepseek-v4.1-flash",
-			answer: { text: "Wrote it." },
-			reset: "deepseek-v4.1-flash",
-		},
+		[on, overrides.reader, overrides.reviewer!.model, defaults],
+		[true, { thinking: "low" }, made.model, same],
 	);
+	assert.deepEqual(made.saved, [made.model, "faux-thinking"], "a new default leaves the session's own choice");
+	const [effective, kept] = made.reset as [unknown, unknown];
+	assert.deepEqual(effective, kept);
+	assert.equal(instructed(), ON, "they come with the next request");
 
 	await h.restart(context);
-	const after = await script(
-		`${MINE} const { mode } = await mine.status({}); await mine.configure({ mode: "relay" }); return { mode };`,
-	);
-	assert.deepEqual(after, { mode: "team" }, "the mode outlives the worker");
-	h.respond([says("Hello.")]);
-	await h.ask("Hello?", context);
-	const relay = instructed()!;
-	assert.match(relay, /Relay mode is on/);
-	for (const lead of [team, relay]) assert.equal(lead.split(ARCHITECTURE).length, 2, "the standard, once");
-	await script(`${MINE} await mine.configure({ mode: "solo" }); return {};`);
-	assert.equal(instructed(), tagged("solo"));
+	const after = await script(`${MINE}
+		const { on, defaults } = await mine.status({});
+		await mine.configure({ on: false });
+		return { on, reviewer: defaults.reviewer.model };`);
+	assert.deepEqual(after, { on: true, reviewer: "faux-thinking" });
+	assert.equal(instructed(), undefined);
 });
 
-it("saves, uses and deletes a preset, for the session or as the default", async () => {
-	const { saved, used, removed, ...failures } = await script(`${MINE} ${OFFERED}
-		const names = ({ presets }) => presets.map(({ name }) => name);
-		const saved = await mine.save_preset({ name: " Mine ", models: { lead: model, worker: model, reviewer: model } });
-		const used = await mine.configure({ preset: "mine", for: "default" });
-		const result = {
-			saved: names(saved),
-			used: [used.preset, used.defaults.lead.model === model.model],
-			taken: await failed(mine.save_preset({ name: "tiered" })),
-			again: await failed(mine.save_preset({ name: "MINE", models: { worker: { ...model, thinking: "high" } } })),
-			unchanged: JSON.stringify((await mine.status({})).presets.at(-1)) === JSON.stringify(saved.presets.at(-1)),
-			unknown: await failed(mine.configure({ preset: "none" })),
-			missing: await failed(mine.configure({ preset: "DeepSeek" })),
-			builtIn: await failed(mine.remove_preset({ name: "Tiered" })),
-		};
-		const removed = await mine.remove_preset({ name: "Mine" });
-		return { ...result, removed: [names(removed), removed.preset, removed.models.lead.model === model.model] };`);
-	assert.deepEqual(saved, ["Tiered", "DeepSeek", "Mine"]);
-	assert.deepEqual(used, ["Mine", true]);
-	assert.deepEqual(removed, [["Tiered", "DeepSeek"], null, true], "its models stay");
-	assert.match(String(failures.taken), /there is a preset tiered already/);
-	assert.match(String(failures.again), /there is a preset MINE already/);
-	assert.equal(failures.unchanged, true);
-	assert.match(String(failures.unknown), /there are Tiered, DeepSeek, Mine/);
-	assert.match(String(failures.missing), /deepseek-v4\.1-flash is not offered here/);
-	assert.match(String(failures.builtIn), /no saved preset Tiered/);
+type Heard = { readonly brief: string; readonly model: string };
+
+it("gives each subagent the access, model and brief that its name calls for", async () => {
+	const heard: Heard[] = [];
+	const hears: Exclude<Parameters<TestHarness["respond"]>[0][number], { role: string }> = (
+		{ messages },
+		options,
+		_state,
+		{ id },
+	) => {
+		heard.push({
+			brief: messages
+				.filter(({ role }) => role === "user")
+				.map(({ content }) =>
+					typeof content === "string"
+						? content
+						: (content as { text?: string }[]).map(({ text }) => text ?? "").join(""),
+				)
+				.join("\n")
+				.replace(/^<sender [^>]*\/>/, ""),
+			model: `${id} ${(options as { reasoning?: string } | undefined)?.reasoning ?? "off"}`,
+		});
+		return says("Done it.");
+	};
+	h.respond([says("Noted.")]);
+	await h.ask("CHATTER: my cat is called Biscuit.", context);
+	const names = [
+		"read-notes",
+		"researcher-notes",
+		"specialist-notes",
+		"review-notes",
+		"reviewer-notes",
+		"build-notes",
+		"worker-notes",
+		"read-plain",
+		"read-model",
+	];
+	const result = await script(
+		`${MINE} ${OFFERED}
+		const thinking = { ...model, model: "faux-thinking" };
+		await mine.configure({ on: true, reader: { thinking: "low" }, reviewer: thinking });
+		for (const name of ${JSON.stringify(names)}) {
+			if (name === "read-plain") await mine.configure({ reader: null });
+			if (name === "read-model") await mine.configure({ reader: thinking });
+			await spawn({ name, task: "Do " + name + ".", wait: true, context: "fork", model: { ...model, model: "wrong" }, ...(name === "read-notes" ? { tools: ["bash", "write"] } : {}) });
+		}
+		const { agents } = await tools.pi__subagents__tools__list({});
+		return { agents };`,
+		...names.map(() => hears),
+	);
+	assert.deepEqual(Object.fromEntries(names.map((name, at) => [name, heard[at]!.model])), {
+		"read-notes": "faux-1 low",
+		"researcher-notes": "faux-1 low",
+		"specialist-notes": "faux-1 low",
+		"review-notes": "faux-thinking off",
+		"reviewer-notes": "faux-thinking off",
+		"build-notes": "faux-1 off",
+		"worker-notes": "faux-1 off",
+		"read-plain": "faux-1 off",
+		"read-model": "faux-thinking off",
+	});
+	const agents = new Map(
+		(result.agents as { name: string; tools: string[] | null }[]).map((each) => [each.name, each]),
+	);
+	for (const [at, name] of names.entries()) {
+		const { tools } = agents.get(name)!;
+		const reads = !/^(build|worker)-/.test(name);
+		for (const writes of ["bash", "write", "edit"])
+			assert.equal(tools?.includes(writes) ?? true, !reads, `${name}: ${writes} in ${tools}`);
+		const { brief } = heard[at]!;
+		assert.doesNotMatch(brief, /Biscuit/, `${name} starts fresh`);
+		assert.match(brief, new RegExp(`Do ${name}\\.`));
+		assert.match(brief, /Do this work yourself, without starting subagents/);
+		if (!reads) {
+			assert.ok(brief.startsWith(`Do ${name}.`), `${name} has no role before its task`);
+			assert.doesNotMatch(brief, /You read and report/);
+		} else assert.match(brief, /You read and report, and change nothing/, name);
+		if (name.startsWith("review")) assert.match(brief, /^Act as the reviewer sub-agent.*Review only\..*VERDICT:/s);
+		else {
+			assert.doesNotMatch(brief, /Review only/);
+			assert.equal(brief.startsWith("Act as the read-only sub-agent"), reads, name);
+		}
+	}
 });
 
 it("gives one that reads only no way to write, lets three work at once, and refuses to poll", async () => {
@@ -204,17 +239,17 @@ it("gives one that reads only no way to write, lets three work at once, and refu
 	};
 	const result = await script(
 		`${MINE} ${OFFERED}
-		await mine.configure({ mode: "team", models: { lead: model, worker: model, reviewer: model } });
+		await mine.configure({ on: true });
 		const made = {};
-		for (const role of ["researcher", "specialist", "reviewer"])
-			made[role] = (await spawn({ name: role + "-notes", task: "Read it.", tools: ["bash", "write"], context: "fork" })).tools;
-		await tools.pi__subagents__tools__update({ name: "reviewer-notes", tools: null });
+		for (const role of ["read", "specialist", "review"])
+			made[role] = (await spawn({ name: role + "-notes", task: "Read it." })).tools;
+		await tools.pi__subagents__tools__update({ name: "review-notes", tools: null });
 		const { agents } = await tools.pi__subagents__tools__list({});
 		return {
 			made,
-			updated: agents.find(({ name }) => name === "reviewer-notes").tools,
-			more: await failed(tools.pi__subagents__tools__send({ to: "reviewer-notes", message: "Also the tests." })),
-			fourth: await failed(spawn({ name: "worker-notes", task: "Write it." })),
+			updated: agents.find(({ name }) => name === "review-notes").tools,
+			more: await failed(tools.pi__subagents__tools__send({ to: "review-notes", message: "Also the tests." })),
+			fourth: await failed(spawn({ name: "build-notes", task: "Write it." })),
 			poll: await failed(tools.bash({ command: "sleep 60; tail -5 build.log" })),
 			nested: await failed(tools.bash({ command: "bash -c 'sleep 60'" })),
 			quoted: await failed(tools.bash({ command: '"sleep" 60' })),
@@ -252,17 +287,15 @@ it("counts the work a message starts, and not what has ended", async () => {
 	};
 	const result = await script(
 		`${MINE} ${OFFERED}
-		const worker = { ...model, model: "faux-thinking" };
-		await mine.configure({ mode: "team", models: { lead: model, worker, reviewer: model } });
-		await mine.save_preset({ name: "Mine", models: { lead: model, worker: model, reviewer: model } });
-		for (const name of ["researcher-a", "researcher-b", "researcher-c", "researcher-d"])
+		await mine.configure({ on: true, reader: { ...model, model: "faux-thinking" } });
+		for (const name of ["read-a", "read-b", "read-c", "read-d"])
 			await spawn({ name, task: "Read it.", wait: true });
-		await mine.configure({ preset: "Mine" });
-		for (const name of ["researcher-a", "researcher-b", "researcher-c"])
+		await mine.configure({ reader: model });
+		for (const name of ["read-a", "read-b", "read-c"])
 			await tools.pi__subagents__tools__stop({ name, archive: true });
-		for (const other of [model, null]) await tools.pi__subagents__tools__update({ name: "researcher-a", model: other });
+		for (const other of [model, null]) await tools.pi__subagents__tools__update({ name: "read-a", model: other });
 		const send = (to) => failed(tools.pi__subagents__tools__send({ to, message: "Read on." }));
-		return { sent: [await send("researcher-a"), await send("researcher-b"), await send("researcher-c")], fourth: await send("researcher-d") };`,
+		return { sent: [await send("read-a"), await send("read-b"), await send("read-c")], fourth: await send("read-d") };`,
 		says("Read it."),
 		says("Read it."),
 		says("Read it."),
@@ -279,12 +312,12 @@ it("counts the work a message starts, and not what has ended", async () => {
 it("has room again as soon as what it started has ended", async () => {
 	const { fourth } = await script(
 		`${MINE} ${OFFERED}
-		await mine.configure({ mode: "team", models: { lead: model, worker: model, reviewer: model } });
-		const names = ["researcher-a", "researcher-b", "researcher-c"];
+		await mine.configure({ on: true });
+		const names = ["read-a", "read-b", "read-c"];
 		for (const name of names) await spawn({ name, task: "Read it." });
 		for (const name of names)
 			while ((await tools.pi__subagents__tools__answer({ name })).text === undefined) await tools.bash({ command: "sleep 0.05" });
-		return { fourth: await failed(spawn({ name: "researcher-d", task: "Read it." })) };`,
+		return { fourth: await failed(spawn({ name: "read-d", task: "Read it." })) };`,
 		...Array.from({ length: 6 }, () => says("Read it.")),
 	);
 	assert.equal(fourth, "done");
@@ -293,14 +326,14 @@ it("has room again as soon as what it started has ended", async () => {
 it("counts a start that takes long for as long as it takes, and one that failed not at all", async () => {
 	const result = await script(
 		`${MINE} ${OFFERED}
-		await mine.configure({ mode: "team", models: { lead: model, worker: model, reviewer: model } });
+		await mine.configure({ on: true });
 		const missing = [];
-		for (const name of ["researcher-x", "researcher-y", "researcher-z"])
+		for (const name of ["read-x", "read-y", "read-z"])
 			missing.push(await failed(spawn({ name, task: "Read it.", location: { machine: "none", folder: "/" } })));
-		const slow = ["a", "b", "c"].map((name) => failed(spawn({ name: "researcher-" + name + "-slow", task: "Read it.", wait: true })));
+		const slow = ["a", "b", "c"].map((name) => failed(spawn({ name: "read-" + name + "-slow", task: "Read it.", wait: true })));
 		await tools.bash({ command: "sleep 5.5" });
-		const fourth = await failed(spawn({ name: "researcher-d", task: "Read it.", wait: true }));
-		return { missing, fourth, slow: await Promise.all(slow), after: await failed(spawn({ name: "researcher-d", task: "Read it.", wait: true })) };`,
+		const fourth = await failed(spawn({ name: "read-d", task: "Read it.", wait: true }));
+		return { missing, fourth, slow: await Promise.all(slow), after: await failed(spawn({ name: "read-d", task: "Read it.", wait: true })) };`,
 		...Array.from({ length: 4 }, () => says("Read it.")),
 	);
 	for (const each of result.missing as string[]) assert.doesNotMatch(each, /^done|3 subagents work already/);
@@ -309,7 +342,7 @@ it("counts a start that takes long for as long as it takes, and one that failed 
 	assert.equal(result.after, "done");
 });
 
-it("holds subagents from before the team to their roles, whoever wakes them", async () => {
+it("holds read-only names from before it was on to reading, whoever wakes them", async () => {
 	const heard: Record<string, unknown>[] = [];
 	const hears = (messages: readonly { readonly role: string; readonly content: unknown }[]) => {
 		const text = (messages.at(-1)!.content as { readonly text: string }[]).map((each) => each.text).join("");
@@ -323,8 +356,8 @@ it("holds subagents from before the team to their roles, whoever wakes them", as
 			bash: () => tools.bash({ command: "true" }),
 			docs_make: () => tools.pi__docs__tools__make({}),
 			docs_switch: () => tools.pi__docs__tools__switch({ thing: "docs", tool: "read", on: false }),
-			configure: () => mine.configure({ mode: "solo" }),
-			save_preset: () => mine.save_preset({ name: "Never" }),
+			configure: () => mine.configure({ on: false }),
+			start_experiment: () => mine.start_experiment({ goal: "Never", commit: "${"a".repeat(40)}" }),
 		};
 		const done = {};
 		for (const [name, attempt] of Object.entries(attempts)) {
@@ -339,15 +372,15 @@ it("holds subagents from before the team to their roles, whoever wakes them", as
 		const { conversation } = await spawn({ name: "reviewer-other", task: "Read it." });
 		while ((await tools.pi__subagents__tools__answer({ name: "reviewer-other" })).text === undefined) await tools.bash({ command: "sleep 0.05" });
 		await spawn({ name: "worker-old", task: "Read it.", wait: true });
-		const twin = async () => (await tools.pi__subagents__tools__list({ archived: true })).agents.filter(({ name }) => name === "reviewer-twin");
-		await spawn({ name: "reviewer-twin", task: "Read it.", wait: true });
-		await tools.pi__subagents__tools__stop({ name: "reviewer-twin", archive: true });
+		const twin = async () => (await tools.pi__subagents__tools__list({ archived: true })).agents.filter(({ name }) => name === "read-twin");
+		await spawn({ name: "read-twin", task: "Read it.", wait: true });
+		await tools.pi__subagents__tools__stop({ name: "read-twin", archive: true });
 		const [first] = await twin();
-		await spawn({ name: "reviewer-twin", task: "Read it.", wait: true });
+		await spawn({ name: "read-twin", task: "Read it.", wait: true });
 		await tools.pi__subagents__tools__stop({ name: "reviewer-old", archive: true });
-		await mine.configure({ mode: "team", models: { lead: model, worker: model, reviewer: model } });
+		await mine.configure({ on: true });
 		await tools.pi__subagents__tools__send({ to: "reviewer-old", message: "Look again.", wait: true });
-		await tools.pi__subagents__tools__send({ to: "reviewer-twin", message: "Look again.", wait: true });
+		await tools.pi__subagents__tools__send({ to: "read-twin", message: "Look again.", wait: true });
 		const twins = (await twin()).map((each) => [each.conversation === first.conversation, each.tools === null || each.tools.includes("write")]).sort();
 		return { conversation, twins, sent: await tools.pi__subagents__tools__send({ to: "worker-old", message: "Wake it.", wait: true }) };`,
 		...Array.from({ length: 5 }, () => says("Read it.")),
@@ -386,7 +419,7 @@ it("holds subagents from before the team to their roles, whoever wakes them", as
 		]);
 		assert.equal(each!.log, 0, "git can be read");
 	}
-	assert.doesNotMatch(String(worker!.shell), /role|only read/);
+	assert.doesNotMatch(String(worker!.shell), /only read/);
 
 	// A person can write to one directly, and then nothing took its tools before.
 	h.respond([tries, ({ messages }) => hears(messages)]);
@@ -398,36 +431,38 @@ it("holds subagents from before the team to their roles, whoever wakes them", as
 		context,
 	);
 	await (await harness.durable.submission(id, context))!.wait(context);
-	const { configure, save_preset, ...called } = heard[3]!.done as Record<string, string>;
+	const { configure, start_experiment, ...called } = heard[3]!.done as Record<string, string>;
 	for (const [name, answer] of Object.entries(called)) assert.match(answer, /You only read/, name);
-	for (const answer of [configure, save_preset]) assert.match(answer!, /does not exist/, "the main agent's alone");
+	for (const answer of [configure, start_experiment])
+		assert.match(answer!, /does not exist/, "the main agent's alone");
 	assert.equal(heard[3]!.log, 0);
 });
 
-it("keeps what a session chose while each of four roles had a model", async () => {
-	const model = (name: string) => ({ provider: "p", model: name, thinking: "high" });
-	const roles = { designer: model("designer"), worker: model("worker"), reviewer: model("reviewer") };
-	const kind = orchestratePlugin.id("chosen");
-	const kept = { scope: "session", checkpointWhen: () => true } as const;
-	const Old = defineDoc({ kind, version: 1, ...kept, initial: (): JsonObject => ({ on: false, roles: {} }) });
-	const { durable } = await h.harness(context);
-	await durable.commit(async (tx) => {
-		Object.assign(await tx.doc(Old), { on: true, roles });
-	}, context);
-	await h.restart(context);
-	const { mode, models } = await script(`${MINE} return mine.status({});`);
-	assert.deepEqual(
-		{ mode, models },
-		{ mode: "team", models: { lead: roles.designer, worker: roles.worker, reviewer: roles.reviewer } },
-	);
-	await script(`${MINE} await mine.configure({ mode: "relay" }); return {};`);
-	const New = defineDoc({ kind, version: 2, ...kept, initial: (): JsonObject => ({}) });
-	assert.deepEqual(await (await h.harness(context)).durable.snapshot(New, context), {
-		mode: "relay",
-		models: { lead: roles.designer, worker: roles.worker, reviewer: roles.reviewer },
-		before: roles,
+const stored = (name: string) => ({ provider: "p", model: name, thinking: "high" });
+const reviewer = stored("reviewer");
+for (const [version, when, kept] of [
+	[1, "each of four roles had a model", { on: true, roles: { designer: stored("designer"), reviewer } }],
+	[2, "it had modes", { mode: "relay", models: { lead: stored("lead"), worker: stored("worker"), reviewer } }],
+] as const)
+	it(`keeps a session on, with its reviewer, from while ${when}`, async () => {
+		const kind = orchestratePlugin.id("chosen");
+		const doc = { kind, scope: "session", checkpointWhen: () => true } as const;
+		const Old = defineDoc({ ...doc, version, initial: (): JsonObject => ({}) });
+		const { durable } = await h.harness(context);
+		await durable.commit(async (tx) => {
+			Object.assign(await tx.doc(Old), structuredClone(kept));
+		}, context);
+		await h.restart(context);
+		const read = await script(`${MINE} const { on, overrides } = await mine.status({}); return { on, overrides };`);
+		assert.deepEqual(read, { on: true, overrides: { reader: null, reviewer } });
+		assert.equal(instructed(), ON);
+		await script(`${MINE} await mine.configure({ on: false }); return {};`);
+		const New = defineDoc({ ...doc, version: 3, initial: (): JsonObject => ({}) });
+		assert.deepEqual(await (await h.harness(context)).durable.snapshot(New, context), {
+			on: false,
+			overrides: { reviewer },
+		});
 	});
-});
 
 it("reads git without a way to change anything", async () => {
 	const folder = mkdtempSync(join(tmpdir(), "read-git-"));
@@ -495,30 +530,32 @@ async function chooseNext(next: Chosen): Promise<void> {
 	}, context);
 }
 
+const CHOSE_ON: Chosen = { on: true, overrides: {} };
+
 it("has the instructions in a new session's first request, and takes the choice for that session alone", async () => {
-	await chooseNext({ mode: "team", models: {} });
+	await chooseNext(CHOSE_ON);
 	h.respond([says("Hello.")]);
 	assert.equal((await h.ask("Hello?", context)).status, "done");
-	assert.match(instructed()!, /Team mode is on/, "the first request has them");
+	assert.equal(instructed(), ON, "the first request has them");
 	h.respond([says("Again.")]);
 	await h.ask("And now?", context);
-	assert.match(instructed()!, /Team mode is on/);
+	assert.equal(instructed(), ON);
 
-	await script(`${MINE} await mine.configure({ mode: "solo" }); return {};`);
-	await chooseNext({ mode: "team", models: {} });
+	await script(`${MINE} await mine.configure({ on: false }); return {};`);
+	await chooseNext(CHOSE_ON);
 	h.respond([says("Fine.")]);
 	await h.ask("Still there?", context);
-	assert.equal(instructed(), tagged("solo"), "a session under way leaves the next one's choice alone");
+	assert.equal(instructed(), undefined, "a session under way leaves the next one's choice alone");
 });
 
 it("leaves the next session's choice alone once it has answered, also without a choice of its own", async () => {
 	h.respond([says("Hello.")]);
 	await h.ask("Hello?", context);
-	await chooseNext({ mode: "team", models: {} });
+	await chooseNext(CHOSE_ON);
 	await h.restart(context);
 	h.respond([says("Again.")]);
 	await h.ask("And now?", context);
-	assert.equal(instructed(), tagged("solo"));
+	assert.equal(instructed(), undefined);
 });
 
 it("leaves the next session's choice alone after a restart, also when much came before its first answer", async () => {
@@ -527,10 +564,7 @@ it("leaves the next session's choice alone after a restart, also when much came 
 		async () => {
 			const conversation = await root();
 			for (let written = 0; written < 60; written++)
-				await conversation.submit(
-					{ type: "write", entry: { kind: Switched.kind, data: { on: false, mode: "solo" } } },
-					context,
-				);
+				await conversation.submit({ type: "write", entry: { kind: Switched.kind, data: { on: false } } }, context);
 			return says("Hello.");
 		},
 	]);
@@ -539,12 +573,12 @@ it("leaves the next session's choice alone after a restart, also when much came 
 	assert.equal(items.length, 60);
 	assert.ok(!items.some(({ model }) => model?.some(({ role }) => role === "assistant")), "the answer comes later");
 
-	await chooseNext({ mode: "team", models: {} });
+	await chooseNext(CHOSE_ON);
 	await h.restart(context);
 	h.respond([listens("main", says("Again."))]);
 	heard.main = [];
 	await h.ask("And now?", context);
-	assert.deepEqual(heard.main, [[tagged("solo")]]);
+	assert.deepEqual(heard.main, [[]]);
 });
 
 /** The orchestration sections that each request of the main agent and of its subagents carried, removals as `null`. */
@@ -569,50 +603,38 @@ async function requests(...steps: ReturnType<typeof says>[]) {
 	assert.equal((await h.ask("Go on.", context)).status, "done");
 	return heard.main;
 }
-function compare(rows: readonly (readonly [string, (string | null)[][], Mode[][]])[]) {
-	for (const [label, got, modes] of rows)
-		assert.deepEqual(
-			got,
-			modes.map((each) => each.map(tagged)),
-			label,
-		);
-}
 
-for (const mode of ["solo", "team", "relay"] as const)
-	it(`tells a session new in ${mode} its instructions once, also in later turns and after a restart`, async () => {
-		if (mode !== "solo") await chooseNext({ mode, models: {} });
+for (const on of [false, true])
+	it(`tells a session new ${on ? "on its instructions once" : "off nothing"}, also in later turns and after a restart`, async () => {
+		if (on) await chooseNext(CHOSE_ON);
 		const turns = [await requests(), await requests(), await requests()];
 		await h.restart(context);
 		turns.push(await requests());
-		compare(turns.map((got, index) => [`new ${mode}, turn ${index + 1}`, got, [[mode]]]));
+		for (const [index, got] of turns.entries()) assert.deepEqual(got, [on ? [ON] : []], `turn ${index + 1}`);
 	});
 
-it("tells the main agent a new mode as one update, and its subagents nothing", async () => {
-	const switchTo = (mode: Mode) =>
-		calls("codemode", { code: `${MINE} await mine.configure({ mode: "${mode}" }); return {};` });
-	const rows: Parameters<typeof compare>[0][number][] = [["solo", await requests(), [["solo"]]]];
-	const told: Mode[] = ["solo"];
-	for (const mode of ["team", "relay", "solo"] as const) {
-		const before = [...told];
-		told.push(mode);
-		rows.push([`to ${mode}`, await requests(switchTo(mode)), [before, [...told]]]);
-		rows.push([`${mode}, again`, await requests(), [[...told]]]);
-		await h.restart(context);
-		rows.push([`${mode}, resumed`, await requests(), [[...told]]]);
-	}
-	compare(rows);
+it("tells the main agent a switch as one update, and its subagents nothing", async () => {
+	const switchTo = (on: boolean) =>
+		calls("codemode", { code: `${MINE} await mine.configure({ on: ${on} }); return {};` });
+	assert.deepEqual(await requests(), [[]]);
+	assert.deepEqual(await requests(switchTo(true)), [[], [ON]]);
+	assert.deepEqual(await requests(), [[ON]], "not again");
+	await h.restart(context);
+	assert.deepEqual(await requests(), [[ON]], "not again after a restart");
+	assert.deepEqual(await requests(switchTo(false)), [[ON], [ON, null]]);
+	await h.restart(context);
+	assert.deepEqual(await requests(), [[ON, null]]);
 
-	for (const mode of ["solo", "team", "relay"] as const) {
+	for (const on of [false, true]) {
 		heard.helpers = [];
-		// Only Solo may fork, and a fork starts with what the main agent was told.
-		const code = `${MINE} ${OFFERED}
-			await mine.configure({ mode: "${mode}", models: { lead: model, worker: model, reviewer: model } });
-			await spawn({ name: "researcher-${mode}", task: "Read it.", context: "fork", wait: true });
+		const code = `${MINE}
+			await mine.configure({ on: ${on} });
+			await spawn({ name: "read-${on ? "on" : "off"}", task: "Read it.", context: "fork", wait: true });
 			return {};`;
 		h.respond([calls("codemode", { code }), listens("helpers", says("Read it.")), says("Done.")]);
 		assert.equal((await h.ask("Go on.", context)).status, "done");
-		assert.equal(heard.helpers.length, 1, mode);
-		assert.equal(heard.helpers[0]!.at(-1) ?? null, null, `${mode}: a subagent has none in effect`);
+		assert.equal(heard.helpers.length, 1, String(on));
+		assert.equal(heard.helpers[0]!.at(-1) ?? null, null, `${on}: a subagent has none in effect`);
 	}
 });
 
@@ -622,7 +644,7 @@ function sizeOf(path: string) {
 	return { width: picture.readUInt32BE(16), height: picture.readUInt32BE(20) };
 }
 
-it("puts directions from outside the project in one widget, and tells a prototyping designer how, also while it works solo", async () => {
+it("puts directions from outside the project in one widget, also while orchestration is off", async () => {
 	const folder = mkdtempSync(join(tmpdir(), "directions-"));
 	const { output } = await script('return tools.bash({ command: "pwd" });');
 	const inProject = join(String(output).trim(), "in-the-project.html");
@@ -672,28 +694,11 @@ it("puts directions from outside the project in one widget, and tells a prototyp
 		rmSync(folder, { recursive: true });
 		rmSync(inProject);
 	}
-	const briefs: string[] = [];
-	const hears = (text: string) => (context: { messages: readonly unknown[] }) => {
-		briefs.push(JSON.stringify(context.messages));
-		return says(text);
-	};
-	const told = await script(
-		`${MINE} ${OFFERED}
-		await mine.configure({ models: { lead: model } });
-		return { prototype: await spawn({ name: "designer-prototyping-navigation", task: "Redesign it.", wait: true }),
-			other: await spawn({ name: "designer-navigation", task: "Look at it.", model, wait: true }) };`,
-		hears("Made."),
-		hears("Looked."),
-	);
-	assert.deepEqual(told, { prototype: { text: "Made." }, other: { text: "Looked." } });
-	const [prototype, other] = briefs;
-	assert.match(prototype!, /Redesign it\..*How to prototype.*\/tmp\/prototype-[0-9a-f-]{36}\//s);
-	assert.doesNotMatch(other!, /How to prototype/);
 });
 
-it("hands each fresh leg of a relay the best result, also after a worse one, and nothing of the conversation", async () => {
+it("hands each builder the experiment's best result, also after a worse one, until the experiment ends", async () => {
 	const briefs: string[] = [];
-	const leg = (answer: string) => (context: { messages: readonly unknown[] }) => {
+	const hears = (answer: string) => (context: { messages: readonly unknown[] }) => {
 		briefs.push(JSON.stringify(context.messages));
 		return says(answer);
 	};
@@ -701,58 +706,60 @@ it("hands each fresh leg of a relay the best result, also after a worse one, and
 	h.respond([says("Noted.")]);
 	await h.ask("CHATTER: my cat is called Biscuit.", context);
 	const first = await script(
-		`${MINE} ${OFFERED}
-		await mine.configure({ mode: "relay", models: { lead: model, worker: model, reviewer: model } });
-		const early = await failed(mine.record_leg({ leg: "worker-none", tried: "x", accepted: false, why: "y" }));
-		await mine.start_relay({ goal: "Make the cold start fast", commit: "${start}",
+		`${MINE}
+		await mine.configure({ on: true });
+		const none = await mine.end_experiment({});
+		const early = await failed(mine.record_attempt({ attempt: "build-none", tried: "x", accepted: false, why: "y" }));
+		await mine.start_experiment({ goal: "Make the cold start fast", commit: "${start}",
 			measure: { what: "Median cold start of 5 runs", unit: "ms", better: "lower", start: 200 },
 			guesses: ["The font loads twice"], open: ["Why is the first run slower?"] });
-		const answer = await spawn({ name: "worker-loading-lazily", task: "Load the editor lazily.", wait: true });
-		const record = { leg: "worker-loading-lazily", tried: "Load the editor lazily", accepted: true, why: "Median of 5 runs fell", commit: "${better}", value: 120 };
+		await spawn({ name: "load-lazily", task: "Load the editor lazily.", wait: true });
+		const record = { attempt: "load-lazily", tried: "Load the editor lazily", accepted: true, why: "Median of 5 runs fell", commit: "${better}", value: 120 };
 		const refused = {
-			value: await failed(mine.record_leg({ ...record, value: undefined })),
-			log: await failed(mine.record_leg({ ...record, why: "line one\\nline two" })),
-			secret: await failed(mine.record_leg({ ...record, why: "Ran with token=abcd1234efgh" })),
-			settled: await failed(mine.record_leg({ ...record, settled: ["Never said"] })),
+			value: await failed(mine.record_attempt({ ...record, value: undefined })),
+			log: await failed(mine.record_attempt({ ...record, why: "line one\\nline two" })),
+			secret: await failed(mine.record_attempt({ ...record, why: "Ran with token=abcd1234efgh" })),
+			settled: await failed(mine.record_attempt({ ...record, settled: ["Never said"] })),
 		};
-		await mine.record_leg({ ...record, settled: ["The font loads twice"],
+		await mine.record_attempt({ ...record, settled: ["The font loads twice"],
 			facts: [{ fact: "The font loads once", proof: "network trace of the start" }],
 			guesses: ["Parsing the theme takes 30 ms"], failed: [{ tried: "Preload the editor", why: "Start rose to 210 ms" }] });
-		return { early, answer, refused };`,
-		leg("PROBE OUTPUT 0x7f3a: lazily loaded."),
+		return { none, early, refused, goal: (await mine.status({})).experiment };`,
+		hears("PROBE OUTPUT 0x7f3a: lazily loaded."),
 	);
-	assert.match(String(first.early), /call start_relay first/);
+	assert.deepEqual(first.none, { ended: false });
+	assert.match(String(first.early), /call start_experiment first/);
 	const refused = first.refused as Record<string, string>;
 	assert.match(refused.value!, /needs its measured `value`/);
 	assert.notEqual(refused.log, "done");
 	assert.match(refused.secret!, /password, token or key/);
 	assert.match(refused.settled!, /no fact, guess, open question or failed try "Never said"/);
+	assert.equal(first.goal, "Make the cold start fast");
 
 	await h.restart(context);
 	const second = await script(
 		`${MINE}
-		await spawn({ name: "worker-caching-modules", task: "Cache the modules.", wait: true });
-		await mine.record_leg({ leg: "worker-caching-modules", tried: "Cache modules on disk", accepted: true, why: "Reading the cache cost more than it saved",
+		await spawn({ name: "cache-modules", task: "Cache the modules.", wait: true });
+		await mine.record_attempt({ attempt: "cache-modules", tried: "Cache modules on disk", accepted: true, why: "Reading the cache cost more than it saved",
 			commit: "${worse}", value: 150, open: ["Does the cache help on a slow disk?"] });
-		await spawn({ name: "designer-trimming-theme", task: "Trim the theme.", wait: true });
-		await spawn({ name: "designer-prototyping-start", task: "Draw it.", wait: true });
-		await spawn({ name: "reviewer-caching-1", task: "Review it.", wait: true });
-		return mine.read_handoff({});`,
-		leg("PROBE OUTPUT 0x9b1c: cached."),
-		leg("Trimmed."),
-		leg("Drawn."),
-		leg("Reviewed."),
+		await spawn({ name: "trim-theme", task: "Trim the theme.", wait: true });
+		await spawn({ name: "read-theme", task: "Read the theme.", wait: true });
+		await spawn({ name: "review-caching", task: "Review it.", wait: true });
+		const { handoff } = await mine.read_experiment({});
+		const ended = await mine.end_experiment({});
+		await spawn({ name: "rename-settings", task: "Rename the settings.", wait: true });
+		return { handoff, ended, after: await mine.read_experiment({}), goal: (await mine.status({})).experiment };`,
+		hears("PROBE OUTPUT 0x9b1c: cached."),
+		hears("Trimmed."),
+		hears("Read."),
+		hears("Reviewed."),
+		hears("Renamed."),
 	);
-	assert.equal(briefs.length, 5);
+	assert.equal(briefs.length, 6);
 	assert.match(briefs[0]!, /Best result so far:\*\* 200 ms at commit `a{40}`/);
-	assert.match(briefs[1]!, /Previous leg:\*\* worker-loading-lazily/);
-	assert.deepEqual(
-		briefs.map((brief) => brief.includes(inJson(ARCHITECTURE))),
-		[true, true, true, false, false],
-		"who builds has the standard with its brief: no prototype and no reviewer",
-	);
+	assert.match(briefs[1]!, /Previous attempt:\*\* load-lazily/);
 	for (const without of briefs.slice(3))
-		assert.doesNotMatch(without, /Handoff from the legs before|Parsing the theme/);
+		assert.doesNotMatch(without, /Handoff from earlier attempts|Parsing the theme/);
 	const handoff = String(second.handoff);
 	const third = briefs[2]!;
 	assert.ok(third.includes(inJson(handoff)), "the brief has the handoff whole");
@@ -760,8 +767,8 @@ it("hands each fresh leg of a relay the best result, also after a worse one, and
 	const section = (title: string) =>
 		handoff.split("\n\n").find((part) => part.startsWith(`**${title}`)) ?? assert.fail(`no ${title}`);
 	assert.match(section("Goal"), /Make the cold start fast/);
-	assert.match(section("Best result so far"), /120 ms at commit `b{40}` \(worker-loading-lazily/);
-	assert.match(section("Previous leg"), /worker-caching-modules: Cache modules on disk\. Result: 150 ms/);
+	assert.match(section("Best result so far"), /120 ms at commit `b{40}` \(load-lazily/);
+	assert.match(section("Previous attempt"), /cache-modules: Cache modules on disk\. Result: 150 ms/);
 	assert.match(
 		section("Results"),
 		/200 ms at commit `a{40}`.*120 ms at commit `b{40}`.*150 ms at commit `c{40}`, accepted, but worse/s,
@@ -778,14 +785,18 @@ it("hands each fresh leg of a relay the best result, also after a worse one, and
 		third,
 		/CHATTER|Biscuit|PROBE OUTPUT|The font loads twice|Load the editor lazily\.\\n|Cache the modules\./,
 	);
+	const ended = second.ended as { ended: boolean; goal: string; best: string; attempts: number };
+	assert.deepEqual([ended.ended, ended.goal, ended.attempts], [true, "Make the cold start fast", 2]);
+	assert.match(ended.best, /^120 ms at commit `b{40}`/);
+	assert.deepEqual([second.after, second.goal], [{}, null]);
 });
 
-it("refuses credentials and text of more than one line anywhere in a relay's record", async () => {
+it("refuses credentials and text of more than one line anywhere in an experiment's record", async () => {
 	const result = await script(`${MINE}
-		const start = (more) => failed(mine.start_relay({ goal: "Go faster", commit: "${"a".repeat(40)}", ...more }));
+		const start = (more) => failed(mine.start_experiment({ goal: "Go faster", commit: "${"a".repeat(40)}", ...more }));
 		const measure = { what: "Time", unit: "ms", better: "lower", start: 9 };
 		await start({ measure, open: ["Known?"] });
-		const leg = (more) => failed(mine.record_leg({ leg: "worker-a", tried: "It", accepted: false, why: "Slower", ...more }));
+		const attempt = (more) => failed(mine.record_attempt({ attempt: "build-a", tried: "It", accepted: false, why: "Slower", ...more }));
 		const secrets = ["password=hunter", "DB_PASSWORD: correcthorse", "AWS_SECRET_ACCESS_KEY=abcdef", '{"client_secret": "abcdef"}',
 			"Authorization: Basic dXNlcjpwYXNz", "curl with basic dXNlcjpodW50ZXI=", "ran it with --token abcdef", "PASS=hunter", "DB_PASS=correcthorse", "db_pass: correcthorse",
 			"curl -u ann:hunter https://example.com", "curl -sSu 'ann:hunter' https://example.com", "curl -uann:hunter https://example.com",
@@ -793,16 +804,16 @@ it("refuses credentials and text of more than one line anywhere in a relay's rec
 		const lines = ["one\\ntwo", "one\\rtwo", "one\\u2028two", " "];
 		const everywhere = async (text) => [
 			await start({ goal: text }), await start({ measure: { ...measure, what: text } }), await start({ measure: { ...measure, unit: text } }),
-			await leg({ leg: text }), await leg({ tried: text }), await leg({ why: text }), await leg({ settled: [text] }),
-			await leg({ facts: [{ fact: text, proof: "x" }] }), await leg({ facts: [{ fact: "x", proof: text }] }), await leg({ guesses: [text] }),
-			await leg({ open: [text] }), await leg({ failed: [{ tried: text, why: "x" }] }), await leg({ failed: [{ tried: "x", why: text }] }),
+			await attempt({ attempt: text }), await attempt({ tried: text }), await attempt({ why: text }), await attempt({ settled: [text] }),
+			await attempt({ facts: [{ fact: text, proof: "x" }] }), await attempt({ facts: [{ fact: "x", proof: text }] }), await attempt({ guesses: [text] }),
+			await attempt({ open: [text] }), await attempt({ failed: [{ tried: text, why: "x" }] }), await attempt({ failed: [{ tried: "x", why: text }] }),
 		];
 		return {
-			secrets: await Promise.all(secrets.map((why) => leg({ why }))),
+			secrets: await Promise.all(secrets.map((why) => attempt({ why }))),
 			secretEverywhere: await everywhere("password=hunter"),
 			lines: (await Promise.all(lines.map(everywhere))).flat(),
-			plain: await leg({ why: "Basic authentication took longer, at 900 output tokens: the password field was slow", settled: ["Known?"] }),
-			alike: await leg({ why: "12 passed, bypass: none; git push -u origin main, and curl -u without a login failed" }),
+			plain: await attempt({ why: "Basic authentication took longer, at 900 output tokens: the password field was slow", settled: ["Known?"] }),
+			alike: await attempt({ why: "12 passed, bypass: none; git push -u origin main, and curl -u without a login failed" }),
 		};`);
 	for (const answer of [...(result.secrets as string[]), ...(result.secretEverywhere as string[])])
 		assert.match(answer, /looks like it has a password, token or key/);
@@ -810,49 +821,50 @@ it("refuses credentials and text of more than one line anywhere in a relay's rec
 	for (const allowed of [result.plain, result.alike]) assert.equal(allowed, "done");
 });
 
-it("keeps a relay's record and handoff short, and says so instead of dropping what is not settled", async () => {
+it("keeps an experiment's record and handoff short, and says so instead of dropping what is not settled", async () => {
 	const result = await script(`${MINE}
 		const long = (text) => text.padEnd(300, "x");
 		const commit = (n) => String(n).padStart(64, "0");
-		await mine.start_relay({ goal: long("Goal "), commit: commit(0), open: [long("Open ")],
+		await mine.start_experiment({ goal: long("Goal "), commit: commit(0), open: [long("Open ")],
 			measure: { what: long("Time "), unit: "u".repeat(40), better: "lower", start: 1000 } });
-		const leg = (n, more) => ({ leg: ("worker-" + n + "-").padEnd(80, "n"), tried: long("Try " + n + " "), accepted: true, why: long("Why " + n + " "), commit: commit(n), value: 500 + n, ...more });
-		const large = await failed(mine.record_leg(leg(1, {
+		const attempt = (n, more) => ({ attempt: ("build-" + n + "-").padEnd(80, "n"), tried: long("Try " + n + " "), accepted: true, why: long("Why " + n + " "), commit: commit(n), value: 500 + n, ...more });
+		const large = await failed(mine.record_attempt(attempt(1, {
 			facts: Array.from({ length: 8 }, (_, i) => ({ fact: long("Fact " + i), proof: long("Proof " + i) })),
 			failed: Array.from({ length: 8 }, (_, i) => ({ tried: long("Bad " + i), why: long("Because " + i) })) })));
-		const unchanged = (await mine.read_handoff({})).handoff.includes("worker-1-");
+		const unchanged = (await mine.read_experiment({})).handoff.includes("build-1-");
 		let refusedAt = 0, settled = 0, most = 0;
 		for (let n = 1; n <= 40; n++) {
-			let said = await failed(mine.record_leg(leg(n)));
+			let said = await failed(mine.record_attempt(attempt(n)));
 			if (said !== "done") {
 				refusedAt ||= n;
 				settled++;
-				said = await failed(mine.record_leg(leg(n, { settled: [long("Try " + (settled + 1) + " ")] })));
+				said = await failed(mine.record_attempt(attempt(n, { settled: [long("Try " + (settled + 1) + " ")] })));
 			}
 			if (said !== "done") throw new Error(said);
-			most = Math.max(most, (await mine.read_handoff({})).handoff.length);
+			most = Math.max(most, (await mine.read_experiment({})).handoff.length);
 		}
-		return { large, unchanged, refusedAt, most, ...(await mine.read_handoff({})),
-			old: await failed(mine.record_leg(leg(38))), corrected: (await mine.record_leg(leg(40, { why: "Said better", settled: [long("Try " + (settled + 1) + " ")] }))).handoff };`);
+		return { large, unchanged, refusedAt, most, ...(await mine.read_experiment({})),
+			old: await failed(mine.record_attempt(attempt(38))), corrected: (await mine.record_attempt(attempt(40, { why: "Said better", settled: [long("Try " + (settled + 1) + " ")] }))).handoff };`);
 	assert.match(String(result.large), /characters, and 6000 fit/);
-	assert.equal(result.unchanged, false, "a refused leg leaves the record alone");
+	assert.equal(result.unchanged, false, "a refused attempt leaves the record alone");
 	assert.ok(Number(result.refusedAt) > 5);
 	assert.ok(Number(result.most) <= 11_000, String(result.most));
 	const handoff = String(result.handoff);
 	assert.match(handoff, /Best result so far:\*\* 501 u{40} at commit `0{63}1`/);
-	assert.match(handoff, /Previous leg:\*\* worker-40-/);
-	assert.match(handoff, /34 earlier legs left out/);
+	assert.match(handoff, /Previous attempt:\*\* build-40-/);
+	assert.match(handoff, /34 earlier attempts left out/);
 	assert.match(handoff, /- Open x/);
 	assert.match(handoff, /- Try 39 x/);
-	assert.match(String(result.old), /only the newest leg can be corrected/);
+	assert.match(String(result.old), /only the newest attempt can be corrected/);
 	assert.match(String(result.corrected), /Why: Said better/);
 	assert.doesNotMatch(String(result.corrected), /Why 40 /);
 	const { durable } = await h.harness(context);
 	const Kept = defineDoc({
 		kind: orchestratePlugin.id("relay"),
-		version: 1,
+		version: 2,
 		scope: "session",
 		initial: (): JsonObject => ({}),
+		migrate: (old) => old as JsonObject,
 		checkpointWhen: () => true,
 	});
 	assert.ok(JSON.stringify(await durable.snapshot(Kept, context)).length < 25_000, "what is kept is bounded too");

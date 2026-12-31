@@ -15,7 +15,6 @@ import {
 	union,
 } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { type OldRoles, slotsOf } from "../orchestrate/migrate.ts";
 import type { Board, OwnRules, Ticket } from "./contract.ts";
 import { unlikeDesign } from "./fidelity.ts";
 import { isNotStarted } from "./queue.ts";
@@ -165,7 +164,7 @@ export function fromOld({
 	const model = state?.childLeadModel ?? childLeadModel;
 	const rules: OwnRules = {
 		...(autoPull === false ? { start: "hand" } : {}),
-		...(model === null ? {} : { models: { lead: model } }),
+		...(model === null ? {} : { defaultModel: model }),
 	};
 	const held = new Set(Object.values(chiefs).flatMap(({ heldTaskIds }) => heldTaskIds));
 	return withSeveralWaits({
@@ -353,25 +352,23 @@ function ticketOf({
 	pulledFromQueue: _pulledFromQueue,
 	subagentCount: _subagentCount,
 	activityLine: _activityLine,
-	orchestrate,
 	acceptedAt,
 	...kept
 }: OldTask): AnsweredTicket {
 	return {
 		...(kept as Omit<typeof kept, "dependsOn">),
-		slot: "lead",
-		mode: orchestrate ? "team" : "solo",
 		...(kept.workState === "ready" ? { shipAs: "ask" } : {}),
 		...(acceptedAt === null ? {} : { shipped: { how: "none", at: acceptedAt } }),
 	};
 }
 
 type Levels = Readonly<Record<"light" | "standard" | "heavy", ModelChoice>>;
-type LeveledRules = Omit<OwnRules, "models"> & {
+type OldRoles = Readonly<Record<"specialist" | "designer" | "worker" | "reviewer", ModelChoice>>;
+type LeveledRules = OwnRules & {
 	readonly levels?: Partial<Levels>;
 	readonly helpers?: Partial<OldRoles>;
 };
-type LeveledTicket = Omit<AnsweredTicket, "slot" | "slotWhy" | "mode"> & {
+type LeveledTicket = Omit<AnsweredTicket, "orchestrate"> & {
 	readonly level: keyof Levels;
 	readonly levelWhy?: string;
 	readonly team: boolean;
@@ -383,15 +380,12 @@ export type LeveledBoard = Omit<Board, "rules" | "tasks"> & {
 };
 export type Before = Pick<LeveledRules, "levels" | "helpers">;
 
-/** `before`: the models as they were, since two that became one slot can differ. */
+/** `before`: the models as they were, since two that became one can differ. */
 export function fromLevels({ rules, tasks, ...kept }: LeveledBoard): AnsweredBoard & { before?: Before } {
 	const { levels, helpers, ...ways } = rules;
 	// What ran whole tickets comes before what helped in them.
-	const models = {
-		...slotsOf(helpers ?? {}),
-		...(levels?.standard === undefined ? {} : { lead: levels.standard }),
-		...(levels?.light === undefined ? {} : { worker: levels.light }),
-	};
+	const defaultModel = levels?.standard ?? helpers?.specialist ?? helpers?.designer;
+	const reviewer = helpers?.reviewer;
 	const before: Before = {
 		...(levels === undefined ? {} : { levels }),
 		...(helpers === undefined ? {} : { helpers }),
@@ -400,19 +394,46 @@ export function fromLevels({ rules, tasks, ...kept }: LeveledBoard): AnsweredBoa
 		...kept,
 		rules: {
 			...ways,
-			...(Object.keys(models).length === 0 ? {} : { models }),
+			...(defaultModel === undefined ? {} : { defaultModel }),
+			...(reviewer === undefined ? {} : { reviewer }),
 			...(levels?.heavy === undefined ? {} : { heavy: levels.heavy }),
 		},
-		tasks: Object.fromEntries(Object.entries(tasks).map(([id, ticket]) => [id, slotted(ticket)])),
+		tasks: Object.fromEntries(Object.entries(tasks).map(([id, ticket]) => [id, leveled(ticket)])),
 		...(Object.keys(before).length === 0 ? {} : { before }),
 	};
 }
 
 /** Heavy work that has not started keeps its model, which can be the one every project shares. */
-const slotted = ({ level, levelWhy, team, ...kept }: LeveledTicket): AnsweredTicket => ({
+const leveled = ({ level, levelWhy: _why, team, ...kept }: LeveledTicket): AnsweredTicket => ({
 	...kept,
-	slot: level === "light" ? "worker" : "lead",
-	...(levelWhy === undefined ? {} : { slotWhy: levelWhy }),
-	mode: team ? "team" : "solo",
+	orchestrate: team,
 	...(level === "heavy" && kept.model === null ? { heavy: true } : {}),
 });
+
+/** A ticket from while it had a model slot and one of three modes. */
+type SlottedTicket = Ticket & {
+	readonly slot?: "lead" | "worker";
+	readonly slotWhy?: string;
+	readonly mode?: "solo" | "team" | "relay";
+};
+type SlottedRules = OwnRules & { readonly models?: Partial<Record<"lead" | "worker" | "reviewer", ModelChoice>> };
+
+/**
+ * A board from while a ticket had a model slot and one of three modes, and the rules a model for each slot. The Simple
+ * model goes, and so does a ticket's slot: one that has not started gets the Default model. A board from levels has
+ * neither, and passes as it is.
+ */
+export function withoutSlots<B extends Pick<Board, "rules" | "tasks">>({ rules, tasks, ...kept }: B) {
+	const { models: { lead, reviewer } = {}, ...ways } = rules as SlottedRules;
+	const unslotted = ({ slot: _slot, slotWhy: _why, mode, ...ticket }: SlottedTicket): Ticket =>
+		mode === undefined ? ticket : { ...ticket, orchestrate: mode !== "solo" };
+	return {
+		...kept,
+		rules: {
+			...ways,
+			...(lead === undefined ? {} : { defaultModel: lead }),
+			...(reviewer === undefined ? {} : { reviewer }),
+		} as OwnRules,
+		tasks: Object.fromEntries(Object.entries(tasks).map(([id, ticket]) => [id, unslotted(ticket)])),
+	};
+}

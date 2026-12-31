@@ -22,7 +22,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
+import { orchestrateMessages } from "../orchestrate/contract.web.ts";
 import { ProjectTickets } from "../tickets/views.tsx";
 import styles from "./chief.module.css";
 import { hasDetails, type Outage, type PageTicket, type Ticket, type TicketQuestion } from "./contract.ts";
@@ -47,7 +47,6 @@ import {
 	Pop,
 	passesFocus,
 	Sign,
-	SLOT_WORDS,
 	StandingSign,
 	StateSign,
 	TicketTime,
@@ -250,20 +249,20 @@ export const Todo = ({
 		</>
 	);
 
-/** Which model does a ticket, in which mode, and whether its design comes first, where that is not what most have. */
+/** Which model does a ticket, whether it orchestrates, and whether its design comes first, where that is not what most have. */
 function useHow({ rules, models }: Setup): (ticket: Ticket, group: Group) => string {
 	const { t } = useMessages(messages);
 	const { t: tOrchestrate } = useMessages(orchestrateMessages);
 	return (ticket, group) => {
 		if (group !== "queued" && group !== "working") return "";
 		const model = rules === undefined ? ticket.model : (namedModel(ticket, rules) ?? null);
-		// Its thread's own model stays on the ticket, also where that is only its slot's.
-		const common = rules?.models[ticket.slot];
+		// Its thread's own model stays on the ticket, also where that is only the default.
+		const common = rules?.defaultModel;
 		const named = model !== null && (model.model !== common?.model || model.provider !== common.provider);
 		return [
-			named ? models.nameOf(model) : ticket.slot === "lead" ? "" : t(SLOT_WORDS[ticket.slot][0]),
+			named ? models.nameOf(model) : "",
 			ticket.deploy === undefined ? "" : t("deployment", ticket.deploy),
-			ticket.mode === "solo" ? "" : tOrchestrate(MODE_WORDS[ticket.mode][0]),
+			ticket.orchestrate ? tOrchestrate("orchestrate") : "",
 			comesFirst(ticket, rules?.designRules) ? t("designFirst") : "",
 		]
 			.filter(Boolean)

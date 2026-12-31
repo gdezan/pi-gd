@@ -27,6 +27,7 @@ import {
 	withComparisons,
 	withDesigns,
 	withoutActivity,
+	withoutSlots,
 	withQuestions,
 	withResults,
 	withSeveralWaits,
@@ -48,7 +49,7 @@ export const ProjectValue = union([
 
 export type StoredBoard = NonNullable<Static<typeof ProjectValue>>;
 
-const VERSION = 27;
+const VERSION = 28;
 const Stored = obj({ value: ProjectValue });
 /** The changes stored after a whole board before the next whole one. A load reads and applies them all. */
 const CHANGES_MAX = 256;
@@ -85,11 +86,12 @@ const Boards = chiefPlugin.document("project", {
 	// Version 24 lacks only the optional `blocker` of a question: nothing tells which of them were only technical.
 	// Version 25 lacks only the optional `worktree` of a merge, so what merged before keeps its worktree.
 	// Until version 27 the board kept its `revision`, and a ticket the `activityLine` and `subagentCount` of its thread.
+	// Until version 28 a ticket had a model slot and one of three modes, and the rules a model for each slot.
 	migrate: ({ value }, from) => ({ value: value === null ? null : migrated(value, from) }),
 });
 
 function migrated(old: unknown, from: number): StoredBoard {
-	if (from >= 18) return withoutActivity(old as Board);
+	if (from >= 18) return withoutSlots(withoutActivity(old as Board));
 	const now =
 		from >= 10
 			? (old as Board)
@@ -102,7 +104,7 @@ function migrated(old: unknown, from: number): StoredBoard {
 									: withQuestions(from >= 3 ? (old as AnsweredBoard) : fromLevels(old as LeveledBoard)),
 							),
 				);
-	return withoutActivity(withSeveralWaits(from >= 15 ? now : withComparisons(now)));
+	return withoutSlots(withoutActivity(withSeveralWaits(from >= 15 ? now : withComparisons(now))));
 }
 
 /** Server code of this plugin only: it checks no caller. */

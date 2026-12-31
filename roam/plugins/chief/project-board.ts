@@ -26,8 +26,7 @@ import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { listOffers } from "@earendil-works/pi-roam/v1/server/providers";
 import type { BaseTold } from "../gd-git/contract.ts";
-import { OrchestrationKind, type SlotModels } from "../orchestrate/contract.ts";
-import { STARTING_MODELS } from "../orchestrate/presets.ts";
+import { DEFAULT_OVERRIDES, OrchestrationKind, type Overrides } from "../orchestrate/contract.ts";
 import { type StoredBoard, storedBoard } from "./board-document.ts";
 import { OldValue } from "./board-store.ts";
 import {
@@ -327,18 +326,18 @@ export async function rulesAt({ thing, board }: BoardSide, root: Call): Promise<
 	const { rows } = await until(things.list, () => true, root);
 	const above = rows.findLast(({ from }) => from !== null);
 	const own = board.value.value.rules;
-	const defaults = await defaultModels(workspace, root);
+	const defaults = await defaultOverrides(workspace, root);
 	if (above === undefined) return rulesOf(defaults, own);
 	const shared = await root.get(ChiefKind.contract, { workspace, thing: idOf(ChiefKind, above)! });
 	return rulesOf(defaults, (await until(withTicks(shared, "read")!.project, () => true, root)).rules, own);
 }
 
-async function defaultModels(workspace: WorkspaceId, root: Call): Promise<SlotModels> {
+async function defaultOverrides(workspace: WorkspaceId, root: Call): Promise<Overrides> {
 	const things = await root.get(ThingsList, { workspace, kind: OrchestrationKind.name, from: "" });
 	const nearest = (await until(things.list, () => true, root)).rows.at(-1);
-	if (nearest === undefined) return STARTING_MODELS;
+	if (nearest === undefined) return DEFAULT_OVERRIDES;
 	const held = await root.get(OrchestrationKind.contract, { workspace, thing: idOf(OrchestrationKind, nearest)! });
-	return until(withTicks(held, "read")!.models, () => true, root);
+	return until(withTicks(held, "read")!.overrides, () => true, root);
 }
 
 /** Refuses a model that no new session at the board's place could use. */

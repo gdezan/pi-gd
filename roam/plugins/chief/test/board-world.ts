@@ -56,7 +56,7 @@ import {
 import type { Message } from "@earendil-works/pi-roam/v1/worker";
 import { type Board, ChiefKind, type Lead, type Ticket } from "../contract.ts";
 import type { OldBoard } from "../migrate.ts";
-import { addOldBoards, changeCopy } from "./copied.ts";
+import { addOldBoards, changeCopy, withoutReviews } from "./copied.ts";
 import { hostFile, TestHost } from "./hosts/contract.ts";
 import { OldBoardStore } from "./old-board.ts";
 
@@ -83,7 +83,7 @@ export type World = Awaited<ReturnType<typeof world>>;
 
 /**
  * `workers`: the sessions run Chief's own worker code too, so their calls ask Chief. `from`: the folder of an older
- * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`, and only one that holds no uploads has that. `fromGit`: the same for Git's plugin. `baseMs`: how often a base is
+ * Chief, which runs until `upgrade`; of the places to wait it has only a report's `page-`, and only one that holds no uploads has that. `fromGit` and `fromOrchestrate`: the same for the Git and Orchestrate plugins. `reviews`: code work passes only with its thread's independent review, which most tests leave out. `baseMs`: how often a base is
  * asked for what others pushed, which is minutes otherwise. `hosts`: there are machines to lose, each asked for again
  * after `retryMs`. `stallMs`: how long a thread may rest without a report, which is minutes otherwise. `blockedMs`: how
  * often a merge that waits for changes in the way is looked at, which is a minute otherwise. `linesMs`: how often what a
@@ -93,6 +93,8 @@ export async function world({
 	workers = false,
 	from,
 	fromGit,
+	fromOrchestrate,
+	reviews = false,
 	baseMs,
 	hosts = false,
 	retryMs = HOST_RETRY_MS,
@@ -103,6 +105,8 @@ export async function world({
 	readonly workers?: boolean;
 	readonly from?: string;
 	readonly fromGit?: string;
+	readonly fromOrchestrate?: string;
+	readonly reviews?: boolean;
 	readonly baseMs?: number;
 	readonly hosts?: boolean;
 	readonly retryMs?: number;
@@ -142,6 +146,7 @@ export async function world({
 		return copy;
 	});
 	addOldBoards(plugins[0]!);
+	if (!reviews) withoutReviews(plugins[0]!);
 	if (baseMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "BASE_MS = 5 * MINUTE", `BASE_MS = ${baseMs}`);
 	if (stallMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "STALL_MS = 2 * MINUTE", `STALL_MS = ${stallMs}`);
 	if (linesMs !== undefined) changeCopy(plugins[0]!, "reconcile.ts", "LINES_MS = 5_000", `LINES_MS = ${linesMs}`);
@@ -240,6 +245,22 @@ export async function world({
 		const stops = `if (existsSync(${JSON.stringify(cut("told"))})) await new Promise(() => {});`;
 		changeCopy(plugins[0]!, "worker.ts", ends, `${stops}\n${ends}`);
 	}
+	const older = (
+		[
+			["gd-git", fromGit],
+			["orchestrate", fromOrchestrate],
+		] as const
+	).flatMap(([name, folder]) => {
+		if (folder === undefined) return [];
+		const at = plugins[Object.keys(LEFT_OUT).indexOf(name)]!;
+		const next = join(base, `next-${name}`);
+		renameSync(at, next);
+		cpSync(folder, at, {
+			recursive: true,
+			filter: (path) => basename(path) !== "test" && !LEFT_OUT[name]!.includes(basename(path)),
+		});
+		return [{ at, next }];
+	});
 	const next = join(base, "next-chief");
 	/** Chief as the sessions of the version that runs know it: an older one serves no newer contract. */
 	let kind = ChiefKind;
@@ -262,14 +283,6 @@ export async function world({
 			const dies = `if (existsSync(${JSON.stringify(upload("drop", "held"))})) return;`;
 			changeCopy(plugins[0]!, "server.ts", drops, `${drops}\n${dies}`);
 		}
-	}
-	const nextGit = join(base, "next-git");
-	if (fromGit !== undefined) {
-		renameSync(plugins[1]!, nextGit);
-		cpSync(fromGit, plugins[1]!, {
-			recursive: true,
-			filter: (path) => basename(path) !== "test" && !LEFT_OUT["gd-git"]!.includes(basename(path)),
-		});
 	}
 	const options = { plugins: [...plugins, TEST_MODEL_PROVIDER] };
 	let server: TestServer = await testServer(options, context);
@@ -309,11 +322,12 @@ export async function world({
 		as({ kind: "worker", session }, async (ctx) => run(await held(session, ctx), ctx));
 	const person = <T>(run: (board: Held, ctx: Call) => Promise<T>, at: WorkspaceId = project) =>
 		as(owner, async (ctx) => run(await held(at, ctx), ctx));
-	await person(
-		(shared, ctx) =>
-			shared.setRules({ chiefModel: quiet, models: { lead: quiet, worker: quiet, reviewer: quiet } }, ctx),
-		pi,
-	);
+	const models =
+		from === undefined
+			? { defaultModel: quiet, reader: quiet, reviewer: quiet }
+			: // An older Chief had a model for each of a ticket's slots.
+				({ models: { lead: quiet, worker: quiet, reviewer: quiet } } as object);
+	await person((shared, ctx) => shared.setRules({ chiefModel: quiet, ...models }, ctx), pi);
 	const board = (done: (board: Board) => boolean = () => true) =>
 		person((now, ctx) => until(now.project, done, within("the board", ctx)));
 	const chief = async () => (await board(({ chief }) => chief.session !== null)).chief.session!;
@@ -327,6 +341,7 @@ export async function world({
 		project,
 		git,
 		save,
+		quiet,
 		model,
 		person,
 		agent,
@@ -334,6 +349,8 @@ export async function world({
 		chief,
 		/** What the project's Chief does. */
 		asChief: async <T>(run: (board: Held, ctx: Call) => Promise<T>) => agent(await chief(), run),
+		/** What a ticket of an older Chief needs to be run as one is now, without a review of its thread's. */
+		olderTicket: () => (kind === ChiefKind ? {} : ({ slot: "worker" } as object)),
 		ticket: async (id: string, done: (ticket: Ticket) => boolean): Promise<Ticket> =>
 			(await board(({ tasks }) => tasks[id] !== undefined && done(tasks[id]))).tasks[id]!,
 		lead: (done: (lead: Lead) => boolean) => person((now, ctx) => until(now.lead, done, within("the lead", ctx))),
@@ -483,9 +500,9 @@ export async function world({
 		upgrade: async () => {
 			rmSync(plugins[0]!, { recursive: true });
 			cpSync(next, plugins[0]!, { recursive: true });
-			if (fromGit !== undefined) {
-				rmSync(plugins[1]!, { recursive: true });
-				cpSync(nextGit, plugins[1]!, { recursive: true });
+			for (const { at, next } of older) {
+				rmSync(at, { recursive: true });
+				cpSync(next, at, { recursive: true });
 			}
 			await server.apply(context);
 			kind = ChiefKind;

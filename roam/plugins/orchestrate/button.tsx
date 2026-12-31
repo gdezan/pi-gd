@@ -1,7 +1,8 @@
-// The message box's button, an icon lit while the agent doesn't work alone, and the menu it opens to choose how. The
-// menu is a part of its own below the box: a phone may put the button behind its More, which unmounts it once pressed.
+// The message box's button, lit while Orchestrate is on, and its popover menu for Off/On and optional Reader/Reviewer
+// overrides. The menu mounts below the box so a phone's More menu never unmounts it while open.
 import { SegmentedControl } from "@earendil-works/elanor-react";
 import type { MessageData, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
 import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -21,17 +22,15 @@ import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@ear
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Condition } from "./condition.ts";
-import { type Chosen, MODES, type Mode, type Paused, type SlotModelsChange } from "./contract.ts";
+import type { Chosen, GuardAlert, OverridesChange, Paused } from "./contract.ts";
 import { conditionWords, HeldUpSlot, PausedSlot } from "./contract.web.ts";
 import { OrchestrateIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
-import { MODE_WORDS } from "./mode-words.ts";
 import { useOpenByCommand } from "./open-by-command.ts";
 import styles from "./orchestrate.module.css";
 import { useConditions, useDefaults, useNext, useOrchestration } from "./page-state.ts";
 import { orchestratePlugin } from "./plugin.ts";
-import { Presets } from "./presets-row.tsx";
-import { SlotRows } from "./slot-rows.tsx";
+import { OverrideRows } from "./slot-rows.tsx";
 
 /** Opens the menu. */
 export const OpenOrchestration: Command = {
@@ -42,7 +41,6 @@ export const OpenOrchestration: Command = {
 
 type Handle = ReturnType<typeof Popover.createHandle>;
 
-/** What ties a message box's button to its menu: the box's parts share its `where`. */
 const handles = new WeakMap<MentionWhere, Handle>();
 
 function handleOf(where: MentionWhere): Handle {
@@ -51,13 +49,8 @@ function handleOf(where: MentionWhere): Handle {
 	return handle;
 }
 
-/** The message boxes with an element around them that has `data-orchestrate-none`. */
 const without = new WeakSet<MentionWhere>();
 
-/**
- * Nothing in the message box of an agent that never orchestrates, which another plugin marks with that attribute: the
- * registry can't leave a part out of one box. Pi Roam's ⋯ opens outside the box, after the menu's part marked it here.
- */
 function Offered({ where, children }: { readonly where: MentionWhere; readonly children: ReactNode }) {
 	const here = useRef<HTMLSpanElement>(null);
 	const [offered, setOffered] = useState(false);
@@ -101,7 +94,6 @@ export function OrchestratePanel({ where }: ComposerButtonProps) {
 	);
 }
 
-/** gd-ui keeps a place for it beside the model; elsewhere it stands where Pi Roam puts a composer's buttons. */
 function Beside({ children }: { readonly children: ReactNode }) {
 	const here = useRef<HTMLSpanElement>(null);
 	const [place, setPlace] = useState<Element | null>();
@@ -124,22 +116,21 @@ function Beside({ children }: { readonly children: ReactNode }) {
 
 function StartButton({ handle }: { readonly handle: Handle }) {
 	const next = useNext();
-	return next === undefined ? null : <Trigger handle={handle} mode={next.chosen.mode} />;
+	return next === undefined ? null : <Trigger handle={handle} on={next.chosen.on} />;
 }
 
 function SessionButton({ handle, session }: { readonly handle: Handle; readonly session: SessionId }) {
-	const mode = useSessionMode(session);
-	return mode === undefined ? null : (
+	const state = useSessionState(session);
+	return state === undefined ? null : (
 		<Trigger
 			handle={handle}
-			mode={mode.chosen.mode}
-			running={mode.running.filter(({ name }) => !mode.paused.has(name) && !mode.heldUp.has(name)).length}
-			waiting={new Set([...mode.paused.keys(), ...mode.heldUp.keys()]).size}
+			on={state.chosen.on}
+			running={state.running.filter(({ name }) => !state.paused.has(name) && !state.heldUp.has(name)).length}
+			waiting={new Set([...state.paused.keys(), ...state.heldUp.keys()]).size}
 		/>
 	);
 }
 
-/** On the start screen, what is chosen waits for the session that is started next. */
 function BeforeSession({ handle, workspace }: { readonly handle: Handle; readonly workspace: WorkspaceId }) {
 	const next = useNext();
 	const action = useAction(next?.held);
@@ -153,21 +144,19 @@ function BeforeSession({ handle, workspace }: { readonly handle: Handle; readonl
 			error={action.error}
 			handle={handle}
 			models={offered}
-			onMode={(mode) => choose({ ...chosen, mode })}
-			onModels={(change) => choose({ ...chosen, models: { ...chosen.models, ...change } })}
-			onReset={() => choose({ ...chosen, models: {} })}
+			onOverrides={(change) => choose({ ...chosen, overrides: { ...chosen.overrides, ...change } })}
+			onReset={() => choose({ ...chosen, overrides: {} })}
+			onToggle={(on) => choose({ ...chosen, on })}
 		/>
 	);
 }
 
-const SUBAGENTS = ["subagents"] as const;
+const SUBAGENTS = ["subagents", "model"] as const;
 
-/** A wait for a usage limit or for the place after it, which the page draws with its time from `PausedSlot`. */
 const isPause = (condition: Condition) =>
 	(condition.kind === "waiting" && condition.on === "provider") || condition.kind === "queued";
 
-/** A session's orchestration and its subagents at work, where the person is shown it. */
-function useSessionMode(session: SessionId) {
+function useSessionState(session: SessionId) {
 	const held = useOrchestration(session);
 	const agent = useSessionAgent(session, SUBAGENTS);
 	const conditions = useConditions(session);
@@ -184,42 +173,48 @@ function useSessionMode(session: SessionId) {
 		agent.kind === "ready"
 			? agent.held.data.subagents.rows.filter(({ name, run }) => run.kind === "busy" || heldUp.has(name))
 			: [];
+	const sessionModel: ModelChoice | null = agent.kind === "ready" ? (agent.held.data.model ?? null) : null;
 	const send = held?.can.send;
 	const chosen = held?.data.chosen;
-	if (chosen === undefined || chosen === null || (send === undefined && chosen.mode === "solo")) return undefined;
+	if (chosen === undefined || chosen === null || (send === undefined && !chosen.on)) return undefined;
 	const paused = new Map(held!.data.paused.map((each) => [each.name, each]));
-	return { held, send, chosen, running, paused, heldUp, beside };
+	const alerts = held!.data.alerts;
+	const experiment = held!.data.experiment;
+	return { held, send, chosen, running, paused, heldUp, beside, alerts, experiment, sessionModel };
 }
 
 function InSession({ handle, session }: { readonly handle: Handle; readonly session: SessionId }) {
-	const mode = useSessionMode(session);
-	const action = useAction(mode?.held);
+	const state = useSessionState(session);
+	const action = useAction(state?.held);
 	const offered = useSessionModels(session, "own");
 	const [, publish] = usePageSlot(PausedSlot, session);
-	const pauses = mode?.held?.data.paused;
+	const pauses = state?.held?.data.paused;
 	useEffect(
 		() => publish(Object.fromEntries((pauses ?? []).map(({ name, resetAt }) => [name, resetAt]))),
 		[pauses, publish],
 	);
 	useEffect(() => () => publish({}), [publish]);
 	const [, publishHeldUp] = usePageSlot(HeldUpSlot, session);
-	const holds = mode?.beside;
+	const holds = state?.beside;
 	useEffect(() => publishHeldUp(Object.fromEntries(holds ?? [])), [holds, publishHeldUp]);
 	useEffect(() => () => publishHeldUp({}), [publishHeldUp]);
-	if (mode === undefined) return null;
-	const { send, chosen, running, paused, heldUp } = mode;
+	if (state === undefined) return null;
+	const { send, chosen, running, paused, heldUp, alerts, experiment, sessionModel } = state;
 	return (
 		<OrchestrationMenu
+			alerts={alerts}
 			chosen={chosen}
 			error={action.error}
+			experiment={experiment}
 			handle={handle}
 			models={offered}
+			sessionModel={sessionModel}
 			{...(send === undefined
 				? {}
 				: {
-						onMode: (to) => void action.overlap((ctx) => send.choose({ mode: to }, ctx)),
-						onModels: (models) => void action.overlap((ctx) => send.choose({ models }, ctx)),
-						onReset: () => void action.overlap((ctx) => send.choose({ models: null }, ctx)),
+						onToggle: (on) => void action.overlap((ctx) => send.choose({ on }, ctx)),
+						onOverrides: (overrides) => void action.overlap((ctx) => send.choose({ overrides }, ctx)),
+						onReset: () => void action.overlap((ctx) => send.choose({ overrides: null }, ctx)),
 					})}
 		>
 			{(close) => <Running heldUp={heldUp} onOpen={close} paused={paused} rows={running} />}
@@ -227,30 +222,44 @@ function InSession({ handle, session }: { readonly handle: Handle; readonly sess
 	);
 }
 
+type Toggle = "off" | "on";
+
 type MenuProps = {
 	readonly handle: Handle;
 	readonly chosen: Chosen;
 	readonly models: SessionModelsHold;
+	readonly sessionModel?: ModelChoice | null;
+	readonly alerts?: readonly GuardAlert[];
+	readonly experiment?: string | null;
 	readonly error?: string | undefined;
-	/** Each is left out where the reader may not change it. */
-	readonly onMode?: (mode: Mode) => void;
-	readonly onModels?: (change: SlotModelsChange) => void;
+	readonly onToggle?: (on: boolean) => void;
+	readonly onOverrides?: (change: OverridesChange) => void;
 	readonly onReset?: () => void;
 	readonly children?: (close: () => void) => ReactNode;
 };
 
-/** The menu where the mode and the models are chosen. */
-function OrchestrationMenu({ handle, chosen, models, error, onMode, onModels, onReset, children }: MenuProps) {
+function OrchestrationMenu({
+	handle,
+	chosen,
+	models,
+	sessionModel,
+	alerts = [],
+	experiment = null,
+	error,
+	onToggle,
+	onOverrides,
+	onReset,
+	children,
+}: MenuProps) {
 	const { t } = useMessages(messages);
-	// Held here, so the menu opens at its full height.
 	const defaults = useDefaults();
 	const saving = useAction(defaults);
 	const popup = usePopup();
 	useCommand(OpenOrchestration, useOpenByCommand(popup));
-	const { mode } = chosen;
-	const own = Object.keys(chosen.models).length > 0;
+	const { on } = chosen;
+	const own = Object.keys(chosen.overrides).length > 0;
 	const edit = defaults?.can.edit;
-	const now = defaults && { ...defaults.data.models, ...chosen.models };
+	const effective = defaults && { ...defaults.data.overrides, ...chosen.overrides };
 	return (
 		<Popover.Root handle={handle} popup={popup}>
 			<Popover.Portal>
@@ -260,37 +269,56 @@ function OrchestrationMenu({ handle, chosen, models, error, onMode, onModels, on
 							<Popover.Title className={styles.title}>{t("title")}</Popover.Title>
 						</header>
 						<div className={styles.mode}>
-							<SegmentedControl.Root<Mode>
+							<SegmentedControl.Root<Toggle>
 								aria-label={t("modeLabel")}
 								className={styles.segments}
 								data-orchestrate-modes=""
 								density="compact"
-								disabled={onMode === undefined}
+								disabled={onToggle === undefined}
 								onValueChange={([next]) => {
-									if (next !== undefined) onMode?.(next);
+									if (next !== undefined) onToggle?.(next === "on");
 								}}
-								value={[mode]}
+								value={[on ? "on" : "off"]}
 							>
-								{MODES.map((id) => (
-									<SegmentedControl.Item data-orchestrate-mode={id} key={id} value={id}>
-										{t(MODE_WORDS[id][0])}
-									</SegmentedControl.Item>
-								))}
+								<SegmentedControl.Item data-orchestrate-mode="off" value="off">
+									{t("off")}
+								</SegmentedControl.Item>
+								<SegmentedControl.Item data-orchestrate-mode="on" value="on">
+									{t("on")}
+								</SegmentedControl.Item>
 							</SegmentedControl.Root>
-							<small aria-live="polite">{t(MODE_WORDS[mode][1])}</small>
+							<small aria-live="polite">{t(on ? "onDoes" : "offDoes")}</small>
 						</div>
-						{mode === "solo" ? null : children?.(() => popup.onOpenChange(false))}
-						{defaults === undefined || now === undefined ? null : (
+						{experiment === null ? null : (
+							<div className={styles.banner} data-orchestrate-experiment="">
+								{t("activeExperiment", experiment)}
+							</div>
+						)}
+						{alerts.length === 0 ? null : (
+							<ul className={styles.alerts} data-orchestrate-alerts="">
+								{alerts.map((alert) => (
+									<li key={`${alert.conversation}:${alert.kind}:${alert.at}`}>
+										<strong>{alert.name}</strong> {alert.summary}
+									</li>
+								))}
+							</ul>
+						)}
+						{!on ? null : children?.(() => popup.onOpenChange(false))}
+						{defaults === undefined || effective === undefined ? null : (
 							<>
-								<Presets models={models} now={now} onChange={onModels} />
-								<SlotRows chosen={now} models={models} onChange={onModels} />
+								<OverrideRows
+									models={models}
+									onChange={onOverrides}
+									overrides={effective}
+									sessionModel={sessionModel}
+								/>
 								<footer className={styles.foot}>
 									<button
 										className={styles.act}
 										data-orchestrate-save=""
 										disabled={!own || edit === undefined || onReset === undefined || saving.pending}
 										onClick={async () => {
-											const saved = await saving.run((ctx) => edit!.setModels(chosen.models, ctx));
+											const saved = await saving.run((ctx) => edit!.setOverrides(chosen.overrides, ctx));
 											if (saved.kind === "done") onReset!();
 										}}
 										type="button"
@@ -319,23 +347,29 @@ function OrchestrationMenu({ handle, chosen, models, error, onMode, onModels, on
 
 function Trigger({
 	handle,
-	mode,
+	on,
 	running = 0,
 	waiting = 0,
 }: {
 	readonly handle: Handle;
-	readonly mode: Mode;
+	readonly on: boolean;
 	readonly running?: number;
 	readonly waiting?: number;
 }) {
 	const { t } = useMessages(messages);
-	const name = t(MODE_WORDS[mode][0]);
-	const label = running + waiting === 0 ? `${t("title")}: ${name}` : t("withRunning", name, running, waiting);
+	const state = t(on ? "onLabel" : "offLabel");
+	const label = running + waiting === 0 ? state : t("withRunning", state, running, waiting);
 	return (
 		<Popover.Trigger
 			handle={handle}
 			render={
-				<button aria-label={label} className={styles.button} data-orchestrate={mode} title={label} type="button" />
+				<button
+					aria-label={label}
+					className={styles.button}
+					data-orchestrate={on ? "on" : "off"}
+					title={label}
+					type="button"
+				/>
 			}
 		>
 			<OrchestrateIcon />
@@ -357,7 +391,6 @@ function clockOf(time: number, locale: string | undefined): string {
 	return at.toLocaleString(locale, { ...day, hour: "numeric", minute: "2-digit" });
 }
 
-/** The subagents at work, and those that wait for their provider's limit. */
 function Running({ rows, paused, heldUp, onOpen }: RunningProps) {
 	const { t, locale } = useMessages(messages);
 	const text = useMessageText();
@@ -366,7 +399,6 @@ function Running({ rows, paused, heldUp, onOpen }: RunningProps) {
 		const pause = paused.get(name);
 		const words = heldUp.get(name);
 		if (words !== undefined) return text(words);
-		// The page hears of a pause a moment before the server says so.
 		if (pause === undefined) return undefined;
 		if (pause.resetAt === null) return t("pausedForPlace");
 		return t("pausedUntil", pause.providerName, clockOf(pause.resetAt, locale));

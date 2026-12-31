@@ -29,15 +29,17 @@ const BUTTON = "[data-orchestrate]";
 const PANEL = "[data-orchestrate-panel]";
 const HOUR = 3_600_000;
 
+// The builder inherits the session's model, so it takes these answers too: it can't spawn, and then it sleeps.
 const MAIN = [
 	callAnswer("codemode", {
 		code: `
 			await tools.bash({ command: "git init -q && git -c user.name=Ann -c user.email=ann@example.com commit -q --allow-empty -m Start" });
-			await tools.pi__subagents__tools__spawn({ name: "worker-csv-writer", task: "Write toCsv(notes)." });
-			await tools.pi__subagents__tools__spawn({ name: "designer-export-button", task: "Draw the button." });
+			await tools.pi__subagents__tools__spawn({ name: "read-note-fields", task: "List the fields of a note." });
+			await tools.pi__subagents__tools__spawn({ name: "build-export-button", task: "Add the button." });
 			return "started";`,
 	}),
-	"The button is being drawn. The CSV writer waits for Claude's usage limit.",
+	callAnswer("bash", { command: "sleep 19" }),
+	"The button is added. The reader waits for Claude's usage limit.",
 ];
 
 let page: OpenedPage;
@@ -63,26 +65,13 @@ for (const [viewport, colorScheme, name] of [
 		const { server, as, browser } = page;
 		const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 		const limited = await limitedProvider(server, context);
-		const scriptedModel = async (called: string, script: readonly string[]) => ({
-			provider: await testModelProvider(
-				server,
-				{ workspace: pi, by: as, name: called, script: [...script] },
-				context,
-			),
-			model: ids.model("faux-1"),
-			thinking: "off" as const,
-		});
-		const other = await scriptedModel("Other", [callAnswer("bash", { command: "sleep 19" }), "Drew it."]);
-		await scriptedModel("Main", MAIN);
+		await testModelProvider(server, { workspace: pi, by: as, name: "Main", script: [...MAIN] }, context);
 		await (await server.client(as, context)).root(async (ctx) => {
 			const things = await ctx.get(ThingsList, { workspace: pi, kind: OrchestrationKind.name, from: "" });
 			const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the thing", ctx))).rows;
 			const at = { workspace: pi, thing: idOf(OrchestrationKind, row!)! };
-			const worker = { provider: limited, model: ids.model("claude-sonnet-4-6"), thinking: "off" as const };
-			await withTicks(await ctx.get(OrchestrationKind.contract, at), "edit")!.setModels(
-				{ lead: other, worker, reviewer: other },
-				ctx,
-			);
+			const reader = { provider: limited, model: ids.model("claude-sonnet-4-6"), thinking: "off" as const };
+			await withTicks(await ctx.get(OrchestrationKind.contract, at), "edit")!.setOverrides({ reader }, ctx);
 		}, context);
 		await hitLimit(server, limited, 2 * HOUR, context);
 
@@ -95,8 +84,8 @@ for (const [viewport, colorScheme, name] of [
 		await browser.settled("[data-coding-start-composer]");
 		await browser.click(BUTTON);
 		await browser.settled(PANEL);
-		await browser.click(`${PANEL} [data-orchestrate-mode="team"]`);
-		await browser.wait(`document.querySelector('${BUTTON}').dataset.orchestrate === "team"`);
+		await browser.click(`${PANEL} [data-orchestrate-mode="on"]`);
+		await browser.wait(`document.querySelector('${BUTTON}').dataset.orchestrate === "on"`);
 		await browser.escape();
 		await browser.click(START);
 		await browser.type(START, "Add CSV export for notes.");
@@ -107,16 +96,17 @@ for (const [viewport, colorScheme, name] of [
 		const button = `[data-coding-session] ${BUTTON}`;
 		await browser.wait(`document.querySelector('${button}')?.title.includes("1 subagent working, 1 waiting")`);
 		await browser.click(button);
-		const row = `${PANEL} [data-orchestrate-agent="worker-csv-writer"]`;
+		const row = `${PANEL} [data-orchestrate-agent="read-note-fields"]`;
 		await browser.wait(`/Waits for Claude until .*\\d:\\d\\d/.test(document.querySelector('${row}')?.innerText)`);
 		assert.equal(
 			await browser.evaluate(
-				`document.querySelector('${PANEL} [data-orchestrate-agent="designer-export-button"]').innerText.trim()`,
+				`document.querySelector('${PANEL} [data-orchestrate-agent="build-export-button"]').innerText.trim()`,
 			),
-			"designer-export-button",
+			"build-export-button",
 		);
-		await browser.settled(PANEL);
+		// Its own animations only: the working subagent's spinner turns for as long as it works.
+		await browser.wait(`document.querySelector('${PANEL}').getAnimations().length === 0`);
 		await browser.screenshot(join(SHOTS, `orchestrate-${name}.png`));
-		await assertButtonsReached(browser, PANEL, ['[data-orchestrate-agent="worker-csv-writer"]']);
+		await assertButtonsReached(browser, PANEL, ['[data-orchestrate-agent="read-note-fields"]']);
 		assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
 	});

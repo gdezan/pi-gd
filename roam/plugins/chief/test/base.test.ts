@@ -31,7 +31,6 @@ async function started(...wanted: Wanted[]): Promise<Ticket[]> {
 	const tickets = wanted.map((each) => ({
 		...each,
 		goal: `${each.title}.`,
-		slot: "worker" as const,
 		ship: "merge" as const,
 	}));
 	const made = await w.person((board, ctx) => board.add({ tickets }, ctx));

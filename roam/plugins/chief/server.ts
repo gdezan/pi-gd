@@ -27,7 +27,7 @@ import {
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import type { InputAuthor } from "@earendil-works/pi-roam/v1/harness";
+import type { InputAuthor, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
 import { ServerRuntime, serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
@@ -387,8 +387,12 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			return { session };
 		},
 		setRules: async (change, ctx) => {
-			const { chiefModel, models = {} } = change;
-			await host.root((root) => checkOffered(side, [chiefModel, ...Object.values(models)], root), ctx);
+			const { chiefModel, defaultModel, reader, reviewer } = change;
+			// `reader` can also be a thinking level or `"shared"`, which name no model.
+			const models = [chiefModel, defaultModel, reviewer, reader].filter(
+				(choice): choice is ModelChoice => typeof choice === "object" && choice !== null && "model" in choice,
+			);
+			await host.root((root) => checkOffered(side, models, root), ctx);
 			await board.setRules(change, ctx);
 			return host.root(async (root) => {
 				const rules = await rulesAt(side, root);
@@ -428,9 +432,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			{
 				taskId,
 				expectedRevision,
-				slot,
-				slotWhy,
-				mode,
+				orchestrate,
 				design,
 				designRules,
 				model,
@@ -448,7 +450,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 				await checkOffered(side, [model], root);
 				return designRules && (await rulesAt(side, root)).designRules;
 			}, ctx);
-			const plan = plain({ slot, slotWhy, mode, model, holdQueue, deploy: deploy ?? undefined });
+			const plan = plain({ orchestrate, model, holdQueue, deploy: deploy ?? undefined });
 			const changesPlan =
 				Object.keys(plan).length > 0 || deploy === null || ship !== undefined || dependsOn !== undefined;
 			return direct(taskId, ctx, (ticket, draft) => {
@@ -508,7 +510,7 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 						guardDesign(ticket);
 					}
 				}
-				if (slot !== undefined || model !== undefined) delete ticket.heavy;
+				if (model !== undefined) delete ticket.heavy;
 				if (ship === null) delete ticket.ship;
 				else if (ship !== undefined) ticket.ship = ship;
 				const waitedOn = ticket.dependsOn;

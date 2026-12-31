@@ -3,7 +3,7 @@
 	"name": "gdezan.orchestrate",
 	"version": "0.1.0",
 	"title": "Orchestrate",
-	"description": "How a session's agent works: solo, with a team of subagents, or in a relay of fresh ones. Three models do the work, and a preset sets them at once.",
+	"description": "Toggle orchestration on or off, isolate parallel builders in git worktrees, set optional reader and reviewer overrides, track measured experiments, and guard against hung commands and loops.",
 	"icon": "lan",
 	"requires": ["pi.subagents", "pi.html-widgets"]
 }

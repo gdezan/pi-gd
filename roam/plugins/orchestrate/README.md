@@ -1,145 +1,128 @@
 # Orchestrate
 
-How a session's agent works, and which models do the work. One agent does most work best and cheapest, so that is where
-every session starts.
+Orchestrate is **Off** or **On** for each session. Off is the default, because one agent does most work best and
+cheapest. When it is On, the main agent splits independent work into parallel worktrees, delegates bulk reads and has
+finished changes reviewed. It still does a question or a single piece of work itself.
 
-| Mode | For | What the agent does |
-| --- | --- | --- |
-| **Solo** | Almost all work | Works as always, with one short standard for the design of code. No limits |
-| **Team** | Two or more parts that don't need each other | Gives every part to a subagent, up to three at once, then merges and reviews. Does a question or a single part itself |
-| **Relay** | Work that is stuck, long, or that improves one thing step by step | Splits the work into stages first. Every stage goes to a fresh subagent, one after another, the first and the last too. Does a question or a single stage itself |
+## The menu and Settings
 
-| Model | Does | Subagent names |
-| --- | --- | --- |
-| **Default** (`lead`) | Normal tickets, leading a team, open questions and design | `specialist-`, `designer-` |
-| **Simple** (`worker`) | Small tickets, lookups and settled steps | `researcher-`, `worker-` |
-| **Reviewer** (`reviewer`) | Reviews. Best from another model family than Default | `reviewer-` |
+- The icon beside the model in the message box opens the menu. **Orchestrate** in the command menu opens it too. The icon
+  is lit while Orchestrate is On.
+- The menu has **Off** and **On**, the two optional overrides, the goal of the active experiment, the guard alerts and,
+  while On, the subagents at work. A subagent in that list opens its conversation.
+- **Reader** is the model of `read-…` subagents. It is **Same as session**, the session's model at another thinking level
+  (**Session · low**), or another model (**Choose model…**).
+- **Reviewer** is the model of `review-…` subagents. It is **Same as session** or another model. The menu gives a hint
+  when it is the session's own model, because another model family finds different bugs.
+- On the start screen, what you set is for the session that you start next, in whatever window you start it.
+- A choice in a session is for that session. **Save as default** keeps its overrides for every session. **Reset** goes
+  back to the defaults.
+- Settings → Orchestrate has the default overrides.
+- A line in the transcript marks each switch between Off and On.
 
-- The icon beside the model in the message box opens the menu, as does **Orchestrate** in the command menu. It has the
-  mode, the presets, the three models and, in a team or a relay, the subagents at work. The icon is lit in a team and in a relay.
-- A **preset** sets all three models at once. **Tiered** has a strong Default, a cheap Simple and a Reviewer of another
-  family. **DeepSeek** uses one cheap model for all. **Save as preset** names the models you have now. The cross deletes
-  one you saved. A preset with a model that this Pi doesn't offer can't be pressed. Every session and project has the
-  same presets, so a name that is taken is refused, in any case: delete the old one first.
-- On the start screen, what you set in the menu is for the session you start next, in whatever window you start it.
-- A model you choose there is for this session. **Save as default** keeps it for every session, **Reset** goes back.
-- Settings → Orchestrate has the default models and the presets. They start as Tiered. The two presets in `presets.ts`
-  name one Pi's provider ids: on another Pi, choose the models and save your own preset.
+## What a subagent may do
 
-## What it changes for the agent
+While Orchestrate is On, the name of a subagent decides what it may do:
 
-In every mode, the main agent gets one standard for the design of code (`architecture.ts`): deep modules with simple
-interfaces, no needless helpers, checks or nesting, and the `codebase-design` and `simplify` skills where they are installed.
+| Name begins with | It may | Model | Gets |
+| --- | --- | --- | --- |
+| `read-` (also `researcher-`, `specialist-`) | Only read | Reader override | No worktree |
+| `review-` (also `reviewer-`) | Only read, in a fresh context | Reviewer override | The review rules, no experiment handoff |
+| Anything else | Build | The session's model | A git worktree of its own, and the experiment handoff |
 
-- A `worker` or `designer` of a team or a relay has it in its brief by itself. A prototype's designer doesn't.
-- Reviewers flag a needless pass-through module, or a bloated or leaky interface, that a change brings in. They judge only
-  the change and the interfaces it touches.
-- [Chief](../chief/README.md) holds its tickets to the same standard.
+- The boundary holds for every subagent with such a name, also one from before Orchestrate was On, and whoever wakes it.
+  A message from an agent first takes its other tools away. A call outside the list is refused.
+- A read-only subagent gets `read`, web search and this plugin's reading tools. It gets no shell, because a shell can
+  write. `read_git` gives it the history and the changes. It takes only listed verbs and options, and turns off every
+  program that a repository's own settings make git start.
+- No subagent can choose another model or thinking level for itself.
+- The main agent can have three subagents at work at once. A fourth is refused until one ends.
+- Every brief says to do the work without more subagents, to tell the main agent early about a blocker, and to give the
+  result in the first line of the answer. A builder's brief also says where it works and that it must commit.
 
-Solo, nothing else changes but the brief of a prototype. In a team and in a relay:
+While it is Off, no instructions, boundaries, limits or worktrees apply. The [guardrails](#guardrails) still apply.
 
-- The main agent gets the mode's instructions (`instructions.ts`) as one section of its system prompt, from a new session's
-  first request on. A new mode comes as one update of it, and a compaction or handoff doesn't lose it.
-- A subagent's name begins with its role. Another name is refused. The role decides its model and its tools, whatever the
-  call asks for, also when the call is `pi__subagents__tools__update`.
-- `specialist`, `researcher` and `reviewer` only read. They get `read`, web search and this plugin's reading
-  tools, and no shell, because a shell can write. `read_git` gives them the history and the changes. It takes only listed
-  verbs and options, and turns off every program that a repository's own settings make git start, such as filters.
-- That holds for every subagent with such a name, also one from before the mode came on, and whoever wakes it: the main
-  agent, another subagent or a person. A message from an agent first takes its other tools away, for good. A call outside the list
-  is refused.
-- No subagent with a role can choose another model or thinking level for itself.
-- A subagent starts with its brief alone, never with a copy of the conversation.
-- The main agent can have three subagents at work at once. A fourth is refused until one ends, also when a message would
-  wake it. One that is still starting counts, however long that takes.
-- In a team, each `worker` and `designer` starts in a git worktree of its own, with a branch named after it, from the commit
-  that is checked out in the main agent's folder. The project's setup runs there first, by
-  [Git's rules](../gd-git/README.md#a-projects-own-setup). The brief says where it works and that it must commit. When the setup was
-  not run, the brief says that this is no permission to run it, and to find the safe steps first.
+## Worktrees
+
+- Each builder starts in a git worktree with a branch named after it, from the commit that is checked out in the main
+  agent's folder. The project's setup runs there first, by
+  [Git's rules](../gd-git/README.md#a-projects-own-setup).
+- A worktree has only committed work. When the main agent's checkout has uncommitted tracked changes at a start, the main
+  agent is told that the builder does not see them.
 - `integrate_writer` merges the commit that the main agent inspected, and checks that the main agent's branch then has it.
-  Only then does it remove the worktree and its branch. What it can't remove safely stays and is reported as `kept`. A conflict
-  changes nothing.
-- A subagent whose worktree went after its work was integrated gets a new one, from the main agent's commit, with the next
-  message. One whose worktree was `kept`, or that has work of its own left, goes on in the worktree it has.
-- No writer is started, sent on or moved into the main agent's checkout or another writer's, by `location`, `update` or its
-  own `configure`. An empty or untracked folder counts to the checkout it lies in, and a link to where it leads. `location: null` counts as left out at a start and is refused later. Another checkout that nobody writes in
-  may be given. The main agent can't move into a writer's checkout either. A writer that is in such a place all the same, for example
-  when a person wakes it, can only read.
-- A subagent that only reads, a prototype's designer and a relay's leg get no worktree.
+  Only then does it remove the worktree and its branch. What it cannot remove safely stays and is reported as `kept`. A
+  conflict changes nothing.
+- No builder is started, sent on or moved into the main agent's checkout or another builder's checkout. A builder that is
+  in such a place all the same, for example when a person wakes it, can only read.
 - Outside a git repository, before the first commit or without the Git plugin, no worktree can be made. Then the main
-  agent can have one writer at a time at work in its folder, and a second is refused.
-- A shell command that sleeps 20 seconds or longer is refused, for the main agent and its subagents: each look sends the
-  whole conversation again. The refusal says how to wait for something in one call.
-- In a relay, every subagent but a reviewer and a prototyping designer gets a handoff after its brief. See
-  [Handoffs of a relay](#handoffs-of-a-relay).
-  The Reviewer judges each leg's commit.
-- Every brief says which role it is for, that questions go to the main agent, and that the first line of the answer is the
-  result.
-- A mechanical change in more than three files reaches a worker in batches of one to three (`batches.ts`), each with a check
-  before the next one. Files that must change together stay in one batch. Chief briefs its Simple tickets the same way.
-- Checks stay close to the change. After a trivial merge conflict on a branch that was verified, only the checks of the
-  touched part run again.
+  agent can have one builder at a time at work in its folder.
+
+## Experiments
+
+An experiment is opt-in. The main agent starts one with `start_experiment` for a bug that is stuck, or for a metric that
+it improves one change at a time. It adds each finished attempt with `record_attempt`, and ends it with `end_experiment`.
+
+While an experiment is active, each new builder gets a short handoff with its brief (`relay.ts`). Readers and reviewers
+get none, so that the main agent's guesses do not sway them. The handoff has:
+
+- the goal, the measure and the start;
+- the best result and its commit. The plugin works this out: a result that was not accepted or measured worse never
+  replaces it;
+- the previous attempt, and the results of the newest six attempts;
+- verified facts with their proof, and apart from them guesses, open questions and failed tries.
+
+The next builder starts only from a checkout that has the best commit, so integrate each accepted attempt first. Each text
+is one line of at most 300 characters. The facts, guesses, open questions and failed tries have 6,000 characters
+together. Text that looks like a password, token or key is refused. Only the newest attempt can be corrected. The record
+stays with the session, through compactions and restarts, until the experiment ends.
+
+## Guardrails
+
+The guardrails (`guard.ts`) always apply, Off and On, to the main agent and to subagents:
+
+- A `bash` or `powershell` call without `timeout` gets 900 seconds. A `timeout` in the call, `timeout N` in the command
+  and `heavy run` keep their own time.
+- A shell command that sleeps 20 seconds or longer is refused, because each look sends the whole conversation again.
+- A loop detector looks at the last 20 tool calls of a run. The same call with the same result three times, without a
+  successful edit in between, gives a warning. Five times blocks the call and wakes the main agent once. The same failure
+  of a command four times also gives a warning.
+- Every minute, a watchdog checks the subagents at work, but not those that are paused, parked or wait for a person. It
+  wakes the main agent once for each incident: no output of the model or of a tool for 10 minutes, a shell command that
+  prints nothing for 20 minutes or runs 2 minutes past its timeout, or a total run time past 30, 60 or 120 minutes. It
+  never stops a subagent.
+
+An active alert shows in the menu and in `status`. It goes when the run ends.
 
 ## When a provider's usage limit is reached
 
-In a team and in a relay, a subagent whose provider is on a known cooldown waits instead of failing (`pauses.ts`). The
+While On, a subagent whose provider is on a known cooldown waits instead of failing (`pauses.ts`). The
 [Provider usage](../provider-usage/README.md) plugin knows the cooldowns.
 
-- A subagent that an agent starts or wakes is there at once, with its task and its model, but its provider gets no request
-  until the reset. No other model takes its place. Subagents on other providers go on.
-- The menu shows **Waits for** the provider and until when, and the subagent's line in the transcript shows the reset. The
-  main agent is told the same with every request, and `status` gives it as `paused`.
-- Five seconds after the reset it goes on by itself, once. Work that the limit stopped earlier is continued by Provider usage
-  before that. When the provider then has a new cooldown, the subagent waits for that one.
-- A paused subagent takes no place among the three at work. After the reset it takes one, or waits until one is free.
-- Stop cancels it. A restart of Pi keeps it. What a role may do stays the same.
-- A call with `wait` or `once` is refused while the provider is on cooldown: its caller could not be told of the wait.
-- Solo, and for a message from a person, nothing waits.
+- The subagent is there at once, with its task and its model, but its provider gets no request until the reset. Subagents
+  on other providers go on.
+- The menu shows **Waits for** the provider and until when. The main agent is told the same, and `status` gives it as
+  `paused`.
+- Five seconds after the reset it goes on by itself, once. It takes no place among the three at work while it waits.
+- Stop cancels it. A restart of Pi keeps it.
+- A spawn with `wait` or `once` is refused while the provider is on cooldown: its caller cannot be told of the wait.
 
 ## Why an agent waits
 
 The server follows each session that somebody looks at (`conditions.server.ts`) and says why its agents go on or don't: at
 work, queued for a free place, waiting, out of reach or unknown. It takes this from the usage limits, the machines that it
-tried (`machines.server.ts`, once a minute, or 30 seconds after a failure, for all sessions and Chief together), and the
-agents' own runs. How long a command takes is no reason. The menu, the subagents' lines, Chief and `status` read the same
+tried (`machines.server.ts`) and the agents' own runs. The menu, the subagents' lines, Chief and `status` read the same
 value, and it goes when its cause does.
-
-## Handoffs of a relay
-
-A fresh agent has none of the conversation before it. So that it doesn't repeat what failed, the main agent is instructed to
-start a record and to add each leg to it once it was judged (`relay.ts`). Nothing captures a leg by itself: one that the main
-agent doesn't record is missing. The plugin then adds the record to the brief of each subagent started in relay mode, except
-a reviewer, which must not be swayed by the main agent's guesses and verdicts, and a prototyping designer:
-
-- the goal, the measure, the start, and the results of the newest six legs in order;
-- the best result and its commit. The plugin works it out: a leg that was not accepted or measured worse never replaces it.
-  Without a measure, it is the last accepted leg;
-- the leg before: what it tried, and why it was accepted or not;
-- verified facts with their proof, and apart from them guesses and open questions. They stay until a leg settles them;
-- every failed try, with the reason.
-
-Every text is one line of at most 300 characters, so logs and transcripts don't fit. The facts, guesses, open questions and
-failed tries have 6,000 characters together. A leg that would pass that is refused, and nothing is dropped unasked: the main
-agent settles what matters less, or says several entries as one. So the whole handoff stays under 11,000 characters, however
-long the relay is. Text that looks like a password, token, key or login header is refused. The record is kept with the
-session, through compactions and restarts, until the next relay starts. Only the newest leg can be corrected.
 
 ## Prototypes
 
-When a layout or an interaction is still open, a designer makes three working directions of it, or as many as its brief asks for (2 to 5), before anything is built. A
-[Chief](../chief/README.md) ticket marked **Design first** starts one by itself, whatever its mode.
-A team and a relay start this one designer also where they would do a single piece themselves. A settled design gets none.
+Any agent can make working directions of one design, for a person to choose from. There is no special role for it.
 
-- A subagent whose name begins with `designer-prototyping` gets the instructions of `prototype.ts` with its brief, and the
-  Default model. They follow the `prototype` skill: look at the project first, give each direction an axis of its own,
-  real content and working controls, and try each one at desktop and phone size.
-- It writes one HTML file for each direction in its session's own folder, `prototype-<session>` in the temporary folder. `make_prototype`
-  refuses a file inside the project. In a Chief ticket whose design waits, it has no shell and can write nowhere else.
-- `try_prototype` opens the page in a browser without a window. It answers a screenshot of the size asked for, the console and what a script found. `alone` leaves out the picker and the trade-offs, to compare built work with a direction.
-  It needs Chrome or Chromium on the agent's machine.
-- `make_prototype` puts them in one widget (`prototype-page.ts`): one direction over the whole frame, its name, strength and
-  cost above it, and the skill's picker. 1 to 5, Left and Right switch, **R** plays an entrance again. Only the direction
-  in sight is in the page, so its styles and scripts can't reach another one.
+- `make_prototype` puts 2 to 5 directions into one widget (`prototype-page.ts`): one direction over the whole frame, its
+  name, strength and cost above it, and a picker. 1 to 5, Left and Right switch, **R** plays an entrance again. It refuses
+  a file inside the project.
+- `try_prototype` opens the page in a browser without a window. It answers a screenshot of the size asked for, the console
+  and what a script found. `alone` leaves out the picker and the trade-offs, to compare built work with a direction. It
+  needs Chrome or Chromium on the agent's machine.
 - The widget remembers for each person which direction was open. A correction is a new version of the same widget.
 
 ## Agent tools
@@ -148,91 +131,60 @@ In a session's scripts, under `gdezan__orchestrate__mode__`:
 
 | In the menu and in Settings | Tool |
 | --- | --- |
-| The mode, the models, the defaults, the presets and which one is used | `status` |
+| **Off** or **On**, the overrides and the defaults | `status` |
 | The subagents that wait for a provider, and until when | `status`, as `paused` |
+| The guard alerts | `status`, as `alerts` |
+| The active experiment's goal | `status`, as `experiment`; `read_experiment` for the whole handoff |
 | What holds up a subagent, such as a machine out of reach | `status`, as `conditions` |
-| **Solo**, **Team**, **Relay** | `configure` with `mode` |
-| Press a preset | `configure` with `preset` |
-| Choose a model | `configure` with `models` |
+| **Off**, **On** | `configure` with `on` |
+| **Reader** | `configure` with `reader`: `null`, `{ thinking }` or a model |
+| **Reviewer** | `configure` with `reviewer`: `null` or a model |
 | **Save as default**, and the same choices in Settings | `configure` with `for: "default"` |
 | **Reset** | `configure` with `reset` |
-| **Save as preset** | `save_preset` |
-| Delete a preset | `remove_preset` |
 
-`make_prototype` and `try_prototype` have no control: a person asks the agent for a prototype. In the prototype, the picker is each person's own
-view.
+The other tools have no control in the menu:
 
-`start_relay`, `record_leg` and `read_handoff` have no control: they are the main agent's notes for its next subagent, which
-has them in its brief for you to read.
-
-`read_git` has no control: it runs git commands that only read, for subagents without a shell.
-
-`integrate_writer` has no control: only the main agent knows which commit it inspected. The worktrees are in the project's
-**Worktrees…**, and in `gdezan__git__worktrees__list` with the subagent's name.
+- `start_experiment`, `record_attempt`, `read_experiment` and `end_experiment` keep an experiment's record.
+- `make_prototype` and `try_prototype`: a person asks the agent for a prototype. The picker is each person's own view.
+- `read_git` runs git commands that only read, for subagents without a shell.
+- `integrate_writer`: only the main agent knows which commit it inspected. The worktrees are in the project's
+  **Worktrees…**, and in `gdezan__git__worktrees__list` with the subagent's name.
 
 The menu's list of subagents is Pi Roam's own, with its tools (`pi__subagents__tools__list`).
-
-## From T3 Code
-
-T3 Code has no such mode. It gives agents delegation tools, and these parts follow it:
-
-| Here | T3 Code (`apps/server/src/`) |
-| --- | --- |
-| "Act as the worker sub-agent for this task." before a brief, unless it starts with a command | `mcp/delegatedTaskModes.ts` (`taskPrompt`) |
-| A subagent's question goes to the agent that started it, which answers or asks you | `orchestration-v2/DelegatedTaskQuestionReactor.ts` |
-| A worktree from the parent's commit for each subagent that needs its own checkout | `mcp/OrchestratorMcpService.ts` (`isolation: "worktree"`) |
-| No secrets in a brief; no polling | `mcp/toolkits/orchestrator/tools.ts` |
-
-Different, and why: the modes, the roles, their models and the refusals are this plugin's own, from what sessions here
-cost. T3 Code wakes the agent itself when
-a subagent is blocked on a question. Here the brief tells the subagent to send it. T3 Code's agent
-asks for a worktree with each start. Here every writer in a team gets one, so that nothing depends on the agent remembering
-it. T3 Code leaves taking the work over to the agent. Here one tool merges it and removes only what it merged.
 
 ## Limits
 
 - This plugin's folder needs `gd-git`'s beside it, whose contract it imports.
-- Without the Provider usage plugin no cooldown is known, and nothing waits. A limit that nobody has run into yet is not known
-  either: the first request that is refused fails as before.
+- The boundaries look at names and at where a subagent works, not at the paths its shell commands name.
+- The main agent can still edit in its own checkout while builders work. They don't see those changes.
+- When Pi stops between making a worktree and starting its subagent, the worktree stays until a subagent of that name
+  starts.
+- Without the Provider usage plugin no cooldown is known, and nothing waits. A limit that nobody has run into yet is not
+  known either.
 - A subagent that is at work when the limit comes is not paused here. Provider usage's own rules hold for it.
-- A subagent's worktree has only committed work. What the main agent has not committed is not in it.
-- Where no worktree can be made, only the main agent's calls are held to one writer at a time: a person can still wake two.
-- These rules look at where a subagent works, not at the paths its shell commands name. The brief tells it to stay in its
-  worktree.
-- The main agent can still edit in its own checkout while writers work. They don't see those changes.
-- When Pi stops between making a worktree and starting its subagent, the worktree stays until a subagent of that name starts.
-- What a session chose is kept with the session, on its worker, and not in a thing: a thing in each session would show among
-  that session's things. The tools read and change it all the same.
-- What you choose on the start screen waits in the Orchestrate thing until your next session's first message takes it. It
-  has no tool. Its tick, `start` ("Choose what your next session starts with"), is for people only, and the server takes
-  the person from who calls. An agent calls as its session, which can have several people and stands for none of them, so
-  Pi Roam gives it no safe way to act for one. An agent switches the session it is in, with `configure`.
-- A subagent already started keeps its model, also one from before the mode came on.
-- A subagent from before the mode came on whose name has no role keeps its tools.
-- A Gemini model acts through Antigravity, whose own actions are not Pi's tools. One that only reads gets no such actions.
-  If a person writes to one from before the mode came on, Antigravity's approval setting decides about them.
-- `read` can open any file that the session may read. "Only reads" means that nothing is changed.
-- A poll that hides its sleep, such as one in a script file, is not seen. Quoted text such as `echo "sleep 60"` is refused too.
 - The limit of three holds for what the main agent starts or wakes. A subagent, or a person, can still wake one more.
-- In a Gemini session, Antigravity asks you before each `read_git`, and each time the agent starts, adds to or reads a handoff.
-- A handoff is as true as what the main agent records. The plugin keeps facts and guesses apart, but does not check a proof,
-  and it knows only the common forms of a key.
+- `read` can open any file that the session may read. "Only reads" means that nothing is changed.
+- What a session chose is kept with the session, on its worker, and not in a thing. The tools read and change it all the
+  same.
+- What you choose on the start screen has no tool. Its tick, `start`, is for people only, because an agent calls as its
+  session, which stands for none of its people. An agent switches its own session with `configure`.
+- A subagent already started keeps its model.
+- The guard's sleep check does not see a sleep that a script file hides. Quoted text such as `echo "sleep 60"` is refused
+  too.
 - A prototype's scripts are inline, 2 MB with everything, and hold no frames: Pi Roam's widgets allow no more.
 
-## Moving over from the four roles
+## Moving over
 
-A project's Chief can have models of its own, which go before these. See "From levels to three models" in Chief's README.
-
-The models chosen before move by themselves, in Settings, on the start screen and in each session:
+The choices made before move by themselves, in Settings, on the start screen and in each session:
 
 | Before | Now |
 | --- | --- |
-| Orchestrate off, on | Solo, Team |
-| Specialist's model, else designer's | Default |
-| Worker's model | Simple |
-| Reviewer's model | Reviewer |
+| Solo, or Orchestrate off | Off |
+| Team, Relay, or Orchestrate on | On |
+| Reviewer's model | Reviewer override |
+| Default, Simple, and the four roles before them | Same as session |
 
-The four old choices are also kept as they were, in `before`, so nothing that was chosen is lost.
+Presets and the Relay's old record are gone.
 
 ## Work on it
 

@@ -88,7 +88,7 @@ export function useShared() {
 /** What applies in a project whose own rules are `own`; `undefined` while the shared ones load. */
 export function useRules(own: OwnRules): Rules | undefined {
 	const shared = useShared()?.held.data.overview.rules;
-	const defaults = useDefaults()?.data.models;
+	const defaults = useDefaults()?.data.overrides;
 	return useMemo(
 		() => (shared === undefined || defaults === undefined ? undefined : rulesOf(defaults, shared, own)),
 		[defaults, shared, own],

@@ -126,10 +126,10 @@ it("leaves a session's Persistent alone in the pickers of its roles", { skip: BR
 		const things = await ctx.get(ThingsList, { workspace: pi, kind: OrchestrationKind.name, from: "" });
 		const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the thing", ctx))).rows;
 		const thing = await ctx.get(OrchestrationKind.contract, { workspace: pi, thing: idOf(OrchestrationKind, row!)! });
-		await withTicks(thing, "edit")!.setModels({ worker: model }, ctx);
+		await withTicks(thing, "edit")!.setOverrides({ reader: model }, ctx);
 	}, context);
 	const OWN = `[data-gd-tray] ${TRIGGER}`;
-	const ROLE = `[data-orchestrate-slot="worker"] ${TRIGGER}`;
+	const ROLE = `[data-orchestrate-slot="reader"] ${TRIGGER}`;
 	const says = (selector: string, level: string) =>
 		browser.wait(`document.querySelector('${selector}')?.textContent.includes('${level}')`);
 	await page.open(`/w/${pi}/${shop}/${session}?app=pi.coding.app`);

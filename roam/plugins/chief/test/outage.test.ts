@@ -33,7 +33,7 @@ afterEach(() => w.close());
 const isAtWork = ({ workState }: Ticket) => workState === "working";
 const isResolved = ({ workState }: Ticket) => workState === "resolved";
 const add = async (title: string, more: Partial<NewTicket> = {}): Promise<Ticket> => {
-	const asked = { title, goal: `${title}.`, slot: "worker" as const, ...more };
+	const asked = { title, goal: `${title}.`, ...more };
 	return (await w.person((board, ctx) => board.add({ tickets: [asked] }, ctx)))[0]!;
 };
 const started = async (title: string, more: Partial<NewTicket> = {}) => w.ticket((await add(title, more)).id, isAtWork);

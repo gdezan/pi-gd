@@ -26,9 +26,9 @@ import type { WidgetId } from "@earendil-works/pi-roam/v1/html-widgets";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { ids, kindServer } from "@earendil-works/pi-roam/v1/testing";
 import { BaseTold } from "../../gd-git/contract.ts";
+import { DEFAULT_OVERRIDES } from "../../orchestrate/contract.ts";
 import { serveMachines } from "../../orchestrate/machines.server.ts";
 import { orchestratePlugin } from "../../orchestrate/plugin.ts";
-import { STARTING_MODELS } from "../../orchestrate/presets.ts";
 import { type StoredBoard as KeptBoard, ProjectValue, storedBoard } from "../board-document.ts";
 import { OldValue, StoredBoard } from "../board-store.ts";
 import {
@@ -79,6 +79,8 @@ import {
 	PROJECT_24,
 	PROJECT_25,
 	PROJECT_26,
+	PROJECT_27,
+	SLOTTED_BOARD,
 	unsyncedTicket,
 	without,
 } from "./legacy.ts";
@@ -308,7 +310,10 @@ const unruledDesign = { design: opt(without(TicketDesign, ["major"], {})) };
 /** Until version 19: a board that said nothing of machines that are out. */
 const { outages: _outages, ...UNLOST } = BOARD_20;
 const BEFORE_OUTAGES = { ...UNLOST, tasks: map(unmadeTicket) } as typeof UNLOST;
-const UNRULED = { ...BEFORE_OUTAGES, rules: without(BOARD.rules, ["designRules"], {}) } as typeof BEFORE_OUTAGES;
+const UNRULED = {
+	...BEFORE_OUTAGES,
+	rules: without(SLOTTED_BOARD.rules, ["designRules"], {}),
+} as typeof BEFORE_OUTAGES;
 /** Until version 7: a decision without what it was `about`. */
 const BEFORE_ABOUT = { ...UNRULED, decisions: arr(without(LegacyDecision, ["about"], {})) };
 /** Until version 6: a board without its activity. */
@@ -375,9 +380,21 @@ const leveledWith = (ticket: Schema) =>
 		obj({ ...BEFORE_HISTORY, rules: leveledRules, tasks: map(ticket) }),
 		nul(),
 	]) as unknown as Schema<LeveledBoard | null>;
+/** A board's tickets as versions up to 27 stored them; those from while they had levels stay as they are. */
+const slottedTasks = <T extends { readonly tasks: Readonly<Record<string, object>> }>({ tasks, ...kept }: T) => ({
+	...kept,
+	tasks: Object.fromEntries(
+		Object.entries(tasks).map(([id, ticket]) => {
+			if (!("orchestrate" in ticket)) return [id, ticket];
+			const { orchestrate, ...rest } = ticket;
+			return [id, { ...rest, slot: "lead", mode: orchestrate === true ? "team" : "solo" }];
+		}),
+	),
+});
+
 /** A board as a version up to 20 stored it, beside which stood the project's decisions and documents. */
 const withKnowledge = <T extends Parameters<typeof asCounted>[0]>(value: T) => ({
-	...asCounted(value),
+	...asCounted(slottedTasks(value)),
 	decisions: board.decisions,
 	docs: board.docs,
 });
@@ -417,7 +434,7 @@ const first = chiefOf(1, firstProject);
 
 /** `fromOld(board)` as it was while tickets had levels. */
 const leveled = (changes: Partial<LeveledBoard["tasks"][string]>, rules: LeveledBoard["rules"] = {}): LeveledBoard => {
-	const { slot: _slot, mode: _mode, questions: _questions, mail: _mail, ...ticket } = fromOld(board).tasks.t!;
+	const { orchestrate: _orchestrate, questions: _questions, mail: _mail, ...ticket } = fromOld(board).tasks.t!;
 	return {
 		...fromOld(board),
 		rules,
@@ -441,7 +458,7 @@ it("opens a board whose reports have only text, and keeps every word of it throu
 	const latestReport = { ...ticket.latestReport, checks };
 	const stored = {
 		...old,
-		tasks: { t: { ...ticket, latestReport, slot: "lead", mode: "team", questions: [], mail: [] } },
+		tasks: { t: { ...ticket, latestReport, orchestrate: true, questions: [], mail: [] } },
 	};
 	const k = await kindServer(
 		{ name: chiefPlugin.name, root: import.meta.dirname, server: first.server },
@@ -470,7 +487,7 @@ it("opens a board whose reports have only text, and keeps every word of it throu
 	}
 });
 
-it("moves levels and helper roles to the three models, and keeps what two of them chose", async () => {
+it("moves levels and helper roles to the Default model and the reviewer, and keeps what two of them chose", async () => {
 	assert.equal(schemaFingerprint(secondProject, "project"), "d07f35c31d30e790");
 	const model = (name: string) =>
 		({ provider: "p" as ModelChoice["provider"], model: ids.model(name), thinking: "high" }) satisfies ModelChoice;
@@ -511,26 +528,20 @@ it("moves levels and helper roles to the three models, and keeps what two of the
 			assert.deepEqual(now.rules, {
 				ship: "merge",
 				threads: 2,
-				models: { lead: levels.standard, worker: levels.light, reviewer: helpers.reviewer },
+				defaultModel: levels.standard,
+				reviewer: helpers.reviewer,
 				heavy: levels.heavy,
 			});
 			assert.deepEqual(
-				Object.values(now.tasks).map(({ id, slot, slotWhy, mode, model, heavy }) => [
-					id,
-					slot,
-					slotWhy,
-					mode,
-					model?.model,
-					heavy,
-				]),
+				Object.values(now.tasks).map(({ id, orchestrate, model, heavy }) => [id, orchestrate, model?.model, heavy]),
 				[
-					["light", "worker", "One place", "solo", undefined, undefined],
-					["standard", "lead", undefined, "solo", undefined, undefined],
-					["heavy", "lead", undefined, "team", undefined, true],
-					["named", "lead", undefined, "solo", "named", undefined],
+					["light", false, undefined, undefined],
+					["standard", false, undefined, undefined],
+					["heavy", true, undefined, true],
+					["named", false, "named", undefined],
 				],
 			);
-			const inherited = rulesOf(STARTING_MODELS, now.rules, {});
+			const inherited = rulesOf(DEFAULT_OVERRIDES, now.rules, {});
 			assert.equal(modelOf(now.tasks.heavy!, inherited).model, "heavy", "also where only the shared rules named it");
 			assert.equal("before" in now, false);
 			await withTicks(ref, "use")!.hold({ until: null }, ctx);
@@ -597,7 +608,7 @@ for (const [version, gone, less, fingerprint, chosen, tried] of [
 		const old = fromOld(board);
 		const chief = version === 6 ? { ...old.chief, sending } : old.chief;
 		const { questions: _questions, mail: _mail, ...base } = old.tasks.t!;
-		const kept = { ...base, slot: "worker", slotWhy: "One place", mode: "relay", heavy: true, ...chosen } as const;
+		const kept = { ...base, orchestrate: true, heavy: true, ...chosen } as const;
 		const asks = { ...report, status: "needs_decision", question: "Which format?", ...tried } as const;
 		const answer = { choice: "CSV", by: "Ann", at };
 		const tasks = {
@@ -873,8 +884,10 @@ it("opens a version 9 board with each check as a required one, and leaves its an
 			assert.deepEqual(open, stored.tasks.open);
 			assert.throws(() => checkVerdict(failed!, PASS), /live check failed/);
 			assert.throws(() => checkVerdict(open!, PASS), /no required check/);
-			assert.throws(() => checkVerdict(passing!, PASS), /no copy was kept of the approved design "Tabs"/);
-			const { designChoice: _chosen, ...undesigned } = passing!;
+			// Read-only work, so that no review of its own is asked for on top of what was stored.
+			const read = { ...passing!, useWorktree: false };
+			assert.throws(() => checkVerdict(read, PASS), /no copy was kept of the approved design "Tabs"/);
+			const { designChoice: _chosen, ...undesigned } = read;
 			checkVerdict(undesigned, PASS);
 		}, context);
 	} finally {
@@ -1653,7 +1666,8 @@ for (const [version, schema, fingerprint] of [
 		try {
 			const thing = await k.thingIn(await k.workspace(ids.session("project")));
 			await k.host.root(
-				(ctx) => previous.value.start(thing, version > 22 ? asCounted(stored) : withKnowledge(stored), ctx),
+				(ctx) =>
+					previous.value.start(thing, version > 22 ? asCounted(slottedTasks(stored)) : withKnowledge(stored), ctx),
 				context,
 			);
 			await k.world.reload(chiefPlugin.name, context, inspectable);
@@ -1665,3 +1679,43 @@ for (const [version, schema, fingerprint] of [
 		}
 	});
 }
+
+it("turns a version 27 board's slots and modes into Orchestrate, the Default model and the reviewer", async () => {
+	assert.equal(schemaFingerprint(PROJECT_27, "project"), "7d89f024daf760b7", "as it shipped");
+	const previous = chiefOf(27, PROJECT_27 as unknown as Schema<Board | null>);
+	const model = (name: string) =>
+		({ provider: "p" as ModelChoice["provider"], model: ids.model(name), thinking: "high" }) satisfies ModelChoice;
+	const models = { lead: model("lead"), worker: model("worker"), reviewer: model("reviewer") };
+	const old = fromOld(board);
+	const { orchestrate: _orchestrate, ...t } = old.tasks.t!;
+	const queued = { ...t, workState: "queued", execution: "idle", childSession: null } as const;
+	const tasks = {
+		t: { ...t, slot: "lead", mode: "solo" },
+		simple: { ...queued, id: "simple", slot: "worker", slotWhy: "One place", mode: "solo" },
+		team: { ...queued, id: "team", slot: "lead", mode: "team" },
+		relay: { ...queued, id: "relay", slot: "lead", mode: "relay", model: model("named") },
+	};
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: previous.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const thing = await k.thingIn(await k.workspace(ids.session("project")));
+		const stored = { ...old, rules: { threads: 2, models }, tasks } as unknown as Board;
+		await k.host.root((ctx) => previous.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		await k.host.root(async (ctx) => {
+			const { value } = (await ctx.get(Inspection, { thing })).project;
+			assert.deepEqual(value!.rules, { threads: 2, defaultModel: models.lead, reviewer: models.reviewer });
+			assert.deepEqual(value!.tasks, {
+				t: { ...t, orchestrate: false },
+				simple: { ...queued, id: "simple", orchestrate: false },
+				team: { ...queued, id: "team", orchestrate: true },
+				relay: { ...queued, id: "relay", orchestrate: true, model: model("named") },
+			});
+		}, context);
+	} finally {
+		await k.close();
+	}
+});

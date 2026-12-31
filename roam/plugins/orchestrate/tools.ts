@@ -1,4 +1,5 @@
-// The agents' side of the message box's button: what orchestration is set to, and changing it.
+// The agents' side of Orchestrate: read and toggle on/off, reader/reviewer overrides, opt-in experiments, prototypes,
+// read-only git, and worktree integration.
 import {
 	agentTool,
 	arr,
@@ -19,6 +20,7 @@ import {
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ModelProvider, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import {
@@ -31,21 +33,19 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { CONDITION_SAYS, SessionConditions, SessionNow } from "./condition.ts";
 import {
-	MODES,
-	Mode,
+	GuardAlert,
+	isReaderThinking,
 	OrchestrationKind,
+	Overrides,
+	type OverridesChange,
 	Paused,
-	PRESET_NAME_MAX,
-	Preset,
+	ReaderChoice,
+	ReviewerChoice,
 	SessionOrchestration,
-	SLOTS,
-	SlotModels,
-	SlotModelsChange,
 } from "./contract.ts";
-import { BUILT_IN, isNamed, presetOf } from "./presets.ts";
 import { makePrototype } from "./prototype.ts";
 import { readGit } from "./read-git.ts";
-import { readHandoff, recordLeg, startRelay } from "./relay.ts";
+import { endExperiment, readExperiment, recordAttempt, startExperiment } from "./relay.ts";
 import { tryPrototype } from "./try-prototype.ts";
 import { integrateWriter } from "./writers.ts";
 
@@ -55,41 +55,37 @@ const CONDITIONS_WITHIN = 5_000;
 type Scope = Ctx<PiRoamPrincipal>;
 
 const Status = obj({
-	mode: described(
-		Mode,
-		"`solo`: one agent. `team`: independent parts at once. `relay`: fresh legs, one after another",
+	on: described(bool(), "Whether orchestration is on in this session (`false`: solo, `true`: orchestrate)"),
+	overrides: described(
+		Overrides,
+		"Effective optional overrides for `read-` (`reader`) and `review-` (`reviewer`); `null` inherits the session model",
 	),
-	models: described(SlotModels, "The models in this session. `lead`: Default. `worker`: Simple. `reviewer`: Reviewer"),
-	preset: described(union([str(), nul()]), "The preset with exactly these models"),
-	defaults: described(SlotModels, "The models where a session chose no other"),
-	presets: described(arr(Preset), "Every preset, the saved ones last"),
+	defaults: described(Overrides, "The default overrides used when a session sets none of its own"),
 	paused: described(
 		arr(Paused),
-		"The subagents that wait for their provider's usage limit and go on by themselves. `resetAt`: when it resets, in " +
-			"milliseconds since 1970; `null`: it has, and the subagent waits for one at work to end",
+		"Subagents waiting for a provider usage limit (`resetAt`: ms since 1970; `null`: reset and waiting for a free slot)",
 	),
+	alerts: described(arr(GuardAlert), "Active timeout, loop, silence or runtime guardrail alerts"),
+	experiment: described(union([str(), nul()]), "Goal of the active opt-in experiment, or `null` when none is active"),
 	conditions: opt(
 		described(
 			union([SessionNow, nul()]),
-			`Why your session (\`main\`) and each subagent that is not done goes on or doesn't. ${CONDITION_SAYS}. \`null\`: ` +
-				"not known now. Only `status` gives it",
+			`Why your session (\`main\`) and each subagent that is not done goes on or doesn't. ${CONDITION_SAYS}. \`null\`: not known now. Only \`status\` gives it`,
 		),
 	),
 });
 
 export const orchestrationTools: KindToolsDeclaration = {
 	description:
-		"Orchestration: how this session's agent works (solo, team or relay), its three models (Default, Simple, Reviewer) " +
-		"and the presets that set them; read and change. Also a relay's handoffs, design prototypes " +
-		"behind a picker, git that only reads, and taking over the work of a subagent from its own worktree.",
+		"Orchestration: toggle this session on/off, optional reader/reviewer overrides, opt-in experiment tracking, " +
+		"design prototypes behind a picker, read-only git, and integrating a subagent's git worktree.",
 	tools: ({ here, ...objects }) => [
 		status(here),
 		configure(here),
-		savePreset(here),
-		removePreset(here),
-		startRelay(),
-		recordLeg(),
-		readHandoff(),
+		startExperiment(),
+		recordAttempt(),
+		readExperiment(),
+		endExperiment(),
 		makePrototype(here),
 		tryPrototype(),
 		readGit(),
@@ -101,7 +97,7 @@ function status(here: Here) {
 	return defineTool({
 		name: "status",
 		description:
-			"Reads your session's mode, its three models, the default ones, the presets, the paused subagents, and what holds up each agent.",
+			"Reads whether Orchestrate is on, its optional reader/reviewer overrides, defaults, paused subagents, guardrail alerts, active experiment goal, and what holds up each agent.",
 		parameters: obj({}),
 		structuredOutputSchema: Status,
 		replay: "safe",
@@ -122,86 +118,47 @@ function configure(here: Here) {
 		name: "configure",
 		scope: "main",
 		description:
-			`Changes how your session works, as the message box's menu does, and answers the new status. \`mode\` (${MODES.join(", ")}): ` +
-			"only when the person asks. `preset`: the name of one from `status`, which sets all three models; `models` sets " +
-			`those given (${MODELS}), over the preset's. \`reset\` first drops the models your session chose. A subagent ` +
-			"already started keeps its model.",
+			"Changes Orchestrate settings, as the message box's menu does, and answers the new status. " +
+			"`on` (boolean): only when the person asks. `reader`: `null` (same as session), `{ thinking }` (lower effort on " +
+			`the session model), or a model (${MODELS}). \`reviewer\`: \`null\` (same as session) or a model (${MODELS}). ` +
+			"`reset` drops this session's own overrides. A subagent already started keeps its model.",
 		parameters: obj({
-			mode: opt(Mode),
-			preset: opt(str()),
-			models: opt(SlotModelsChange),
+			on: opt(bool()),
+			reader: opt(ReaderChoice),
+			reviewer: opt(ReviewerChoice),
 			for: opt(
 				described(
 					oneOf("session", "default"),
-					"Whose models: this session's (when left out), or the default of every session",
+					"Whose overrides: this session's (when left out), or the default of every session",
 				),
 			),
 			reset: opt(bool()),
 		}),
 		structuredOutputSchema: Status,
-		execute: async ({ mode, preset, models: given, for: whose = "session", reset }, _api, context) =>
+		execute: async ({ on, reader, reviewer, for: whose = "session", reset }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
-					if (mode === undefined && preset === undefined && given === undefined && reset !== true)
-						throw invalid("args", "orchestrate: give `mode`, `preset`, `models` or `reset`");
-					const models =
-						preset === undefined ? given : { ...(await presetNamed(here, preset, ctx)).models, ...given };
-					if (models !== undefined) await checkOffered(here, models, ctx);
+					const overrides: OverridesChange | undefined =
+						reader === undefined && reviewer === undefined
+							? undefined
+							: {
+									...(reader === undefined ? {} : { reader }),
+									...(reviewer === undefined ? {} : { reviewer }),
+								};
+					if (on === undefined && overrides === undefined && reset !== true)
+						throw invalid("args", "orchestrate: give `on`, `reader`, `reviewer` or `reset`");
+					if (overrides !== undefined) await checkOfferedOverrides(here, overrides, ctx);
 					const session = withTicks(await sessionAt(here, ctx), "send");
 					if (session === undefined) throw refused("change");
-					if (reset === true) await session.choose({ models: null }, ctx);
-					if (models !== undefined && whose === "default") await setDefaults(here, models, ctx);
+					if (reset === true) await session.choose({ overrides: null }, ctx);
+					if (overrides !== undefined && whose === "default") await setDefaults(here, overrides, ctx);
 					await session.choose(
 						{
-							...(mode === undefined ? {} : { mode }),
-							...(models === undefined || whose === "default" ? {} : { models }),
+							...(on === undefined ? {} : { on }),
+							...(overrides === undefined || whose === "default" ? {} : { overrides }),
 						},
 						ctx,
 					);
-					return read(here, ctx);
-				}, context),
-			),
-	});
-}
-
-function savePreset(here: Here) {
-	return defineTool({
-		name: "save-preset",
-		scope: "main",
-		description:
-			"Saves three models under a name, for every session and project, and answers the status. A name " +
-			`that is taken is refused. \`models\` (${MODELS}): one left out is this session's now.`,
-		parameters: obj({ name: str({ min: 1, max: PRESET_NAME_MAX }), models: opt(SlotModelsChange) }),
-		structuredOutputSchema: Status,
-		execute: async ({ name, models = {} }, _api, context) =>
-			answered(
-				await chord(async (ctx) => {
-					await checkOffered(here, models, ctx);
-					const now = await read(here, ctx);
-					const thing = await thingWith(here, "edit", ctx);
-					await thing.savePreset({ name, models: { ...now.models, ...models } }, ctx);
-					return read(here, ctx);
-				}, context),
-			),
-	});
-}
-
-function removePreset(here: Here) {
-	return defineTool({
-		name: "remove-preset",
-		scope: "main",
-		description:
-			"Deletes a saved preset and answers the status. The models it set stay. Only when the person asks. Those every Pi " +
-			"has can't be deleted.",
-		parameters: obj({ name: str() }),
-		structuredOutputSchema: Status,
-		execute: async ({ name }, _api, context) =>
-			answered(
-				await chord(async (ctx) => {
-					const thing = await thingWith(here, "edit", ctx);
-					if (!thing.presets.value.some((preset) => isNamed(preset, name)))
-						throw invalid("args", `orchestrate: there is no saved preset ${name}`);
-					await thing.removePreset({ name }, ctx);
 					return read(here, ctx);
 				}, context),
 			),
@@ -219,29 +176,12 @@ async function thingWith<T extends "read" | "edit">(here: Here, tick: T, ctx: Sc
 	return thing;
 }
 
-/** The models of every session and project that chose no other. */
-export const defaultsOf = async (here: Here, ctx: Scope): Promise<SlotModels> =>
-	(await thingWith(here, "read", ctx)).models.value;
+/** The default overrides of every session and project that chose no other. */
+export const defaultsOf = async (here: Here, ctx: Scope): Promise<Overrides> =>
+	(await thingWith(here, "read", ctx)).overrides.value;
 
-export async function setDefaults(here: Here, models: SlotModelsChange, ctx: Scope): Promise<void> {
-	await (await thingWith(here, "edit", ctx)).setModels(models, ctx);
-}
-
-export const presetsOf = async (here: Here, ctx: Scope): Promise<readonly Preset[]> => [
-	...BUILT_IN,
-	...(await thingWith(here, "read", ctx)).presets.value,
-];
-
-/** The preset an agent names. */
-export async function presetNamed(here: Here, name: string, ctx: Scope): Promise<Preset> {
-	const all = await presetsOf(here, ctx);
-	const found = all.find((preset) => isNamed(preset, name));
-	if (found === undefined)
-		throw invalid(
-			"args",
-			`orchestrate: there is no preset ${name}; there are ${all.map((preset) => preset.name).join(", ")}`,
-		);
-	return found;
+export async function setDefaults(here: Here, overrides: OverridesChange, ctx: Scope): Promise<void> {
+	await (await thingWith(here, "edit", ctx)).setOverrides(overrides, ctx);
 }
 
 /** `null`: not known now. */
@@ -259,30 +199,41 @@ async function read(here: Here, ctx: Scope) {
 	const thing = await thingWith(here, "read", ctx);
 	const session = withTicks(await sessionAt(here, ctx), "read");
 	if (session === undefined) throw refused("read");
-	const { mode, models: chosen } = (await until(session.chosen, (now) => now !== null, ctx))!;
-	const defaults = thing.models.value;
-	const presets = [...BUILT_IN, ...thing.presets.value];
-	const models = { ...defaults, ...chosen };
+	const { on, overrides: chosen } = (await until(session.chosen, (now) => now !== null, ctx))!;
+	const defaults = thing.overrides.value;
+	const overrides: Overrides = { ...defaults, ...chosen };
 	return {
-		mode,
-		models,
-		preset: presetOf(presets, models)?.name ?? null,
+		on,
+		overrides,
 		defaults,
-		presets,
 		paused: [...session.paused.value],
+		alerts: [...session.alerts.value],
+		experiment: session.experiment.value,
 	};
 }
 
-/** Refuses a model that the session's agents can't use. */
-export async function checkOffered(here: Here, chosen: SlotModelsChange, ctx: Scope): Promise<void> {
+/** Refuses any model choice that the session's agents cannot use. */
+export async function checkOfferedModels(
+	here: Here,
+	choices: readonly (ModelChoice | null | undefined)[],
+	ctx: Scope,
+): Promise<void> {
+	const actual = choices.filter((each): each is ModelChoice => each != null);
+	if (actual.length === 0) return;
 	const models = await ctx.get(SessionModels, { workspace: here.info.value.workspace, agents: "own" });
 	await until(models.complete, (complete) => complete, ctx);
 	const rows = await withTicks(models, "worker")!.list({}, ctx);
-	for (const slot of SLOTS) {
-		const choice = chosen[slot];
-		if (choice === undefined) continue;
+	for (const choice of actual) {
 		const row = rows.find(({ provider }) => provider === choice.provider);
 		if (!row?.models.some(({ model }) => model === choice.model))
 			throw invalid("args", `orchestrate: ${choice.model} is not offered here (${MODELS})`);
 	}
+}
+
+export async function checkOfferedOverrides(here: Here, overrides: OverridesChange, ctx: Scope): Promise<void> {
+	const readerModel =
+		overrides.reader !== undefined && overrides.reader !== null && !isReaderThinking(overrides.reader)
+			? overrides.reader
+			: undefined;
+	await checkOfferedModels(here, [readerModel, overrides.reviewer], ctx);
 }

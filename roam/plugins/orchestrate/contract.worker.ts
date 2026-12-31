@@ -1,5 +1,4 @@
-// The models and presets as an agent of the session reads them, and the rules for helpers and shell commands, for the
-// workers of other plugins. Also the providers' usage limits, which Chief reads too.
+// Shared worker helpers for other plugins (Chief), plus the Provider usage registry that Chief reads too.
 import type { Reference } from "@earendil-works/pi-roam/v1";
 import { orchestratePlugin } from "./plugin.ts";
 import type { ProviderUsageKind } from "./usage-contract.ts";
@@ -7,16 +6,19 @@ import type { ProviderUsageKind } from "./usage-contract.ts";
 export {
 	asHelper,
 	asUpdate,
-	heldToRole,
+	heldToKind,
+	isReaderThinking,
+	isReadOnlyKind,
+	kindOf as subagentKind,
 	READS,
 	refusePolling,
-	roleOf as subagentRole,
+	resolveModel,
 	SPAWN,
+	type SubagentKind,
 	UPDATE,
 } from "./helpers.ts";
-export { presetOf } from "./presets.ts";
-export { inPrototypeFolder, isPrototyper, prototypeFolder } from "./prototype.ts";
-export { checkOffered, defaultsOf, presetNamed, presetsOf, setDefaults } from "./tools.ts";
+export { inPrototypeFolder, prototypeFolder, prototypeFolderName } from "./prototype.ts";
+export { checkOfferedModels, checkOfferedOverrides, defaultsOf, setDefaults } from "./tools.ts";
 
 export type UsageReference = Reference<typeof ProviderUsageKind.contract>;
 /**

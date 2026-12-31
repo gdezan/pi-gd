@@ -33,7 +33,8 @@ export const threadsTools: KindToolsDeclaration = {
 	description: "Subagent threads: what each of your subagents is doing now; be woken later to check on one.",
 	instructions:
 		"A subagent's answer wakes you by itself. Don't wait for it, poll it or keep a script open: do other work, and end " +
-		"your turn when none is left. For a look at long work before it ends, set a `check_in` first.",
+		"your turn when none is left. Pi also wakes you if a subagent goes silent, loops or runs long, so set no routine " +
+		"checks: `check_in` is only for a deliberate look at the direction of long work.",
 	tools: ({ here }) => [activity(here), checkIn(here), allWell()],
 };
 

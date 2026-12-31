@@ -35,9 +35,9 @@ beforeEach(() => open());
 afterEach(() => w.close());
 
 const started = async (title: string): Promise<Ticket> => {
-	const [{ id }] = (await w.person((board, ctx) =>
-		board.add({ tickets: [{ title, goal: `${title}.`, slot: "worker" }] }, ctx),
-	)) as [Ticket];
+	const [{ id }] = (await w.person((board, ctx) => board.add({ tickets: [{ title, goal: `${title}.` }] }, ctx))) as [
+		Ticket,
+	];
 	return rests(id);
 };
 const rests = (id: string) => w.ticket(id, (now) => now.workState === "working" && now.execution === "idle");
@@ -431,7 +431,7 @@ it("tells a thread of a repair only once its question is answered, also while it
 	const lead = await w.model("Lead", [callAnswer("codemode", { code }), ...Array.from({ length: 6 }, () => "Fine.")]);
 	const [water, prune] = [await started("Water"), await started("Prune")];
 	const [{ id }] = (await w.person((board, ctx) =>
-		board.add({ tickets: [{ title: "Feed", goal: "Feed.", slot: "worker", model: lead }] }, ctx),
+		board.add({ tickets: [{ title: "Feed", goal: "Feed.", model: lead }] }, ctx),
 	)) as [Ticket];
 	const feed = await w.ticket(id, ({ execution }) => execution === "subagents_working");
 	const failureId = (await claims(water)).failure!.id;
@@ -567,7 +567,7 @@ it("keeps the place of a thread whose helper still works, until that is done", a
 	const lead = await w.model("Lead", [callAnswer("codemode", { code }), ...Array.from({ length: 6 }, () => "Fine.")]);
 	const feed = await started("Feed");
 	const [{ id }] = (await w.person((board, ctx) =>
-		board.add({ tickets: [{ title: "Water", goal: "Water.", slot: "worker", model: lead }] }, ctx),
+		board.add({ tickets: [{ title: "Water", goal: "Water.", model: lead }] }, ctx),
 	)) as [Ticket];
 	const water = await w.ticket(id, ({ execution }) => execution === "subagents_working");
 	const failureId = (await claims(water)).failure!.id;
@@ -606,7 +606,7 @@ it("tells failures apart by the paths they name, and only leaves out where a che
 /** A ticket whose thread is in a turn that goes on: only such a one can be stopped. */
 const longTurn = async (title: string) => {
 	const model = await w.model("Long", [callAnswer("bash", { command: "timeout 50 tail -f /dev/null" }), "Fine."]);
-	const tickets = [{ title, goal: `${title}.`, slot: "worker" as const, model }];
+	const tickets = [{ title, goal: `${title}.`, model }];
 	const [made] = await w.person((board, ctx) => board.add({ tickets }, ctx));
 	return w.ticket(made!.id, ({ execution, worktreePath }) => execution === "busy" && worktreePath !== null);
 };

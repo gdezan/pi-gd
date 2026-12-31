@@ -40,15 +40,8 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ShipHow, type ShipRefusal, type ShipWays } from "../gd-git/worktrees/contract.ts";
 import { CONDITION_SAYS } from "../orchestrate/condition.ts";
-import { Mode, OrchestrationKind, type SlotModelsChange } from "../orchestrate/contract.ts";
-import {
-	checkOffered,
-	defaultsOf,
-	presetNamed,
-	presetOf,
-	presetsOf,
-	setDefaults,
-} from "../orchestrate/contract.worker.ts";
+import { OrchestrationKind, type OverridesChange } from "../orchestrate/contract.ts";
+import { checkOfferedOverrides, defaultsOf, setDefaults } from "../orchestrate/contract.worker.ts";
 import type { Telling } from "./all-well.ts";
 import {
 	BRIEFING_MAX,
@@ -84,7 +77,6 @@ import {
 	TicketChange,
 	TicketDesign,
 	TicketQuestion,
-	TicketSlot,
 	TicketState,
 	VISUALS_MAX,
 } from "./contract.ts";
@@ -108,12 +100,11 @@ const MODELS = `\`provider\` and \`model\` from a row of ${agentTool(ModelProvid
 const BRIEF =
 	"Its thread starts without your conversation, so the brief must stand alone: `goal` (the outcome), and where there is " +
 	"something to say `context`, `constraints`, `done` (when it is finished) and `proof` (what shows it). `title`: 3 to 6 " +
-	"words, a verb first. `slot` picks the model: `lead` (Default) for most work, `worker` (Simple) for a clear fix in one place, a " +
-	"lookup or settled steps; `slotWhy`: a few words on why. `mode`: `solo` when left out, and right for almost all work. " +
-	"Honor the person's choice. Otherwise `team` only for two or more truly independent parts, named in the brief, and " +
-	"`relay` for work that is stuck, has phases or needs many tries. " +
+	"words, a verb first. A ticket runs on the rules' `defaultModel`. `orchestrate`: `false` when left out, solo, and right for " +
+	"almost all work. Honor the person's choice. Otherwise `true` only for two or more truly independent parts, named in the " +
+	"brief, or for many fresh tries at one measure. " +
 	"`design`, for a ticket that changes what people see or how they use it, says whether its layout or interaction is still " +
-	"open, whatever its slot and mode. `first: true`: the brief and a supplied or approved design " +
+	"open, whatever its model and `orchestrate`. `first: true`: the brief and a supplied or approved design " +
 	"leave that choice open, so its thread explores it before it builds. `first: false`: a routine fix, or a design that is " +
 	"settled. `why`: the reason in a few words, never empty. `asked: true` only when the person said which: their word goes " +
 	"over your own view. `major: false`: a small change, for the approver `major`; left out, it counts as a major one. " +
@@ -122,7 +113,7 @@ const BRIEF =
 	`\`model\` (${MODELS}) only when the person names one. \`ship\` only when this ticket differs from the ` +
 	"project's rule. Use a worktree for every code change. Set `useWorktree: false` for read-only work. " +
 	"`deploy`: it only puts merged work live on this target, the host name of the installation it changes, as in `artemis`, so it starts beside the threads the rules allow, one at a time, and one per target over all projects. It needs " +
-	"`dependsOn` with the tickets whose merged work it deploys, and is refused with a `design`, a worktree, a branch or another mode than `solo`. " +
+	"`dependsOn` with the tickets whose merged work it deploys, and is refused with `orchestrate`, a `design`, a worktree or a branch. " +
 	"A `requestId` sent again adds nothing twice.";
 
 const TaskId = obj({ taskId: str() });
@@ -134,8 +125,7 @@ const NOW = {
 	title: str(),
 	workState: described(TicketState, "`ready`: its thread is done, and Chief or the person has to act"),
 	execution: described(ExecutionState, "What its thread does"),
-	slot: TicketSlot,
-	mode: Mode,
+	orchestrate: described(bool(), "Its thread works with Orchestrate on; `false`: solo"),
 	design: opt(TicketDesign),
 	designRules: opt(described(OwnDesignRules, "Its own, over the project's")),
 	designAs: opt(described(DesignRules, "All that apply, fixed when its thread started")),
@@ -202,7 +192,7 @@ function chiefTools(here: Here): readonly KindTool[] {
 			description:
 				"Changes a ticket: the fields you give change, the others stay. Once a thread has it, only `title`, the brief" +
 				`, \`design\`, \`designRules\` and \`claims\` can change, and the thread is not told: Chief tells it with ${named("send-to-child")}. Only of a claim that it has to wait for now it hears by itself. null takes away \`model\` ` +
-				"(then its slot's), `ship` or a field of `designRules` (then the project's rule) or `dependsOn`, which takes one `id` or a list and is all it waits on from then on. `claims` is all it claims from then on, null for none, as `queue` explains. A ticket can't stop waiting for one that has the same claim: change the claim of the one that doesn't change that thing. `designRules` counts for this " +
+				"(then the rules' `defaultModel`), `ship` or a field of `designRules` (then the project's rule) or `dependsOn`, which takes one `id` or a list and is all it waits on from then on. `claims` is all it claims from then on, null for none, as `queue` explains. A ticket can't stop waiting for one that has the same claim: change the claim of the one that doesn't change that thing. `designRules` counts for this " +
 				"ticket only: give it when the person said so, with `asked: true`, also to take it away. `holdQueue: true` keeps it from starting by " +
 				"itself. `deploy` makes a queued ticket a deployment to that target, and null takes that away, under the same conditions as in " +
 				`${named("queue")}. ${TICKET} ${REVISION}`,
@@ -308,7 +298,7 @@ export const roleTools = (role: Role, here: Here): readonly KindTool[] =>
 						`person first where the rule is \`ask\`. It is refused while a required check has not passed, and where the work turns out to conflict with its base. After \`pass: false\`, call ${named("return-for-fixes")}. ` +
 						"`designs`, for a ticket with an approved design: for each approved `round` what the comparison came to for its " +
 						"`sizes`, `states` and `interactions`, each with a `result` and a `note` on what was compared, what differs or " +
-						"what no view shows. `matches`: you or your reviewer saw both sides, and nothing material differs. `differs`. " +
+						"what no view shows. `matches`: you or your subagent saw both sides, and nothing material differs. `differs`. " +
 						"`missing`: the design has it and no view shows it. `none`: the design has no such thing, never for `sizes`. " +
 						"`agreed`: it differs only in what the person agreed to for this very side of this round, with `answers`: the " +
 						"`id`s of those of the ticket's `answers` that have it as `agreed`. No other answer counts, whatever it says. " +
@@ -547,7 +537,7 @@ function overview(here: Here) {
 	return defineTool({
 		name: "overview",
 		description:
-			"Reads the project's tickets, each with its brief, slot, mode, design, design rules, thread, attempts, latest report, questions, `answers`, review, `history`, how it shipped and `condition`. " +
+			"Reads the project's tickets, each with its brief, model, `orchestrate`, design, design rules, thread, attempts, latest report, questions, `answers`, review, `history`, how it shipped and `condition`. " +
 			`\`latestReport.visuals\` names its pictures and videos, which ${named("save-proof")} gets, ` +
 			`and \`latestReport.prototype\` the widget with a design's working directions, which ${agentTool(Workspace.name, "open")} shows. ` +
 			"`latestReport.revision` is that report's number on the ticket: a higher one was sent later, and a review names the one it judged. " +
@@ -714,15 +704,14 @@ const RulesNow = obj({
 		Rules,
 		"What applies there. `ship`, once work passed review: `ask` shows it to the person and merges when they accept, " +
 			"`pull` opens a pull request, `merge` merges at once. `threads`: how many work at the same time when tickets start " +
-			"by themselves. `start`: `self` starts queued tickets in turn, `hand` waits for the person. `models`: `lead` " +
-			"(Default) does normal tickets, leads, research and design, `worker` (Simple) simple tickets and settled or " +
-			"side-by-side parts, `reviewer` the reviews. `chiefModel`: Chief's own. " +
+			"by themselves. `start`: `self` starts queued tickets in turn, `hand` waits for the person. `defaultModel`: of " +
+			"tickets that name none. `reader`: of read-only subagents, yours too; `reviewer`: of the threads' code reviewers. " +
+			"`null` of these two: the session's own model. `chiefModel`: Chief's own. " +
 			"`designRules`, apart from how a thread works and how it ships: `when` a design is prototyped before it is built (`auto`: where " +
 			"Chief finds it open, `ui`: for each change that people see, `asked`: only where the person asked for it, `never`), `variants`: how many " +
 			"directions, exactly as many once someone set it (`exact`), and the `approver` who chooses between them: `person`, `chief`, or `major` (the person, and Chief for small changes). " +
 			"The choice never ships the work",
 	),
-	preset: described(union([str(), nul()]), "The preset with exactly these three models"),
 	own: described(OwnRules, "Those chosen in this very place. A project's others follow the shared rules"),
 	cannotShip: described(
 		arr(obj({ ship: Ship, why: str() })),
@@ -751,42 +740,43 @@ function rules(here: Here) {
 		description:
 			'Reads the rules Chief works by, or with `change` sets them first: only when the person asks. `for: "project"` ' +
 			'(when left out) is this project\'s own rules, `for: "every"` the shared ones. The fields given change, the ' +
-			"others stay, and null goes back to the shared rule. A rule counts for tickets that start, and `ship` for work " +
-			`that is reported, from then on. Models: ${MODELS}. \`preset\`, a name from ` +
-			`${agentTool(OrchestrationKind.name, "status")}, sets all three \`models\`; those in \`change\` go over it. The ` +
-			"shared `models` are Orchestrate's own setting, for every session, and have no null.",
-		parameters: obj({ change: opt(RulesChange), preset: opt(str()), for: opt(oneOf("project", "every")) }),
+			"others stay, and null goes back to the shared rule. For `reader` and `reviewer`, `null` means the session's own " +
+			'model and `"shared"` goes back to the shared rule; `reader` can also be `{ thinking }`, a level on the session\'s ' +
+			"model. A rule counts for tickets that start, and `ship` for work that is reported, from then on. Models: " +
+			`${MODELS}. The shared \`reader\` and \`reviewer\` are Orchestrate's own setting, for every session, and have no ` +
+			'`"shared"`.',
+		parameters: obj({ change: opt(RulesChange), for: opt(oneOf("project", "every")) }),
 		structuredOutputSchema: RulesNow,
-		execute: async ({ change: given, preset, for: whose = "project" }, _api, context) =>
+		execute: async ({ change: given, for: whose = "project" }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
 					const place = whose === "every" ? "shared" : "project";
-					const ofPreset = preset === undefined ? undefined : (await presetNamed(here, preset, ctx)).models;
-					if (given !== undefined || ofPreset !== undefined) {
+					if (given !== undefined) {
 						const board = await opened(here, "edit", place, ctx);
-						const models = { ...ofPreset, ...given?.models };
-						if (whose === "project") await board.setRules({ ...given, models }, ctx);
+						const overrides = Object.entries({ reader: given.reader, reviewer: given.reviewer }).filter(
+							([, value]) => value !== undefined,
+						);
+						if (whose === "project" || overrides.length === 0) await board.setRules(given, ctx);
 						else {
-							if (Object.values(models).includes(null))
-								throw invalid("args", "chief: the shared models have nothing to go back to; give a model");
-							const shared = models as SlotModelsChange;
-							await checkOffered(here, shared, ctx);
-							// One that is still in the rules, from before they were Orchestrate's, would hide the new one.
-							const old = Object.fromEntries(Object.keys(shared).map((slot) => [slot, null]));
-							await board.setRules({ ...given, models: old }, ctx);
+							if (overrides.some(([, value]) => value === "shared"))
+								throw invalid("args", "chief: the shared rules have nothing to go back to; give a value");
+							const shared = Object.fromEntries(overrides) as OverridesChange;
+							await checkOfferedOverrides(here, shared, ctx);
+							// One that is still in the shared rules, from before it was Orchestrate's, would hide the new one.
+							const old = Object.fromEntries(overrides.map(([key]) => [key, "shared" as const]));
+							await board.setRules({ ...given, ...old }, ctx);
 							await setDefaults(here, shared, ctx);
 						}
 					}
-					const [shared, board, defaults, presets] = await Promise.all([
+					const [shared, board, defaults] = await Promise.all([
 						opened(here, "read", "shared", ctx),
 						opened(here, "read", whose === "every" ? "shared" : "any", ctx),
 						defaultsOf(here, ctx),
-						presetsOf(here, ctx),
 					]);
 					const refused = refusedWays(await board.shipWays({}, ctx));
 					const own = board.sessionBoard.value!.rules;
 					const rules = rulesOf(defaults, shared.sessionBoard.value!.rules, whose === "every" ? {} : own);
-					return { rules, preset: presetOf(presets, rules.models)?.name ?? null, own, ...refused };
+					return { rules, own, ...refused };
 				}, context),
 			),
 	});
@@ -1059,7 +1049,7 @@ function inspectThread(here: Here) {
 		description:
 			"What a ticket's thread does at this moment: the call its main agent runs with the start of its arguments, its " +
 			"tool rounds, last activity and the question it waits on, and each subagent with its state (`asks`: it waits for a " +
-			"person), call, question and `said`: the start of what it last wrote, but of a solo thread's own reviewer each " +
+			"person), call, question and `said`: the start of what it last wrote, but of a thread's own code reviewer each " +
 			"answer whole. `condition` says why the ticket, and each subagent that " +
 			`is not done, goes on or doesn't: ${CONDITION_SAYS}. ` +
 			"Times are ms, as `now`; `endedAt` is 0 while a " +

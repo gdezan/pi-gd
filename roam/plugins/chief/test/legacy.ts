@@ -1,5 +1,5 @@
-// The schemas of the board as versions up to 26 stored it, made from today's.
-import { arr, EpochMs, int, map, nul, obj, opt, type Schema, str, union } from "@earendil-works/pi-roam/v1";
+// The schemas of the board as versions up to 27 stored it, made from today's.
+import { arr, EpochMs, int, map, nul, obj, oneOf, opt, type Schema, str, union } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { BaseTold } from "../../gd-git/contract.ts";
 import { ShipRefusal } from "../../gd-git/worktrees/contract.ts";
@@ -40,9 +40,21 @@ export const LegacyDecision = obj({
 });
 const LegacyDocLink = obj({ thingId: str(), title: str(), note: opt(str()), addedAt: EpochMs });
 
+/** Until version 28: a ticket with a model slot and one of three modes, and rules with a model for each slot. */
+const slotted = without(StoredTicket, ["orchestrate"], {
+	slot: oneOf("lead", "worker"),
+	slotWhy: opt(str()),
+	mode: oneOf("solo", "team", "relay"),
+});
+const SlotModels = obj({ lead: opt(ModelChoice), worker: opt(ModelChoice), reviewer: opt(ModelChoice) });
+export const SLOTTED_BOARD = {
+	...BOARD,
+	rules: without(BOARD.rules, ["defaultModel", "reader", "reviewer"], { models: opt(SlotModels) }) as never,
+};
+
 /** Until version 27: a ticket with what its thread did last, and a board that counted its changes. */
-const counted = without(StoredTicket, [], { subagentCount: int(), activityLine: opt(str()) });
-const COUNTED_BOARD = { ...BOARD, revision: int() };
+const counted = without(slotted, [], { subagentCount: int(), activityLine: opt(str()) });
+const COUNTED_BOARD = { ...SLOTTED_BOARD, revision: int() };
 /** `board` as such a version kept it. */
 export const asCounted = <T extends { readonly tasks: Readonly<Record<string, object>> }>({ tasks, ...board }: T) => ({
 	...board,
@@ -96,3 +108,4 @@ export const PROJECT_23 = project(beforeBlocked, COUNTED_BOARD);
 export const PROJECT_24 = project(beforeBlockers, COUNTED_BOARD);
 export const PROJECT_25 = project(beforeLeaving, COUNTED_BOARD);
 export const PROJECT_26 = project(counted, COUNTED_BOARD);
+export const PROJECT_27 = project(slotted, SLOTTED_BOARD);

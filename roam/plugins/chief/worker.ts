@@ -27,16 +27,16 @@ import {
 	SessionSettings,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { NOTHING_CHOSEN, ROLES, SessionOrchestration } from "../orchestrate/contract.ts";
+import { NOTHING_CHOSEN, SessionOrchestration } from "../orchestrate/contract.ts";
 import {
 	asHelper,
 	asUpdate,
 	defaultsOf,
-	heldToRole,
+	heldToKind,
 	ProviderUsageNow,
 	refusePolling,
+	resolveModel,
 	SPAWN,
-	subagentRole,
 	UPDATE,
 } from "../orchestrate/contract.worker.ts";
 import type { ArmedResume, ProviderCooldown } from "../orchestrate/usage-contract.ts";
@@ -45,7 +45,7 @@ import { ASK_TOOL, type Asked, refusal } from "../questions/contract.ts";
 import { ActionHolds, QuestionTakers } from "../questions/contract.worker.ts";
 import { allWellHooks, EndQuietly } from "./all-well.ts";
 import { reviewsItself } from "./checks.ts";
-import { type Board, CHIEF, ChiefKind, type SessionBoard } from "./contract.ts";
+import { type Board, CHIEF, ChiefKind, isReviewer, type SessionBoard } from "./contract.ts";
 import { ChiefDigest, ChiefDispatch } from "./entry.ts";
 import { heldToDesign, holdsOwnAction } from "./held-to-design.ts";
 import {
@@ -104,6 +104,10 @@ export default defineFacet((host) => {
 		const isMain = (conversation: HookApi["conversationId"]) => {
 			const now = settings.value;
 			return now?.known === true && !now.ended && conversationKey(conversation) === now.main;
+		};
+		const sessionModel = () => {
+			const now = settings.value;
+			return now?.known === true ? (now.conversations.get(now.main)?.model ?? now.model) : undefined;
 		};
 
 		const withOrchestration = async (run: (held: Orchestration) => Promise<void>, ctx: Context) => {
@@ -228,11 +232,12 @@ export default defineFacet((host) => {
 							if (own === "thread" && call.name === ASK_TOOL) return askChief(call, api, context);
 							const ticket = own === "thread" ? ticketOf(nearest.value!, session) : undefined;
 							const reviewed = ticket !== undefined && reviewsItself(ticket) ? ticket : undefined;
-							const roleNamed =
-								own === "chief" ? readerRole : reviewed === undefined ? () => undefined : reviewerRole;
+							// Chief changes nothing, so neither do its subagents. Of a thread's, Chief holds its code reviewers only.
+							const kindNamed =
+								own === "chief" ? readKind : reviewed === undefined ? () => undefined : reviewKind;
 							const refused =
 								refusePolling(call) ??
-								(await heldToRole(call, api, roleNamed, { settings, harness }, context)) ??
+								(await heldToKind(call, api, kindNamed, { settings, harness }, context)) ??
 								(own === "chief"
 									? undefined
 									: await heldToDesign(
@@ -246,29 +251,31 @@ export default defineFacet((host) => {
 										));
 							if (refused !== undefined || (own === "chief" && !isMain(api.conversationId))) return refused;
 							const args = call.arguments as Arguments;
-							const helper = roleNamed(args.name);
-							if (helper === undefined) return undefined;
+							const kind = kindNamed(args.name);
+							if (kind === undefined) return undefined;
 							if (call.name === UPDATE) {
 								// A thread's reviewer stays where it started: in the ticket's folder.
 								const { location: _elsewhere, ...rest } = args;
-								return { arguments: asUpdate(reviewed === undefined ? args : rest, helper) };
+								return { arguments: asUpdate(reviewed === undefined ? args : rest, kind) };
 							}
 							if (call.name !== SPAWN) return undefined;
 							const defaults = await chord((ctx) => defaultsOf(here, ctx), context);
-							const { models } = rulesOf(defaults, shared.value!.rules, nearest.value!.rules);
-							if (reviewed === undefined) return { arguments: asHelper(args, helper, (slot) => models[slot]) };
+							const rules = rulesOf(defaults, shared.value!.rules, nearest.value!.rules);
+							if (reviewed === undefined)
+								return { arguments: asHelper(args, kind, resolveModel(kind, rules, sessionModel())) };
 							// Fresh, in the thread's own folder and with an answer in words that stays, whatever the call asked for.
 							const { context: _fork, location: _elsewhere, once: _archived, schema: _data, ...given } = args;
-							const task = reviewTask(reviewed, String(args.task ?? ""));
-							// The thread keeps the models it started with, also where the rules changed since.
-							let kept = {};
+							let chosen = NOTHING_CHOSEN;
 							await withOrchestration(async (orchestration) => {
-								const { chosen } = withTicks(orchestration, "read")!;
-								kept = (await until(chosen, (now) => now !== null, context))!.models;
+								const held = withTicks(orchestration, "read")!.chosen;
+								chosen = (await until(held, (now) => now !== null, context))!;
 							}, context);
-							return {
-								arguments: asHelper({ ...given, task }, helper, (slot) => ({ ...models, ...kept })[slot]),
-							};
+							const task = reviewTask(reviewed, String(args.task ?? ""), chosen.on);
+							// With Orchestrate on, it gives the model, the tools and the review rules, whichever hook runs first.
+							if (chosen.on) return { arguments: { ...given, task } };
+							// The thread keeps the reviewer it started with, also where the rules changed since.
+							const model = resolveModel(kind, { ...rules, ...chosen.overrides }, undefined);
+							return { arguments: asHelper({ ...given, task }, kind, model) };
 						},
 						// A blocked call reads as failed.
 						afterTool: async (call, result, api, context) =>
@@ -318,7 +325,7 @@ export default defineFacet((host) => {
 				const { chosen } = withTicks(orchestration, "read")!;
 				for (;;) {
 					await until(role, (now) => now === "chief", ctx);
-					await until(chosen, (now) => now !== null && now.mode !== NOTHING_CHOSEN.mode, ctx);
+					await until(chosen, (now) => now?.on === true, ctx);
 					if (role.value === "chief") await orchestrateOff(orchestration, ctx);
 				}
 			}, ctx),
@@ -328,18 +335,12 @@ export default defineFacet((host) => {
 
 type Orchestration = Reference<typeof SessionOrchestration>;
 const orchestrateOff = async (held: Orchestration, ctx: Context) => {
-	await withTicks(held, "send")!.choose({ mode: NOTHING_CHOSEN.mode }, ctx);
+	await withTicks(held, "send")!.choose({ on: false }, ctx);
 };
 
 type Arguments = Parameters<typeof asHelper>[0];
-/** Chief changes nothing, so neither do its subagents, whatever their names say. */
-function readerRole(name: unknown) {
-	const role = subagentRole(name);
-	return role !== undefined && ROLES[role].readOnly ? role : "researcher";
-}
-
-/** Of a solo thread's subagents, only its reviewers have a role. */
-const reviewerRole = (name: unknown) => (subagentRole(name) === "reviewer" ? "reviewer" : undefined);
+const readKind = () => "read" as const;
+const reviewKind = (name: unknown) => (typeof name === "string" && isReviewer(name) ? ("review" as const) : undefined);
 
 /** Kept in a call that asked: what it is given. */
 const ANSWERED = chiefPlugin.id("answered");

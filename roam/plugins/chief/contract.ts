@@ -30,7 +30,7 @@ import { WidgetId, WidgetVersion } from "@earendil-works/pi-roam/v1/html-widgets
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { BlockedBase, ShipHow, ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
 import { Condition } from "../orchestrate/condition.ts";
-import { DIRECTIONS, Mode, SlotModels, SlotModelsChange } from "../orchestrate/contract.ts";
+import { DIRECTIONS, ReaderChoice, ReviewerChoice } from "../orchestrate/contract.ts";
 import { TicketPriority, TicketStatus } from "../tickets/contract.ts";
 import {
 	MessageRef,
@@ -424,7 +424,7 @@ export const ThreadSnapshot = obj({
 			startedAt: EpochMs,
 			/** 0 while it works. */
 			endedAt: EpochMs,
-			/** The start of the last thing it wrote; of a solo thread's own reviewer, each of its answers whole. */
+			/** The start of the last thing it wrote; of a thread's own code reviewer, each of its answers whole. */
 			said: opt(str()),
 			/** Why it goes on or doesn't; left out once it is done. */
 			condition: opt(Condition),
@@ -456,11 +456,7 @@ export const TicketAnswer = obj({
 });
 export type TicketAnswer = Static<typeof TicketAnswer>;
 
-/** Which model does a ticket: `lead` for normal work, `worker` for simple work. */
-export const TicketSlot = oneOf("lead", "worker");
-export type TicketSlot = Static<typeof TicketSlot>;
-
-/** Whether a ticket's layout or interaction is still open, whatever its model and mode. */
+/** Whether a ticket's layout or interaction is still open, whatever its model and whether its thread orchestrates. */
 export const TicketDesign = obj({
 	/** Its thread explores the design before it builds. */
 	first: bool(),
@@ -524,36 +520,46 @@ const RULES = {
 export const Rules = obj({
 	...RULES,
 	designRules: DesignRules,
-	/** Of tickets, their helpers and Chief's reviewer. */
-	models: SlotModels,
+	/** Of tickets that name none of their own. */
+	defaultModel: ModelChoice,
+	/** Of read-only subagents, Chief's too. */
+	reader: ReaderChoice,
+	/** Of the code reviewers of the tickets' threads. */
+	reviewer: ReviewerChoice,
 	/** Of tickets that are `heavy`. */
 	heavy: ModelChoice,
 });
 export type Rules = Static<typeof Rules>;
 
 /**
- * The rules one place chose. In a project, one left out follows the shared rules; in those, `STARTING_RULES`, and for the
- * models Orchestrate's setting.
+ * The rules one place chose. In a project, one left out follows the shared rules; in those, `STARTING_RULES`, and for
+ * `reader` and `reviewer` Orchestrate's defaults. There `null` is a choice of its own: same as the session.
  */
 export const OwnRules = obj({
 	ship: opt(RULES.ship),
 	threads: opt(RULES.threads),
 	start: opt(RULES.start),
 	chiefModel: opt(ModelChoice),
-	models: opt(SlotModelsChange),
+	defaultModel: opt(ModelChoice),
+	reader: opt(ReaderChoice),
+	reviewer: opt(ReviewerChoice),
 	heavy: opt(ModelChoice),
 	designRules: opt(OwnDesignRules),
 });
 export type OwnRules = Static<typeof OwnRules>;
 
 const ModelBack = opt(union([ModelChoice, nul()]));
-/** The rules given change, the others stay; `null` drops the place's own choice. */
+/** Drops the place's own `reader` or `reviewer`, where `null` is a choice of its own. */
+const Shared = lit("shared");
+/** The rules given change, the others stay; `null` drops the place's own choice, and for `reader` and `reviewer` `"shared"` does. */
 export const RulesChange = obj({
 	ship: opt(union([RULES.ship, nul()])),
 	threads: opt(union([RULES.threads, nul()])),
 	start: opt(union([RULES.start, nul()])),
 	chiefModel: ModelBack,
-	models: opt(obj({ lead: ModelBack, worker: ModelBack, reviewer: ModelBack })),
+	defaultModel: ModelBack,
+	reader: opt(union([ReaderChoice, Shared])),
+	reviewer: opt(union([ReviewerChoice, Shared])),
 	designRules: opt(obj(DESIGN_RULES_CHANGE)),
 });
 export type RulesChange = Static<typeof RulesChange>;
@@ -713,19 +719,17 @@ const TICKET = {
 	updatedAt: EpochMs,
 	goal: str(),
 	...BRIEF,
-	slot: TicketSlot,
-	slotWhy: opt(str()),
-	/** How its thread works. */
-	mode: Mode,
+	/** Whether its thread works with Orchestrate on; `false`: solo. */
+	orchestrate: bool(),
 	/** Left out: nobody judged it, or the work has nothing to see. */
 	design: opt(TicketDesign),
 	/** Its own, over the project's. */
 	designRules: opt(OwnDesignRules),
 	/** All that apply, fixed when its thread started; left out: it did not start, or there were none yet. */
 	designAs: opt(DesignRules),
-	/** Until it starts, the one named for it, and `null` is its slot's; then the one its thread started with. */
+	/** Until it starts, the one named for it, and `null` is the rules' `defaultModel`; then the one its thread started with. */
 	model: union([ModelChoice, nul()]),
-	/** Queued as heavy work when there were levels: until its slot or model changes, it gets the rules' `heavy` model. */
+	/** Queued as heavy work when there were levels: until its model changes, it gets the rules' `heavy` model. */
 	heavy: opt(bool()),
 	/** Its own shipping rule; left out: the project's. */
 	ship: opt(Ship),
@@ -1009,15 +1013,12 @@ export const NewTicket = obj({
 	title: str({ min: 1 }),
 	goal: str({ min: 1 }),
 	...BRIEF,
-	/** Left out: `lead`. */
-	slot: opt(TicketSlot),
-	slotWhy: opt(str()),
-	/** Left out: `solo`. */
-	mode: opt(Mode),
+	/** Left out: `false`, solo. */
+	orchestrate: opt(bool()),
 	design: opt(TicketDesign),
 	/** Left out: the project's. */
 	designRules: opt(obj({ ...OWN_DESIGN_RULES, ...PERSONS_WORD })),
-	/** Left out: the slot's. */
+	/** Left out: the rules' `defaultModel`. */
 	model: opt(ModelChoice),
 	/** Left out: the project's rule. */
 	ship: opt(Ship),
@@ -1028,7 +1029,7 @@ export const NewTicket = obj({
 	holdQueue: opt(bool()),
 	/** Left out: true in a git repository. False works in the project's folder. */
 	useWorktree: opt(bool()),
-	/** As in `Ticket`. Needs `dependsOn`, and is refused with a mode, a worktree or a design of its own. */
+	/** As in `Ticket`. Needs `dependsOn`, and is refused with `orchestrate`, a worktree or a design of its own. */
 	deploy: opt(str()),
 	/** Left out: named after the title. */
 	branch: opt(str()),
@@ -1045,14 +1046,12 @@ export const TicketChange = obj({
 	title: opt(str({ min: 1 })),
 	goal: opt(str({ min: 1 })),
 	...BRIEF,
-	slot: opt(TicketSlot),
-	slotWhy: opt(str()),
-	mode: opt(Mode),
+	orchestrate: opt(bool()),
 	/** Refused without `asked` where the person chose it, unless a person changes it. */
 	design: opt(TicketDesign),
 	/** The fields given change, the others stay; `null`: the project's. */
 	designRules: opt(obj({ ...DESIGN_RULES_CHANGE, ...PERSONS_WORD })),
-	/** `null`: the slot's. */
+	/** `null`: the rules' `defaultModel`. */
 	model: opt(union([ModelChoice, nul()])),
 	/** `null`: the project's rule. */
 	ship: opt(union([Ship, nul()])),
@@ -1125,7 +1124,7 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 37,
+	version: 38,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {
@@ -1372,7 +1371,12 @@ export const CHIEF: InputAuthor = { kind: "plugin", plugin: chiefPlugin.name, na
 export const CHECK_NAME = "Chief checkpoint";
 
 /** How the name of a subagent that reviews a ticket's work begins. */
-export const REVIEWER = "reviewer-";
+export const REVIEWER = "review-";
+/** Also `reviewer-…`, which subagents from before are named. */
+export const isReviewer = (name: string) => /^review(er)?(-|$)/.test(name);
+
+/** How the name of Chief's subagent that compares work with its approved design begins. */
+export const COMPARER = "read-design-";
 
 /** The `command` a thread reports the review of its own code change under, among the checks of that commit. */
 export const REVIEW_CHECK = "independent code review";

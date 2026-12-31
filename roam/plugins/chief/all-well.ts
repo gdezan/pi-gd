@@ -16,7 +16,7 @@ import {
 	LiveDoc,
 	ToolTask,
 } from "@earendil-works/pi-roam/v1/worker";
-import { ALL_WELL, BOARD_NAME, CHECK_NAME, REVIEWER } from "./contract.ts";
+import { ALL_WELL, BOARD_NAME, CHECK_NAME, COMPARER, isReviewer } from "./contract.ts";
 import { ChiefDigest } from "./entry.ts";
 import { chiefPlugin } from "./plugin.ts";
 
@@ -152,13 +152,13 @@ type Digest = { readonly batchId: string; readonly taskIds?: readonly string[] }
 const digestOf = (entry: EntryRecord): Digest | undefined =>
 	entry.kind === ChiefDigest.kind ? (entry.data as unknown as { readonly drawn: Digest }).drawn : undefined;
 
-/** The board's own news, a reviewer's report and a word from a ticket's thread. Other subagents work on a person's question. */
+/** The board's own news, a reviewer's or a design comparison's report and a word from a ticket's thread. Other subagents work on a person's question. */
 function isRoutine(author: InputAuthor, isThread: OfBoard["isThread"]): boolean {
 	switch (author.kind) {
 		case "plugin":
 			return author.plugin === chiefPlugin.name && (author.name === CHECK_NAME || author.name === BOARD_NAME);
 		case "subagent":
-			return author.name.startsWith(REVIEWER);
+			return isReviewer(author.name) || author.name.startsWith(COMPARER);
 		case "agent":
 			return isThread(author.session);
 		default:

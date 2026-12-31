@@ -106,7 +106,9 @@ it(
 				ids.push(...(await w.person((board, ctx) => board.add({ tickets }, ctx))).map(({ id }) => id));
 			}
 			const step = (round: number) =>
-				round % 2 === 0 ? callAnswer("bash", { command: "sleep 0.3" }) : callAnswer("read", { path: "care.txt" });
+				round % 2 === 0
+					? callAnswer("bash", { command: `sleep 0.3 # ${round}` })
+					: callAnswer("read", { path: "care.txt", limit: round });
 			const gardener = await w.model("Gardener", [
 				...Array.from({ length: ROUNDS }, (_, at) => step(at)),
 				"Watered.",

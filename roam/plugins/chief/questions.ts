@@ -124,7 +124,7 @@ export function checkDirections(
 	if (known !== undefined && !isDeepStrictEqual(known, labels))
 		throw refused(
 			`version ${version} was shown with the options ${known.join(", ")}. Report it with the same ones in the same order, ` +
-				"or have its designer make a new version",
+				"or make a new version",
 			"errorOtherOptions",
 		);
 	const options = labels.length;
@@ -136,7 +136,7 @@ export function checkDirections(
 	const has = made === 0 ? "no page that `make_prototype` made" : `${made} in the prototype`;
 	throw refused(
 		`this ticket's design rules want exactly ${variants} directions, and there are ${options} in \`options\` and ${has}. ` +
-			"Have its designer make a version with that many by `make_prototype`, and name each in `options`",
+			"Make a version with that many by `make_prototype`, and name each in `options`",
 		"errorCount",
 	);
 }

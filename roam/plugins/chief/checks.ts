@@ -4,10 +4,11 @@ import { invalid, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { REVIEW_CHECK, type ReportedCheck, type StillApplies, type Ticket, type TicketCheck } from "./contract.ts";
 
 type Kept = Pick<Ticket, "latestReport" | "earlierChecks" | "attempts">;
-type Checked = Kept & Pick<Ticket, "mode" | "slot">;
+type Checked = Kept & Pick<Ticket, "useWorktree" | "deploy">;
 
-/** Whether its thread has its code change reviewed, as a team and a relay do by themselves. Chief reads simple work itself. */
-export const reviewsItself = ({ mode, slot }: Pick<Ticket, "mode" | "slot">) => mode === "solo" && slot === "lead";
+/** Whether its thread has each commit reviewed. Read-only work and a deployment change no code. */
+export const reviewsItself = ({ useWorktree, deploy }: Pick<Ticket, "useWorktree" | "deploy">) =>
+	useWorktree !== false && deploy === undefined;
 
 /** How many checks of earlier reports a ticket keeps, besides the required ones of the current attempt. */
 const EARLIER_MAX = 60;

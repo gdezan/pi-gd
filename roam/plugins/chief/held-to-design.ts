@@ -1,18 +1,18 @@
-// What a ticket's thread and its subagents may do while its design is not chosen: read, and make prototypes in a
-// folder of their own. Every other call asks the project's board first, also one from a script, after a restart and
+// What a ticket's thread and its subagents may do while its design is not chosen: read, and make prototypes in the
+// thread's own folder. Every other call asks the project's board first, also one from a script, after a restart and
 // after an answer was taken back. It is no sandbox: it refuses the agents' calls, and a shell is one of them.
 import { agentKind, agentTool, type Context, reportError, type SessionId } from "@earendil-works/pi-roam/v1";
 import { WidgetKind } from "@earendil-works/pi-roam/v1/html-widgets";
 import { SubagentToolsKind } from "@earendil-works/pi-roam/v1/subagents";
 import type { ExecutionEnv, ToolHookCall } from "@earendil-works/pi-roam/v1/worker";
-import { OrchestrationKind, PROTOTYPER, ROLES } from "../orchestrate/contract.ts";
+import { OrchestrationKind } from "../orchestrate/contract.ts";
 import {
 	inPrototypeFolder,
-	isPrototyper,
+	isReadOnlyKind,
 	prototypeFolder,
 	READS,
 	SPAWN,
-	subagentRole,
+	subagentKind,
 } from "../orchestrate/contract.worker.ts";
 import { ChiefKind } from "./contract.ts";
 
@@ -43,7 +43,8 @@ export async function heldToDesign(
 	if (READS.has(tool) || ALSO.has(tool) || KINDS.some((kind) => tool.startsWith(kind))) return undefined;
 	try {
 		if (await mayBuild()) return undefined;
-		if (tool === SPAWN) return startsNoBuilder(args.name) ? undefined : { block: `${WAITS} ${ONLY_DESIGNER}` };
+		if (tool === SPAWN)
+			return isReadOnlyKind(subagentKind(args.name)) ? undefined : { block: `${WAITS} ${ONLY_READERS}` };
 		if (tool !== "write" && tool !== "edit") return { block: `${WAITS} ${ONLY_READS}` };
 		const at = await env();
 		const folder = at && (await prototypeFolder(at, session, context));
@@ -78,14 +79,9 @@ export async function holdsOwnAction(
 	}
 }
 
-function startsNoBuilder(name: unknown): boolean {
-	const role = subagentRole(name);
-	return isPrototyper(name) || (role !== undefined && ROLES[role].readOnly);
-}
-
 const WAITS = "This ticket's design is not chosen yet, so nothing is built.";
 const ONLY_READS =
-	"Until then you read (`read`, web search, `gdezan__orchestrate__mode__read_git`), have the design prototyped and report. There is no shell; `gdezan__orchestrate__mode__try_prototype` opens a prototype's page.";
-const ONLY_DESIGNER = `Until then a subagent only prototypes (its name begins with \`${PROTOTYPER}\`) or only reads (researcher, specialist, reviewer).`;
+	"Until then you read (`read`, web search, `gdezan__orchestrate__mode__read_git`), prototype the design and report. There is no shell; `gdezan__orchestrate__mode__try_prototype` opens a prototype's page.";
+const ONLY_READERS = "Until then a subagent only reads: its name begins with `read-` or `review-`.";
 const onlyIn = (folder: string) =>
 	`Until then you write only a prototype's files, in this ticket's own folder and in no checkout: \`${folder}/\`, as in \`${folder}/tabs.html\`.`;

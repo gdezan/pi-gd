@@ -82,22 +82,25 @@ const SETUP = `const mine = tools.gdezan.orchestrate.mode;
 	const providers = await tools.pi__providers__model_provider__models({});
 	const modelOf = (wanted) => { const { provider, models } = providers.find(wanted); return { provider, model: models[0].model, thinking: "off" }; };`;
 
-/** Turns `mode` on, with subagents of the worker model on the provider whose limit another session just hit. */
-async function coolingDown(mode: "team" | "relay", before = ""): Promise<number> {
+const GIT = `await tools.bash({ command: "git init -q && git -c user.name=Ann -c user.email=ann@example.com commit -q --allow-empty -m Start" });`;
+const RESET_AT = `for (;;) {
+	const [cooldown] = (await tools.gdezan__provider_usage__usage__recovery_status({})).cooldowns;
+	if (cooldown) return { resetAt: cooldown.resetAt };
+	await nap();
+}`;
+
+/**
+ * Turns orchestration on with `read-` subagents on the provider whose limit another session just hit. All others stay
+ * on the main agent's provider, which has none.
+ */
+async function coolingDown(before = ""): Promise<number> {
 	await lead(`
-		await tools.bash({ command: "git init -q && git -c user.name=Ann -c user.email=ann@example.com commit -q --allow-empty -m Start" });
-		const limited = modelOf(({ provider }) => provider === ${JSON.stringify(limited)});
-		const free = modelOf(({ provider }) => provider !== ${JSON.stringify(limited)});
-		await mine.configure({ mode: "${mode}", models: { lead: free, worker: limited, reviewer: free } });
+		${GIT}
+		await mine.configure({ on: true, reader: modelOf(({ provider }) => provider === ${JSON.stringify(limited)}) });
 		${before}
 		return {};`);
 	await hitLimit(t, limited, RESETS_IN, context);
-	const { resetAt } = await lead<{ resetAt: number }>(`
-		for (;;) {
-			const [cooldown] = (await tools.gdezan__provider_usage__usage__recovery_status({})).cooldowns;
-			if (cooldown) return { resetAt: cooldown.resetAt };
-			await nap();
-		}`);
+	const { resetAt } = await lead<{ resetAt: number }>(RESET_AT);
 	return resetAt;
 }
 const requestsOf = (name: string) => requests().filter(({ said }) => said.includes(`[${name}]`));
@@ -111,43 +114,43 @@ async function eventually(done: () => boolean, what: string): Promise<void> {
 }
 const section = () => h.sections().get("orchestration-paused");
 
-it("pauses a team's starts and wake-ups until the reset, and no others, also beside Chief", async () => {
+it("pauses starts and wake-ups until the reset, and no others, also beside Chief", async () => {
 	await open(CHIEF);
-	const resetAt = await coolingDown("team", `await spawn({ name: "worker-old", task: ${task("old")}, wait: true });`);
+	const resetAt = await coolingDown(`await spawn({ name: "read-old", task: ${task("old")}, wait: true });`);
 	const old = requestsOf("old").length;
 	assert.equal(old, 2);
 	const result = await lead<Record<string, unknown>>(`
-		const refused = await failed(spawn({ name: "worker-waits", task: ${task("waits")}, wait: true }));
-		await spawn({ name: "worker-new", task: ${task("new")} });
-		await spawn({ name: "worker-gone", task: ${task("gone")} });
-		await send({ to: "worker-old", message: "Look again." });
-		const free = await spawn({ name: "specialist-reading", task: "[free]", wait: true });
-		await stop({ name: "worker-gone", archive: true });
+		const refused = await failed(spawn({ name: "read-waits", task: ${task("waits")}, wait: true }));
+		await spawn({ name: "read-new", task: ${task("new")} });
+		await spawn({ name: "read-gone", task: ${task("gone")} });
+		await send({ to: "read-old", message: "Look again." });
+		const free = await spawn({ name: "review-free", task: "[free]", wait: true });
+		await stop({ name: "read-gone", archive: true });
 		while ((await mine.status({})).paused.length > 2) await nap();
 		return { refused, free, at: Date.now(), paused: (await mine.status({})).paused};`);
 	assert.ok((result.at as number) < resetAt, "all of it happened during the pause");
-	assert.match(String(result.refused), /worker-waits was not started.*Claude.*Call again without `wait`/);
+	assert.match(String(result.refused), /read-waits was not started.*Claude.*Call again without `wait`/);
 	assert.deepEqual(result.free, { text: "Read it." }, "another provider goes on");
 	assert.deepEqual(
 		result.paused,
-		["worker-new", "worker-old"].map((name) => ({ name, provider: limited, providerName: "Claude", resetAt })),
+		["read-new", "read-old"].map((name) => ({ name, provider: limited, providerName: "Claude", resetAt })),
 	);
 	assert.match(
 		section()!,
-		new RegExp(`worker-old waits for the usage limit of Claude.*${new Date(resetAt).toISOString()}`),
+		new RegExp(`read-old waits for the usage limit of Claude.*${new Date(resetAt).toISOString()}`),
 	);
-	assert.doesNotMatch(section()!, /worker-gone|worker-waits/);
+	assert.doesNotMatch(section()!, /read-gone|read-waits/);
 
 	await eventually(() => requestsOf("new").length === 2 && requestsOf("old").length === old + 1, "both go on");
 	const { paused, states } = await lead<{ paused: unknown; states: Record<string, string> }>(`
 		const states = {};
-		for (const name of ["worker-new", "worker-old"]) {
+		for (const name of ["read-new", "read-old"]) {
 			while ((await answer({ name })).state === "working") await nap();
 			states[name] = (await answer({ name })).text;
 		}
 		return { paused: (await mine.status({})).paused, states };`);
 	assert.deepEqual(paused, []);
-	assert.deepEqual(states, { "worker-new": "Done.", "worker-old": "Noted." });
+	assert.deepEqual(states, { "read-new": "Done.", "read-old": "Noted." });
 	assert.equal(section(), undefined);
 	const after = [...requestsOf("new"), ...requestsOf("old").slice(old)];
 	assert.equal(after.length, 3, "each went on once");
@@ -159,27 +162,68 @@ it("pauses a team's starts and wake-ups until the reset, and no others, also bes
 	assert.doesNotMatch(inspect(h.errors, { depth: 5 }), /registry_conflict/);
 });
 
-it("keeps a relay's leg paused through a restart, and starts it once", async () => {
+it("pauses a builder that inherits the main agent's model while that provider cools down", async () => {
 	await open();
-	const resetAt = await coolingDown("relay");
-	await lead(`await spawn({ name: "worker-first-leg", task: ${task("leg")} }); return {};`);
-	assert.match(section()!, /worker-first-leg waits for the usage limit of Claude/);
+	// The mark lets the limited provider, which the main agent moves to, answer the rest of this conversation.
+	h.respond([
+		fauxAssistantMessage(
+			[
+				fauxToolCall("codemode", {
+					code: `${SETUP}\n${GIT}
+				await mine.configure({ on: true });
+				await tools.pi__sessions__session__configure({ model: modelOf(({ provider }) => provider === ${JSON.stringify(limited)}) });`,
+				}),
+			],
+			{ stopReason: "toolUse" },
+		),
+	]);
+	assert.equal((await h.ask(`${scripted({ code: "return 1;" })} Go on.`, context)).status, "done");
+	await hitLimit(t, limited, RESETS_IN, context);
+	const code = `${SETUP}
+		await (async () => { ${RESET_AT} })();
+		await spawn({ name: "build-inherit", task: ${task("inherit")} });
+		return (await mine.status({})).paused;`;
+	assert.equal((await h.ask(scripted({ code }), context)).status, "done");
+	// The limited provider answered it, so the test model saw no result.
+	const root = await (await h.harness(context)).durable.root(context);
+	const { items } = await root.entries({ order: "descending" }, 5, undefined, context);
+	const result = items.flatMap(({ model }) => model ?? []).find(({ role }) => role === "toolResult")!;
+	const paused = JSON.parse((result.content as { text: string }[])[1]!.text) as { name: string; resetAt: number }[];
+	assert.deepEqual(
+		paused.map(({ name }) => name),
+		["build-inherit"],
+	);
+	// The main agent's history repeats the builder's task, so its own requests are told apart by who sent the task.
+	const asked = () => requests().filter(({ said }) => said.includes('<sender kind=\\"conversation\\"'));
+	assert.deepEqual(asked(), []);
+	await eventually(() => asked().length === 2, "it goes on");
+	for (const { at, model } of asked()) {
+		assert.ok(at >= paused[0]!.resetAt);
+		assert.equal(model, MODEL);
+	}
+});
+
+it("keeps a paused subagent paused through a restart, and starts it once", async () => {
+	await open();
+	const resetAt = await coolingDown();
+	await lead(`await spawn({ name: "read-first", task: ${task("leg")} }); return {};`);
+	assert.match(section()!, /read-first waits for the usage limit of Claude/);
 	await h.restart(context);
 	const { free, paused, at } = await lead<{ free: unknown; paused: { name: string }[]; at: number }>(`
-		const free = await spawn({ name: "specialist-reading", task: "[free]", wait: true });
+		const free = await spawn({ name: "review-free", task: "[free]", wait: true });
 		while ((await mine.status({})).paused.length === 0) await nap();
 		return { free, paused: (await mine.status({})).paused, at: Date.now() };`);
 	assert.ok(at < resetAt, "all of it happened during the pause");
 	assert.deepEqual(free, { text: "Read it." });
 	assert.deepEqual(
 		paused.map(({ name }) => name),
-		["worker-first-leg"],
+		["read-first"],
 	);
 	assert.deepEqual(requestsOf("leg"), []);
-	await eventually(() => requestsOf("leg").length === 2, "the leg goes on");
+	await eventually(() => requestsOf("leg").length === 2, "it goes on");
 	const { text } = await lead<{ text: string }>(`
-		while ((await answer({ name: "worker-first-leg" })).state === "working") await nap();
-		return answer({ name: "worker-first-leg" });`);
+		while ((await answer({ name: "read-first" })).state === "working") await nap();
+		return answer({ name: "read-first" });`);
 	assert.equal(text, "Done.");
 	assert.equal(requestsOf("leg").length, 2);
 	for (const { at: asked, model } of requestsOf("leg")) {
@@ -194,12 +238,9 @@ it("counts a subagent at work whose name a refused start uses again", async () =
 	try {
 		await lead(
 			`
-			await tools.bash({ command: "git init -q && git -c user.name=Ann -c user.email=ann@example.com commit -q --allow-empty -m Start" });
-			const limited = modelOf(({ provider }) => provider === ${JSON.stringify(limited)});
-			const free = modelOf(({ provider }) => provider !== ${JSON.stringify(limited)});
-			await mine.configure({ mode: "team", models: { lead: free, worker: free, reviewer: free } });
-			for (const name of ["worker-a", "specialist-b", "specialist-c"]) await spawn({ name, task: "[free]" });
-			await mine.configure({ models: { worker: limited } });
+			await mine.configure({ on: true });
+			for (const name of ["read-a", "review-b", "review-c"]) await spawn({ name, task: "[free]" });
+			await mine.configure({ reader: modelOf(({ provider }) => provider === ${JSON.stringify(limited)}) });
 			return {};`,
 			() => held.promise,
 		);
@@ -207,13 +248,13 @@ it("counts a subagent at work whose name a refused start uses again", async () =
 		const { again, fourth, paused } = await lead<{ again: string; fourth: string; paused: unknown }>(
 			`while ((await tools.gdezan__provider_usage__usage__recovery_status({})).cooldowns.length === 0) await nap();
 			const [again, fourth] = await Promise.all([
-				failed(spawn({ name: "worker-a", task: ${task("again")} })),
-				failed(spawn({ name: "specialist-d", task: "[free]" })),
+				failed(spawn({ name: "read-a", task: ${task("again")} })),
+				failed(spawn({ name: "review-d", task: "[free]" })),
 			]);
 			return { again, fourth, paused: (await mine.status({})).paused };`,
 			() => held.promise,
 		);
-		assert.match(again, /worker-a exists already/);
+		assert.match(again, /read-a exists already/);
 		assert.match(fourth, /3 subagents work already/);
 		assert.deepEqual(paused, []);
 	} finally {
@@ -223,22 +264,21 @@ it("counts a subagent at work whose name a refused start uses again", async () =
 
 it("pauses a new subagent that has the name of an archived one, also beside three at work", async () => {
 	await open();
-	const once = (name: string) => `await spawn({ name: "worker-${name}", task: ${task("before")}, once: true });`;
-	const resetAt = await coolingDown("relay", once("again"));
+	const resetAt = await coolingDown(`await spawn({ name: "read-again", task: ${task("before")}, once: true });`);
 	const held = Promise.withResolvers<void>();
 	try {
 		const { refused, paused, at } = await lead<{ refused: string[]; paused: unknown; at: number }>(
-			`for (const name of ["a", "b", "c"]) await spawn({ name: "specialist-" + name, task: "[free]" });
+			`for (const name of ["a", "b", "c"]) await spawn({ name: "review-" + name, task: "[free]" });
 			const refused = [];
 			for (const how of [{ wait: true }, { once: true }])
-				refused.push(await failed(spawn({ name: "worker-again", task: ${task("again")}, ...how })));
-			await spawn({ name: "worker-again", task: ${task("again")} });
+				refused.push(await failed(spawn({ name: "read-again", task: ${task("again")}, ...how })));
+			await spawn({ name: "read-again", task: ${task("again")} });
 			return { refused, paused: (await mine.status({})).paused, at: Date.now() };`,
 			() => held.promise,
 		);
 		assert.ok(at < resetAt, "all of it happened during the pause");
-		for (const each of refused) assert.match(each, /worker-again was not started.*Claude.*Call again without `wait`/);
-		assert.deepEqual(paused, [{ name: "worker-again", provider: limited, providerName: "Claude", resetAt }]);
+		for (const each of refused) assert.match(each, /read-again was not started.*Claude.*Call again without `wait`/);
+		assert.deepEqual(paused, [{ name: "read-again", provider: limited, providerName: "Claude", resetAt }]);
 		assert.deepEqual(requestsOf("again"), []);
 	} finally {
 		held.resolve();
@@ -253,13 +293,13 @@ it("pauses a new subagent that has the name of an archived one, also beside thre
 
 it("gives paused subagents no place among the three at work, before the reset and after it", async () => {
 	await open();
-	const resetAt = await coolingDown("team");
+	const resetAt = await coolingDown();
 	const held = Promise.withResolvers<void>();
 	try {
 		const { fourth } = await lead<{ fourth: string }>(
-			`for (const name of ["a", "b"]) await spawn({ name: "worker-" + name, task: "[" + name + "] " + ${task("each")} });
-			for (const name of ["a", "b", "c"]) await spawn({ name: "specialist-" + name, task: "[free]" });
-			return { fourth: await failed(spawn({ name: "specialist-d", task: "[free]" })) };`,
+			`for (const name of ["a", "b"]) await spawn({ name: "read-" + name, task: "[" + name + "] " + ${task("each")} });
+			for (const name of ["a", "b", "c"]) await spawn({ name: "review-" + name, task: "[free]" });
+			return { fourth: await failed(spawn({ name: "review-d", task: "[free]" })) };`,
 			() => held.promise,
 		);
 		assert.match(fourth, /3 subagents work already/);
@@ -273,7 +313,7 @@ it("gives paused subagents no place among the three at work, before the reset an
 			[null, null],
 		);
 		assert.deepEqual(requestsOf("each"), []);
-		assert.match(section()!, /worker-a waits for one of the subagents at work to end/);
+		assert.match(section()!, /read-a waits for one of the subagents at work to end/);
 	} finally {
 		held.resolve();
 	}

@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Orchestrate is now **Off** or **On**. **Team**, **Relay**, the three model roles and the presets are gone. Old choices move
+  over by themselves: Team and Relay become On, Solo becomes Off, and the Reviewer's model stays as the Reviewer override.
+- A subagent's name now only decides what it may do: `read-…` and `review-…` only read, any other name builds in its own
+  worktree on the session's model. **Reader** and **Reviewer** are optional model overrides.
+- The relay's handoff is now an opt-in experiment: `start_experiment`, `record_attempt`, `read_experiment` and
+  `end_experiment` replace `start_relay`, `record_leg` and `read_handoff`.
+- There is no designer role. Any agent makes and tries prototypes with `make_prototype` and `try_prototype`.
+- The standard for the design of code is no longer part of this plugin; it is in the global instructions. Reviews still
+  flag needless pass-through modules and bloated interfaces.
+- New guardrails, Off and On: shell calls get a timeout, long sleeps are refused, repeated tool calls are warned and then
+  blocked, and the main agent is woken when a subagent goes silent or runs long. Alerts show in the menu and in `status`.
+- Agent tools: `configure` takes `on`, `reader` and `reviewer`. `save_preset` and `remove_preset` are gone.
+
 - The Machine resources plugin is gone, and so are its queues: no agent, ticket or subagent waits for a build, browser, GPU or
   emulator any more. In `conditions`, `queued` is always for a free place and has no `for`, and `unknown` is never `of` a `queue`.
 - Team and Relay now delegate as their names say. A team gives every independent part to a subagent, also a small one, and

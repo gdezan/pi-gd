@@ -120,8 +120,8 @@ These are the board's own controls, so the agent tools for the board cover them.
 A queued ticket says where it stands: **Up next**, its place in line, what it waits on, **On hold**, or **Starts when you
 say so**. Open it to change it:
 
-- The sentence under the brief says how it will be done. Its words are the controls: Default, Simple or another model, solo,
-  with a team or in relay, whether it starts with the design, what happens when it is done, and which tickets it waits on.
+- The sentence under the brief says how it will be done. Its words are the controls: the Default model or another one, Solo
+  or Orchestrate, whether it starts with the design, what happens when it is done, and which tickets it waits on.
 - **Waits on** takes any number of open tickets. What you tick is saved when you close the list. The ticket starts once
   all of them are resolved. See "When a ticket waits on others".
 - Leaving a field saves it. If a save fails, your words stay until you **Save** them again or **Discard changes**.
@@ -133,7 +133,7 @@ say so**. Open it to change it:
   **At work**.
 
 Once a thread has a ticket, only its title, brief, design step and design rules can change, by asking Chief. Its
-model, mode and place in line are settled.
+model, its choice of Solo or Orchestrate and its place in line are settled.
 
 ### Deployments
 
@@ -159,7 +159,7 @@ Its row says **Deployment to artemis**. Nothing guesses it from a title.
   mark, so nothing waits for it, in this project or another: start the first marked one once it is done.
 
 With Provider usage installed, Chief skips tickets whose provider is at its limit. They keep their place in line.
-Chief checks the model you chose or the one of the ticket's slot, and tries again at reset. **Start now** still works.
+Chief checks the model you chose or the Default model, and tries again at reset. **Start now** still works.
 A thread set to resume at reset keeps its place **At work**. Its clock shows when it will resume. Chief waits to check
 on it. If Chief itself is waiting for a reset, reports stay on the board until it can read them.
 
@@ -218,7 +218,7 @@ Agent tools: `overview` gives `failures`. `claim_failure` and `settle_failure` c
 
 ### Design first
 
-Chief judges each ticket that changes what people see or do, apart from its model and mode, and says why:
+Chief judges each ticket that changes what people see or do, apart from its model and Orchestrate, and says why:
 
 - **Design first**: the layout or interaction is still open, as in a redesign of the mobile navigation. The list says so,
   and the open ticket gives the reason. The thread has working directions made before it changes production
@@ -254,7 +254,7 @@ ticket's own value.
   yours. The ticket's sentence says when a design is yours although Chief chooses by default.
 - The rules of a ticket are fixed when its thread starts, so a later change of the project's rules doesn't touch it. One from
   before there were rules goes on with the starting values.
-- They change nothing about the mode, and nothing about shipping: whoever chose the design, **When done** still decides.
+- They change nothing about Orchestrate, and nothing about shipping: whoever chose the design, **When done** still decides.
 
 ### Try the directions
 
@@ -264,8 +264,9 @@ at the bottom, or with the keys 1 to 5, Left and Right. The widget remembers the
 cross or a phone's Back, then choose a direction in the question, or press **Ask for other directions** and say what
 should be different.
 
-A designer subagent of the thread makes the prototype, in a widget of the thread's session. Its files stay in a temporary
-folder, so your project doesn't change until you choose. See [Orchestrate](../orchestrate/README.md), "Prototypes".
+The ticket's thread makes the prototype itself, in a widget of its session. It writes its files into a temporary folder,
+`/tmp/prototype-<session>/`, so your project doesn't change until you choose. It can have read-only subagents meanwhile,
+and no other ones. See [Orchestrate](../orchestrate/README.md), "Prototypes".
 
 ### Another round
 
@@ -388,11 +389,8 @@ not with how the screen looked before.
    starts when a thread reports or its ticket closes. A ticket on hold, or one that waits on others, is passed
    over, and what can start behind it starts.
 2. **Start.** Chief follows your choices. Otherwise, it uses a separate worktree for code changes in a git repository
-   and the project folder for read-only work. A ticket starts solo, even with a worktree. Chief chooses a team only for two
-   or more independent parts, and a relay for work that is stuck, has several phases or improves one thing step by step. It
-   says why in the brief.
-   A Simple ticket with a mechanical change in more than three files names batches of one to three files, a check for each
-   and how to go on to the next. Files that must change together stay in one batch.
+   and the project folder for read-only work. A ticket starts **Solo**, one agent, even with a worktree. Chief turns
+   **Orchestrate** on only for two or more independent parts, and names them in the brief.
    Where the project declares a setup in its `t3.json`, that runs first in a new worktree that starts from origin's default branch (see
    [Git](../gd-git/README.md#a-projects-own-setup)). If it fails, no thread starts, the ticket shows the setup's last lines, and
    **Start again** makes a new worktree and tries again.
@@ -432,12 +430,12 @@ not with how the screen looked before.
    A message to Chief that could not be sent is brought up to date before the next try: work that was reported anew, or
    that conflicts by now, is no longer in it. Work that waited for its review since before Pi asked for full ids goes back
    to its thread once, to be reported again with one.
-   **Before it reports**, a Solo thread on the Default model has its code change read by a reviewer of its own: a fresh
-   subagent on the ticket's Reviewer model that only reads. It gets the ticket's brief, the worktree and the review rules
-   from Pi, whatever the thread writes. The thread fixes or declines each finding, and a new commit gets a new round. The
-   reviewer stays in that worktree, on that model and without tools that write, also after an `update`. It
-   shows among the thread's subagents, and a ticket keeps its place among the threads meanwhile. A team and a relay
-   have their own reviewers, and Chief reads simple work itself.
+   **Before it reports**, each thread has its code change read by a reviewer of its own: a fresh subagent whose name
+   starts with `review-`, on the Reviewer model, which only reads. It gets the ticket's brief, the worktree and the review
+   rules from Pi, whatever the thread writes. With Orchestrate on, Orchestrate gives its model, tools and review rules.
+   The thread fixes or declines each finding, and a new commit gets a new round. The reviewer stays in that worktree and
+   without tools that write, also after an `update`. It shows among the thread's subagents, and a ticket keeps its place
+   among the threads meanwhile. Read-only work and deployments change no code and need no reviewer.
 6. **Review.** Chief judges what the thread's reviewer found and what became of it. It starts no code reviewer of its own,
    only one that compares work with an approved design. Chief alone gives the verdict, on one exact report and its commit. The server refuses a verdict once the thread sent a newer
    report, also one of the same commit or without a commit, so changed pictures or checks never pass unread. Chief then
@@ -494,7 +492,7 @@ was reported without a commit: it shows as **Passed without a commit** and has t
 trivial conflict needs only the focused checks. When a ticket starts again as a new attempt, the checks of the earlier
 one stay visible and no longer count.
 
-A Solo thread on the Default model reports its review as the required check `independent code review`, with the findings in
+A thread of a code ticket reports its review as the required check `independent code review`, with the findings in
 the evidence. Pi reads the answers of the thread's reviewers itself: it refuses a report of a pass unless one that
 started in this attempt gave one verdict with that very commit on the line under it, not quoted. `stillApplies` is refused for it, and `rerunOf` between it and a check of the
 project. An independent review does not count as a project check: at least one of those has to run on the reported commit too.
@@ -547,7 +545,9 @@ the project's own value. The shared rules are also in Settings.
 | Rule | Values | At first |
 | --- | --- | --- |
 | **Finished work** | **Ask me**, **Open a pull request** or **Merge to main** | Ask me |
-| **Models** | A preset, or a model each for Default, Simple and Reviewer. Chief picks Default or Simple for each ticket | Orchestrate's own setting |
+| **Default** | The model of tickets that name none | Opus |
+| **Reader** | The model of read-only subagents, Chief's too: a model, a thinking level, or the session's own | Orchestrate's own setting |
+| **Reviewer** | The model of the threads' code reviewers: a model or the session's own | Orchestrate's own setting |
 | **When to prototype**, **Alternatives**, **Who chooses the design** | See "Design rules" | Automatic, 3, I choose |
 | **Threads at once** | 1 to 6 | 3 |
 | **Start tickets** | **By themselves**, or **When I say so** | By themselves |
@@ -556,6 +556,8 @@ the project's own value. The shared rules are also in Settings.
 - One deployment can work beside **Threads at once**. See "Deployments".
 - Chief can't start more threads than the rule allows as it adds tickets, nor start them where you do. Only **Start now**
   passes over these two rules. Chief uses its tool for that only when you ask.
+- The shared **Reader** and **Reviewer** are Orchestrate's own setting, so a change under **Every project** counts for
+  every session that uses Orchestrate. A project can have its own of each.
 - A new value counts for tickets that start from then on. **Finished work** counts for work that is reported from then on.
 - A project's own model for Chief reaches the running conversation too. The one for every project counts from each
   project's next conversation.
@@ -682,7 +684,7 @@ Chief was a mode of a session, so a project could have several. Its board become
 - The Chief that was on leads the project. If several were on, it is the one that was woken last. The others stay ordinary
   sessions.
 - All tickets come along. Running threads go on and report to the one Chief.
-- A ticket's Orchestrate becomes a team, and its model is Default. Priorities go, but the order of the queue stays.
+- A ticket that had Orchestrate has it on, and its model is Default. Priorities go, but the order of the queue stays.
 - Auto-pull that was off becomes **When I say so**. The old child lead becomes the project's Default model.
 - Old marks and cards in transcripts still show.
 
@@ -690,29 +692,30 @@ To go back, use the previous Chief with `board-data` version 4. It finds its boa
 It does not see later changes. Threads that started since go on as ordinary sessions. Versions 1 to 6 upgrade to 7
 when Pi reads them. A plugin that only knows version 6 cannot read the upgraded data.
 
-### From levels to three models
+### From older models and modes
 
 | Before | Now |
 | --- | --- |
-| Model for standard work, else the specialist's, else the designer's | Default |
-| Model for light work, else the worker's | Simple |
-| Reviewer's model | Reviewer |
-| A light, standard or heavy ticket | Simple, Default, Default. A heavy ticket keeps the old heavy model, the project's own or the shared one, until you change its model |
-| A ticket alone, with a team | Solo, Team |
+| The Default model, or the model for standard work, else the specialist's, else the designer's | Default |
+| The Simple model, or the model for light work, else the worker's | Gone |
+| The Reviewer model | Reviewer |
+| A Default or Simple ticket | A ticket that names no model. A heavy ticket keeps the old heavy model, the project's own or the shared one, until you change its model |
+| Solo, or a ticket alone | Solo |
+| Team, relay, or a ticket with a team | Orchestrate on |
 
-The old models are kept in the board too, in `before`, so nothing that was chosen is lost.
+A ticket that names no model, and has not started, gets the Default model. From levels, the old models are kept in the
+board too, in `before`, so nothing that was chosen is lost.
 
-For each of the three models, the first of these that has one applies:
+For the Default and the Reviewer model, the first of these that has one applies:
 
-1. The ticket's own model.
+1. The ticket's own model, for the Default model alone.
 2. The project's own rule.
-3. The shared rule from the old Chief, if one was chosen there. It moved over with the board, and it goes before
-   Orchestrate's default, because it was chosen for Chief. So a new default in **Settings → Orchestrate** doesn't change
-   that model for Chief.
-4. Orchestrate's default.
+3. The shared rule from the old Chief, if one was chosen there. It moved over with the board, and it goes before the
+   default, because it was chosen for Chief.
+4. Opus for Default, and Orchestrate's default for Reviewer.
 
-Choosing a shared model in Chief's rules, under **Every project**, removes the one of step 3 and sets Orchestrate's
-default. From then on the two are one setting.
+Choosing a shared Reviewer in Chief's rules, under **Every project**, removes the one of step 3 and sets Orchestrate's
+default. From then on the two are one setting. The Reader model is always Orchestrate's, unless a project has its own.
 
 ## Answers and decisions
 
@@ -728,7 +731,7 @@ is read.
 Everything is in the project's Chief thing, on the server. Pi has one too, which holds only the shared rules.
 
 - `project`: the board. It has Chief's conversation and the earlier ones, the rules of the project and its tickets.
-  Version 2 added a report's briefing and proof, version 3 the three models and the modes, version 4 the design step,
+  Version 2 added a report's briefing and proof, version 3 three models and three modes, version 4 the design step,
   version 5 a report's prototype, version 6 a ticket's activity and what the person was not told yet, version 7 a list
   of questions for each ticket and the messages its thread is still to get, and version 8 the design a person chose, with the
   version of the prototype they saw. A question that was open before version 7 stays yours. The version of a prototype that was
@@ -740,8 +743,9 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   A report from before version 13 has none until the next one comes. A round from before version 12 is not known. One whose
   directions were still there then becomes a round once you answer it or ask for another one.
   Version 21 added shared failures, version 22 deployment targets. Version 23 moves tickets to Tickets and drops the
-  project’s decisions and documents.
-  An older board upgrades when Pi reads it, and keeps the words of its tickets. See "From levels to three models".
+  project’s decisions and documents. Version 28 removes the Simple model and the slot of a ticket, and replaces the three
+  modes with Orchestrate on or off.
+  An older board upgrades when Pi reads it, and keeps the words of its tickets. See "From older models and modes".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report, and of the pictures and pages of its design rounds.
   Those of a report go with the next one, unless a round has them too, and those of a round with the project's Chief.
   Copies that no ticket names, such as those of a report that a restart cut off, go when the project's Chief starts and
@@ -753,7 +757,7 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   looked for. They go with the project's Chief.
 - `board-data`: the board of the old Chief. It keeps old notes and proposals private, even on an otherwise
   empty board. The first change writes `project` and leaves the old board intact.
-- The shared models and the presets are Orchestrate's own setting.
+- The shared Reader and Reviewer models are Orchestrate's own setting.
 - Words you have not saved or sent stay in the page.
 
 ## What it changes for the agents
@@ -765,12 +769,13 @@ again.
 - **Chief** (`board.chief.session`): the section `chief` says how it works, and `chief-context` has the rules and the open
   tickets, as they are then. Orchestrate goes off there, whoever turns it on.
 - **A ticket's thread**: `chief-thread` has its ticket's and attempt's ids and how to report. It can't direct, accept or
-  ship its own ticket. It starts in the ticket's mode, with the project's own models. Its mode and `chief-thread` both require
+  ship its own ticket. It starts with the ticket's choice of Orchestrate and the project's Reader and Reviewer models.
+  Orchestrate and `chief-thread` both require
   the project’s standard for the design of code.
 - **Every other session**: no instructions and no Chief tools.
 
 Four rules hold whatever the instructions say. Chief's own subagents only read, whatever their name. Neither Chief nor a
-thread, in any mode, may run a shell command that sleeps 20 seconds or longer to look again. And what a
+thread, with Orchestrate on or off, may run a shell command that sleeps 20 seconds or longer to look again. And what a
 ticket's thread or a subagent of it asks with `ask_user_question`, or a Gemini subagent with Antigravity's question tool,
 goes to Chief. The call waits until the answer is there and then only points to it. The answer itself, with who gave it, has one way to
 the thread or subagent that asked: a message from Chief. Its id is stored, so a restart at any point neither loses nor
@@ -805,14 +810,12 @@ Chief and its threads call `gdezan__chief__board__` tools. A thread reads its ow
 | Whether its commit merges into the base, or that this could not be checked | `overview`, in `mergeCheck` and `history` | Chief |
 | Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped, and what became of its worktree | `overview` | Chief |
 | Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | Chief |
-| Press a preset | `rules` with `preset` | Chief |
-| **Save as preset**, delete a preset | `gdezan__orchestrate__mode__save_preset`, `remove_preset` | All |
-| The shared models | `rules` with `for: "every"`, or `gdezan__orchestrate__mode__configure` with `for: "default"` | Chief |
+| **Default**, **Reader**, **Reviewer** and **Chief itself** | `rules` with `change`: `defaultModel`, `reader`, `reviewer`, `chiefModel`. `"shared"` drops a project's own `reader` or `reviewer` | Chief |
 | The names of the models to choose from | `pi__providers__model_provider__models` | All |
 | **When to prototype**, **Alternatives** and **Who chooses the design**, of the project or shared | `rules`, in `designRules` | Chief |
 | The same of one ticket, and **As the project does** (`null`) | `set_ticket` or `queue`, in `designRules`, with your word (`asked: true`) | Chief |
 | Which of them apply to a ticket, whether its design comes first, whom the rules name to choose, and who chooses now | `overview`, in `designs` (`byRules`, `chooser`) | Chief |
-| A queued ticket's title, brief, slot, model, mode, design step and its reason, **When done**, **Waits on**, **Hold** and **Release** | `set_ticket` | Chief |
+| A queued ticket's title, brief, model, `orchestrate`, design step and its reason, **When done**, **Waits on**, **Hold** and **Release** | `set_ticket` | Chief |
 | **Deployment**, and the one it waits for | `overview`, in `deploy` and `condition`. `queue` and `set_ticket` take `deploy` | Chief |
 | The title, brief, design step and design rules of a ticket that started | `set_ticket`. The page only shows them | Chief |
 | **Move up**, **Move down** and dragging in **Next** | `reorder_queue`. A higher priority still starts first | Chief |
@@ -868,7 +871,7 @@ These have no control on the page:
 | `check_in`, `all_well` | See "Check-ins" | Chief |
 | `claim_failure` | See "When several tickets hit the same failing check" | Threads |
 | `settle_failure` | The same. Chief can only pass a failure on | Chief, threads |
-| `inspect_thread` | What a thread and its subagents do now, with the whole answers of a solo thread's own reviewers. A person opens the thread | Chief |
+| `inspect_thread` | What a thread and its subagents do now, with the whole answers of the thread's own reviewers. A person opens the thread | Chief |
 | `hold_updates` with `minutes` | Collects finished tickets into one message. A question or a failure still comes at once | Chief |
 | `claim` | Says what a ticket changes that no other may change meanwhile, and answers whose turn it is | A ticket's thread |
 | `queue` and `set_ticket` with `claims` | The same, from outside the ticket. `overview` has them, and the page shows them as **Changes alone** | Chief |
@@ -901,7 +904,7 @@ person's own view, so they have no tool.
 - While the prototype itself has the keyboard, Escape does not close it. Pi Roam's frame keeps its keys from the page.
 - A report that is on its way while a new version of Chief with another board goes in is refused. The board stays as it
   was, and the thread sends its report again.
-- Pi checks that a solo thread's reviewer gave a verdict on the commit, not whether the thread dealt with each finding.
+- Pi checks that a thread's reviewer gave a verdict on the commit, not whether the thread dealt with each finding.
   Chief judges that: `inspect_thread` gives it each answer of these reviewers whole.
 - A thread's checks and pictures are its own claim. Chief's review and **Take it back** make a false one less costly.
 - Two tickets can merge without a conflict and still break each other. The checks don't run again after a merge.

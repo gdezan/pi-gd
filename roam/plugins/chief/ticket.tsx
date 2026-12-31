@@ -26,8 +26,7 @@ import {
 	useState,
 } from "react";
 import type { ShipWays } from "../gd-git/worktrees/contract.ts";
-import { MODES } from "../orchestrate/contract.ts";
-import { MODE_WORDS, orchestrateMessages } from "../orchestrate/contract.web.ts";
+import { orchestrateMessages } from "../orchestrate/contract.web.ts";
 import { checksOf, lastApplied } from "./checks.ts";
 import styles from "./chief.module.css";
 import type {
@@ -71,7 +70,6 @@ import {
 	DESIGN_WORDS,
 	EVENT_WORDS,
 	Main,
-	MODE_SAYS,
 	OpenThread,
 	Pop,
 	passesFocus,
@@ -79,9 +77,7 @@ import {
 	REFUSAL_WORDS,
 	SHIP_WORDS,
 	Sign,
-	SLOT_WORDS,
 	StateSign,
-	TICKET_SLOTS,
 	TicketTime,
 	useDesignChoices,
 	useShipChoices,
@@ -682,9 +678,8 @@ function Settled({ ticket, setup: { rules, models } }: { readonly ticket: Ticket
 		<p className={styles.fact} data-chief-fixed="">
 			{t(
 				"setWhenStarted",
-				t(SLOT_WORDS[ticket.slot][0]),
 				model === undefined ? "" : models.nameOf(model),
-				t(MODE_SAYS[ticket.mode]),
+				t(ticket.orchestrate ? "withSubagents" : "alone"),
 			)}
 			{ticket.deploy === undefined ? null : ` ${t("setupDeploy", ticket.deploy)}`}
 			{ticket.design === undefined && ticket.designRules === undefined ? null : (
@@ -1168,11 +1163,9 @@ function SetupSentence({
 }) {
 	const { t } = useMessages(messages);
 	const { t: tOrchestrate } = useMessages(orchestrateMessages);
-	const chosen = fields.slot ?? ticket.slot;
-	const why = unended(fields.slotWhy ?? ticket.slotWhy ?? "");
-	const heavy = fields.slot === undefined && ticket.heavy;
-	const named = fields.model === undefined ? (namedModel({ ...ticket, heavy }, rules) ?? null) : fields.model;
-	const mode = fields.mode ?? ticket.mode;
+	const named = fields.model === undefined ? (namedModel(ticket, rules) ?? null) : fields.model;
+	const orchestrate = fields.orchestrate ?? ticket.orchestrate;
+	const how = t(orchestrate ? "withSubagents" : "alone");
 	const { asked: _asked, ...changed } = fields.designRules ?? {};
 	const own = changeDesignRules(ticket.designRules, changed) ?? NO_RULES;
 	const drawn = { ...ticket, design: fields.design ?? ticket.design, designRules: own };
@@ -1184,7 +1177,7 @@ function SetupSentence({
 		change({ designRules: { ...fields.designRules, ...patch } });
 	const ship = (fields.ship === undefined ? ticket.ship : fields.ship) ?? undefined;
 	const waitsOn = [(fields.dependsOn === undefined ? ticket.dependsOn : fields.dependsOn) ?? []].flat();
-	const model = named ?? rules.models[chosen];
+	const model = named ?? rules.defaultModel;
 	const ships = useShipChoices(ways);
 	const says = SHIP_WORDS[ship ?? rules.ship][2];
 	const open = Object.values(board.tasks).filter(
@@ -1193,23 +1186,14 @@ function SetupSentence({
 			ticket.dependsOn?.includes(id) ||
 			(workState !== "resolved" && workState !== "cancelled" && !wouldCycle(board, ticket.id, id)),
 	);
-	const SlotWord = (
-		<Pop
-			key="slot"
-			label={t("slot")}
-			name="slot"
-			trigger={named === null ? t(SLOT_WORDS[chosen][0]) : models.nameOf(model)}
-		>
+	const ModelWord = (
+		<Pop key="model" label={t("model")} name="model" trigger={models.nameOf(model)}>
 			<Radios
-				choices={TICKET_SLOTS.map((id) => ({
-					id,
-					name: t(SLOT_WORDS[id][0]),
-					does: `${t(SLOT_WORDS[id][1])} · ${models.nameOf(rules.models[id])}`,
-				}))}
-				chosen={named === null ? chosen : undefined}
-				label={t("slot")}
-				name="slot"
-				onChoose={(id) => change({ slot: id, slotWhy: "", model: null })}
+				choices={[{ id: "default", name: t("defaultModel"), does: models.nameOf(rules.defaultModel) }]}
+				chosen={named === null ? "default" : undefined}
+				label={t("model")}
+				name="model"
+				onChoose={() => change({ model: null })}
 			/>
 			<div className={styles.otherModel} data-chief-model="">
 				<span>{t("otherModel")}</span>
@@ -1222,18 +1206,17 @@ function SetupSentence({
 			</div>
 		</Pop>
 	);
-	const ModeWord = (
-		<Pop key="mode" label={t("mode")} name="mode" trigger={t(MODE_SAYS[mode])}>
+	const HowWord = (
+		<Pop key="orchestrate" label={tOrchestrate("orchestrate")} name="orchestrate" trigger={how}>
 			<Radios
-				choices={MODES.map((id) => ({
-					id,
-					name: tOrchestrate(MODE_WORDS[id][0]),
-					does: tOrchestrate(MODE_WORDS[id][1]),
-				}))}
-				chosen={mode}
-				label={t("mode")}
-				name="mode"
-				onChoose={(id) => change({ mode: id })}
+				choices={[
+					{ id: "solo", name: t("solo"), does: t("soloDoes") },
+					{ id: "orchestrate", name: tOrchestrate("orchestrate"), does: tOrchestrate("onDoes") },
+				]}
+				chosen={orchestrate ? "orchestrate" : "solo"}
+				label={tOrchestrate("orchestrate")}
+				name="orchestrate"
+				onChoose={(id) => change({ orchestrate: id === "orchestrate" })}
 			/>
 		</Pop>
 	);
@@ -1327,12 +1310,8 @@ function SetupSentence({
 	return (
 		<p className={styles.sentence} data-chief-setup="">
 			<Sentence
-				slots={[SlotWord, ticket.deploy === undefined ? ModeWord : t(MODE_SAYS[mode])]}
-				text={
-					named === null
-						? t("setupSlot", slot(0), why, models.nameOf(model), slot(1))
-						: t("setupNamed", slot(0), slot(1))
-				}
+				slots={[ModelWord, ticket.deploy === undefined ? HowWord : how]}
+				text={t(named === null ? "setup" : "setupNamed", slot(0), slot(1))}
 			/>{" "}
 			{ticket.deploy === undefined ? DesignWords : `${t("setupDeploy", ticket.deploy)} `}
 			<Sentence

@@ -1,4 +1,4 @@
-// How agents work, as Settings and the message box's menu draw it, for the pages of other plugins.
+// How orchestration is shown to people, for the pages of other plugins.
 import type { EpochMs, MessageData } from "@earendil-works/pi-roam/v1";
 import { plugin } from "@earendil-works/pi-roam/v1/web";
 
@@ -15,6 +15,5 @@ export const HeldUpSlot = plugin("gdezan.orchestrate").pageSlot<HeldUpSubagents>
 
 export { conditionWords } from "./condition-words.ts";
 export { messages as orchestrateMessages } from "./messages.ts";
-export { MODE_WORDS } from "./mode-words.ts";
 export { useDefaults } from "./page-state.ts";
-export { Presets } from "./presets-row.tsx";
+export { OverrideRows } from "./slot-rows.tsx";

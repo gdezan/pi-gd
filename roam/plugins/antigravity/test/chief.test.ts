@@ -95,7 +95,7 @@ async function pouring(...then: readonly string[]): Promise<string> {
 	const chiefModel = await scripted("Quiet", ["Fine."]);
 	const code = `return tools.pi__subagents__tools__spawn(${JSON.stringify(helper)});`;
 	const model = await scripted("Waiter", [callAnswer("codemode", { code }), "Poured.", ...then, "Late.", "Late."]);
-	await withBoard((board, ctx) => board.setRules({ chiefModel, models: { lead: model } }, ctx));
+	await withBoard((board, ctx) => board.setRules({ chiefModel, defaultModel: model }, ctx));
 	const [ticket] = await withBoard((board, ctx) =>
 		board.add({ tickets: [{ title: "Pour it", goal: "Pour.", model, useWorktree: false }] }, ctx),
 	);

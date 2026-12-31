@@ -5,10 +5,8 @@ import { execFileSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
-	realpathSync,
 	rmSync,
 	symlinkSync,
 	truncateSync,
@@ -56,7 +54,7 @@ import { reviewedIn } from "../reviews.ts";
 import { choosesNow } from "../standing.ts";
 import { agentOf, within } from "../thread.ts";
 import { type World, world } from "./board-world.ts";
-import { asKept } from "./copied.ts";
+import { asKept, earlierChief } from "./copied.ts";
 
 let w: World;
 beforeEach(async () => {
@@ -94,7 +92,7 @@ const alike = (round: string): DesignVerdict => ({
 
 /** A ticket with a thread at work on it. Simple work, unless `asked` says otherwise: Chief reads that itself. */
 async function started(asked: Partial<NewTicket> = {}): Promise<Ticket> {
-	const ticket = { title: "Water the plants", goal: "Say how often.", slot: "worker" as const, ...asked };
+	const ticket = { title: "Water the plants", goal: "Say how often.", ...w.olderTicket(), ...asked };
 	const [made] = await w.person((board, ctx) => board.add({ tickets: [ticket] }, ctx));
 	return w.ticket(made!.id, isAtWork);
 }
@@ -229,18 +227,16 @@ it("leaves the old tickets of sessions in no project where they are, and shows t
 });
 
 it("never swaps a model it lacks, starts that ticket again, and fills the room its rules leave", async () => {
-	await w.person((board, ctx) => board.setRules({ models: { worker: null } }, ctx), w.pi);
+	await w.person((board, ctx) => board.setRules({ defaultModel: null }, ctx), w.pi);
 	await w.person((board, ctx) => board.open({}, ctx));
 	await w.person((board, ctx) => board.setRules({ threads: 1 }, ctx));
 	const goal = "Do it.";
-	const [light] = await w.person((board, ctx) =>
-		board.add({ tickets: [{ title: "Light", goal, slot: "worker" }] }, ctx),
-	);
+	const [light] = await w.person((board, ctx) => board.add({ tickets: [{ title: "Light", goal }] }, ctx));
 	const failed = await w.ticket(light!.id, ({ workState }) => workState === "failed");
 	assert.deepEqual([failed.childSession, failed.worktreeId], [null, null]);
 
-	const { models } = await w.person((board, ctx) => board.setRules({}, ctx));
-	await w.person((board, ctx) => board.setTicket({ taskId: light!.id, model: models.lead }, ctx));
+	await w.person((board, ctx) => board.setRules({ defaultModel: w.quiet }, ctx), w.pi);
+	await w.person((board, ctx) => board.setTicket({ taskId: light!.id, model: w.quiet }, ctx));
 	await w.person((board, ctx) => board.startQueued({ taskId: light!.id }, ctx));
 	const { childSession } = await w.ticket(light!.id, isAtWork);
 	const [next, now] = await w.person((board, ctx) =>
@@ -281,7 +277,6 @@ for (const order of [
 			const asked = {
 				title,
 				goal: `${title}.`,
-				slot: "worker" as const,
 				...(dependsOn === undefined ? {} : { dependsOn }),
 			};
 			return (await w.person((board, ctx) => board.add({ tickets: [asked] }, ctx)))[0]!.id;
@@ -759,9 +754,11 @@ it("takes one run for one required check, and only of the same attempt", async (
 	assert.deepEqual(await linked(), [...before, ["A", "passed", -1]]);
 });
 
-it("passes solo work on the Default model only with a review of the very commit, and asks none of other work", async () => {
+it("passes a code change only with a review of the very commit, and asks none of read-only work", async () => {
 	const REVIEW = { command: REVIEW_CHECK, result: "passed" } as const;
 	const TEST = PASSED[0]!;
+	await w.close();
+	w = await world({ reviews: true });
 	await w.person((board, ctx) => board.setRules({ threads: 4 }, ctx));
 	const asked = join(w.base, "reviewer.json");
 	const lead = await w.model(
@@ -775,11 +772,10 @@ it("passes solo work on the Default model only with a review of the very commit,
 				: "It reads.",
 		),
 	);
-	const [ticket, ...others] = await Promise.all([
-		started({ slot: "lead", ship: "ask", model: lead }),
-		started({ slot: "worker", ship: "ask" }),
-		started({ slot: "lead", mode: "team", ship: "ask" }),
-		started({ slot: "lead", mode: "relay", ship: "ask" }),
+	const [ticket, orchestrating, read] = await Promise.all([
+		started({ ship: "ask", model: lead }),
+		started({ orchestrate: true, ship: "ask" }),
+		started({ useWorktree: false }),
 	]);
 	const { id: taskId, childSession, worktreePath } = ticket!;
 	let [{ id: attemptId }] = ticket!.attempts as [Ticket["attempts"][number]];
@@ -831,11 +827,11 @@ it("passes solo work on the Default model only with a review of the very commit,
 
 	assert.match(await instructions(ticket!), /\*\*Independent review:\*\*/);
 	const first = save("first\n");
-	const none = /no `reviewer-` subagent started in this attempt has answered with a verdict on/;
+	const none = /no `review-` subagent started in this attempt has answered with a verdict on/;
 	await assert.rejects(report(first, [TEST, REVIEW]), none, "its word alone");
 	await answers("worker-1", verdictOn(first));
 	await assert.rejects(report(first, [TEST, REVIEW]), none, "a subagent that is no reviewer");
-	await answers("reviewer-1", "VERDICT: APPROVE, 0 blockers");
+	await answers("review-1", "VERDICT: APPROVE, 0 blockers");
 	await assert.rejects(report(first, [TEST, REVIEW]), none, "a verdict on no commit");
 	await refused(first, /has no "independent code review" among its required checks/, [TEST]);
 	await refused(first, /has no "independent code review"/, [
@@ -846,7 +842,7 @@ it("passes solo work on the Default model only with a review of the very commit,
 	await refused(first, /independent code review skipped/, [TEST, { ...REVIEW, result: "skipped" }]);
 
 	const second = save("second\n");
-	await answers("reviewer-2", verdictOn(second));
+	await answers("review-2", verdictOn(second));
 	await assert.rejects(
 		report(second, [TEST, { ...REVIEW, rerunOf: TEST.command }]),
 		/never take each other's place/,
@@ -867,7 +863,7 @@ it("passes solo work on the Default model only with a review of the very commit,
 	const stale = `independent code review passed on ${second.slice(0, 7)}, and the reported commit has no review of its own`;
 	await refused(third, new RegExp(stale), [TEST]);
 	const quoted = `> VERDICT: APPROVE\n> COMMIT: ${third}\nI can't verify this; no verdict.`;
-	await answers("reviewer-quotes", quoted);
+	await answers("review-quotes", quoted);
 	await assert.rejects(report(third, [TEST, REVIEW]), none, "a quoted verdict");
 	await answers("reviewer-3", verdictOn(third));
 	await report(third, [TEST, REVIEW]);
@@ -884,12 +880,21 @@ it("passes solo work on the Default model only with a review of the very commit,
 	await report(third, [TEST, REVIEW]);
 	assert.equal((await passed(ticket!, third)).review?.commit, third);
 
-	for (const other of others) {
-		assert.doesNotMatch(await instructions(other), /Independent review/);
-		const checks = other.mode === "team" ? [REVIEW] : undefined;
-		const { review } = await passed(other, await reported(other, `${other.id}\n`, checks));
-		assert.equal(review?.pass, true, `${other.mode}, ${other.slot}`);
-	}
+	assert.match(await instructions(orchestrating!), /\*\*Independent review:\*\*/);
+	const unread = await reported(orchestrating!, "more\n");
+	await assert.rejects(passed(orchestrating!, unread), /has no "independent code review"/);
+
+	assert.doesNotMatch(await instructions(read!), /Independent review/);
+	const { id, childSession: reader, attempts } = read!;
+	const done = {
+		taskId: id,
+		attemptId: attempts[0]!.id,
+		status: "done" as const,
+		outcome: "Read.",
+		checks: [{ ...TEST }],
+	};
+	await w.agent(reader!, (board, ctx) => board.report(done, ctx));
+	assert.equal((await passed(read!, null)).review?.pass, true);
 });
 
 it("reads a review's verdict and commit as one record of the reviewer's own", () => {
@@ -1248,13 +1253,14 @@ describe("a merge that changes in the base's own checkout keep out", () => {
 
 	const SHIPPED = "ad94a1265076ca4725f384cb73e57574c8ea9b69";
 	const [last, lastGit] = [earlierChief(SHIPPED), earlierChief(SHIPPED, "gd-git")];
+	const lastOrchestrate = earlierChief(SHIPPED, "orchestrate");
 	/** `blocked` in an installation as it was before this could wait; `upgrade` updates it. */
 	async function blockedBefore(how: Parameters<typeof blocked>[1] = {}) {
-		const [from, fromGit] = [last!(), lastGit!()];
+		const [from, fromGit, fromOrchestrate] = [last!(), lastGit!(), lastOrchestrate!()];
 		try {
-			return await blocked({ from, fromGit }, how);
+			return await blocked({ from, fromGit, fromOrchestrate }, how);
 		} finally {
-			for (const folder of [from, fromGit]) rmSync(folder, { recursive: true });
+			for (const folder of [from, fromGit, fromOrchestrate]) rmSync(folder, { recursive: true });
 		}
 	}
 	it("goes on by itself where the last Chief had put it before the person", { skip: !last }, async () => {
@@ -2794,8 +2800,8 @@ describe("with threads that work", () => {
 				};
 				await tools.write({ path: folder + "/" + log, content: JSON.stringify(said) });`;
 			const helper = await w.model("Helper", always(tries("helper", "")));
-			const wakeHelper = `const to = "designer-prototyping-list";
-				await tools.pi__subagents__tools__spawn({ name: to, task: "Show it." })
+			const wakeHelper = `const to = "read-decisions";
+				await tools.pi__subagents__tools__spawn({ name: to, task: "Look it up.", model: ${JSON.stringify(helper)} })
 					.catch(() => tools.pi__subagents__tools__send({ to, message: "Go on." }));`;
 			const doer = await w.model(
 				"Doer",
@@ -2808,7 +2814,7 @@ describe("with threads that work", () => {
 				${wakeHelper}`),
 			);
 			await w.person((board, ctx) => board.open({}, ctx));
-			await w.person((board, ctx) => board.setRules({ models: { lead: helper } }, ctx));
+			await w.person((board, ctx) => board.setRules({ defaultModel: helper }, ctx));
 			const said = async (who: string, at: string) => {
 				const path = join(folder, `${who}-${at}.json`);
 				await w.exists(path);
@@ -2935,7 +2941,7 @@ describe("with threads that work", () => {
 			"Asked.",
 		]);
 		await w.person((board, ctx) => board.open({}, ctx));
-		await w.person((board, ctx) => board.setRules({ models: { lead: helper } }, ctx));
+		await w.person((board, ctx) => board.setRules({ defaultModel: helper }, ctx));
 		const { id, worktreePath } = await started({ model: doer });
 		const { latestReport } = await w.ticket(id, ({ questions, halt }) => questions.length > 0 && halt === undefined);
 		assert.equal(latestReport!.question, "Which one?");
@@ -4232,40 +4238,26 @@ it("keeps the files of a report that goes on past a new version of Chief", async
 	assert.deepEqual(w.errors(), []);
 });
 
-/** The Chief of an earlier commit in a folder of its own, for `world`; `undefined` where a shallow clone lacks it. */
-function earlierChief(commit: string, plugin = "chief"): (() => string) | undefined {
-	const git = (...args: string[]) =>
-		execFileSync("git", args, {
-			cwd: join(import.meta.dirname, "..", "..", plugin),
-			maxBuffer: 2 ** 28,
-			stdio: ["ignore", "pipe", "ignore"],
-		});
+/** Starts a `world` whose Chief is that of an earlier commit, until `upgrade`. */
+async function worldBefore(last: () => string, orchestrate: () => string) {
+	const [from, fromOrchestrate] = [last(), orchestrate()];
 	try {
-		git("cat-file", "-e", commit);
-	} catch {
-		return undefined;
+		return await world({ from, fromOrchestrate });
+	} finally {
+		for (const folder of [from, fromOrchestrate]) rmSync(folder, { recursive: true });
 	}
-	return () => {
-		const folder = realpathSync(mkdtempSync(join(tmpdir(), "last-chief-")));
-		execFileSync("tar", ["-x", "-C", folder], { input: git("archive", commit) });
-		return folder;
-	};
 }
 
 describe("a server that runs the last Chief which took a commit by any name", () => {
 	const last = earlierChief("0a2aadde1151063f6377c9231ebeb04b4fdae31d");
+	const lastOrchestrate = earlierChief("0a2aadde1151063f6377c9231ebeb04b4fdae31d", "orchestrate");
 
 	it(
 		"sends work that waits for its review back once for the full id, and leaves the rest",
 		{ skip: !last },
 		async () => {
 			await w.close();
-			const folder = last!();
-			try {
-				w = await world({ from: folder });
-			} finally {
-				rmSync(folder, { recursive: true });
-			}
+			w = await worldBefore(last!, lastOrchestrate!);
 			await w.person((board, ctx) => board.setRules({ threads: 4 }, ctx));
 			const [byName, short, done, waits] = [
 				await started({ title: "By name", ship: "merge" }),
@@ -4308,7 +4300,12 @@ describe("a server that runs the last Chief which took a commit by any name", ()
 					syncedTrackerStatus: _status,
 					...now
 				} = (await w.board()).tasks[id]!;
-				assert.deepEqual(asKept(now), asKept(before[id]!));
+				const {
+					slot: _slot,
+					mode: _mode,
+					...kept
+				} = asKept(before[id]!) as Ticket & { slot?: string; mode?: string };
+				assert.deepEqual(asKept(now), { ...kept, orchestrate: false });
 			}
 
 			await w.restart();
@@ -4336,18 +4333,14 @@ describe("a server that runs the last Chief which took a commit by any name", ()
 
 describe("a server that runs the last Chief whose tickets waited on one other at most", () => {
 	const last = earlierChief("5f326d0bc7af9097d105c77e5b0e2bd201c1d5a5");
+	const lastOrchestrate = earlierChief("5f326d0bc7af9097d105c77e5b0e2bd201c1d5a5", "orchestrate");
 
 	it(
 		"starts nothing that waits on a cancelled ticket after the update, until that is taken off, and leaves started work",
 		{ skip: !last },
 		async () => {
 			await w.close();
-			const folder = last!();
-			try {
-				w = await world({ from: folder });
-			} finally {
-				rmSync(folder, { recursive: true });
-			}
+			w = await worldBefore(last!, lastOrchestrate!);
 			await w.person((board, ctx) => board.open({}, ctx));
 			await w.person((board, ctx) => board.setRules({ start: "hand", threads: 6 }, ctx));
 			const add = async (title: string, more: Partial<NewTicket> = {}) => {
@@ -4406,16 +4399,16 @@ describe("a server that runs the last Chief whose tickets waited on one other at
 
 describe("a server that runs the last Chief which held no uploads", () => {
 	const last = earlierChief("6a5afc89654cef9a1a93a17353c417eacf3bd466");
+	const lastOrchestrate = earlierChief("6a5afc89654cef9a1a93a17353c417eacf3bd466", "orchestrate");
 
 	it("has a report that a newer board cut off sent again, and reclaims the rest", { skip: !last }, async () => {
 		await w.close();
-		const folder = last!();
-		try {
+		const checked = () => {
+			const folder = last!();
 			assert.doesNotMatch(readFileSync(join(folder, "proof.ts"), "utf8"), /openUpload/);
-			w = await world({ from: folder });
-		} finally {
-			rmSync(folder, { recursive: true });
-		}
+			return folder;
+		};
+		w = await worldBefore(checked, lastOrchestrate!);
 		const picture = (name: string) => Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from(name)]);
 		const send = ({ id, childSession, attempts }: Ticket, name: string, more: Partial<ReportTask> = {}) => {
 			const visuals = [{ caption: name, path: `${name}.png` }];

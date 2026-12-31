@@ -1,8 +1,16 @@
 /** Who a checkpoint's message is from: the agent alone reads it, so the transcript leaves it out. */
 export const CHECK_NAME = "Subagent checkpoint";
 
-/** What a subagent may be, as orchestration begins its names: `reviewer-csv-export-1`. */
-const TYPES: ReadonlySet<string> = new Set(["specialist", "designer", "researcher", "worker", "reviewer"]);
+/** What a subagent may be, as orchestration begins its names: `review-csv-export-1`. */
+const TYPES: ReadonlySet<string> = new Set([
+	"read",
+	"review",
+	"specialist",
+	"designer",
+	"researcher",
+	"worker",
+	"reviewer",
+]);
 
 /** `csv-writer` as words. */
 export function wordsOf(name: string): string {

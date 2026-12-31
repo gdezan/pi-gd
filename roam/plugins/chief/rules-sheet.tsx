@@ -4,8 +4,8 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker } from "@earendil-works/pi-roam/v1/web/providers";
 import { useState } from "react";
-import { SLOTS, type SlotModelsChange } from "../orchestrate/contract.ts";
-import { orchestrateMessages, Presets, useDefaults } from "../orchestrate/contract.web.ts";
+import type { OverridesChange, ReaderChoice } from "../orchestrate/contract.ts";
+import { OverrideRows, orchestrateMessages, useDefaults } from "../orchestrate/contract.web.ts";
 import styles from "./chief.module.css";
 import type { OwnRules, RulesChange } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -26,8 +26,8 @@ import type { Setup } from "./ticket.tsx";
 const THREADS = ["1", "2", "3", "4", "5", "6"] as const;
 
 /** How many values a project has of its own. */
-export const ownCount = ({ models, heavy: _heavy, designRules, ...own }: OwnRules) =>
-	Object.keys(own).length + Object.keys(models ?? {}).length + Object.keys(designRules ?? {}).length;
+export const ownCount = ({ heavy: _heavy, designRules, ...own }: OwnRules) =>
+	Object.keys(own).length + Object.keys(designRules ?? {}).length;
 
 type Scope = "here" | "every";
 type Models = ReturnType<typeof useModels>;
@@ -56,9 +56,9 @@ export function RulesSheet({
 	const own = project?.held.data.lead.used ? project : undefined;
 	const here = own !== undefined && scope === "here" ? own : undefined;
 	const ownRules = own?.held.data.overview.rules ?? {};
-	const sharedRules = rulesOf(defaults.data.models, shared.held.data.overview.rules);
-	const rules =
-		here === undefined ? sharedRules : rulesOf(defaults.data.models, shared.held.data.overview.rules, ownRules);
+	const sharedOwn = shared.held.data.overview.rules;
+	const sharedRules = rulesOf(defaults.data.overrides, sharedOwn);
+	const rules = here === undefined ? sharedRules : rulesOf(defaults.data.overrides, sharedOwn, ownRules);
 	const target = here?.held ?? shared.held;
 	const { edit } = target.can;
 	const change =
@@ -84,7 +84,6 @@ export function RulesSheet({
 		common: ModelChoice,
 		mine: boolean,
 		changeOf: (model: ModelChoice | null) => RulesChange,
-		onChange = change && ((model: ModelChoice) => change(changeOf(model))),
 	) => (
 		<li data-chief-rule={id} key={id}>
 			<span>
@@ -96,7 +95,7 @@ export function RulesSheet({
 					models={models.offered.kind === "ready" ? models.offered.rows : undefined}
 					value={value}
 					variant="ghost"
-					{...(onChange === undefined ? {} : { onChange })}
+					{...(change === undefined ? {} : { onChange: (model: ModelChoice) => change(changeOf(model)) })}
 				/>
 			</span>
 			{standing(mine, models.nameOf(common), changeOf(null))}
@@ -104,20 +103,23 @@ export function RulesSheet({
 	);
 	const count = ownCount(ownRules);
 	const { edit: editDefaults } = defaults.can;
-	const old = shared.held.data.overview.rules.models ?? {};
-	// The shared ones are Orchestrate's own setting. One still in the rules, from before, would hide the new one.
-	const changeShared =
+	// The shared reader and reviewer are Orchestrate's own setting. One still in the rules, from before, would hide it.
+	const changeSharedOverrides =
 		change === undefined || editDefaults === undefined
 			? undefined
-			: (models: SlotModelsChange) =>
+			: (changed: OverridesChange) =>
 					void saving.overlap(async (ctx) => {
-						const hides = SLOTS.filter((slot) => models[slot] !== undefined && old[slot] !== undefined);
+						const hides = Object.keys(changed).filter((kind) => kind in sharedOwn);
 						if (hides.length > 0)
-							await edit!.setRules({ models: Object.fromEntries(hides.map((slot) => [slot, null])) }, ctx);
-						await editDefaults.setModels(models, ctx);
+							await edit!.setRules(Object.fromEntries(hides.map((kind) => [kind, "shared"])), ctx);
+						await editDefaults.setOverrides(changed, ctx);
 					});
-	const changeModels =
-		here === undefined ? changeShared : change && ((models: SlotModelsChange) => change({ models }));
+	const overrideWords = (choice: ReaderChoice) =>
+		choice === null
+			? tOrchestrate("sameAsSession")
+			: "provider" in choice
+				? models.nameOf(choice)
+				: tOrchestrate("sessionThinking", choice.thinking);
 	return (
 		<div className={styles.rules} data-chief-rules={here === undefined ? "every" : "here"}>
 			{own === undefined ? null : (
@@ -193,22 +195,53 @@ export function RulesSheet({
 			)}
 
 			<h3>{t("models")}</h3>
-			<Presets models={models.offered} now={rules.models} onChange={changeModels} />
-			<ul className={styles.ruleRows}>
-				{SLOTS.map((slot) =>
-					row(
-						slot,
-						tOrchestrate(slot),
-						tOrchestrate(`${slot}Does`),
-						rules.models[slot],
-						sharedRules.models[slot],
-						ownRules.models?.[slot] !== undefined,
-						(model) => ({ models: { [slot]: model } }),
-						changeModels && ((model) => changeModels({ [slot]: model })),
+			<div className={styles.models}>
+				<ul className={styles.ruleRows}>
+					{row(
+						"default",
+						t("defaultModel"),
+						t("defaultModelDoes"),
+						rules.defaultModel,
+						sharedRules.defaultModel,
+						ownRules.defaultModel !== undefined,
+						(defaultModel) => ({ defaultModel }),
+					)}
+				</ul>
+				<OverrideRows
+					models={models.offered}
+					onChange={here === undefined ? changeSharedOverrides : change}
+					overrides={rules}
+					sessionModel={rules.defaultModel}
+				/>
+				{(["reader", "reviewer"] as const).map((kind) =>
+					here === undefined || ownRules[kind] === undefined ? null : (
+						<p className={styles.standing} data-chief-only-here={kind} key={kind}>
+							<b>{t("onlyHere")}</b>
+							{change === undefined ? null : (
+								<button
+									className={styles.link}
+									data-chief-use-shared=""
+									onClick={() => change({ [kind]: "shared" })}
+									type="button"
+								>
+									{t("useSharedFor", tOrchestrate(kind), overrideWords(sharedRules[kind]))}
+								</button>
+							)}
+						</p>
 					),
 				)}
-			</ul>
-
+				<ul className={styles.ruleRows}>
+					{row(
+						"chief",
+						t("chiefItself"),
+						t("chiefDoes"),
+						rules.chiefModel,
+						sharedRules.chiefModel,
+						ownRules.chiefModel !== undefined,
+						(chiefModel) => ({ chiefModel }),
+					)}
+				</ul>
+			</div>
 			<h3>{t("threadsAtOnce")}</h3>
 			<Segments
 				choices={THREADS.map((id) => ({ id, name: id }))}
@@ -233,19 +266,6 @@ export function RulesSheet({
 			{standing(ownRules.start !== undefined, t(sharedRules.start === "self" ? "startSelf" : "startHand"), {
 				start: null,
 			})}
-
-			<h3>{t("chiefItself")}</h3>
-			<ul className={styles.ruleRows}>
-				{row(
-					"chief",
-					t("chief"),
-					t("chiefDoes"),
-					rules.chiefModel,
-					sharedRules.chiefModel,
-					ownRules.chiefModel !== undefined,
-					(chiefModel) => ({ chiefModel }),
-				)}
-			</ul>
 		</div>
 	);
 }

@@ -63,7 +63,7 @@ const NAME_MAX = 200;
 
 /** Puts a new ticket behind the queued ones. A request seen before answers its ticket. */
 export function addTicket(board: Board, asked: NewTicket): Ticket {
-	const { requestId, dependsOn, claims, slot = "lead", mode = "solo", designRules } = asked;
+	const { requestId, dependsOn, claims, orchestrate = false, designRules } = asked;
 	const before = Object.values(board.tasks).find(
 		(each) => requestId !== undefined && each.requestId === requestId && each.workState !== "cancelled",
 	);
@@ -78,8 +78,7 @@ export function addTicket(board: Board, asked: NewTicket): Ticket {
 		claims: namesOf(claims),
 		designRules: changeDesignRules(undefined, designRules ?? {}),
 		id,
-		slot,
-		mode,
+		orchestrate,
 		model: asked.model ?? null,
 		branch: asked.branch ?? null,
 		createdAt: now,
@@ -123,13 +122,13 @@ const TARGET = /^[a-z0-9]+(-+[a-z0-9]+)*(\.[a-z0-9]+(-+[a-z0-9]+)*)*$/;
 /** Holds a deployment to what may start beside the other threads: settled steps on merged work, which change no code. */
 export function checkDeploy(ticket: Ticket): void {
 	if (ticket.deploy === undefined) return;
-	const { deploy, dependsOn, mode, design, useWorktree, branch, baseBranch, worktreeId, making } = ticket;
+	const { deploy, dependsOn, orchestrate, design, useWorktree, branch, baseBranch, worktreeId, making } = ticket;
 	const wrong = [
 		...(TARGET.test(deploy)
 			? []
 			: ["`deploy` is not the host name of what it changes, in lower case, as in `artemis` or `shop.example.com`"]),
 		...(dependsOn === undefined ? ["`dependsOn` names no ticket whose merged work it deploys"] : []),
-		...(mode === "solo" ? [] : ["its `mode` is not `solo`"]),
+		...(orchestrate ? ["it has `orchestrate`"] : []),
 		...(design === undefined && !comesFirst(ticket) ? [] : ["it has a design step"]),
 		...(useWorktree === true || (branch ?? baseBranch ?? worktreeId ?? making) != null
 			? ["it has a worktree or a branch, and a deployment changes no code"]
@@ -393,17 +392,17 @@ async function workplaceOf(side: BoardSide, project: WorkspaceId, ticket: Ticket
 	return inIt(worktree);
 }
 
-/** Gives a made thread its mode, the project's own models and its brief. Safe to repeat: the brief is placed once per attempt. */
+/** Gives a made thread its choice of Orchestrate, the project's reader and reviewer, and its brief. Safe to repeat: the brief is placed once per attempt. */
 async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 	const ticket = ticketIn(side.board.value.value, id);
-	const { workState, childSession: session, mode, worktreeId } = ticket;
+	const { workState, childSession: session, orchestrate: on, worktreeId } = ticket;
 	if (workState !== "launching" || session === null) return;
 	// Its claim names the thread from here on.
 	if (!(await claimTarget(side, ticket, root))) return;
-	const { models } = await rulesAt(side, root);
+	const { reader, reviewer } = await rulesAt(side, root);
 	const orchestration = withTicks(await root.get(SessionOrchestration, { session }), "send")!;
-	await orchestration.choose({ mode, models }, root);
-	await until(orchestration.chosen, (chosen) => chosen?.mode === mode, root);
+	await orchestration.choose({ on, overrides: { reader, reviewer } }, root);
+	await until(orchestration.chosen, (chosen) => chosen?.on === on, root);
 	const brief = labelled(
 		[
 			...briefFields(ticket),

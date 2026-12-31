@@ -1,5 +1,5 @@
-// A team's subagents that write, each in a worktree of its own: started, integrated and cleaned up by a real agent's
-// tools in a real repository, and kept when they are interrupted.
+// Builder subagents while orchestration is on, each in a worktree of its own: started, integrated and cleaned up by a
+// real agent's tools in a real repository, and kept when they are interrupted.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -60,9 +60,7 @@ const SETUP = `const mine = tools.gdezan.orchestrate.mode;
 	const failed = (call) => call.then(() => "done", String);
 	const { spawn, stop, send } = tools.pi.subagents.tools;
 	const trees = async () => (await tools.gdezan__git__worktrees__list({})).worktrees;
-	const provider = (await tools.pi__providers__model_provider__models({})).at(-1);
-	const model = { provider: provider.provider, model: provider.models[0].model, thinking: "off" };
-	await mine.configure({ mode: "team", models: { lead: model, worker: model, reviewer: model } });`;
+	await mine.configure({ on: true });`;
 
 /** A subagent that runs `command`, then answers with what it printed. */
 const runs = (command: string) => (seen: Seen) => {
@@ -101,9 +99,9 @@ it("gives parallel writers a prepared worktree each, integrates both, and keeps 
 
 	const started = await lead<{ a: string; b: string; reader: string; names: (string | null)[] }>(
 		`const [a, b, reader] = await Promise.all([
-			spawn({ name: "worker-a", task: "[a]", wait: true }),
-			spawn({ name: "worker-b", task: "[b]", wait: true }),
-			spawn({ name: "researcher-c", task: "[c]", wait: true }),
+			spawn({ name: "build-a", task: "[a]", wait: true }),
+			spawn({ name: "build-b", task: "[b]", wait: true }),
+			spawn({ name: "read-c", task: "[c]", wait: true }),
 		]);
 		return { a: a.text, b: b.text, reader: reader.text, names: (await trees()).map(({ record }) => record.writer?.name ?? null) };`,
 		{
@@ -116,14 +114,14 @@ it("gives parallel writers a prepared worktree each, integrates both, and keeps 
 	const [a, b] = [reported(started.a), reported(started.b)];
 	assert.equal(new Set([a.path, b.path, w.repo]).size, 3);
 	assert.deepEqual([a.base, b.base], [tip, tip]);
-	assert.deepEqual([a.branch, b.branch], ["worker-a", "worker-b"]);
+	assert.deepEqual([a.branch, b.branch], ["build-a", "build-b"]);
 	assert.match(started.reader, /not committed/, "a reader sees the lead's folder");
-	assert.deepEqual([...started.names].sort(), [null, "worker-a", "worker-b"].sort());
+	assert.deepEqual([...started.names].sort(), [null, "build-a", "build-b"].sort());
 
 	const merged = await lead<{ first: IntegrateResult; second: IntegrateResult; again: string; trees: number }>(
-		`const first = await mine.integrate_writer({ name: "worker-a", commit: "${a.commit}" });
-		const second = await mine.integrate_writer({ name: "worker-b", commit: "${b.commit}" });
-		const again = await failed(mine.integrate_writer({ name: "worker-b", commit: "${b.commit}" }));
+		`const first = await mine.integrate_writer({ name: "build-a", commit: "${a.commit}" });
+		const second = await mine.integrate_writer({ name: "build-b", commit: "${b.commit}" });
+		const again = await failed(mine.integrate_writer({ name: "build-b", commit: "${b.commit}" }));
 		return { first, second, again, trees: (await trees()).length };`,
 	);
 	assert.deepEqual([merged.first.kind, merged.second.kind], ["integrated", "integrated"]);
@@ -136,7 +134,7 @@ it("gives parallel writers a prepared worktree each, integrates both, and keeps 
 	assert.deepEqual(w.branches(), ["feature", "main", managed.branch, "other"].sort());
 
 	const again = await lead<{ apart: { base: string; path: string }[]; there: string }>(
-		`await Promise.all(["a", "b"].map((key) => send({ to: "worker-" + key, message: "Fix it.", wait: true })));
+		`await Promise.all(["a", "b"].map((key) => send({ to: "build-" + key, message: "Fix it.", wait: true })));
 		const now = (await trees()).filter(({ record }) => record.writer);
 		return { apart: now.map(({ record }) => ({ base: record.writer.base, path: record.path })),
 			there: (await tools.bash({ command: "ls" })).output };`,
@@ -153,21 +151,21 @@ it("gives parallel writers a prepared worktree each, integrates both, and keeps 
 
 	const stopped = await lead<{ path: string; base: string; busy: string; dirty: IntegrateResult; again: string }>(
 		`await tools.gdezan__git__worktrees__configure({ cleanup: { onNoActiveSessions: true, onPrMerged: true, inactiveDays: 1 } });
-		await spawn({ name: "worker-late", task: "[late]" });
-		const { record: { path, writer } } = (await trees()).find(({ record }) => record.writer?.name === "worker-late");
+		await spawn({ name: "build-late", task: "[late]" });
+		const { record: { path, writer } } = (await trees()).find(({ record }) => record.writer?.name === "build-late");
 		await tools.bash({ command: "until test -f " + path + "/draft.txt; do sleep 0.1; done" });
-		const busy = await failed(mine.integrate_writer({ name: "worker-late", commit: writer.base }));
-		await stop({ name: "worker-late", archive: true });
+		const busy = await failed(mine.integrate_writer({ name: "build-late", commit: writer.base }));
+		await stop({ name: "build-late", archive: true });
 		await tools.gdezan__git__worktrees__cleanup({});
-		const commit = (await tools.bash({ command: "git rev-parse worker-late" })).output.trim();
-		return { path, base: writer.base, busy, dirty: await mine.integrate_writer({ name: "worker-late", commit }),
-			again: await failed(spawn({ name: "worker-late", task: "[late]" })) };`,
+		const commit = (await tools.bash({ command: "git rev-parse build-late" })).output.trim();
+		return { path, base: writer.base, busy, dirty: await mine.integrate_writer({ name: "build-late", commit }),
+			again: await failed(spawn({ name: "build-late", task: "[late]" })) };`,
 		{ late: runs("echo half > half.txt; git add half.txt; git commit -qm Half; echo draft > draft.txt; sleep 15") },
 	);
 	assert.equal(stopped.base, head, "it starts from what was integrated before");
 	assert.match(stopped.busy, /still at work/);
 	assert.equal(stopped.dirty.kind === "refused" && stopped.dirty.reason, "dirty");
-	assert.match(stopped.again, /an earlier worker-late left work in/);
+	assert.match(stopped.again, /an earlier build-late left work in/);
 	await h.restart(context);
 	assert.ok(w.exists(join(stopped.path, "draft.txt")));
 	assert.equal(w.gitIn(stopped.path, "log", "-1", "--format=%s"), "Half");
@@ -181,23 +179,77 @@ it("gives parallel writers a prepared worktree each, integrates both, and keeps 
 	assert.equal(w.git("rev-parse", "HEAD"), head);
 });
 
+it("tells the lead that a builder doesn't see its uncommitted changes", async () => {
+	w.write(join(w.repo, "care.txt"), "not committed\n");
+	const said = await lead<{ made: unknown; seen: string }>(
+		`const made = await spawn({ name: "build-a", task: "[seen]", wait: true });
+		return { made, seen: made.text };`,
+		{ seen: runs("cat care.txt") },
+	);
+	assert.doesNotMatch(said.seen, /not committed/);
+	assert.match(JSON.stringify(said.made), /uncommitted tracked changes/);
+});
+
+it("starts an experiment's next builder only from a checkout that has the best commit", async () => {
+	const start = w.git("rev-parse", "HEAD");
+	const behind = join(w.base, "behind");
+	w.git("worktree", "add", "--quiet", "-b", "behind", behind);
+	const { commit } = await lead<{ commit: string }>(
+		`await mine.start_experiment({ goal: "Make it fast", commit: "${start}" });
+		return { commit: (await spawn({ name: "build-first", task: "[first]", wait: true })).text.trim() };`,
+		{ first: runs("echo fast > fast.txt; git add fast.txt; git commit -qm Fast; git rev-parse HEAD") },
+	);
+	const early = await lead<{ next: string; given: string; reader: string }>(
+		`await mine.record_attempt({ attempt: "build-first", tried: "Cache", accepted: true, why: "Faster", commit: "${commit}" });
+		return { next: await failed(spawn({ name: "build-second", task: "[second]", wait: true })),
+			given: await failed(spawn({ name: "build-behind", task: "[second]", location: { folder: ${JSON.stringify(behind)} }, wait: true })),
+			reader: await failed(spawn({ name: "read-fast", task: "[look]", wait: true })) };`,
+		{ second: runs("pwd"), look: runs("pwd") },
+	);
+	assert.match(early.next, new RegExp(`does not contain the experiment's best commit ${commit}`));
+	assert.match(early.given, new RegExp(`does not contain the experiment's best commit ${commit}`));
+	assert.equal(early.reader, "done", "only builders start from the best result");
+
+	// The lead moved on, so integrating makes a merge commit that has the best commit; `behind` still lacks it.
+	w.write(join(w.repo, "lead.txt"), "lead\n");
+	w.git("add", "lead.txt");
+	w.git("commit", "--quiet", "-m", "Lead");
+	const merged = await lead<{ kind: string; next: string; stillBehind: string }>(
+		`const { kind } = await mine.integrate_writer({ name: "build-first", commit: "${commit}" });
+		return { kind,
+			next: await failed(spawn({ name: "build-second", task: "[second]", wait: true })),
+			stillBehind: await failed(spawn({ name: "build-behind", task: "[second]", location: { folder: ${JSON.stringify(behind)} }, wait: true })) };`,
+		{ second: runs("pwd") },
+	);
+	assert.deepEqual([merged.kind, merged.next], ["integrated", "done"]);
+	assert.match(merged.stillBehind, new RegExp(`does not contain the experiment's best commit ${commit}`));
+	assert.notEqual(w.git("rev-parse", "HEAD"), commit);
+
+	w.gitIn(behind, "merge", "--ff-only", commit);
+	const { caught } = await lead<{ caught: string }>(
+		`return { caught: await failed(spawn({ name: "build-behind", task: "[second]", location: { folder: ${JSON.stringify(behind)} }, wait: true })) };`,
+		{ second: runs("pwd") },
+	);
+	assert.equal(caught, "done");
+});
+
 it("changes nothing on a conflict, and leaves no worktree for a start that failed", async () => {
 	const { made } = await lead<{ made: { text: string } }>(
-		`return { made: await spawn({ name: "worker-care", task: "[care]", wait: true }) };`,
+		`return { made: await spawn({ name: "build-care", task: "[care]", wait: true }) };`,
 		{ care: runs("echo less > care.txt; git commit -qam Less; git rev-parse HEAD") },
 	);
 	w.write(join(w.repo, "care.txt"), "more\n");
 	w.git("commit", "--quiet", "-am", "More");
 	const tip = w.git("rev-parse", "HEAD");
 	const result = await lead<{ conflict: IntegrateResult; unmade: string; left: string[] }>(
-		`const conflict = await mine.integrate_writer({ name: "worker-care", commit: "${made.text.trim()}" });
-		const unmade = await failed(spawn({ name: "worker-none", task: "[none]", schema: { type: "object" } }));
+		`const conflict = await mine.integrate_writer({ name: "build-care", commit: "${made.text.trim()}" });
+		const unmade = await failed(spawn({ name: "build-none", task: "[none]", schema: { type: "object" } }));
 		return { conflict, unmade, left: (await trees()).map(({ record }) => record.writer.name) };`,
 	);
 	assert.deepEqual(result.conflict, { kind: "conflict", files: ["care.txt"], tip });
 	assert.match(result.unmade, /schema needs wait/);
-	assert.deepEqual(result.left, ["worker-care"]);
-	assert.deepEqual(w.branches(), ["main", "worker-care"]);
+	assert.deepEqual(result.left, ["build-care"]);
+	assert.deepEqual(w.branches(), ["build-care", "main"]);
 	assert.equal(w.git("status", "--porcelain"), "");
 });
 
@@ -215,27 +267,27 @@ it("puts no writer where another or the lead writes, by a start, a move or its o
 	const said = await lead<Record<string, string>>(
 		`const location = (folder) => ({ folder });
 		const { update } = tools.pi.subagents.tools;
-		const nothing = (await spawn({ name: "worker-null", task: "[pwd]", location: null, wait: true })).text;
-		const given = (await spawn({ name: "worker-free", task: "[pwd]", location: location(${JSON.stringify(free)}), wait: true })).text;
+		const nothing = (await spawn({ name: "build-null", task: "[pwd]", location: null, wait: true })).text;
+		const given = (await spawn({ name: "build-free", task: "[pwd]", location: location(${JSON.stringify(free)}), wait: true })).text;
 		const start = (name, folder) => failed(spawn({ name, task: "[pwd]", location: location(folder) }));
 		return {
 			nothing, given,
-			lead: await start("worker-lead", ${JSON.stringify(w.repo)}),
-			inside: await start("worker-inside", ${JSON.stringify(join(w.repo, "sub"))}),
-			link: await start("worker-link", ${JSON.stringify(link)}),
-			empty: await start("worker-empty", ${JSON.stringify(empty)}),
-			emptyLink: await start("worker-empty-link", ${JSON.stringify(emptyLink)}),
-			emptyTaken: await start("worker-empty-taken", ${JSON.stringify(emptyFree)}),
-			linkTaken: await start("worker-link-taken", ${JSON.stringify(freeLink)}),
-			movedEmpty: await failed(update({ name: "worker-null", location: location(${JSON.stringify(empty)}) })),
-			joinedEmpty: await failed(update({ name: "worker-null", location: location(${JSON.stringify(freeLink)}) })),
-			taken: await start("worker-taken", ${JSON.stringify(free)}),
-			theirs: await start("worker-theirs", nothing.trim()),
-			moved: await failed(update({ name: "worker-null", location: location(${JSON.stringify(w.repo)}) })),
-			back: await failed(update({ name: "worker-null", location: null })),
-			joined: await failed(update({ name: "worker-null", location: location(${JSON.stringify(free)}) })),
-			own: (await spawn({ name: "worker-own", task: "[own]", wait: true })).text,
-			reader: await failed(spawn({ name: "researcher-lead", task: "[pwd]", location: location(${JSON.stringify(w.repo)}) })),
+			lead: await start("build-lead", ${JSON.stringify(w.repo)}),
+			inside: await start("build-inside", ${JSON.stringify(join(w.repo, "sub"))}),
+			link: await start("build-link", ${JSON.stringify(link)}),
+			empty: await start("build-empty", ${JSON.stringify(empty)}),
+			emptyLink: await start("build-empty-link", ${JSON.stringify(emptyLink)}),
+			emptyTaken: await start("build-empty-taken", ${JSON.stringify(emptyFree)}),
+			linkTaken: await start("build-link-taken", ${JSON.stringify(freeLink)}),
+			movedEmpty: await failed(update({ name: "build-null", location: location(${JSON.stringify(empty)}) })),
+			joinedEmpty: await failed(update({ name: "build-null", location: location(${JSON.stringify(freeLink)}) })),
+			taken: await start("build-taken", ${JSON.stringify(free)}),
+			theirs: await start("build-theirs", nothing.trim()),
+			moved: await failed(update({ name: "build-null", location: location(${JSON.stringify(w.repo)}) })),
+			back: await failed(update({ name: "build-null", location: null })),
+			joined: await failed(update({ name: "build-null", location: location(${JSON.stringify(free)}) })),
+			own: (await spawn({ name: "build-own", task: "[own]", wait: true })).text,
+			reader: await failed(spawn({ name: "read-lead", task: "[pwd]", location: location(${JSON.stringify(w.repo)}) })),
 			names: (await trees()).map(({ record }) => record.writer.name).sort().join(),
 		};`,
 		{
@@ -253,14 +305,14 @@ it("puts no writer where another or the lead writes, by a start, a move or its o
 	for (const key of ["lead", "inside", "link", "empty", "emptyLink", "movedEmpty"])
 		assert.match(said[key]!, /is the main agent's own checkout/, key);
 	for (const key of ["taken", "emptyTaken", "linkTaken", "joinedEmpty"])
-		assert.match(said[key]!, /worker-free has its place in/, key);
-	assert.match(said.theirs!, /is the worktree of worker-null/);
+		assert.match(said[key]!, /build-free has its place in/, key);
+	assert.match(said.theirs!, /is the worktree of build-null/);
 	assert.match(said.moved!, /is the main agent's own checkout/);
 	assert.match(said.back!, /can't work in the main agent's folder/);
-	assert.match(said.joined!, /worker-free has its place in/);
+	assert.match(said.joined!, /build-free has its place in/);
 	assert.match(said.own!, /can't work in the main agent's folder/);
 	assert.equal(said.reader, "done");
-	assert.equal(said.names, "worker-null,worker-own");
+	assert.equal(said.names, "build-null,build-own");
 });
 
 it("keeps clean unmerged work of an idle writer, and never calls a skipped setup allowed", async () => {
@@ -273,8 +325,8 @@ it("keeps clean unmerged work of an idle writer, and never calls a skipped setup
 	let brief = "";
 	const made = await lead<{ path: string; commit: string }>(
 		`await tools.gdezan__git__worktrees__configure({ cleanup: { onNoActiveSessions: true, onPrMerged: true, inactiveDays: 1 } });
-		const { text } = await spawn({ name: "worker-clean", task: "[clean]", wait: true });
-		const { record } = (await trees()).find(({ record }) => record.writer?.name === "worker-clean");
+		const { text } = await spawn({ name: "build-clean", task: "[clean]", wait: true });
+		const { record } = (await trees()).find(({ record }) => record.writer?.name === "build-clean");
 		return { path: record.path, commit: text.trim() };`,
 		{
 			clean: (seen) => {
@@ -296,7 +348,7 @@ it("keeps clean unmerged work of an idle writer, and never calls a skipped setup
 	assert.deepEqual(removed, []);
 	assert.equal(w.gitIn(made.path, "rev-parse", "HEAD"), made.commit);
 	const result = await lead<IntegrateResult>(
-		`return mine.integrate_writer({ name: "worker-clean", commit: "${made.commit}" });`,
+		`return mine.integrate_writer({ name: "build-clean", commit: "${made.commit}" });`,
 	);
 	assert.deepEqual(result, { kind: "integrated", commit: made.commit });
 	assert.equal(w.exists(made.path), false);
@@ -308,10 +360,10 @@ it("starts one writer at a time where no worktree can be made, also when two are
 	const said = await lead<{ both: string[]; next: string; woken: string[] }>(
 		`await tools.pi__sessions__session__configure({ location: { folder: ${JSON.stringify(bare)} } });
 		const start = (name) => failed(spawn({ name, task: "[slow]", wait: true }));
-		const both = await Promise.all([start("worker-one"), start("worker-two")]);
-		const next = await failed(spawn({ name: "worker-three", task: "[slow]", wait: true }));
-		const [first] = both[0] === "done" ? ["worker-one"] : ["worker-two"];
-		const woken = await Promise.all([first, "worker-three"].map((to) => failed(send({ to, message: "Go on.", wait: true }))));
+		const both = await Promise.all([start("build-one"), start("build-two")]);
+		const next = await failed(spawn({ name: "build-three", task: "[slow]", wait: true }));
+		const [first] = both[0] === "done" ? ["build-one"] : ["build-two"];
+		const woken = await Promise.all([first, "build-three"].map((to) => failed(send({ to, message: "Go on.", wait: true }))));
 		return { both, next, woken };`,
 		{ slow: runs("sleep 1; pwd") },
 	);
@@ -324,7 +376,7 @@ it("starts one writer at a time where no worktree can be made, also when two are
 
 it("keeps the lead out of a writer's checkout, however it names its own session", async () => {
 	const said = await lead<Record<string, string>>(
-		`const { text } = await spawn({ name: "worker-a", task: "[pwd]", wait: true });
+		`const { text } = await spawn({ name: "build-a", task: "[pwd]", wait: true });
 		const path = text.trim();
 		await tools.bash({ command: "mkdir " + path + "/new && ln -s " + path + "/new ${join(w.base, "link")}" });
 		const { configure } = tools.pi.sessions.session;
@@ -334,14 +386,14 @@ it("keeps the lead out of a writer's checkout, however it names its own session"
 			left: await go(path), named: await go(path, { session }),
 			empty: await go(path + "/new", { session }), link: await go(${JSON.stringify(join(w.base, "link"))}, { session }),
 		};
-		await stop({ name: "worker-a", archive: true });
+		await stop({ name: "build-a", archive: true });
 		answers.archived = await go(path, { session });
 		const pwd = (await tools.bash({ command: "pwd" })).output.trim();
 		return { ...answers, pwd, elsewhere: await go(${JSON.stringify(w.base)}, { session }) };`,
 		{ pwd: runs("pwd") },
 	);
 	for (const key of ["left", "named", "empty", "link", "archived"])
-		assert.match(said[key]!, /is the worktree of worker-a/, key);
+		assert.match(said[key]!, /is the worktree of build-a/, key);
 	assert.equal(said.pwd, w.repo);
 	assert.equal(said.elsewhere, "done");
 });
@@ -352,7 +404,7 @@ it("moves a writer it wakes out of an empty folder of the lead's checkout", asyn
 	const inside = join(scratch, "in");
 	mkdirSync(inside);
 	const { first } = await lead<{ first: string }>(
-		`return { first: (await spawn({ name: "worker-in", task: "[in]", location: { folder: ${JSON.stringify(inside)} }, wait: true })).text };`,
+		`return { first: (await spawn({ name: "build-in", task: "[in]", location: { folder: ${JSON.stringify(inside)} }, wait: true })).text };`,
 		{ in: runs("pwd") },
 	);
 	assert.equal(first.trim(), inside);
@@ -361,7 +413,7 @@ it("moves a writer it wakes out of an empty folder of the lead's checkout", asyn
 	mkdirSync(join(w.repo, "empty"));
 	symlinkSync(join(w.repo, "empty"), inside);
 	const { again } = await lead<{ again: string }>(
-		`return { again: (await send({ to: "worker-in", message: "Go on.", wait: true })).text };`,
+		`return { again: (await send({ to: "build-in", message: "Go on.", wait: true })).text };`,
 		{ in: runs("pwd > at.txt; pwd") },
 	);
 	assert.equal(w.exists(join(w.repo, "empty/at.txt")), false);
@@ -381,12 +433,12 @@ it("counts every folder of a checkout a writer was given as that writer's, also 
 		const start = (name, folder) => failed(spawn({ name, task: "[pwd]", location: { folder }, wait: true }));
 		const answers = {};
 		for (const [key, own] of [["whole", ${JSON.stringify(free)}], ["untracked", ${JSON.stringify(first)}]]) {
-			answers[key + "Start"] = await start("worker-" + key, own);
+			answers[key + "Start"] = await start("build-" + key, own);
 			answers[key + "Above"] = await go(${JSON.stringify(w.base)});
 			answers[key + "Apart"] = await go(${JSON.stringify(plain)});
 			answers[key + "Lead"] = await go(${JSON.stringify(second)});
-			answers[key + "Writer"] = await start("worker-second", ${JSON.stringify(second)});
-			await stop({ name: "worker-" + key, archive: true });
+			answers[key + "Writer"] = await start("build-second", ${JSON.stringify(second)});
+			await stop({ name: "build-" + key, archive: true });
 			await go(${JSON.stringify(w.repo)});
 		}
 		return answers;`,
@@ -396,6 +448,6 @@ it("counts every folder of a checkout a writer was given as that writer's, also 
 		assert.equal(said[`${key}Start`], "done");
 		assert.equal(said[`${key}Apart`], "done", "a folder of its own is free");
 		for (const who of ["Above", "Lead", "Writer"])
-			assert.match(said[key + who]!, new RegExp(`worker-${key} has its place in`), key + who);
+			assert.match(said[key + who]!, new RegExp(`build-${key} has its place in`), key + who);
 	}
 });

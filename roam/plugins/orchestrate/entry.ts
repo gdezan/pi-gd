@@ -1,5 +1,4 @@
-import type { Mode } from "./contract.ts";
 import { orchestratePlugin } from "./plugin.ts";
 
-/** Where the mode changed, as the transcript shows it. One from before the modes has no `mode`. */
-export const Switched = orchestratePlugin.entry<{ readonly on: boolean; readonly mode?: Mode }>("switched");
+/** Where Orchestrate toggled on or off, as the transcript shows it. Older entries may still carry `mode`. */
+export const Switched = orchestratePlugin.entry<{ readonly on: boolean; readonly mode?: string }>("switched");

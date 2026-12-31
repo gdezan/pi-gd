@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- A ticket is **Solo** or **Orchestrate**, which replaces Solo, Team and Relay. Tickets that had a team or a relay have
+  Orchestrate on. Agent tools: `queue` and `set_ticket` take `orchestrate` instead of `mode`.
+- The Simple model and the model slot of a ticket are gone: a ticket runs on the model named for it, or on **Default**.
+  Queued Simple tickets get Default.
+- **Rules** sets **Default**, **Reader**, **Reviewer** and **Chief itself**. Reader and Reviewer follow Orchestrate's
+  shared settings until a project sets its own. Presets are gone. Agent tools: `rules` takes `defaultModel`, `reader`
+  and `reviewer` instead of `models` and `preset`.
+- Every code change now gets an independent review of its exact commit by a `review-…` subagent, also with Orchestrate on.
+  Read-only tickets and deployments need none.
+- While a design is open, the ticket's thread makes the prototype itself and starts only read-only subagents.
+- A thread that goes in circles is replaced by a fresh ticket with a clean brief.
+
 - Opening a conversation on a slow connection transfers less data. The project heading gets only Chief's status.
   Closed tickets show a short summary until you open a receipt. On a phone, the project list loads the first time
   you switch to Tickets.

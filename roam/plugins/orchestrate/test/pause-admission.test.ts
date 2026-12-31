@@ -10,7 +10,7 @@ import { SPAWN } from "../helpers.ts";
 import { providerPauses } from "../pauses.ts";
 
 const PROVIDER = "claude";
-const NAME = "worker-a";
+const NAME = "build-a";
 const KEY = "7" as ConversationKey;
 const model = { provider: PROVIDER, model: "m", thinking: "off" } as never;
 

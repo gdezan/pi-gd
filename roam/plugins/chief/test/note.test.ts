@@ -146,8 +146,7 @@ async function opened(
 	const chief = await model("Chief's", script);
 	const quiet = await model("Threads'", ["Fine."]);
 	await asOwner(
-		(shared, ctx) =>
-			shared.setRules({ chiefModel: chief, models: { lead: quiet, worker: quiet, reviewer: quiet } }, ctx),
+		(shared, ctx) => shared.setRules({ chiefModel: chief, defaultModel: quiet, reviewer: quiet }, ctx),
 		shop.pi,
 	);
 	await open(shop.sessions[GAPS]!);
@@ -570,9 +569,7 @@ it(
 		const code = (script: string) =>
 			callAnswer("codemode", { code: `const board = tools.gdezan.chief.board; ${script}` });
 		const adds = (title: string, useWorktree: boolean) =>
-			code(
-				`await board.queue({ tickets: [${js({ title, goal: `${title}, for every station.`, useWorktree, slot: "worker" })}] });`,
-			);
+			code(`await board.queue({ tickets: [${js({ title, goal: `${title}, for every station.`, useWorktree })}] });`);
 		const passes =
 			code(`const { tickets: [{ id, latestReport: { revision, commit } }] } = await board.overview({ workStates: ["ready"] });
 			await board.review({ taskId: id, revision, commit, pass: true });

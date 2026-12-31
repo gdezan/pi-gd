@@ -1,8 +1,7 @@
-// Prototypes: working directions of one design in one widget, for a person to flip through and choose from. The designer
-// that makes them is told how, whoever starts it, and its files stay out of the project.
+// Prototypes: working directions of one design in one widget, for a person to flip through and choose from.
+// Any agent can call `make_prototype` and `try_prototype` directly; prototype files stay outside the project.
 import { basename, dirname } from "node:path/posix";
 import {
-	agentTool,
 	arr,
 	bool,
 	type Context,
@@ -25,15 +24,12 @@ import {
 	makeAsAgents,
 	type SessionObjects,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { DIRECTIONS, OrchestrationKind, PROTOTYPER } from "./contract.ts";
+import { DIRECTIONS } from "./contract.ts";
 import { type Direction, prototypePage } from "./prototype-page.ts";
 
 /** Three names of this length stand beside each other on a phone. */
 const NAME_MAX = 12;
 const SAYS_MAX = 100;
-
-export const isPrototyper = (name: unknown) =>
-	typeof name === "string" && (name === PROTOTYPER || name.startsWith(`${PROTOTYPER}-`));
 
 const Said = str({ min: 1, max: SAYS_MAX });
 const Directions = arr(
@@ -49,9 +45,9 @@ const Directions = arr(
 
 const PREFIX = "prototype-";
 /** The one folder of a session's prototypes, in the machine's temporary folder. */
-const folderName = (session: SessionId) => `${PREFIX}${session}`;
+export const prototypeFolderName = (session: SessionId) => `${PREFIX}${session}`;
 
-/** The full path of `folderName`, by where the machine's temporary folder really is. It need not be there yet. */
+/** The full path of `prototypeFolderName`, by where the machine's temporary folder really is. It need not be there yet. */
 export async function prototypeFolder(
 	env: ExecutionEnv,
 	session: SessionId,
@@ -61,7 +57,7 @@ export async function prototypeFolder(
 	if (!made.ok) return undefined;
 	await env.remove(made.value, { recursive: true }, context);
 	const placed = await env.canonicalPath(dirname(made.value), context);
-	return placed.ok ? `${placed.value}/${folderName(session)}` : undefined;
+	return placed.ok ? `${placed.value}/${prototypeFolderName(session)}` : undefined;
 }
 
 /**
@@ -188,26 +184,3 @@ export function makePrototype(here: SessionObjects["here"]) {
 		},
 	});
 }
-
-const TOOL = agentTool(OrchestrationKind.name, "make-prototype");
-const TRY = agentTool(OrchestrationKind.name, "try-prototype");
-
-/** What a designer that prototypes is told besides its brief: the `prototype` skill's way of working, with Pi's own picker. */
-export const prototyping = (session: SessionId) => `
-
----
-# How to prototype
-
-Make exactly as many working directions of this one design as your brief asks for (2 to 5), or three where it names no number, for the person to flip through and choose from. What they learn is in the difference, so three tints of one idea are worth nothing.
-
-1. **Scope.** One thing: where it lives, who uses it and what it must do. If the brief spans several, take the one that decides the most and name the others in your answer.
-2. **Look first.** Read the project's own components, tokens (colors, type, spacing, corners, easing) and the screen around it, and see it rendered if you can. Each direction must look as if it could ship in this product tomorrow.
-3. **Choose directions.** Before any code, give each a name and an axis: layout, density, interaction or motion. No two share one, and none is a straw man: you could defend shipping each. Colors or words alone make no direction.
-4. **Build in this session's own folder**, \`/tmp/${folderName(session)}/\` (or the same name in your machine's temporary folder, where that is another), one HTML file for each. Write them with \`write\` and \`edit\`: for a Chief ticket that waits for its design, every other place and the shell are refused. Never write in the project: no file, no route, no dependency, no commit. Copy the values of its tokens in.
-   - Everything works: each control does what it says, with its empty, busy and failed states where the person meets them. No dead button, no lorem ipsum. Use content as real, as long and as untidy as the product has.
-   - Show it at full size with what surrounds it in the product, and make it work at 390 px with a finger (targets of 44 px) as well as on a desktop with a keyboard.
-   - Motion answers the person: under 300 ms, easing out, only \`transform\` and \`opacity\`, still where reduced motion is asked for.
-5. **Put them together** with \`${TOOL}\` in code mode. Read it whole first with \`api("${TOOL}")\`. It makes the picker, the names and the trade-offs, so draw none yourself, and leave the keys 1 to 5, Left, Right and R to it, except inside a control that uses them.
-6. **Try them.** Open the \`path\` it answers with \`${TRY}\`, at 1440 and at 390 px. Use every control in its \`script\`, read the console, look at a screenshot of each at both sizes with \`read\`, and fix what is wrong. A correction is a new version of the same \`widget\`.
-
-Answer with the \`widget\`, then for each direction its name, its axis, when it is the right choice and what it costs, and the full paths of its screenshots. Be honest about the costs and recommend none: the choice is not yours. If two turned out alike, make another in the place of one. Leave it out, and say so, only where your brief names no number.`;

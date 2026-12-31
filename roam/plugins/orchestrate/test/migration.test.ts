@@ -1,14 +1,18 @@
-// Settings from while each of four helper roles had a model of its own.
+// Defaults and next-session choices from while each of four helper roles had a model, and while there were three modes.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
+	arr,
 	bool,
+	type Ctx,
 	BACKGROUND_CONTEXT as context,
 	defineFacet,
 	type IdOf,
 	map,
 	obj,
+	oneOf,
 	opt,
+	type PiRoamPrincipal,
 	schemaFingerprint,
 	str,
 	until,
@@ -21,26 +25,23 @@ import { ids, kindServer } from "@earendil-works/pi-roam/v1/testing";
 import { NextSessions, OrchestrationKind } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { orchestratePlugin } from "../plugin.ts";
-import { STARTING_MODELS } from "../presets.ts";
-import server, { Models, Next, StoredModels } from "../server.ts";
+import server, { Next, StoredDefaults, StoredOverrides } from "../server.ts";
 
-const OldModels = obj({
+const OldRoles = obj({
 	specialist: ModelChoice,
 	designer: ModelChoice,
 	worker: ModelChoice,
 	reviewer: ModelChoice,
 });
-const OldNext = map(
-	obj({
-		on: bool(),
-		roles: obj({
-			specialist: opt(ModelChoice),
-			designer: opt(ModelChoice),
-			worker: opt(ModelChoice),
-			reviewer: opt(ModelChoice),
-		}),
-	}),
-);
+const OldRolesChosen = obj({
+	specialist: opt(ModelChoice),
+	designer: opt(ModelChoice),
+	worker: opt(ModelChoice),
+	reviewer: opt(ModelChoice),
+});
+const OldNext = map(obj({ on: bool(), roles: OldRolesChosen }));
+const OldSlots = obj({ lead: ModelChoice, worker: ModelChoice, reviewer: ModelChoice });
+const Mode = oneOf("solo", "team", "relay");
 const model = (name: string): ModelChoice => ({
 	provider: "p" as ModelChoice["provider"],
 	model: ids.model(name),
@@ -52,86 +53,148 @@ const roles = {
 	worker: model("worker"),
 	reviewer: model("reviewer"),
 };
-const oldKind = orchestratePlugin.thing("mode", {
-	version: 1,
-	state: { roles: OldModels },
-	methods: {},
-	ticks: { read: { label: messages.message("tickRead"), gives: ["roles"], atLeast: viewer } },
-});
-const oldRoles = orchestratePlugin.thingValue(oldKind, "roles", {
-	version: 1,
-	schema: OldModels,
-	empty: { ...roles, designer: roles.worker },
-});
-const oldNext = orchestratePlugin.thingValue(oldKind, "next", { version: 1, schema: OldNext, empty: {} });
-const oldServer = defineFacet((host) => {
-	thingServer(host, oldKind, {
-		values: [oldRoles, oldNext],
-		implement: ({ self, thing }) => ({ roles: () => oldRoles.at(self, thing).value }),
+const slots = { lead: roles.specialist, worker: roles.worker, reviewer: roles.reviewer };
+const READ_TICK = { label: messages.message("tickRead"), atLeast: viewer } as const;
+
+/** An old server, what it stored, and what of that is left. */
+function fourRoles() {
+	const kind = orchestratePlugin.thing("mode", {
+		version: 1,
+		state: { roles: OldRoles },
+		methods: {},
+		ticks: { read: { ...READ_TICK, gives: ["roles"] } },
 	});
-});
-
-const Inspection = orchestratePlugin.local("test-inspection", {
-	version: 1,
-	params: { thing: str<IdOf<typeof OrchestrationKind>>() },
-	members: { models: StoredModels, next: NextSessions },
-});
-const inspectable = defineFacet((host, self) => {
-	server.setup(host, self);
-	host.serve(Inspection, ({ thing }, self) => ({
-		models: Models.at(self, thing).value,
-		next: Next.at(self, thing).value,
-	}));
-});
-
-it("keeps the chosen models as the three slots, and the four as they were, through the next write", async () => {
-	assert.equal(schemaFingerprint(OldModels, "roles"), "5a16b8746313ee01");
-	assert.equal(schemaFingerprint(OldNext, "next"), "3b31ef9a1dba7887");
-	const k = await kindServer(
-		{ name: orchestratePlugin.name, root: import.meta.dirname, server: oldServer },
-		OrchestrationKind,
-		context,
-	);
-	try {
-		const place = await k.workspace(ids.session("place"));
-		const person = await k.person("Ann", place);
-		const thing = await k.thingIn(place);
-		await k.host.root(async (ctx) => {
-			await oldRoles.start(thing, roles, ctx);
-			await oldNext.start(
+	// A write of the empty value stores nothing, so it is not what gets written.
+	const empty = { ...roles, designer: roles.worker };
+	const defaults = orchestratePlugin.thingValue(kind, "roles", { version: 1, schema: OldRoles, empty });
+	const next = orchestratePlugin.thingValue(kind, "next", { version: 1, schema: OldNext, empty: {} });
+	return {
+		server: defineFacet((host) => {
+			thingServer(host, kind, {
+				values: [defaults, next],
+				implement: ({ self, thing }) => ({ roles: () => defaults.at(self, thing).value }),
+			});
+		}),
+		write: async (thing: IdOf<typeof kind>, person: string, ctx: Ctx<PiRoamPrincipal>) => {
+			await defaults.start(thing, roles, ctx);
+			await next.start(
 				thing,
 				{
 					ann: { on: true, roles },
-					[person.person]: { on: true, roles },
+					[person]: { on: true, roles },
 					bo: { on: true, roles: { designer: roles.designer } },
 					sam: { on: false, roles: {} },
 				},
 				ctx,
 			);
-		}, context);
-		await k.world.reload(orchestratePlugin.name, context, inspectable);
-		const { specialist: lead, worker, reviewer } = roles;
-		await k.holding(person, place, thing, async (ref, ctx) => {
-			const now = withTicks(ref, "edit")!;
-			assert.deepEqual(await until(now.models, () => true, ctx), { lead, worker, reviewer });
-			assert.deepEqual(await until(now.presets, () => true, ctx), []);
-			await now.setModels({ worker: STARTING_MODELS.worker }, ctx);
-			await withTicks(ref, "start")!.setNext({ mode: "relay", models: {} }, ctx);
-		});
-		await k.host.root(async (ctx) => {
-			const stored = await ctx.get(Inspection, { thing });
-			assert.deepEqual(stored.models.value, {
-				models: { lead, worker: STARTING_MODELS.worker, reviewer },
-				before: roles,
+		},
+		migrated: {
+			ann: { on: true, overrides: { reviewer: roles.reviewer } },
+			bo: { on: true, overrides: {} },
+			sam: { on: false, overrides: {} },
+		},
+	};
+}
+
+function threeModes() {
+	const Stored = obj({ models: OldSlots, before: opt(OldRoles) });
+	const Chosen = obj({
+		mode: Mode,
+		models: obj({ lead: opt(ModelChoice), worker: opt(ModelChoice), reviewer: opt(ModelChoice) }),
+		before: opt(map(ModelChoice)),
+	});
+	const Presets = arr(obj({ name: str(), models: OldSlots }));
+	const kind = orchestratePlugin.thing("mode", {
+		version: 2,
+		state: { models: OldSlots },
+		methods: {},
+		ticks: { read: { ...READ_TICK, gives: ["models"] } },
+	});
+	const defaults = orchestratePlugin.thingValue(kind, "roles", {
+		version: 2,
+		schema: Stored,
+		empty: { models: slots },
+	});
+	const presets = orchestratePlugin.thingValue(kind, "presets", { version: 1, schema: Presets, empty: [] });
+	const next = orchestratePlugin.thingValue(kind, "next", { version: 2, schema: map(Chosen), empty: {} });
+	return {
+		server: defineFacet((host) => {
+			thingServer(host, kind, {
+				values: [defaults, presets, next],
+				implement: ({ self, thing }) => ({
+					models: () => self.derive([defaults.at(self, thing).value], ([now]) => now.models),
+				}),
 			});
-			assert.deepEqual(stored.next.value, {
-				ann: { mode: "team", models: { lead, worker, reviewer }, before: roles },
-				[person.person]: { mode: "relay", models: {}, before: roles },
-				bo: { mode: "team", models: { lead: roles.designer }, before: { designer: roles.designer } },
-				sam: { mode: "solo", models: {} },
-			});
-		}, context);
-	} finally {
-		await k.close();
-	}
+		}),
+		write: async (thing: IdOf<typeof kind>, person: string, ctx: Ctx<PiRoamPrincipal>) => {
+			await defaults.start(thing, { models: slots, before: roles }, ctx);
+			await presets.start(thing, [{ name: "Mine", models: slots }], ctx);
+			await next.start(
+				thing,
+				{
+					ann: { mode: "relay", models: slots, before: roles },
+					[person]: { mode: "team", models: { reviewer: roles.reviewer } },
+					bo: { mode: "team", models: { lead: roles.designer } },
+					sam: { mode: "solo", models: {} },
+				},
+				ctx,
+			);
+		},
+		migrated: {
+			ann: { on: true, overrides: { reviewer: roles.reviewer } },
+			bo: { on: true, overrides: {} },
+			sam: { on: false, overrides: {} },
+		},
+	};
+}
+
+const Inspection = orchestratePlugin.local("test-inspection", {
+	version: 1,
+	params: { thing: str<IdOf<typeof OrchestrationKind>>() },
+	members: { defaults: StoredOverrides, next: NextSessions },
 });
+const inspectable = defineFacet((host, self) => {
+	server.setup(host, self);
+	host.serve(Inspection, ({ thing }, self) => ({
+		defaults: StoredDefaults.at(self, thing).value,
+		next: Next.at(self, thing).value,
+	}));
+});
+
+for (const [when, stored] of [
+	["each of four roles had a model", fourRoles],
+	["there were three modes", threeModes],
+] as const)
+	it(`keeps who had it on, and the reviewer's model, from while ${when}, through the next write`, async () => {
+		if (stored === fourRoles) {
+			assert.equal(schemaFingerprint(OldRoles, "roles"), "5a16b8746313ee01");
+			assert.equal(schemaFingerprint(OldNext, "next"), "3b31ef9a1dba7887");
+		}
+		const old = stored();
+		const k = await kindServer(
+			{ name: orchestratePlugin.name, root: import.meta.dirname, server: old.server },
+			OrchestrationKind,
+			context,
+		);
+		try {
+			const place = await k.workspace(ids.session("place"));
+			const person = await k.person("Ann", place);
+			const thing = await k.thingIn(place);
+			await k.host.root((ctx) => old.write(thing as never, person.person, ctx), context);
+			await k.world.reload(orchestratePlugin.name, context, inspectable);
+			const reviewing = { reader: null, reviewer: roles.reviewer };
+			await k.holding(person, place, thing, async (ref, ctx) => {
+				const now = withTicks(ref, "edit")!;
+				assert.deepEqual(await until(now.overrides, () => true, ctx), reviewing);
+				await now.setOverrides({ reader: { thinking: "low" } }, ctx);
+				await withTicks(ref, "start")!.setNext({ on: true, overrides: {} }, ctx);
+			});
+			await k.host.root(async (ctx) => {
+				const kept = await ctx.get(Inspection, { thing });
+				assert.deepEqual(kept.defaults.value, { overrides: { ...reviewing, reader: { thinking: "low" } } });
+				assert.deepEqual(kept.next.value, { ...old.migrated, [person.person]: { on: true, overrides: {} } });
+			}, context);
+		} finally {
+			await k.close();
+		}
+	});

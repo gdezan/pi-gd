@@ -35,7 +35,6 @@ import {
 import type { ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
 import { Destination } from "../gd-ui/contract.web.ts";
 import type { Condition } from "../orchestrate/condition.ts";
-import type { Mode } from "../orchestrate/contract.ts";
 import { conditionWords } from "../orchestrate/contract.web.ts";
 import type { PausedSession, UsageRecoverySnapshot } from "../provider-usage/contract.web.ts";
 import styles from "./chief.module.css";
@@ -48,7 +47,6 @@ import {
 	type Ship,
 	type Ticket,
 	type TicketEvent,
-	type TicketSlot,
 } from "./contract.ts";
 import { chooserOf, designRulesOf } from "./design-rules.ts";
 import { messages } from "./messages.ts";
@@ -415,19 +413,6 @@ export function useTicketLine(): (ticket: Ticket, group: Group, outage: Outage |
 		[t, locale, bySession, conditionLine],
 	);
 }
-
-export const SLOT_WORDS = {
-	lead: ["lead", "leadDoes"],
-	worker: ["simple", "simpleDoes"],
-} as const satisfies Readonly<Record<TicketSlot, readonly [string, string]>>;
-export const TICKET_SLOTS = ["lead", "worker"] as const satisfies readonly TicketSlot[];
-
-/** How a thread works, as a ticket's sentence says it. */
-export const MODE_SAYS = {
-	solo: "alone",
-	team: "withTeam",
-	relay: "inRelay",
-} as const satisfies Readonly<Record<Mode, string>>;
 
 /** Whether a thread explores the design before it builds: the choice's name, what it means, and what the sentence says. */
 export const DESIGN_WORDS = {

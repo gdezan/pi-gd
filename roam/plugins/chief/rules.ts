@@ -1,6 +1,6 @@
 // What a project's Chief works by: the project's own rules over those every project shares, over those Pi starts with.
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
-import type { SlotModels } from "../orchestrate/contract.ts";
+import type { Overrides } from "../orchestrate/contract.ts";
 import type { OwnRules, Rules, RulesChange, Ticket } from "./contract.ts";
 import { changeDesignRules, overRules, STARTING_DESIGN_RULES } from "./design-rules.ts";
 
@@ -12,31 +12,30 @@ export const STARTING_RULES = {
 	threads: 3,
 	start: "self",
 	chiefModel: OPUS,
+	defaultModel: OPUS,
 	heavy: OPUS,
 	designRules: STARTING_DESIGN_RULES,
-} as Omit<Rules, "models">;
+} as Omit<Rules, "reader" | "reviewer">;
 
-/** All but the models that apply in a project with `own` under Pi's `shared`. */
-export const waysOf = (shared: OwnRules, own: OwnRules = {}): Omit<Rules, "models"> => {
-	const { models: _shared, ...every } = shared;
-	const { models: _own, ...here } = own;
+/** All but `reader` and `reviewer`, which need Orchestrate's defaults, of a project with `own` under Pi's `shared`. */
+export const waysOf = (shared: OwnRules, own: OwnRules = {}): Omit<Rules, "reader" | "reviewer"> => {
 	const designRules = overRules(overRules(STARTING_DESIGN_RULES, shared.designRules), own.designRules);
-	return { ...STARTING_RULES, ...every, ...here, designRules };
+	return { ...STARTING_RULES, ...shared, ...own, designRules };
 };
 
 /**
  * What applies in a project with `own` under Pi's `shared` and Orchestrate's `defaults`; for the shared rules themselves,
- * leave `own` out. `shared` has models only from before Chief took them from Orchestrate.
+ * leave `own` out. `shared` has a `reviewer` only from before Chief took it from Orchestrate.
  */
-export const rulesOf = (defaults: SlotModels, shared: OwnRules, own: OwnRules = {}): Rules => ({
+export const rulesOf = (defaults: Overrides, shared: OwnRules, own: OwnRules = {}): Rules => ({
+	...defaults,
 	...waysOf(shared, own),
-	models: { ...defaults, ...shared.models, ...own.models },
 });
 
-type Asks = Pick<Ticket, "slot" | "heavy" | "model">;
-/** The model named for a ticket; `undefined`: it gets its slot's. */
+type Asks = Pick<Ticket, "heavy" | "model">;
+/** The model named for a ticket; `undefined`: it gets the rules' `defaultModel`. */
 export const namedModel = ({ model, heavy }: Asks, rules: Rules) => model ?? (heavy === true ? rules.heavy : undefined);
-export const modelOf = (ticket: Asks, rules: Rules) => namedModel(ticket, rules) ?? rules.models[ticket.slot];
+export const modelOf = (ticket: Asks, rules: Rules) => namedModel(ticket, rules) ?? rules.defaultModel;
 /** The provider whose usage limit keeps a ticket from starting or going on, and when it resets. */
 export function cooldownOf(ticket: Asks, rules: Rules, resets: Readonly<Record<string, EpochMs>>, now: number) {
 	const { provider } = modelOf(ticket, rules);
@@ -45,13 +44,21 @@ export function cooldownOf(ticket: Asks, rules: Rules, resets: Readonly<Record<s
 }
 
 /** `own` after `change`. A group with nothing left in it goes too, so what is there is what the place chose. */
-export function changeRules(own: OwnRules, { models, designRules, ...change }: RulesChange): OwnRules {
-	return chosen({
-		...own,
-		...change,
-		models: chosen({ ...own.models, ...models }),
-		designRules: changeDesignRules(own.designRules, designRules ?? {}) ?? null,
-	}) as OwnRules;
+export function changeRules(
+	{ reader, reviewer, ...own }: OwnRules,
+	{ reader: newReader = reader, reviewer: newReviewer = reviewer, designRules, ...change }: RulesChange,
+): OwnRules {
+	const overrides = Object.entries({ reader: newReader, reviewer: newReviewer }).filter(
+		([, value]) => value !== undefined && value !== "shared",
+	);
+	return {
+		...chosen({
+			...own,
+			...change,
+			designRules: changeDesignRules(own.designRules, designRules ?? {}) ?? null,
+		}),
+		...Object.fromEntries(overrides),
+	} as OwnRules;
 }
 
 const chosen = (fields: Readonly<Record<string, unknown>>) =>

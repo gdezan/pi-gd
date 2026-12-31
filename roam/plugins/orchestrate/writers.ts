@@ -1,7 +1,7 @@
-// A team's subagents that write: each works in a checkout no other writer and not its lead works in. One that is started or
-// woken without gets a git worktree from the commit its lead has checked out, and its lead takes the finished work over
-// with one call. The worktrees are Git's (`gdezan.git`). Where there is no commit to make one from, or Git is off, one
-// writer at a time works in the lead's folder.
+// General builder subagents when Orchestrate is on: each works in a checkout no other builder and not its lead works
+// in. One that is started or woken without gets a git worktree from the commit its lead has checked out, and its lead
+// takes the finished work over with one call. The worktrees are Git's (`gdezan.git`). Where there is no commit to make
+// one from, or Git is off, one builder at a time works in the lead's folder.
 import {
 	type Context,
 	type Ctx,
@@ -43,9 +43,7 @@ import {
 	worksIn,
 } from "../gd-git/worktrees/contract.ts";
 import { line, repositoryOf } from "../gd-git/worktrees/git-ops.ts";
-import { ROLES } from "./contract.ts";
-import { CONFIGURE, READS, roleOf, UPDATE } from "./helpers.ts";
-import { isPrototyper } from "./prototype.ts";
+import { CONFIGURE, kindOf, READS, UPDATE } from "./helpers.ts";
 
 const TAKE_BACK_MS = 30_000;
 
@@ -56,7 +54,7 @@ type Sources = {
 	readonly settings: RegistryValue<SessionSettings | undefined | null>;
 	readonly main: () => ConversationKey | undefined;
 };
-type Place = { readonly location: Location; readonly note: string };
+type Place = { readonly location: Location; readonly note: string; readonly dirtyWarning?: string };
 type Checkout = {
 	/** With its real path: a link inside or outside says nothing about whose folder it is. */
 	readonly location: Location;
@@ -65,17 +63,16 @@ type Checkout = {
 	readonly isGit: boolean;
 	/** Git counts the folder to a repository with a commit, so that a worktree can be made from it. */
 	readonly canBranch: boolean;
+	readonly head?: string;
+	readonly dirty?: boolean;
 };
 
-/** Whether a subagent of this name changes files of the project: a prototype is made outside it. */
-export const isWriter = (name: unknown): boolean => {
-	const role = roleOf(name);
-	return role !== undefined && !ROLES[role].readOnly && !isPrototyper(name);
-};
+/** Whether a subagent of this name builds in the project (`read-…` and `review-…` only read). */
+export const isWriter = (name: unknown): boolean => kindOf(name) === "build";
 
 /** The conversations, each with its session, whose worktree is being taken over: they may change nothing meanwhile. */
 const integrating = new Set<string>();
-/** The place each writer was last found safe in, so that not every tool call asks git. */
+/** The place each builder was last found safe in, so that not every tool call asks git. */
 const foundSafe = new Map<string, string>();
 const idOf = (session: SessionId, conversation: ConversationKey) => `${session}:${conversation}`;
 
@@ -92,8 +89,11 @@ const shares = (a: Checkout, b: Checkout) =>
 		: pathBelow(a.root, b.root) !== undefined || pathBelow(b.root, a.root) !== undefined);
 
 export function writerPlaces({ session, harness, settings, main }: Sources) {
-	const starting = new Map<HookApi["taskId"], { readonly name: string; made?: WorktreeRecord }>();
-	/** Where calls under way put a writer, in the order they came: the settings don't say so yet. */
+	const starting = new Map<
+		HookApi["taskId"],
+		{ readonly name: string; made?: WorktreeRecord; dirtyWarning?: string }
+	>();
+	/** Where calls under way put a builder, in the order they came: the settings don't say so yet. */
 	const claims = new Map<HookApi["taskId"], { readonly name: string; readonly location: Location }>();
 	const conversations = () => {
 		const now = settings.value;
@@ -119,12 +119,15 @@ export function writerPlaces({ session, harness, settings, main }: Sources) {
 		if (!there.ok) return `There is no folder ${location.folder}.`;
 		const at = new Machine(env, there.value);
 		const top = await line(at, ["rev-parse", "--show-toplevel"], context);
-		const commit = top && (await line(at, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], context));
+		const head = top ? await line(at, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], context) : undefined;
+		const status = head ? await line(at, ["status", "--porcelain", "--untracked-files=no"], context) : undefined;
 		return {
 			location: { ...location, folder: there.value as Location["folder"] },
 			root: top || there.value,
 			isGit: Boolean(top),
-			canBranch: Boolean(commit) && (await repositoryOf(env, there.value, context)) !== undefined,
+			canBranch: Boolean(head) && (await repositoryOf(env, there.value, context)) !== undefined,
+			...(head ? { head } : {}),
+			dirty: Boolean(status),
 		};
 	};
 
@@ -168,7 +171,6 @@ export function writerPlaces({ session, harness, settings, main }: Sources) {
 			const its = await locationOf(key, context);
 			const theirs = its && (await checkoutAt(its, context));
 			if (theirs === undefined || typeof theirs === "string" || !shares(place, theirs)) continue;
-			// Writers take turns only where none can have a worktree: in the lead's own folder, or outside any checkout.
 			const takesTurns = !canIsolate && (isLeads || !(place.isGit || theirs.isGit));
 			if (!takesTurns) return `${other.name} has its place in ${theirs.root}.`;
 			if (busy.has(other.name))
@@ -195,20 +197,54 @@ export function writerPlaces({ session, harness, settings, main }: Sources) {
 		return problem;
 	};
 
+	const ensureBestCommit = async (checkout: Checkout, bestCommit: string, context: Context): Promise<void> => {
+		if (!checkout.isGit || checkout.head === undefined) {
+			throw invalid(
+				"args",
+				`orchestrate: ${checkout.location.folder} does not contain the experiment's best commit ${bestCommit}; integrate or check out ${bestCommit} first so the new builder starts from the best result`,
+			);
+		}
+		const env = await harness.value!.env(checkout.location, context);
+		const ancestor =
+			env === undefined
+				? false
+				: (
+						await new Machine(env, checkout.location.folder).run(
+							["git", "merge-base", "--is-ancestor", bestCommit, "HEAD"],
+							context,
+						)
+					).exitCode === 0;
+		if (!ancestor) {
+			throw invalid(
+				"args",
+				`orchestrate: ${checkout.location.folder} at ${checkout.head.slice(0, 12)} does not contain the experiment's best commit ${bestCommit}; integrate or check out ${bestCommit} first so the new builder starts from the best result`,
+			);
+		}
+	};
+
 	/** A worktree for `name`; `undefined`: none can be made here. `resumes`: it goes on in the one it has. */
 	const isolate = async (
 		name: string,
 		taskId: HookApi["taskId"],
 		resumes: boolean,
 		context: Context,
+		bestCommit?: string,
 	): Promise<Place | undefined> => {
 		if ([...starting.values()].some((each) => each.name === name))
 			throw invalid("args", `orchestrate: ${name} is starting already`);
-		const own: { readonly name: string; made?: WorktreeRecord } = { name };
+		const own: { readonly name: string; made?: WorktreeRecord; dirtyWarning?: string } = { name };
 		starting.set(taskId, own);
 		try {
 			const lead = await locationOf(main()!, context);
 			if (lead === undefined) return undefined;
+			const leadCheckout = await checkoutAt(lead, context);
+			if (typeof leadCheckout !== "string") {
+				if (!resumes && bestCommit !== undefined) await ensureBestCommit(leadCheckout, bestCommit, context);
+				if (leadCheckout.dirty) {
+					own.dirtyWarning =
+						"Note: your checkout had uncommitted tracked changes when this worktree was created; the subagent only sees committed work.";
+				}
+			}
 			return await chord(async (ctx) => {
 				const worktrees = await worktreesAt(harness.value!.objects!.here, ctx);
 				if (worktrees === undefined) return undefined;
@@ -220,7 +256,6 @@ export function writerPlaces({ session, harness, settings, main }: Sources) {
 					return placeIn(before, KEPT);
 				}
 				if (before !== undefined) {
-					// One that a start cut off left behind has no subagent.
 					const isLeft = !named(name).some(([, { location }]) => location && worksIn(location, before));
 					if (!isLeft || !(await isTakenBack(before, lead, ctx)))
 						throw invalid(
@@ -231,7 +266,10 @@ export function writerPlaces({ session, harness, settings, main }: Sources) {
 				const made = await worktrees.createForWriter({ location: lead, session, name }, ctx);
 				if (made === null) return undefined;
 				own.made = made.worktree;
-				return placeIn(made.worktree, preparedBy(made));
+				return {
+					...placeIn(made.worktree, preparedBy(made)),
+					...(own.dirtyWarning ? { dirtyWarning: own.dirtyWarning } : {}),
+				};
 			}, context);
 		} catch (error) {
 			starting.delete(taskId);
@@ -252,21 +290,34 @@ export function writerPlaces({ session, harness, settings, main }: Sources) {
 			{ taskId, conversationId: caller }: HookApi,
 			busy: ReadonlySet<string>,
 			context: Context,
+			bestCommit?: string,
 		): Promise<Place | undefined> => {
-			// Pi refuses a name that is taken.
 			if (named(name).some(([, { archived }]) => archived !== true)) return undefined;
 			const given = location !== undefined && location !== null;
-			const place = given ? undefined : await isolate(name, taskId, false, context);
+			const place = given ? undefined : await isolate(name, taskId, false, context, bestCommit);
 			if (place !== undefined) return place;
 			const at = given
 				? await asked(location, conversationKey(caller), context)
 				: await locationOf(main()!, context);
 			const problem = at && (await claim(taskId, name, at, busy, context));
-			if (problem === undefined) return undefined;
-			starting.delete(taskId);
-			throw invalid("args", given ? `${problem} Leave \`location\` out for a worktree of its own.` : problem);
+			if (problem !== undefined) {
+				starting.delete(taskId);
+				throw invalid("args", given ? `${problem} Leave \`location\` out for a worktree of its own.` : problem);
+			}
+			if (given && bestCommit !== undefined && at !== undefined) {
+				try {
+					const dest = await checkoutAt(at, context);
+					if (typeof dest === "string") throw invalid("args", dest);
+					await ensureBestCommit(dest, bestCommit, context);
+				} catch (error) {
+					claims.delete(taskId);
+					starting.delete(taskId);
+					throw error;
+				}
+			}
+			return undefined;
 		},
-		/** Gives a writer that a message wakes a safe place first; answers what to tell it, if that changed. */
+		/** Gives a builder that a message wakes a safe place first; answers what to tell it, if that changed. */
 		wake: async (
 			name: string,
 			api: HookApi,
@@ -303,7 +354,7 @@ export function writerPlaces({ session, harness, settings, main }: Sources) {
 			await open.ready(context);
 			return note;
 		},
-		/** Why a call would put a writer, or its lead, where another one writes. */
+		/** Why a call would put a builder, or its lead, where another one writes. */
 		refusal: async (
 			{ name: tool, arguments: args }: ToolHookCall,
 			api: HookApi,
@@ -314,7 +365,6 @@ export function writerPlaces({ session, harness, settings, main }: Sources) {
 			const now = settings.value;
 			const own = now?.known === true ? now.conversations.get(caller)?.name : undefined;
 			const isLead = caller === main();
-			// The tool takes the session's own id for the same as none.
 			const isHere = (given: unknown) =>
 				given === undefined || given === harness.value?.objects?.here.info.value.workspace;
 			if (args.location !== undefined && (tool === UPDATE || (tool === CONFIGURE && isHere(args.session)))) {
@@ -338,6 +388,8 @@ export function writerPlaces({ session, harness, settings, main }: Sources) {
 			if (problem === undefined) foundSafe.set(id, at);
 			return problem && `${problem} ${NO_PLACE}`;
 		},
+		/** Returns any dirty-checkout warning captured during this spawn task before settling it. */
+		dirtyWarningOf: (taskId: HookApi["taskId"]) => starting.get(taskId)?.dirtyWarning,
 		/** After a start or a message: one that started nobody leaves no worktree. */
 		settle: async (taskId: HookApi["taskId"], failed: boolean, context: Context) => {
 			claims.delete(taskId);
@@ -345,7 +397,6 @@ export function writerPlaces({ session, harness, settings, main }: Sources) {
 			try {
 				if (!failed || made === undefined) return;
 				if (named(name).some(([, { location }]) => location && worksIn(location, made))) return;
-				// Also after a stop, which ended the call's own signal.
 				const own = withAbortSignal(AbortSignal.timeout(TAKE_BACK_MS), context);
 				const into = await locationOf(main()!, own);
 				await chord((ctx) => takeBack(made, into!, ctx), own);
@@ -359,7 +410,7 @@ export function writerPlaces({ session, harness, settings, main }: Sources) {
 }
 
 const STAYS_APART =
-	"A team's `worker` or `designer` can't work in the main agent's folder. Leave its location as it is: a message gives it a worktree of its own where it has none.";
+	"A builder subagent can't work in the main agent's folder. Leave its location as it is: a message gives it a worktree of its own where it has none.";
 const NO_PLACE =
 	"So you have no place of your own to write in now. Change nothing, end your turn and say so: the next message from `main` gives you a worktree.";
 const KEPT = "It is the one you had, with your work in it. Dependencies can be missing if it had to be made again.";
@@ -388,7 +439,8 @@ export function integrateWriter({ here, agent }: SessionObjects) {
 			"folder, then removes that worktree and its branch. A later message then gives the subagent a new one from your commit. " +
 			"`commit`: the full id you inspected; the worktree must be clean and at it. A `conflict` or a refusal changes " +
 			"nothing: have the subagent merge `tip` into its branch, or commit what is left, and call again with the new " +
-			"commit. `kept`: it is merged, but the worktree stays, and why; a later message goes on in it.",
+			"commit. `kept`: it is merged, but the worktree stays, and why; a later message goes on in it. Never delete a " +
+			"worktree with unmerged work in it unless the person asks.",
 		parameters: obj({ name: str({ min: 1, max: 200 }), commit: str({ min: 7, max: 64 }) }),
 		structuredOutputSchema: IntegrateResult,
 		execute: async ({ name, commit }, api, context) =>
@@ -412,7 +464,6 @@ export function integrateWriter({ here, agent }: SessionObjects) {
 					const held = inIt.map((conversation) => idOf(session, conversation));
 					if (held.some((each) => integrating.has(each)))
 						throw invalid("args", `orchestrate: the work of ${name} is being integrated`);
-					// First: a run that starts after the look below finds its tools held.
 					for (const each of held) integrating.add(each);
 					try {
 						for (const conversation of inIt)

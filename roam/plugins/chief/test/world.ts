@@ -180,10 +180,7 @@ export async function world({ stallMs, usage, desk, chief }: Options = {}) {
 	/** Threads and Chief without a script of their own. */
 	const quiet = await model("Quiet", ["Hello."]);
 	await asOwner(async (ctx) =>
-		(await edit(pi, ctx)).setRules(
-			{ chiefModel: quiet, models: { lead: quiet, worker: quiet, reviewer: quiet } },
-			ctx,
-		),
+		(await edit(pi, ctx)).setRules({ chiefModel: quiet, defaultModel: quiet, reader: quiet, reviewer: quiet }, ctx),
 	);
 
 	return {

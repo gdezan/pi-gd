@@ -110,11 +110,7 @@ beforeEach(async () => {
 	});
 	model = { provider, model: ids.model("claude-sonnet-4-6"), thinking: "off" };
 	await asOwner(
-		(chief, ctx) =>
-			chief.setRules(
-				{ chiefModel: model, threads: 6, models: { lead: model, worker: model, reviewer: model } },
-				ctx,
-			),
+		(chief, ctx) => chief.setRules({ chiefModel: model, threads: 6, defaultModel: model, reviewer: model }, ctx),
 		shop.pi,
 	);
 	// Marked, as a conversation on this model with no mark answers that its allowance is spent.
