@@ -26,6 +26,7 @@ Preconditions: The shop seeds active, quiet and shared sessions. Phone and deskt
 
 - **composer.** `"$v" ui gd-ui/gd-ui "keeps the focused draft"` — Switch light/dark with a backward selection. Check the desktop frame and the phone draft both change, and typing replaces only the selection.
 - **composer.** `"$v" ui gd-ui/phone "keeps the composer controls"` — At 320 and 390 px, check the long draft scrolls independently, the model fits, and Attach, Stop and Send stay reachable over the keyboard.
+- **settings.** `"$v" ui gd-ui/gd-ui "wears the same dark"` — Choose Light on a dark device, then Dark on a light one. Every Pi Roam color must equal the device's own light or dark.
 - **menu.** `"$v" ui gd-ui/gd-ui "opens the command menu"` — Click the visible Close button. Reopen with Ctrl+K, change pages and open a recent session with Enter.
 - **sidebar.** `"$v" ui gd-ui/sessions "tells which machine"` — Compare the shop in light and dark. Check the badges, shared file list and project-specific New action.
 - **sidebar.** `"$v" ui gd-ui/phone "shows a finger the phone"` — Check touch targets with the sidebar beside the chat at default size and 14 px. Switch back to mouse.

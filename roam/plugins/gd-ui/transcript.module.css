@@ -78,6 +78,13 @@
 	background: transparent;
 }
 
+:root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-markdown] code[data-variant="soft"] {
+	background: light-dark(
+		var(--semantic-color-background-fill-secondary),
+		var(--semantic-color-background-fill-ghost-neutral-hover)
+	);
+}
+
 :root[data-gd-ui~="chat"] [data-coding-app] [data-transcript-activity] {
 	margin-block: calc(-1 * var(--gd-space-1));
 	color: var(--semantic-color-text-secondary);

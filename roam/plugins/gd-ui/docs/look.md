@@ -3,6 +3,9 @@
 How UI in our Pi Roam plugins looks, so a new card, dialog or menu belongs beside gd-ui's own. Elanor's defaults alone
 don't: its main button is teal, its dialogs are roomier, and its text is larger.
 
+The dark look is Charcoal: a warm, nearly black page, with darker slabs on it for what you work with (the message box,
+New session, every menu), and one brass accent for the main action and the focus ring.
+
 ## What to make obvious
 
 | Before | Use instead | Why |
@@ -25,8 +28,8 @@ Use a 1 px edge to separate surfaces. Reserve elevation for things that overlap 
 | Layer | Treatment |
 | --- | --- |
 | In the page | Flat. Use a line between related rows, not a shadow on every row. |
-| Sheet or desktop composer | `--gd-shadow-low`: 0 4px 12px −4px, black at 12% light / 32% dark. |
-| Menu, popover, floating card or dialog | `--gd-panel-shadow`: low plus 0 16px 48px −12px, black at 20% / 60%. A dialog also dims the page. |
+| Sheet or desktop composer | `--gd-shadow-low`: light 0 4px 12px −4px, black at 12%. Dark 0 8px 20px −8px, black at 60%, and a faint lit top edge. |
+| Menu, popover, floating card or dialog | `--gd-panel-shadow`: light adds 0 16px 48px −12px, black at 20%. Dark has 0 28px 64px −12px, black at 85%, and a brighter lit top edge. A dialog also dims the page. |
 
 Use `--gd-radius-chip` (4 px) for tags and keys, `--gd-radius-control` (8 px) for buttons, inputs and selected
 rows, `--gd-radius-card` (12 px) for sheets and grouped rows, and `--gd-radius-panel` (16 px) for floating
@@ -35,7 +38,9 @@ cutting into the text. Use `--gd-radius-pill` only for a short count or label. U
 
 ## Colors
 
-`gd-ui/ground.module.css` defines every `--gd-` color once, for light and dark. Each needs Pi Roam's own color behind it,
+`gd-ui/ground.module.css` defines every `--gd-` color once, for light and dark. `gd-ui/dark.module.css` gives Pi Roam's
+own `--semantic-color-` tokens their Charcoal values, in the dark alone. Change both of its blocks together. Each
+`--gd-` color needs Pi Roam's own color behind it,
 for a Pi without gd-ui:
 
 ```css
@@ -47,6 +52,7 @@ for a Pi without gd-ui:
 | Text | `--gd-text` | `text-primary` |
 | Facts beside it: counts, times, hints | `--gd-text-quiet` | `text-secondary` |
 | Subordinate metadata at rest: timestamps, row details | `--gd-text-dim` | `text-secondary` |
+| The main button and Send | `--gd-main` | `text-primary` |
 | In-flight working spinner arc and track | `--gd-work`, `--gd-work-track` | `icon-secondary` |
 | A line inside a surface | `--gd-line` | `border-secondary` |
 | An edge or an outlined control | `--gd-line-strong` | `border-secondary` |
@@ -60,7 +66,7 @@ for a Pi without gd-ui:
 | Asks for care: a warning, a time that has come | `--gd-warm` | `icon-warning` |
 
 On the ground and on sheets, hover and press use the host's `background-fill-ghost-neutral-` colors. On panels,
-hover uses 4% black in light mode / 5% white in dark mode, press 8% / 10%, and selection 10% / 13%.
+hover uses 4% black in light mode / 8% warm white in dark mode, press 8% / 14%, and selection 10% / 13%.
 Use hover only where a pointer can hover. Keep a visible focus ring for keyboard actions. Add weight or a check
 for selection and use the host's current, highlighted or selected state. Never use faded text for an available
 session. Disabled controls keep the host's disabled behavior. Send stays in place when the draft is empty.
@@ -131,7 +137,8 @@ icon button. Keep each icon button's translated accessible name. Keep project ar
 
 ## Parts
 
-- **Main button:** one per panel, an Elanor `Button` with `data-gd-solid`. It is neutral, light on dark, as Send is.
+- **Main button:** one per panel, an Elanor `Button` with `data-gd-solid`. It has Send's color, `--gd-main`:
+  neutral in light, brass in dark.
 - **Other buttons:** no fill until hovered, or a `--gd-line-strong` outline when they stand alone.
 - **Color:** only for meaning, as a small tint: a kind of change, a warning, lines added and removed. Checks and chosen
   rows are neutral.
@@ -164,7 +171,7 @@ TypeScript asks `useTouch`, and styles follow `:root[data-gd-touch]`. Don't writ
 
 - **Surfaces:** a chat is one surface, Pi Roam's canvas, up to the top of the screen. The sessions list is a page from edge
   to edge: its head and headings are ground, its rows are canvas.
-- **Colors:** a finger's screen has its own `--gd-text-quiet`, `--gd-text-dim`, and `--gd-panel`, and two more:
+- **Colors:** a finger's screen has its own `--gd-text-quiet` and `--gd-text-dim`, and two more:
   `--gd-ask-tint` behind what needs you, and `--gd-sheet` for a card of the two columns.
 - **Two pages:** the list and the chat move as one, the chat's left edge on the list's right one, in the time of Pi Roam's
   drawer. A finger moves both. With reduced motion, or Motion off, one replaces the other at once.

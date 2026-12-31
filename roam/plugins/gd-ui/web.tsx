@@ -41,6 +41,7 @@ import { ModelPickerView } from "./favorite-models/model-picker.tsx";
 import { favoriteModelsWeb } from "./favorite-models/web.tsx";
 import { FolderDialogs } from "./folders/dialogs.tsx";
 import { FoldersCommandHold, foldersAction, foldersCommand, shownProject } from "./folders/entries.tsx";
+import "./dark.module.css";
 import "./ground.module.css";
 import "./text.module.css";
 import { FollowLayout, touchNow, watchScreen } from "./layout.ts";

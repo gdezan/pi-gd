@@ -135,7 +135,7 @@
 
 :root[data-gd-ui~="box"] [data-coding-app] [data-composer-field] [data-composer-send] {
 	border-radius: 50%;
-	background: var(--gd-text);
+	background: var(--gd-main);
 	color: var(--semantic-color-background-canvas);
 	transition:
 		background-color 120ms ease,
@@ -471,7 +471,7 @@
 				padding: 0;
 				border: 0;
 				border-radius: 50%;
-				background: var(--gd-text);
+				background: var(--gd-main);
 				content: "";
 			}
 

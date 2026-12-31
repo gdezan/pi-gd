@@ -271,6 +271,42 @@ for (const [width, viewport] of [
 		},
 	);
 
+it("wears the same dark for a dark device and for a person who chose Dark", { skip: BROWSER_SKIP }, async () => {
+	await opened(DESKTOP, "dark");
+	const { browser } = page;
+	const pi = await page.server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+	await page.open(`/w/${pi}/settings`);
+	const choice = (name: string) =>
+		`[...document.querySelectorAll("button[aria-pressed]")].find((b) => b.textContent === "${name}")`;
+	await browser.wait(`${choice("Dark")} !== undefined`);
+	const choose = async (name: "System" | "Light" | "Dark") => {
+		await browser.evaluate(`${choice(name)}.click()`);
+		const scheme = name === "System" ? undefined : name.toLowerCase();
+		await browser.wait(`document.documentElement.dataset.colorScheme === ${JSON.stringify(scheme)}`);
+	};
+	const colors = () =>
+		browser.evaluate<Readonly<Record<string, string>>>(
+			`Object.fromEntries([...document.documentElement.computedStyleMap()].filter(([name]) => name.startsWith("--semantic-color-")).map(([name, value]) => [name, String(value)]))`,
+		);
+	const device: Record<string, Readonly<Record<string, string>>> = {};
+	for (const scheme of ["light", "dark"] as const) {
+		await browser.colorScheme(scheme);
+		device[scheme] = await colors();
+	}
+	const canvas = "--semantic-color-background-canvas";
+	assert.notEqual(device.dark![canvas], device.light![canvas]);
+	await choose("Light");
+	assert.deepEqual(await colors(), device.light, "Light on a dark device");
+	await shot("chosen-light");
+	await browser.colorScheme("light");
+	await choose("Dark");
+	assert.deepEqual(await colors(), device.dark, "Dark on a light device");
+	await shot("chosen-dark");
+	await choose("System");
+	assert.deepEqual(await colors(), device.light, "back to the device");
+	assert.deepEqual(browser.errors, []);
+});
+
 it("gives Pi Roam's own part back when its piece is turned off", { skip: BROWSER_SKIP }, async () => {
 	await opened(DESKTOP, "light");
 	const { browser } = page;
