@@ -1,6 +1,7 @@
-// The message box's button, lit while Orchestrate is on, and its popover menu for Off/On and optional Reader/Reviewer
-// overrides. The menu mounts below the box so a phone's More menu never unmounts it while open.
-import { SegmentedControl } from "@earendil-works/elanor-react";
+// The message box's button, lit while Orchestrate is on, and its menu (anchored popover on desktop, bottom drawer on
+// phone) for Off/On, active work, and optional Reader/Reviewer overrides. The panel mounts below the box so a phone's
+// More menu never unmounts it while open.
+import { Drawer, SegmentedControl } from "@earendil-works/elanor-react";
 import type { MessageData, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import type { MentionWhere } from "@earendil-works/pi-roam/v1/mentions";
@@ -14,6 +15,7 @@ import {
 	useCommand,
 	useMessages,
 	useMessageText,
+	useNarrowViewport,
 	usePageSlot,
 	usePopup,
 	WarningIcon,
@@ -24,7 +26,7 @@ import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@ear
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Condition } from "./condition.ts";
-import type { Chosen, GuardAlert, OverridesChange, Paused } from "./contract.ts";
+import type { Chosen, GuardAlert, OverridesChange, Paused, ReaderChoice, ReviewerChoice } from "./contract.ts";
 import { conditionWords, HeldUpSlot, PausedSlot } from "./contract.web.ts";
 import { OrchestrateIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
@@ -43,13 +45,48 @@ export const OpenOrchestration: Command = {
 
 type Handle = ReturnType<typeof Popover.createHandle>;
 
-const handles = new WeakMap<MentionWhere, Handle>();
+type SheetBridge = {
+	readonly popover: Handle;
+	open: boolean;
+	toggle: (() => void) | undefined;
+	readonly listeners: Set<() => void>;
+};
 
-function handleOf(where: MentionWhere): Handle {
-	const handle = handles.get(where) ?? Popover.createHandle();
-	handles.set(where, handle);
-	return handle;
+const bridges = new WeakMap<MentionWhere, SheetBridge>();
+
+function bridgeOf(where: MentionWhere): SheetBridge {
+	let bridge = bridges.get(where);
+	if (bridge === undefined) {
+		bridge = { popover: Popover.createHandle(), open: false, toggle: undefined, listeners: new Set() };
+		bridges.set(where, bridge);
+	}
+	return bridge;
 }
+
+function useBridgeOpen(bridge: SheetBridge): boolean {
+	const [open, setOpen] = useState(bridge.open);
+	useEffect(() => {
+		const sync = () => setOpen(bridge.open);
+		sync();
+		bridge.listeners.add(sync);
+		return () => {
+			bridge.listeners.delete(sync);
+		};
+	}, [bridge]);
+	return open;
+}
+
+const sameReader = (a: ReaderChoice, b: ReaderChoice): boolean => {
+	if (a === b) return true;
+	if (a === null || b === null) return false;
+	if ("provider" in a && "provider" in b)
+		return a.provider === b.provider && a.model === b.model && a.thinking === b.thinking;
+	return !("provider" in a) && !("provider" in b) && a.thinking === b.thinking;
+};
+
+const sameReviewer = (a: ReviewerChoice, b: ReviewerChoice) =>
+	a === b ||
+	(a !== null && b !== null && a.provider === b.provider && a.model === b.model && a.thinking === b.thinking);
 
 const without = new WeakSet<MentionWhere>();
 
@@ -69,14 +106,14 @@ function Offered({ where, children }: { readonly where: MentionWhere; readonly c
 }
 
 export function OrchestrateButton({ where }: ComposerButtonProps) {
-	const handle = handleOf(where);
+	const bridge = bridgeOf(where);
 	return (
 		<Offered where={where}>
 			<Beside>
 				{where.session === undefined ? (
-					<StartButton handle={handle} />
+					<StartButton bridge={bridge} />
 				) : (
-					<SessionButton handle={handle} key={where.session} session={where.session} />
+					<SessionButton bridge={bridge} key={where.session} session={where.session} />
 				)}
 			</Beside>
 		</Offered>
@@ -84,13 +121,13 @@ export function OrchestrateButton({ where }: ComposerButtonProps) {
 }
 
 export function OrchestratePanel({ where }: ComposerButtonProps) {
-	const handle = handleOf(where);
+	const bridge = bridgeOf(where);
 	return (
 		<Offered where={where}>
 			{where.session === undefined ? (
-				<BeforeSession handle={handle} workspace={where.workspace} />
+				<BeforeSession bridge={bridge} workspace={where.workspace} />
 			) : (
-				<InSession handle={handle} key={where.session} session={where.session} />
+				<InSession bridge={bridge} key={where.session} session={where.session} />
 			)}
 		</Offered>
 	);
@@ -116,16 +153,17 @@ function Beside({ children }: { readonly children: ReactNode }) {
 	);
 }
 
-function StartButton({ handle }: { readonly handle: Handle }) {
+function StartButton({ bridge }: { readonly bridge: SheetBridge }) {
 	const next = useNext();
-	return next === undefined ? null : <Trigger handle={handle} on={next.chosen.on} />;
+	return next === undefined ? null : <Trigger bridge={bridge} on={next.chosen.on} />;
 }
 
-function SessionButton({ handle, session }: { readonly handle: Handle; readonly session: SessionId }) {
+function SessionButton({ bridge, session }: { readonly bridge: SheetBridge; readonly session: SessionId }) {
 	const state = useSessionState(session);
 	return state === undefined ? null : (
 		<Trigger
-			handle={handle}
+			alerts={state.alerts.length}
+			bridge={bridge}
 			on={state.chosen.on}
 			running={state.running.filter(({ name }) => !state.paused.has(name) && !state.heldUp.has(name)).length}
 			waiting={new Set([...state.paused.keys(), ...state.heldUp.keys()]).size}
@@ -133,7 +171,7 @@ function SessionButton({ handle, session }: { readonly handle: Handle; readonly 
 	);
 }
 
-function BeforeSession({ handle, workspace }: { readonly handle: Handle; readonly workspace: WorkspaceId }) {
+function BeforeSession({ bridge, workspace }: { readonly bridge: SheetBridge; readonly workspace: WorkspaceId }) {
 	const next = useNext();
 	const action = useAction(next?.held);
 	const offered = useSessionModels(workspace, "new");
@@ -142,9 +180,9 @@ function BeforeSession({ handle, workspace }: { readonly handle: Handle; readonl
 	const choose = (to: Chosen) => void action.overlap((ctx) => start.setNext(to, ctx));
 	return (
 		<OrchestrationMenu
+			bridge={bridge}
 			chosen={chosen}
 			error={action.error}
-			handle={handle}
 			models={offered}
 			onOverrides={(change) => choose({ ...chosen, overrides: { ...chosen.overrides, ...change } })}
 			onReset={() => choose({ ...chosen, overrides: {} })}
@@ -185,7 +223,7 @@ function useSessionState(session: SessionId) {
 	return { held, send, chosen, running, paused, heldUp, beside, alerts, experiment, sessionModel };
 }
 
-function InSession({ handle, session }: { readonly handle: Handle; readonly session: SessionId }) {
+function InSession({ bridge, session }: { readonly bridge: SheetBridge; readonly session: SessionId }) {
 	const state = useSessionState(session);
 	const action = useAction(state?.held);
 	const offered = useSessionModels(session, "own");
@@ -205,10 +243,10 @@ function InSession({ handle, session }: { readonly handle: Handle; readonly sess
 	return (
 		<OrchestrationMenu
 			alerts={alerts}
+			bridge={bridge}
 			chosen={chosen}
 			error={action.error}
 			experiment={experiment}
-			handle={handle}
 			models={offered}
 			sessionModel={sessionModel}
 			{...(send === undefined
@@ -227,7 +265,7 @@ function InSession({ handle, session }: { readonly handle: Handle; readonly sess
 type Toggle = "off" | "on";
 
 type MenuProps = {
-	readonly handle: Handle;
+	readonly bridge: SheetBridge;
 	readonly chosen: Chosen;
 	readonly models: SessionModelsHold;
 	readonly sessionModel?: ModelChoice | null;
@@ -241,7 +279,7 @@ type MenuProps = {
 };
 
 function OrchestrationMenu({
-	handle,
+	bridge,
 	chosen,
 	models,
 	sessionModel,
@@ -254,93 +292,153 @@ function OrchestrationMenu({
 	children,
 }: MenuProps) {
 	const { t } = useMessages(messages);
+	const narrow = useNarrowViewport();
 	const defaults = useDefaults();
 	const saving = useAction(defaults);
 	const popup = usePopup();
 	useCommand(OpenOrchestration, useOpenByCommand(popup));
+	useEffect(() => {
+		bridge.open = popup.open;
+		bridge.toggle = () => popup.onOpenChange(!popup.open);
+		for (const listener of bridge.listeners) listener();
+		return () => {
+			bridge.toggle = undefined;
+		};
+	}, [bridge, popup.open, popup.onOpenChange]);
 	const { on } = chosen;
-	const own = Object.keys(chosen.overrides).length > 0;
 	const edit = defaults?.can.edit;
 	const effective = defaults && { ...defaults.data.overrides, ...chosen.overrides };
+	const readerDiffers =
+		defaults !== undefined &&
+		effective !== undefined &&
+		!sameReader(effective.reader, defaults.data.overrides.reader);
+	const reviewerDiffers =
+		defaults !== undefined &&
+		effective !== undefined &&
+		!sameReviewer(effective.reviewer, defaults.data.overrides.reviewer);
+	const own = readerDiffers || reviewerDiffers || Object.keys(chosen.overrides).length > 0;
+	const diffStatus =
+		readerDiffers && reviewerDiffers
+			? t("bothDiffer")
+			: readerDiffers
+				? t("readerDiffers")
+				: reviewerDiffers
+					? t("reviewerDiffers")
+					: t("sameAsDefaults");
+	const close = () => popup.onOpenChange(false);
+
+	const content = (
+		<>
+			{narrow ? <div aria-hidden="true" className={styles.grip} /> : null}
+			<header className={styles.head}>
+				{narrow ? (
+					<Drawer.Title className={styles.title}>{t("title")}</Drawer.Title>
+				) : (
+					<Popover.Title className={styles.title}>{t("title")}</Popover.Title>
+				)}
+				<SegmentedControl.Root<Toggle>
+					aria-label={t("modeLabel")}
+					className={styles.segments}
+					data-orchestrate-modes=""
+					density="compact"
+					disabled={onToggle === undefined}
+					onValueChange={([next]) => {
+						if (next !== undefined) onToggle?.(next === "on");
+					}}
+					value={[on ? "on" : "off"]}
+				>
+					<SegmentedControl.Item data-orchestrate-mode="off" value="off">
+						{t("off")}
+					</SegmentedControl.Item>
+					<SegmentedControl.Item data-orchestrate-mode="on" value="on">
+						{t("on")}
+					</SegmentedControl.Item>
+				</SegmentedControl.Root>
+			</header>
+			<div className={styles.body}>
+				{alerts.length === 0 ? null : (
+					<ul className={styles.alerts} data-orchestrate-alerts="">
+						{alerts.map((alert) => (
+							<li data-selectable="" key={`${alert.conversation}:${alert.kind}:${alert.at}`}>
+								<WarningIcon className={styles.alertIcon} />
+								<span>
+									<strong>{alert.name}</strong> {alert.summary}
+								</span>
+							</li>
+						))}
+					</ul>
+				)}
+				{experiment === null ? null : (
+					<div className={styles.banner} data-orchestrate-experiment="" data-selectable="">
+						<span className={styles.bannerLabel}>{t("experimentLabel")}</span>
+						<span className={styles.bannerGoal}>{experiment}</span>
+					</div>
+				)}
+				{!on ? null : children?.(close)}
+				{defaults === undefined || effective === undefined ? null : (
+					<OverrideRows models={models} onChange={onOverrides} overrides={effective} sessionModel={sessionModel} />
+				)}
+				<ErrorLine text={error ?? saving.error} />
+			</div>
+			{defaults === undefined || effective === undefined ? null : (
+				<footer className={styles.foot}>
+					<span className={styles.footStatus} data-orchestrate-diff="">
+						{diffStatus}
+					</span>
+					<span className={styles.footActions}>
+						<button
+							className={styles.act}
+							data-orchestrate-reset=""
+							disabled={!own || onReset === undefined}
+							onClick={onReset}
+							type="button"
+						>
+							{t("reset")}
+						</button>
+						<button
+							className={styles.act}
+							data-orchestrate-save=""
+							disabled={
+								(!readerDiffers && !reviewerDiffers) ||
+								edit === undefined ||
+								onReset === undefined ||
+								saving.pending
+							}
+							onClick={async () => {
+								const saved = await saving.run((ctx) => edit!.setOverrides(chosen.overrides, ctx));
+								if (saved.kind === "done") onReset!();
+							}}
+							type="button"
+						>
+							{t("saveDefault")}
+						</button>
+					</span>
+				</footer>
+			)}
+		</>
+	);
+
+	if (narrow) {
+		return (
+			<Drawer.Root onOpenChange={popup.onOpenChange} open={popup.open}>
+				<Drawer.Portal>
+					<Drawer.Backdrop className={styles.backdrop} />
+					<Drawer.Viewport>
+						<Drawer.Popup className={`${styles.panel} ${styles.sheet}`} data-orchestrate-panel="">
+							{content}
+						</Drawer.Popup>
+					</Drawer.Viewport>
+				</Drawer.Portal>
+			</Drawer.Root>
+		);
+	}
+
 	return (
-		<Popover.Root handle={handle} popup={popup}>
+		<Popover.Root handle={bridge.popover} popup={popup}>
 			<Popover.Portal>
 				<Popover.Positioner align="start" side="top" sideOffset={8}>
 					<Popover.Popup className={styles.panel} data-orchestrate-panel="">
-						<header className={styles.head}>
-							<Popover.Title className={styles.title}>{t("title")}</Popover.Title>
-							<SegmentedControl.Root<Toggle>
-								aria-label={t("modeLabel")}
-								className={styles.segments}
-								data-orchestrate-modes=""
-								density="compact"
-								disabled={onToggle === undefined}
-								onValueChange={([next]) => {
-									if (next !== undefined) onToggle?.(next === "on");
-								}}
-								value={[on ? "on" : "off"]}
-							>
-								<SegmentedControl.Item data-orchestrate-mode="off" value="off">
-									{t("off")}
-								</SegmentedControl.Item>
-								<SegmentedControl.Item data-orchestrate-mode="on" value="on">
-									{t("on")}
-								</SegmentedControl.Item>
-							</SegmentedControl.Root>
-						</header>
-						{experiment === null ? null : (
-							<div className={styles.banner} data-orchestrate-experiment="" data-selectable="">
-								<span className={styles.bannerLabel}>{t("experimentLabel")}</span>
-								<span className={styles.bannerGoal}>{experiment}</span>
-							</div>
-						)}
-						{alerts.length === 0 ? null : (
-							<ul className={styles.alerts} data-orchestrate-alerts="">
-								{alerts.map((alert) => (
-									<li data-selectable="" key={`${alert.conversation}:${alert.kind}:${alert.at}`}>
-										<WarningIcon className={styles.alertIcon} />
-										<span>
-											<strong>{alert.name}</strong> {alert.summary}
-										</span>
-									</li>
-								))}
-							</ul>
-						)}
-						{!on ? null : children?.(() => popup.onOpenChange(false))}
-						{defaults === undefined || effective === undefined ? null : (
-							<>
-								<OverrideRows
-									models={models}
-									onChange={onOverrides}
-									overrides={effective}
-									sessionModel={sessionModel}
-								/>
-								<footer className={styles.foot}>
-									<button
-										className={styles.act}
-										data-orchestrate-save=""
-										disabled={!own || edit === undefined || onReset === undefined || saving.pending}
-										onClick={async () => {
-											const saved = await saving.run((ctx) => edit!.setOverrides(chosen.overrides, ctx));
-											if (saved.kind === "done") onReset!();
-										}}
-										type="button"
-									>
-										{t("saveDefault")}
-									</button>
-									<button
-										className={styles.act}
-										data-orchestrate-reset=""
-										disabled={!own || onReset === undefined}
-										onClick={onReset}
-										type="button"
-									>
-										{t("reset")}
-									</button>
-								</footer>
-							</>
-						)}
-						<ErrorLine text={error ?? saving.error} />
+						{content}
 					</Popover.Popup>
 				</Popover.Positioner>
 			</Popover.Portal>
@@ -349,22 +447,47 @@ function OrchestrationMenu({
 }
 
 function Trigger({
-	handle,
+	bridge,
 	on,
 	running = 0,
 	waiting = 0,
+	alerts = 0,
 }: {
-	readonly handle: Handle;
+	readonly bridge: SheetBridge;
 	readonly on: boolean;
 	readonly running?: number;
 	readonly waiting?: number;
+	readonly alerts?: number;
 }) {
 	const { t } = useMessages(messages);
+	const narrow = useNarrowViewport();
+	const isOpen = useBridgeOpen(bridge);
 	const state = t(on ? "onLabel" : "offLabel");
-	const label = running + waiting === 0 ? state : t("withRunning", state, running, waiting);
+	const base = running + waiting === 0 ? state : t("withRunning", state, running, waiting);
+	const label = alerts === 0 ? base : t("withAlerts", base, alerts);
+	const dot =
+		alerts === 0 ? null : <span aria-hidden="true" className={styles.alertDot} data-orchestrate-alert-dot="" />;
+	if (narrow) {
+		return (
+			<button
+				aria-expanded={isOpen}
+				aria-haspopup="dialog"
+				aria-label={label}
+				className={styles.button}
+				data-orchestrate={on ? "on" : "off"}
+				data-popup-open={isOpen ? "" : undefined}
+				onClick={() => bridge.toggle?.()}
+				title={label}
+				type="button"
+			>
+				<OrchestrateIcon />
+				{dot}
+			</button>
+		);
+	}
 	return (
 		<Popover.Trigger
-			handle={handle}
+			handle={bridge.popover}
 			render={
 				<button
 					aria-label={label}
@@ -376,6 +499,7 @@ function Trigger({
 			}
 		>
 			<OrchestrateIcon />
+			{dot}
 		</Popover.Trigger>
 	);
 }

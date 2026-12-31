@@ -245,7 +245,41 @@ it("fits a phone", { skip: BROWSER_SKIP }, async () => {
 	await label(browser, READER_PICK, "Session · low");
 	await shot(browser, "7-phone-session");
 	await rowsReached(browser, "[data-orchestrate-pick]", "[data-orchestrate-pick]");
-	assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+
+	// Long provider + model names stay separated from their role labels and inside the phone drawer.
+	await testModelProvider(
+		shop.page.server,
+		{ workspace: shop.pi, by: shop.page.as, name: "DeepSeek V4.1 Flash 1214 · OpenCode Go", script: ["Read."] },
+		context,
+	);
+	await browser.colorScheme("dark");
+	await press(browser, READER_PICK);
+	await browser.settled("[data-orchestrate-reader-menu]");
+	await browser.click('[data-orchestrate-reader="model"]');
+	await pick(browser, "OpenCode Go");
+	await browser.wait(`document.querySelector('${PANEL} [data-orchestrate-clear="reader"]') !== null`);
+	await shot(browser, "7b-phone-dark-long");
+	const geometry = await browser.evaluate<{
+		overflow: boolean;
+		separated: boolean;
+		withinPanel: boolean;
+		fieldHeight: number;
+	}>(`(() => {
+		const panel = document.querySelector('${PANEL}').getBoundingClientRect();
+		const row = document.querySelector('${READER}');
+		const labelRect = row.querySelector('span').getBoundingClientRect();
+		const fieldRect = row.querySelector('fieldset').getBoundingClientRect();
+		return {
+			overflow: document.documentElement.scrollWidth > innerWidth,
+			separated: fieldRect.top >= labelRect.bottom,
+			withinPanel: fieldRect.left >= panel.left && fieldRect.right <= panel.right + 1,
+			fieldHeight: Math.round(fieldRect.height),
+		};
+	})()`);
+	assert.equal(geometry.overflow, false);
+	assert.equal(geometry.separated, true, "picker stays below role label on phone");
+	assert.equal(geometry.withinPanel, true, "long model picker stays inside phone drawer");
+	assert.ok(geometry.fieldHeight >= 34, `expected phone field height >= 34, got ${geometry.fieldHeight}`);
 	assert.deepEqual(errors(browser), []);
 });
 

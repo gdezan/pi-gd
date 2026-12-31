@@ -1624,8 +1624,6 @@
 
 .models > ul:not(.ruleRows) > li {
 	padding: var(--gd-pad-control, var(--semantic-dimension-space-padding-medium))
-		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium))
-		var(--gd-pad-control, var(--semantic-dimension-space-padding-medium))
 		var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
 }
 
