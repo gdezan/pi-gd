@@ -15,10 +15,10 @@ export const STARTING_RULES = {
 	defaultModel: OPUS,
 	heavy: OPUS,
 	designRules: STARTING_DESIGN_RULES,
-} as Omit<Rules, "reader" | "reviewer">;
+} as Omit<Rules, "worker" | "reader" | "reviewer">;
 
-/** All but `reader` and `reviewer`, which need Orchestrate's defaults, of a project with `own` under Pi's `shared`. */
-export const waysOf = (shared: OwnRules, own: OwnRules = {}): Omit<Rules, "reader" | "reviewer"> => {
+/** All but `worker`, `reader` and `reviewer`, which need Orchestrate's defaults, of a project with `own` under Pi's `shared`. */
+export const waysOf = (shared: OwnRules, own: OwnRules = {}): Omit<Rules, "worker" | "reader" | "reviewer"> => {
 	const designRules = overRules(overRules(STARTING_DESIGN_RULES, shared.designRules), own.designRules);
 	return { ...STARTING_RULES, ...shared, ...own, designRules };
 };
@@ -45,10 +45,16 @@ export function cooldownOf(ticket: Asks, rules: Rules, resets: Readonly<Record<s
 
 /** `own` after `change`. A group with nothing left in it goes too, so what is there is what the place chose. */
 export function changeRules(
-	{ reader, reviewer, ...own }: OwnRules,
-	{ reader: newReader = reader, reviewer: newReviewer = reviewer, designRules, ...change }: RulesChange,
+	{ worker, reader, reviewer, ...own }: OwnRules,
+	{
+		worker: newWorker = worker,
+		reader: newReader = reader,
+		reviewer: newReviewer = reviewer,
+		designRules,
+		...change
+	}: RulesChange,
 ): OwnRules {
-	const overrides = Object.entries({ reader: newReader, reviewer: newReviewer }).filter(
+	const overrides = Object.entries({ worker: newWorker, reader: newReader, reviewer: newReviewer }).filter(
 		([, value]) => value !== undefined && value !== "shared",
 	);
 	return {

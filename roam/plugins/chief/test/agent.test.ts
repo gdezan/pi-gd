@@ -470,21 +470,30 @@ it("reads and changes the rules of the project and the shared ones, and gives a 
 	type Answer = { readonly rules: Rules; readonly own: OwnRules };
 	await w.lead();
 	const changed = await w.script<Record<string, Answer & string>>(`
-		const every = await board.rules({ for: "every", change: { threads: 2, reviewer: ${js(one)} } });
-		const own = await board.rules({ change: { threads: 5, start: "hand", chiefModel: ${js(two)}, defaultModel: ${js(two)}, reader: { thinking: "low" }, reviewer: null } });
+		const every = await board.rules({ for: "every", change: { threads: 2, worker: ${js(one)}, reviewer: ${js(one)} } });
+		const own = await board.rules({ change: { threads: 5, start: "hand", chiefModel: ${js(two)}, defaultModel: ${js(two)}, worker: ${js(two)}, reader: { thinking: "low" }, reviewer: null } });
 		return {
 			every,
 			own,
-			shared: await board.rules({ change: { reviewer: "shared" } }),
+			shared: await board.rules({ change: { worker: "shared", reviewer: "shared" } }),
 			back: await board.rules({ change: { threads: null, start: null } }),
 			none: await failed(board.rules({ change: { chiefModel: { provider: "none", model: "none", thinking: "off" } } })),
 			nothing: await failed(board.rules({ for: "every", change: { reviewer: "shared" } })),
 		};`);
 	const { every, own, shared, back } = changed;
-	assert.deepEqual([every!.rules.threads, every!.rules.reviewer], [2, one]);
-	assert.partialDeepStrictEqual(own!.rules, { threads: 5, start: "hand", defaultModel: two, reviewer: null });
-	assert.deepEqual([own!.own.reader, own!.own.reviewer], [{ thinking: "low" }, null]);
-	assert.deepEqual([shared!.rules.reviewer, "reviewer" in shared!.own], [one, false]);
+	assert.deepEqual([every!.rules.threads, every!.rules.worker, every!.rules.reviewer], [2, one, one]);
+	assert.partialDeepStrictEqual(own!.rules, {
+		threads: 5,
+		start: "hand",
+		defaultModel: two,
+		worker: two,
+		reviewer: null,
+	});
+	assert.deepEqual([own!.own.worker, own!.own.reader, own!.own.reviewer], [two, { thinking: "low" }, null]);
+	assert.deepEqual(
+		[shared!.rules.worker, "worker" in shared!.own, shared!.rules.reviewer, "reviewer" in shared!.own],
+		[one, false, one, false],
+	);
 	assert.deepEqual([back!.rules.threads, back!.rules.start, back!.own.threads], [2, "self", undefined]);
 	assert.match(changed.none!, /none is not available here/);
 	assert.match(changed.nothing!, /nothing to go back to/);
@@ -495,6 +504,7 @@ it("reads and changes the rules of the project and the shared ones, and gives a 
 		const thing = (await inEffectAt(here, w.project, OrchestrationKind, ctx))!;
 		return until(withTicks(thing, "read")!.overrides, () => true, ctx);
 	});
+	assert.deepEqual(defaults.worker, one, "the shared worker is Orchestrate's own setting");
 	assert.deepEqual(defaults.reviewer, one, "the shared reviewer is Orchestrate's own setting");
 
 	const session = (await w.board()).chief.session!;
@@ -513,7 +523,7 @@ it("reads and changes the rules of the project and the shared ones, and gives a 
 	assert.deepEqual([moving.model, moving.orchestrate, word!.orchestrate], [two, true, false]);
 	assert.partialDeepStrictEqual(await orchestrationOf(moving.childSession!, ({ on }) => on), {
 		on: true,
-		overrides: { reader: { thinking: "low" }, reviewer: one },
+		overrides: { worker: one, reader: { thinking: "low" }, reviewer: one },
 	});
 });
 

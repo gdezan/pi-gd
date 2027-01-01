@@ -57,7 +57,7 @@ export function resolveModel(
 	overrides: Overrides,
 	sessionModel: ModelChoice | null | undefined,
 ): ModelChoice | undefined {
-	if (kind === "build") return undefined;
+	if (kind === "build") return overrides.worker ?? undefined;
 	if (kind === "review") return overrides.reviewer ?? undefined;
 	const reader = overrides.reader;
 	if (reader === null) return undefined;

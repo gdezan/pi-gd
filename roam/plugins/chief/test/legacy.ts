@@ -49,7 +49,12 @@ const slotted = without(StoredTicket, ["orchestrate"], {
 const SlotModels = obj({ lead: opt(ModelChoice), worker: opt(ModelChoice), reviewer: opt(ModelChoice) });
 export const SLOTTED_BOARD = {
 	...BOARD,
-	rules: without(BOARD.rules, ["defaultModel", "reader", "reviewer"], { models: opt(SlotModels) }) as never,
+	rules: without(BOARD.rules, ["defaultModel", "worker", "reader", "reviewer"], { models: opt(SlotModels) }) as never,
+};
+/** Until version 29: rules had no `worker` override. */
+export const BOARD_28 = {
+	...BOARD,
+	rules: without(BOARD.rules, ["worker"], {}) as never,
 };
 
 /** Until version 27: a ticket with what its thread did last, and a board that counted its changes. */
@@ -109,3 +114,4 @@ export const PROJECT_24 = project(beforeBlockers, COUNTED_BOARD);
 export const PROJECT_25 = project(beforeLeaving, COUNTED_BOARD);
 export const PROJECT_26 = project(counted, COUNTED_BOARD);
 export const PROJECT_27 = project(slotted, SLOTTED_BOARD);
+export const PROJECT_28 = project(StoredTicket, BOARD_28);

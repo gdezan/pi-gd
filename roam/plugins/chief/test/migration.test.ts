@@ -80,6 +80,7 @@ import {
 	PROJECT_25,
 	PROJECT_26,
 	PROJECT_27,
+	PROJECT_28,
 	SLOTTED_BOARD,
 	unsyncedTicket,
 	without,
@@ -1714,6 +1715,29 @@ it("turns a version 27 board's slots and modes into Orchestrate, the Default mod
 				team: { ...queued, id: "team", orchestrate: true },
 				relay: { ...queued, id: "relay", orchestrate: true, model: model("named") },
 			});
+		}, context);
+	} finally {
+		await k.close();
+	}
+});
+
+it("keeps a version 28 board's rules and tasks while adding the optional worker rule", async () => {
+	assert.equal(schemaFingerprint(PROJECT_28, "project"), "a68f96a679a8839b", "as it shipped");
+	const previous = chiefOf(28, PROJECT_28 as unknown as Schema<Board | null>);
+	const model = (name: string) =>
+		({ provider: "p" as ModelChoice["provider"], model: ids.model(name), thinking: "high" }) satisfies ModelChoice;
+	const stored = { ...fromOld(board), rules: { threads: 2, defaultModel: model("lead"), reviewer: model("rev") } };
+	const k = await kindServer(
+		{ name: chiefPlugin.name, root: import.meta.dirname, server: previous.server },
+		ChiefKind,
+		context,
+	);
+	try {
+		const thing = await k.thingIn(await k.workspace(ids.session("project")));
+		await k.host.root((ctx) => previous.value.start(thing, stored, ctx), context);
+		await k.world.reload(chiefPlugin.name, context, inspectable);
+		await k.host.root(async (ctx) => {
+			assert.deepEqual((await ctx.get(Inspection, { thing })).project.value, stored);
 		}, context);
 	} finally {
 		await k.close();

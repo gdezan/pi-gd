@@ -30,7 +30,7 @@ import { WidgetId, WidgetVersion } from "@earendil-works/pi-roam/v1/html-widgets
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { BlockedBase, ShipHow, ShipRefusal, ShipWays } from "../gd-git/worktrees/contract.ts";
 import { Condition } from "../orchestrate/condition.ts";
-import { DIRECTIONS, ReaderChoice, ReviewerChoice } from "../orchestrate/contract.ts";
+import { DIRECTIONS, ReaderChoice, ReviewerChoice, WorkerChoice } from "../orchestrate/contract.ts";
 import { TicketPriority, TicketStatus } from "../tickets/contract.ts";
 import {
 	MessageRef,
@@ -522,6 +522,8 @@ export const Rules = obj({
 	designRules: DesignRules,
 	/** Of tickets that name none of their own. */
 	defaultModel: ModelChoice,
+	/** Of build/edit subagents in orchestrated threads. */
+	worker: WorkerChoice,
 	/** Of read-only subagents, Chief's too. */
 	reader: ReaderChoice,
 	/** Of the code reviewers of the tickets' threads. */
@@ -533,7 +535,7 @@ export type Rules = Static<typeof Rules>;
 
 /**
  * The rules one place chose. In a project, one left out follows the shared rules; in those, `STARTING_RULES`, and for
- * `reader` and `reviewer` Orchestrate's defaults. There `null` is a choice of its own: same as the session.
+ * `worker`, `reader` and `reviewer` Orchestrate's defaults. There `null` is a choice of its own: same as the session.
  */
 export const OwnRules = obj({
 	ship: opt(RULES.ship),
@@ -541,6 +543,7 @@ export const OwnRules = obj({
 	start: opt(RULES.start),
 	chiefModel: opt(ModelChoice),
 	defaultModel: opt(ModelChoice),
+	worker: opt(WorkerChoice),
 	reader: opt(ReaderChoice),
 	reviewer: opt(ReviewerChoice),
 	heavy: opt(ModelChoice),
@@ -549,15 +552,16 @@ export const OwnRules = obj({
 export type OwnRules = Static<typeof OwnRules>;
 
 const ModelBack = opt(union([ModelChoice, nul()]));
-/** Drops the place's own `reader` or `reviewer`, where `null` is a choice of its own. */
+/** Drops the place's own `worker`, `reader` or `reviewer`, where `null` is a choice of its own. */
 const Shared = lit("shared");
-/** The rules given change, the others stay; `null` drops the place's own choice, and for `reader` and `reviewer` `"shared"` does. */
+/** The rules given change, the others stay; `null` drops the place's own choice, and for `worker`, `reader` and `reviewer` `"shared"` does. */
 export const RulesChange = obj({
 	ship: opt(union([RULES.ship, nul()])),
 	threads: opt(union([RULES.threads, nul()])),
 	start: opt(union([RULES.start, nul()])),
 	chiefModel: ModelBack,
 	defaultModel: ModelBack,
+	worker: opt(union([WorkerChoice, Shared])),
 	reader: opt(union([ReaderChoice, Shared])),
 	reviewer: opt(union([ReviewerChoice, Shared])),
 	designRules: opt(obj(DESIGN_RULES_CHANGE)),
@@ -1124,7 +1128,7 @@ const Task = obj({ taskId: str() });
 
 /** Who acts (`by`) is always the caller, so no method takes it. A ticket's methods answer the ticket as it is after them. */
 export const ChiefKind = chiefPlugin.thing("board", {
-	version: 38,
+	version: 39,
 	// The one seeded in Pi, and one in each project where Chief was used: the nearest applies.
 	override: true,
 	state: {

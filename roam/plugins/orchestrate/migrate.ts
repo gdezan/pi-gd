@@ -1,5 +1,5 @@
-// Migrations from v1 (4 role models + on/off) and v2 (solo/team/relay + 3 slots) to v3 (binary on/off + optional
-// reader/reviewer overrides). Reader defaults to same-as-session (`null`); an existing reviewer model is preserved.
+// Migrations from v1 (4 role models + on/off), v2 (solo/team/relay + 3 slots), and v3 (reader/reviewer overrides) to
+// v4 (binary on/off + optional worker/reader/reviewer overrides). Missing overrides default to same-as-session (`null`).
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { type Chosen, DEFAULT_OVERRIDES, type Overrides, type OverridesChange } from "./contract.ts";
 
@@ -23,17 +23,18 @@ type LegacyChosen =
 	| null
 	| undefined;
 
-/** Extracts global defaults from v1/v2 stored data: reader starts at `null` (same as session), reviewer is kept. */
+/** Extracts global defaults from v1/v2/v3 stored data: missing overrides default to `null` (same as session). */
 export function migrateDefaults(old: LegacyDefaults): Overrides {
 	if (old == null || typeof old !== "object") return { ...DEFAULT_OVERRIDES };
 	if ("overrides" in old && old.overrides !== undefined) {
 		return {
+			worker: old.overrides.worker ?? null,
 			reader: old.overrides.reader ?? null,
 			reviewer: old.overrides.reviewer ?? null,
 		};
 	}
 	const reviewer = "models" in old && old.models !== undefined ? old.models.reviewer : (old as V1Roles).reviewer;
-	return { reader: null, reviewer: reviewer ?? null };
+	return { worker: null, reader: null, reviewer: reviewer ?? null };
 }
 
 /** Extracts a session or next-session choice from v1/v2 stored data. */

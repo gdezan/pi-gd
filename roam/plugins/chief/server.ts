@@ -387,9 +387,9 @@ function boardMembers(self: Self<PiRoamPrincipal>, thing: ChiefThingId, workspac
 			return { session };
 		},
 		setRules: async (change, ctx) => {
-			const { chiefModel, defaultModel, reader, reviewer } = change;
-			// `reader` can also be a thinking level or `"shared"`, which name no model.
-			const models = [chiefModel, defaultModel, reviewer, reader].filter(
+			const { chiefModel, defaultModel, worker, reader, reviewer } = change;
+			// `worker`, `reader` and `reviewer` can also be `null`, `"shared"`, or a thinking level, which name no model.
+			const models = [chiefModel, defaultModel, worker, reviewer, reader].filter(
 				(choice): choice is ModelChoice => typeof choice === "object" && choice !== null && "model" in choice,
 			);
 			await host.root((root) => checkOffered(side, models, root), ctx);

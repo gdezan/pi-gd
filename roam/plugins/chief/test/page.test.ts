@@ -573,6 +573,8 @@ it("answers, reviews, edits until a thread starts, and overrides a rule", { skip
 	await boardWhen(({ rules }) => rules.ship === "merge");
 	await click('[data-chief-rules] [data-chief-radios="ship"] ~ [data-chief-only-here] [data-chief-use-shared]');
 	await boardWhen(({ rules }) => rules.ship === undefined);
+	const worker = '[data-chief-rules] [data-orchestrate-slot="worker"]';
+	await assertButtonsReached(browser, worker, ['[data-orchestrate-pick="worker"]']);
 	const reader = '[data-chief-rules] [data-orchestrate-slot="reader"]';
 	await assertButtonsReached(browser, reader, ['[data-orchestrate-pick="reader"]']);
 	await click('[data-orchestrate-pick="reader"]');

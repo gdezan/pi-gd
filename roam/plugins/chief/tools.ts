@@ -705,8 +705,9 @@ const RulesNow = obj({
 		"What applies there. `ship`, once work passed review: `ask` shows it to the person and merges when they accept, " +
 			"`pull` opens a pull request, `merge` merges at once. `threads`: how many work at the same time when tickets start " +
 			"by themselves. `start`: `self` starts queued tickets in turn, `hand` waits for the person. `defaultModel`: of " +
-			"tickets that name none. `reader`: of read-only subagents, yours too; `reviewer`: of the threads' code reviewers. " +
-			"`null` of these two: the session's own model. `chiefModel`: Chief's own. " +
+			"tickets that name none. `worker`: of build/edit subagents in orchestrated threads; `reader`: of read-only " +
+			"subagents, yours too; `reviewer`: of the threads' code reviewers. `null` of these three: the session's own " +
+			"model. `chiefModel`: Chief's own. " +
 			"`designRules`, apart from how a thread works and how it ships: `when` a design is prototyped before it is built (`auto`: where " +
 			"Chief finds it open, `ui`: for each change that people see, `asked`: only where the person asked for it, `never`), `variants`: how many " +
 			"directions, exactly as many once someone set it (`exact`), and the `approver` who chooses between them: `person`, `chief`, or `major` (the person, and Chief for small changes). " +
@@ -740,11 +741,11 @@ function rules(here: Here) {
 		description:
 			'Reads the rules Chief works by, or with `change` sets them first: only when the person asks. `for: "project"` ' +
 			'(when left out) is this project\'s own rules, `for: "every"` the shared ones. The fields given change, the ' +
-			"others stay, and null goes back to the shared rule. For `reader` and `reviewer`, `null` means the session's own " +
-			'model and `"shared"` goes back to the shared rule; `reader` can also be `{ thinking }`, a level on the session\'s ' +
-			"model. A rule counts for tickets that start, and `ship` for work that is reported, from then on. Models: " +
-			`${MODELS}. The shared \`reader\` and \`reviewer\` are Orchestrate's own setting, for every session, and have no ` +
-			'`"shared"`.',
+			"others stay, and null goes back to the shared rule. For `worker`, `reader` and `reviewer`, `null` means the " +
+			'session\'s own model and `"shared"` goes back to the shared rule; `reader` can also be `{ thinking }`, a level ' +
+			"on the session's model. A rule counts for tickets that start, and `ship` for work that is reported, from then " +
+			`on. Models: ${MODELS}. The shared \`worker\`, \`reader\` and \`reviewer\` are Orchestrate's own setting, for ` +
+			'every session, and have no `"shared"`.',
 		parameters: obj({ change: opt(RulesChange), for: opt(oneOf("project", "every")) }),
 		structuredOutputSchema: RulesNow,
 		execute: async ({ change: given, for: whose = "project" }, _api, context) =>
@@ -753,9 +754,11 @@ function rules(here: Here) {
 					const place = whose === "every" ? "shared" : "project";
 					if (given !== undefined) {
 						const board = await opened(here, "edit", place, ctx);
-						const overrides = Object.entries({ reader: given.reader, reviewer: given.reviewer }).filter(
-							([, value]) => value !== undefined,
-						);
+						const overrides = Object.entries({
+							worker: given.worker,
+							reader: given.reader,
+							reviewer: given.reviewer,
+						}).filter(([, value]) => value !== undefined);
 						if (whose === "project" || overrides.length === 0) await board.setRules(given, ctx);
 						else {
 							if (overrides.some(([, value]) => value === "shared"))

@@ -399,9 +399,9 @@ async function deliver(side: BoardSide, id: string, root: Call): Promise<void> {
 	if (workState !== "launching" || session === null) return;
 	// Its claim names the thread from here on.
 	if (!(await claimTarget(side, ticket, root))) return;
-	const { reader, reviewer } = await rulesAt(side, root);
+	const { worker, reader, reviewer } = await rulesAt(side, root);
 	const orchestration = withTicks(await root.get(SessionOrchestration, { session }), "send")!;
-	await orchestration.choose({ on, overrides: { reader, reviewer } }, root);
+	await orchestration.choose({ on, overrides: { worker, reader, reviewer } }, root);
 	await until(orchestration.chosen, (chosen) => chosen?.on === on, root);
 	const brief = labelled(
 		[

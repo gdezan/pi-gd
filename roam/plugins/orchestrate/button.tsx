@@ -1,6 +1,6 @@
 // The message box's button, lit while Orchestrate is on, and its menu (anchored popover on desktop, bottom drawer on
-// phone) for Off/On, active work, and optional Reader/Reviewer overrides. The panel mounts below the box so a phone's
-// More menu never unmounts it while open.
+// phone) for Off/On, active work, and optional Worker/Reader/Reviewer overrides. The panel mounts below the box so a
+// phone's More menu never unmounts it while open.
 import { Drawer, SegmentedControl } from "@earendil-works/elanor-react";
 import type { MessageData, SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
@@ -26,7 +26,7 @@ import { type ComposerButtonProps, useOpenConversation, WorkingMark } from "@ear
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Condition } from "./condition.ts";
-import type { Chosen, GuardAlert, OverridesChange, Paused, ReaderChoice, ReviewerChoice } from "./contract.ts";
+import type { Chosen, GuardAlert, OverridesChange, Paused, ReaderChoice } from "./contract.ts";
 import { conditionWords, HeldUpSlot, PausedSlot } from "./contract.web.ts";
 import { OrchestrateIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
@@ -84,7 +84,7 @@ const sameReader = (a: ReaderChoice, b: ReaderChoice): boolean => {
 	return !("provider" in a) && !("provider" in b) && a.thinking === b.thinking;
 };
 
-const sameReviewer = (a: ReviewerChoice, b: ReviewerChoice) =>
+const sameModelOverride = (a: ModelChoice | null, b: ModelChoice | null) =>
 	a === b ||
 	(a !== null && b !== null && a.provider === b.provider && a.model === b.model && a.thinking === b.thinking);
 
@@ -308,6 +308,10 @@ function OrchestrationMenu({
 	const { on } = chosen;
 	const edit = defaults?.can.edit;
 	const effective = defaults && { ...defaults.data.overrides, ...chosen.overrides };
+	const workerDiffers =
+		defaults !== undefined &&
+		effective !== undefined &&
+		!sameModelOverride(effective.worker, defaults.data.overrides.worker);
 	const readerDiffers =
 		defaults !== undefined &&
 		effective !== undefined &&
@@ -315,16 +319,19 @@ function OrchestrationMenu({
 	const reviewerDiffers =
 		defaults !== undefined &&
 		effective !== undefined &&
-		!sameReviewer(effective.reviewer, defaults.data.overrides.reviewer);
-	const own = readerDiffers || reviewerDiffers || Object.keys(chosen.overrides).length > 0;
+		!sameModelOverride(effective.reviewer, defaults.data.overrides.reviewer);
+	const differing = [
+		...(workerDiffers ? [t("worker")] : []),
+		...(readerDiffers ? [t("reader")] : []),
+		...(reviewerDiffers ? [t("reviewer")] : []),
+	];
+	const own = differing.length > 0 || Object.keys(chosen.overrides).length > 0;
 	const diffStatus =
-		readerDiffers && reviewerDiffers
-			? t("bothDiffer")
-			: readerDiffers
-				? t("readerDiffers")
-				: reviewerDiffers
-					? t("reviewerDiffers")
-					: t("sameAsDefaults");
+		differing.length === 0
+			? t("sameAsDefaults")
+			: differing.length === 1
+				? t("oneDiffers", differing[0]!)
+				: t("severalDiffer", differing.join(", "));
 	const close = () => popup.onOpenChange(false);
 
 	const content = (
@@ -398,12 +405,7 @@ function OrchestrationMenu({
 						<button
 							className={styles.act}
 							data-orchestrate-save=""
-							disabled={
-								(!readerDiffers && !reviewerDiffers) ||
-								edit === undefined ||
-								onReset === undefined ||
-								saving.pending
-							}
+							disabled={differing.length === 0 || edit === undefined || onReset === undefined || saving.pending}
 							onClick={async () => {
 								const saved = await saving.run((ctx) => edit!.setOverrides(chosen.overrides, ctx));
 								if (saved.kind === "done") onReset!();

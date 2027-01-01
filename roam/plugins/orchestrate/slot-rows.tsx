@@ -1,5 +1,5 @@
-// Optional Reader and Reviewer overrides: stacked role header + full-width picker control so long real model and
-// provider names never collide on phones, desktop popovers, Settings, or Chief Rules.
+// Optional Worker, Reader and Reviewer overrides: stacked role header + full-width picker control so long real model
+// and provider names never collide on phones, desktop popovers, Settings, or Chief Rules.
 import { Stack } from "@earendil-works/elanor-react";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import {
@@ -13,7 +13,7 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelPicker, type ModelPickerHandle, type SessionModelsHold } from "@earendil-works/pi-roam/v1/web/providers";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { isReaderThinking, type Overrides, type OverridesChange, THINKING_LEVELS } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./orchestrate.module.css";
@@ -35,7 +35,104 @@ function describeModel(
 	return includeThinking ? `${name} · ${choice.thinking}` : name;
 }
 
-/** Optional Reader and Reviewer override rows, shared by the composer menu, Settings, and Chief Rules. */
+function ModelOverrideRow({
+	slot,
+	name,
+	does,
+	value,
+	offeredRows,
+	resolvedSession,
+	hint,
+	onChange,
+}: {
+	readonly slot: "worker" | "reviewer";
+	readonly name: string;
+	readonly does: string;
+	readonly value: ModelChoice | null;
+	readonly offeredRows: OfferedRows | undefined;
+	readonly resolvedSession: string | undefined;
+	readonly hint?: ReactNode;
+	readonly onChange: ((choice: ModelChoice | null) => void) | undefined;
+}) {
+	const { t } = useMessages(messages);
+	const [picking, setPicking] = useState(false);
+	const picker = useRef<ModelPickerHandle>(null);
+
+	useEffect(() => {
+		if (picking) picker.current?.open();
+	}, [picking]);
+
+	return (
+		<li data-orchestrate-slot={slot}>
+			<div className={styles.roleHead}>
+				<span className={styles.role}>
+					<span className={styles.roleName}>{name}</span>
+					<small>{does}</small>
+				</span>
+				{value !== null && onChange !== undefined ? (
+					<button
+						aria-label={t("clearRole", name)}
+						className={styles.clear}
+						data-orchestrate-clear={slot}
+						onClick={() => onChange(null)}
+						title={t("clearRole", name)}
+						type="button"
+					>
+						<CloseIcon className={styles.clearIcon} />
+					</button>
+				) : null}
+			</div>
+			<div className={styles.pickerWrap}>
+				{value !== null || picking ? (
+					<ModelPicker
+						models={offeredRows}
+						onNone={
+							onChange === undefined
+								? undefined
+								: () => {
+										setPicking(false);
+										onChange(null);
+									}
+						}
+						ref={picker}
+						returnFocus={picking ? () => setPicking(false) : undefined}
+						value={value}
+						variant="field"
+						{...(onChange === undefined
+							? {}
+							: {
+									onChange: (choice) => {
+										setPicking(false);
+										onChange(choice);
+									},
+								})}
+					/>
+				) : onChange === undefined ? (
+					<span className={styles.inherited}>
+						{t("sameAsSession")}
+						{resolvedSession ? <small className={styles.resolved}>{resolvedSession}</small> : null}
+					</span>
+				) : (
+					<button
+						className={styles.pick}
+						data-orchestrate-pick={slot}
+						onClick={() => setPicking(true)}
+						type="button"
+					>
+						<span className={styles.pickText}>
+							<span>{t("sameAsSession")}</span>
+							{resolvedSession ? <small className={styles.resolved}>{resolvedSession}</small> : null}
+						</span>
+						<KeyboardArrowDownIcon className={styles.chevron} />
+					</button>
+				)}
+			</div>
+			{hint}
+		</li>
+	);
+}
+
+/** Optional Worker, Reader and Reviewer override rows, shared by the composer menu, Settings, and Chief Rules. */
 export function OverrideRows({
 	overrides,
 	models,
@@ -51,16 +148,11 @@ export function OverrideRows({
 }) {
 	const { t } = useMessages(messages);
 	const [pickingReader, setPickingReader] = useState(false);
-	const [pickingReviewer, setPickingReviewer] = useState(false);
 	const readerPicker = useRef<ModelPickerHandle>(null);
-	const reviewerPicker = useRef<ModelPickerHandle>(null);
 
 	useEffect(() => {
 		if (pickingReader) readerPicker.current?.open();
 	}, [pickingReader]);
-	useEffect(() => {
-		if (pickingReviewer) reviewerPicker.current?.open();
-	}, [pickingReviewer]);
 
 	if (models.kind === "failed")
 		return (
@@ -77,10 +169,11 @@ export function OverrideRows({
 		);
 
 	const offeredRows = models.kind === "ready" ? models.rows : undefined;
+	const worker = overrides.worker;
 	const reader = overrides.reader;
 	const readerIsModel = reader !== null && !isReaderThinking(reader);
 	const reviewer = overrides.reviewer;
-	const reviewerMatchesSession = sameModel(reviewer, sessionModel);
+	const reviewerMatchesBuilder = sameModel(reviewer, worker ?? sessionModel);
 	const resolvedSession = describeModel(sessionModel, offeredRows, true);
 	const resolvedReaderThinking = isReaderThinking(reader)
 		? describeModel(sessionModel, offeredRows, false)
@@ -88,6 +181,16 @@ export function OverrideRows({
 
 	return (
 		<ul className={styles.roles} data-surface={surface}>
+			<ModelOverrideRow
+				does={t("workerDoes")}
+				name={t("worker")}
+				offeredRows={offeredRows}
+				onChange={onChange === undefined ? undefined : (choice) => onChange({ worker: choice })}
+				resolvedSession={resolvedSession}
+				slot="worker"
+				value={worker}
+			/>
+
 			<li data-orchestrate-slot="reader">
 				<div className={styles.roleHead}>
 					<span className={styles.role}>
@@ -213,76 +316,22 @@ export function OverrideRows({
 				</div>
 			</li>
 
-			<li data-orchestrate-slot="reviewer">
-				<div className={styles.roleHead}>
-					<span className={styles.role}>
-						<span className={styles.roleName}>{t("reviewer")}</span>
-						<small>{t("reviewerDoes")}</small>
-					</span>
-					{reviewer !== null && onChange !== undefined ? (
-						<button
-							aria-label={t("clearRole", t("reviewer"))}
-							className={styles.clear}
-							data-orchestrate-clear="reviewer"
-							onClick={() => onChange({ reviewer: null })}
-							title={t("clearRole", t("reviewer"))}
-							type="button"
-						>
-							<CloseIcon className={styles.clearIcon} />
-						</button>
-					) : null}
-				</div>
-				<div className={styles.pickerWrap}>
-					{reviewer !== null || pickingReviewer ? (
-						<ModelPicker
-							models={offeredRows}
-							onNone={
-								onChange === undefined
-									? undefined
-									: () => {
-											setPickingReviewer(false);
-											onChange({ reviewer: null });
-										}
-							}
-							ref={reviewerPicker}
-							returnFocus={pickingReviewer ? () => setPickingReviewer(false) : undefined}
-							value={reviewer}
-							variant="field"
-							{...(onChange === undefined
-								? {}
-								: {
-										onChange: (choice) => {
-											setPickingReviewer(false);
-											onChange({ reviewer: choice });
-										},
-									})}
-						/>
-					) : onChange === undefined ? (
-						<span className={styles.inherited}>
-							{t("sameAsSession")}
-							{resolvedSession ? <small className={styles.resolved}>{resolvedSession}</small> : null}
-						</span>
-					) : (
-						<button
-							className={styles.pick}
-							data-orchestrate-pick="reviewer"
-							onClick={() => setPickingReviewer(true)}
-							type="button"
-						>
-							<span className={styles.pickText}>
-								<span>{t("sameAsSession")}</span>
-								{resolvedSession ? <small className={styles.resolved}>{resolvedSession}</small> : null}
-							</span>
-							<KeyboardArrowDownIcon className={styles.chevron} />
-						</button>
-					)}
-				</div>
-				{reviewerMatchesSession ? (
-					<small className={styles.warn} data-orchestrate-reviewer-same="">
-						{t("reviewerSameHint")}
-					</small>
-				) : null}
-			</li>
+			<ModelOverrideRow
+				does={t("reviewerDoes")}
+				hint={
+					reviewerMatchesBuilder ? (
+						<small className={styles.warn} data-orchestrate-reviewer-same="">
+							{t("reviewerSameHint", worker !== null)}
+						</small>
+					) : null
+				}
+				name={t("reviewer")}
+				offeredRows={offeredRows}
+				onChange={onChange === undefined ? undefined : (choice) => onChange({ reviewer: choice })}
+				resolvedSession={resolvedSession}
+				slot="reviewer"
+				value={reviewer}
+			/>
 		</ul>
 	);
 }

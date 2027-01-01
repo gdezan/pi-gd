@@ -213,7 +213,7 @@ export function RulesSheet({
 					overrides={rules}
 					sessionModel={rules.defaultModel}
 				/>
-				{(["reader", "reviewer"] as const).map((kind) =>
+				{(["worker", "reader", "reviewer"] as const).map((kind) =>
 					here === undefined || ownRules[kind] === undefined ? null : (
 						<p className={styles.standing} data-chief-only-here={kind} key={kind}>
 							<b>{t("onlyHere")}</b>

@@ -49,7 +49,7 @@ export const ProjectValue = union([
 
 export type StoredBoard = NonNullable<Static<typeof ProjectValue>>;
 
-const VERSION = 28;
+const VERSION = 29;
 const Stored = obj({ value: ProjectValue });
 /** The changes stored after a whole board before the next whole one. A load reads and applies them all. */
 const CHANGES_MAX = 256;
@@ -87,6 +87,7 @@ const Boards = chiefPlugin.document("project", {
 	// Version 25 lacks only the optional `worktree` of a merge, so what merged before keeps its worktree.
 	// Until version 27 the board kept its `revision`, and a ticket the `activityLine` and `subagentCount` of its thread.
 	// Until version 28 a ticket had a model slot and one of three modes, and the rules a model for each slot.
+	// Version 28 lacks only the optional `worker` rule.
 	migrate: ({ value }, from) => ({ value: value === null ? null : migrated(value, from) }),
 });
 

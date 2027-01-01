@@ -112,7 +112,7 @@ const OFFERED =
 
 it("is off with nothing in its prompt until it is turned on, and keeps the choice and the defaults", async () => {
 	const before = await script(`${MINE} const { conditions, ...status } = await mine.status({}); return status;`);
-	const same = { reader: null, reviewer: null };
+	const same = { worker: null, reader: null, reviewer: null };
 	assert.deepEqual(before, { on: false, overrides: same, defaults: same, paused: [], alerts: [], experiment: null });
 	assert.equal(instructed(), undefined);
 
@@ -120,29 +120,39 @@ it("is off with nothing in its prompt until it is turned on, and keeps the choic
 		const other = { ...model, model: "faux-thinking" };
 		const empty = await failed(mine.configure({}));
 		const unoffered = await failed(mine.configure({ reviewer: { ...model, model: "none" } }));
+		const unofferedWorker = await failed(mine.configure({ worker: { ...model, model: "none" } }));
 		const reader = await failed(mine.configure({ reader: { ...model, model: "none" } }));
-		const session = await mine.configure({ on: true, reader: { thinking: "low" }, reviewer: model });
-		const saved = await mine.configure({ reviewer: other, for: "default" });
+		const session = await mine.configure({ on: true, worker: other, reader: { thinking: "low" }, reviewer: model });
+		const saved = await mine.configure({ worker: model, reviewer: other, for: "default" });
 		const reset = await mine.configure({ reset: true });
-		return { empty, unoffered, reader, session: [session.on, session.overrides, session.defaults], saved: [saved.overrides.reviewer.model, saved.defaults.reviewer.model], reset: [reset.overrides, reset.defaults], model: model.model };`);
-	assert.match(String(made.empty), /give `on`, `reader`, `reviewer` or `reset`/);
-	for (const refused of [made.unoffered, made.reader]) assert.match(String(refused), /none is not offered here/);
+		return { empty, unoffered, unofferedWorker, reader, session: [session.on, session.overrides, session.defaults], saved: [saved.overrides.worker.model, saved.defaults.worker.model, saved.overrides.reviewer.model, saved.defaults.reviewer.model], reset: [reset.overrides, reset.defaults], model: model.model };`);
+	assert.match(String(made.empty), /give `on`, `worker`, `reader`, `reviewer` or `reset`/);
+	for (const refused of [made.unoffered, made.unofferedWorker, made.reader])
+		assert.match(String(refused), /none is not offered here/);
 	const [on, overrides, defaults] = made.session as [boolean, Record<string, { model?: string }>, unknown];
 	assert.deepEqual(
-		[on, overrides.reader, overrides.reviewer!.model, defaults],
-		[true, { thinking: "low" }, made.model, same],
+		[on, overrides.worker!.model, overrides.reader, overrides.reviewer!.model, defaults],
+		[true, "faux-thinking", { thinking: "low" }, made.model, same],
 	);
-	assert.deepEqual(made.saved, [made.model, "faux-thinking"], "a new default leaves the session's own choice");
+	assert.deepEqual(
+		made.saved,
+		["faux-thinking", made.model, made.model, "faux-thinking"],
+		"a new default leaves the session's own choice",
+	);
 	const [effective, kept] = made.reset as [unknown, unknown];
 	assert.deepEqual(effective, kept);
 	assert.equal(instructed(), ON, "they come with the next request");
+	assert.match(ON_INSTRUCTIONS, /If you can put the work in a subagent's brief, delegate it/);
+	assert.match(ON_INSTRUCTIONS, /Review Round: X of Y/);
+	assert.match(ON_INSTRUCTIONS, /Read before:/);
+	assert.match(ON_INSTRUCTIONS, /at most 3 for larger work.*at most 5/s);
 
 	await h.restart(context);
 	const after = await script(`${MINE}
 		const { on, defaults } = await mine.status({});
 		await mine.configure({ on: false });
-		return { on, reviewer: defaults.reviewer.model };`);
-	assert.deepEqual(after, { on: true, reviewer: "faux-thinking" });
+		return { on, worker: defaults.worker.model, reviewer: defaults.reviewer.model };`);
+	assert.deepEqual(after, { on: true, worker: made.model, reviewer: "faux-thinking" });
 	assert.equal(instructed(), undefined);
 });
 
@@ -180,6 +190,7 @@ it("gives each subagent the access, model and brief that its name calls for", as
 		"reviewer-notes",
 		"build-notes",
 		"worker-notes",
+		"build-override",
 		"read-plain",
 		"read-model",
 	];
@@ -188,7 +199,8 @@ it("gives each subagent the access, model and brief that its name calls for", as
 		const thinking = { ...model, model: "faux-thinking" };
 		await mine.configure({ on: true, reader: { thinking: "low" }, reviewer: thinking });
 		for (const name of ${JSON.stringify(names)}) {
-			if (name === "read-plain") await mine.configure({ reader: null });
+			if (name === "build-override") await mine.configure({ worker: { ...thinking, thinking: "high" } });
+			if (name === "read-plain") await mine.configure({ worker: null, reader: null });
 			if (name === "read-model") await mine.configure({ reader: thinking });
 			await spawn({ name, task: "Do " + name + ".", wait: true, context: "fork", model: { ...model, model: "wrong" }, ...(name === "read-notes" ? { tools: ["bash", "write"] } : {}) });
 		}
@@ -204,6 +216,7 @@ it("gives each subagent the access, model and brief that its name calls for", as
 		"reviewer-notes": "faux-thinking off",
 		"build-notes": "faux-1 off",
 		"worker-notes": "faux-1 off",
+		"build-override": "faux-thinking high",
 		"read-plain": "faux-1 off",
 		"read-model": "faux-thinking off",
 	});

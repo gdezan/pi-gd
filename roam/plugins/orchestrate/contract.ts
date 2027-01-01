@@ -1,5 +1,5 @@
-// How orchestration works: binary on/off per session, and two optional model overrides (reader and reviewer) that
-// default to the session's own model. Data only: every facet imports it.
+// How orchestration works: binary on/off per session, and three optional model overrides (worker, reader, reviewer)
+// that default to the session's own model. Data only: every facet imports it.
 import {
 	arr,
 	bool,
@@ -39,17 +39,25 @@ export type ReaderChoice = Static<typeof ReaderChoice>;
 export const isReaderThinking = (choice: ReaderChoice): choice is ReaderThinking =>
 	choice !== null && !("provider" in choice);
 
+/** Worker override: a specific model for build/edit subagents, or `null` (same as session). */
+export const WorkerChoice = union([ModelChoice, nul()]);
+export type WorkerChoice = Static<typeof WorkerChoice>;
+
 /** Reviewer override: a specific model, or `null` (same as session). */
 export const ReviewerChoice = union([ModelChoice, nul()]);
 export type ReviewerChoice = Static<typeof ReviewerChoice>;
 
-export const Overrides = obj({ reader: ReaderChoice, reviewer: ReviewerChoice });
+export const Overrides = obj({ worker: WorkerChoice, reader: ReaderChoice, reviewer: ReviewerChoice });
 export type Overrides = Static<typeof Overrides>;
 
-export const OverridesChange = obj({ reader: opt(ReaderChoice), reviewer: opt(ReviewerChoice) });
+export const OverridesChange = obj({
+	worker: opt(WorkerChoice),
+	reader: opt(ReaderChoice),
+	reviewer: opt(ReviewerChoice),
+});
 export type OverridesChange = Static<typeof OverridesChange>;
 
-export const DEFAULT_OVERRIDES: Overrides = { reader: null, reviewer: null };
+export const DEFAULT_OVERRIDES: Overrides = { worker: null, reader: null, reviewer: null };
 
 /** How many directions one prototype can have. */
 export const DIRECTIONS = { min: 2, max: 5 };
@@ -85,7 +93,7 @@ export const GuardAlert = obj({
 export type GuardAlert = Static<typeof GuardAlert>;
 
 export const OrchestrationKind = orchestratePlugin.thing("mode", {
-	version: 3,
+	version: 4,
 	state: {
 		overrides: Overrides,
 		next: NextSessions,
@@ -118,7 +126,7 @@ export const OrchestrationKind = orchestratePlugin.thing("mode", {
 
 /** A session's orchestration state, served by its worker. */
 export const SessionOrchestration = orchestratePlugin.remote("session", {
-	version: 4,
+	version: 5,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),
@@ -130,7 +138,7 @@ export const SessionOrchestration = orchestratePlugin.remote("session", {
 		experiment: union([str(), nul()]),
 	},
 	methods: {
-		/** What is given changes. `overrides: null`: both overrides follow the defaults again. */
+		/** What is given changes. `overrides: null`: all overrides follow the defaults again. */
 		choose: method(obj({ on: opt(bool()), overrides: opt(union([OverridesChange, nul()])) })),
 	},
 	ticks: {

@@ -1,4 +1,4 @@
-// Orchestration on a session's worker: binary on/off, optional reader/reviewer overrides, capability boundaries,
+// Orchestration on a session's worker: binary on/off, optional worker/reader/reviewer overrides, capability boundaries,
 // worktree isolation for builders, opt-in experiment handoffs, provider cooldown pauses, and guardrails.
 import {
 	type Context,
@@ -69,7 +69,7 @@ const PAUSED_SECTION = "orchestration-paused";
 
 const ChosenDoc = defineDoc<Chosen>({
 	kind: orchestratePlugin.id("chosen"),
-	version: 3,
+	version: 4,
 	scope: "session",
 	initial: () => ({ on: false, overrides: {} }),
 	migrate: (old) => migrateChosen(old as never),

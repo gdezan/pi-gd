@@ -9,12 +9,14 @@ import {
 	defineFacet,
 	type IdOf,
 	map,
+	nul,
 	obj,
 	oneOf,
 	opt,
 	type PiRoamPrincipal,
 	schemaFingerprint,
 	str,
+	union,
 	until,
 	viewer,
 	withTicks,
@@ -148,6 +150,55 @@ function threeModes() {
 	};
 }
 
+function twoOverrides() {
+	const Thinking = oneOf("off", "minimal", "low", "medium", "high", "xhigh", "max");
+	const Reader = union([ModelChoice, obj({ thinking: Thinking }), nul()]);
+	const Reviewer = union([ModelChoice, nul()]);
+	const OldOverrides = obj({ reader: Reader, reviewer: Reviewer });
+	const OldChosen = obj({ on: bool(), overrides: obj({ reader: opt(Reader), reviewer: opt(Reviewer) }) });
+	const Stored = obj({ overrides: OldOverrides });
+	const kind = orchestratePlugin.thing("mode", {
+		version: 3,
+		state: { overrides: OldOverrides },
+		methods: {},
+		ticks: { read: { ...READ_TICK, gives: ["overrides"] } },
+	});
+	const defaults = orchestratePlugin.thingValue(kind, "roles", {
+		version: 3,
+		schema: Stored,
+		empty: { overrides: { reader: null, reviewer: null } },
+	});
+	const next = orchestratePlugin.thingValue(kind, "next", { version: 3, schema: map(OldChosen), empty: {} });
+	return {
+		server: defineFacet((host) => {
+			thingServer(host, kind, {
+				values: [defaults, next],
+				implement: ({ self, thing }) => ({
+					overrides: () => self.derive([defaults.at(self, thing).value], ([now]) => now.overrides),
+				}),
+			});
+		}),
+		write: async (thing: IdOf<typeof kind>, person: string, ctx: Ctx<PiRoamPrincipal>) => {
+			await defaults.start(thing, { overrides: { reader: null, reviewer: roles.reviewer } }, ctx);
+			await next.start(
+				thing,
+				{
+					ann: { on: true, overrides: { reviewer: roles.reviewer } },
+					[person]: { on: true, overrides: { reader: { thinking: "low" } } },
+					bo: { on: true, overrides: {} },
+					sam: { on: false, overrides: {} },
+				},
+				ctx,
+			);
+		},
+		migrated: {
+			ann: { on: true, overrides: { reviewer: roles.reviewer } },
+			bo: { on: true, overrides: {} },
+			sam: { on: false, overrides: {} },
+		},
+	};
+}
+
 const Inspection = orchestratePlugin.local("test-inspection", {
 	version: 1,
 	params: { thing: str<IdOf<typeof OrchestrationKind>>() },
@@ -164,6 +215,7 @@ const inspectable = defineFacet((host, self) => {
 for (const [when, stored] of [
 	["each of four roles had a model", fourRoles],
 	["there were three modes", threeModes],
+	["there were reader and reviewer overrides", twoOverrides],
 ] as const)
 	it(`keeps who had it on, and the reviewer's model, from while ${when}, through the next write`, async () => {
 		if (stored === fourRoles) {
@@ -182,16 +234,18 @@ for (const [when, stored] of [
 			const thing = await k.thingIn(place);
 			await k.host.root((ctx) => old.write(thing as never, person.person, ctx), context);
 			await k.world.reload(orchestratePlugin.name, context, inspectable);
-			const reviewing = { reader: null, reviewer: roles.reviewer };
+			const reviewing = { worker: null, reader: null, reviewer: roles.reviewer };
 			await k.holding(person, place, thing, async (ref, ctx) => {
 				const now = withTicks(ref, "edit")!;
 				assert.deepEqual(await until(now.overrides, () => true, ctx), reviewing);
-				await now.setOverrides({ reader: { thinking: "low" } }, ctx);
+				await now.setOverrides({ worker: roles.worker, reader: { thinking: "low" } }, ctx);
 				await withTicks(ref, "start")!.setNext({ on: true, overrides: {} }, ctx);
 			});
 			await k.host.root(async (ctx) => {
 				const kept = await ctx.get(Inspection, { thing });
-				assert.deepEqual(kept.defaults.value, { overrides: { ...reviewing, reader: { thinking: "low" } } });
+				assert.deepEqual(kept.defaults.value, {
+					overrides: { ...reviewing, worker: roles.worker, reader: { thinking: "low" } },
+				});
 				assert.deepEqual(kept.next.value, { ...old.migrated, [person.person]: { on: true, overrides: {} } });
 			}, context);
 		} finally {

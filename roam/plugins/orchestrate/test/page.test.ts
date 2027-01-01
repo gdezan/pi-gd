@@ -23,8 +23,10 @@ const BUTTON = "[data-orchestrate]";
 const SESSION_BUTTON = `[data-coding-session] ${BUTTON}`;
 const PANEL = "[data-orchestrate-panel]";
 const START = "[data-coding-start-composer] [role=textbox]";
+const WORKER = `${PANEL} [data-orchestrate-slot="worker"]`;
 const READER = `${PANEL} [data-orchestrate-slot="reader"]`;
 const REVIEWER = `${PANEL} [data-orchestrate-slot="reviewer"]`;
+const WORKER_PICK = `${PANEL} [data-orchestrate-pick="worker"]`;
 const READER_PICK = `${PANEL} [data-orchestrate-pick="reader"]`;
 const REVIEWER_PICK = `${PANEL} [data-orchestrate-pick="reviewer"]`;
 const SAVE = `${PANEL} [data-orchestrate-save]`;
@@ -86,6 +88,7 @@ async function opened(viewport: Viewport, scheme: "dark" | "light", path: (shop:
 	const provider = (name: string, workspace: WorkspaceId, script: string[]) =>
 		testModelProvider(server, { workspace, by: as, name, script }, context);
 	await provider("Zulu", shop.pi, ["VERDICT: APPROVE"]);
+	await provider("Wren", shop.pi, [WAITS, WAITS, "Wrote toCsv."]);
 	// The start screen offers where the last session worked: this machine, not the desk, which runs nothing.
 	await shop.start(shop.shop, "Tidy the README", "here", ["Tidied."]);
 	await provider("Quux", shop.shop, MAIN);
@@ -111,10 +114,16 @@ const toggle = (on: boolean) => `${PANEL} [data-orchestrate-mode="${on ? "on" : 
  * quick enough to click before.
  */
 async function press(browser: Browser, selector: string) {
-	// A phone's menu is a sheet, which stays where it is.
-	await browser.wait(`innerWidth < 600 || Math.abs(
-		document.querySelector('${BUTTON}[data-popup-open]').getBoundingClientRect().top -
-		document.querySelector('${PANEL}').getBoundingClientRect().bottom - 8) < 1`);
+	// A phone's menu is a sheet, which stays where it is. On desktop, the popover sits 8 px above or below the button.
+	await browser.wait(`(() => {
+		if (innerWidth < 600) return true;
+		const trigger = document.querySelector('${BUTTON}[data-popup-open]')?.getBoundingClientRect();
+		const panel = document.querySelector('${PANEL}')?.getBoundingClientRect();
+		return trigger != null && panel != null && (
+			Math.abs(trigger.top - panel.bottom - 8) < 1 ||
+			Math.abs(panel.top - trigger.bottom - 8) < 1
+		);
+	})()`);
 	await browser.click(selector);
 }
 /** The menu has faded in. Its own animations only: a subagent's spinner in it turns for as long as it works. */
@@ -145,11 +154,12 @@ async function readerThinks(browser: Browser, level: string) {
 	await browser.click(`[data-orchestrate-reader="${level}"]`);
 	await label(browser, READER_PICK, level === "same" ? "Same as session" : `Session · ${level}`);
 }
-const rowsReached = async (browser: Browser, readerButton: string, reviewerButton: string) => {
+const rowsReached = async (browser: Browser, workerButton: string, readerButton: string, reviewerButton: string) => {
 	await assertButtonsReached(browser, `${PANEL} [data-orchestrate-modes]`, [
 		'[data-orchestrate-mode="off"]',
 		'[data-orchestrate-mode="on"]',
 	]);
+	await assertButtonsReached(browser, WORKER, [workerButton]);
 	await assertButtonsReached(browser, READER, [readerButton]);
 	await assertButtonsReached(browser, REVIEWER, [reviewerButton]);
 };
@@ -158,11 +168,14 @@ it("takes the start screen's choice to the new session, and changes it there", {
 	const browser = await opened(DESKTOP, "dark", project);
 	await openMenu(browser, BUTTON);
 	await isOn(browser, BUTTON, false);
-	for (const pickable of [READER_PICK, REVIEWER_PICK])
+	for (const pickable of [WORKER_PICK, READER_PICK, REVIEWER_PICK])
 		assert.equal(await textOf(browser, pickable), "Same as session");
-	await rowsReached(browser, "[data-orchestrate-pick]", "[data-orchestrate-pick]");
+	await rowsReached(browser, "[data-orchestrate-pick]", "[data-orchestrate-pick]", "[data-orchestrate-pick]");
 	await browser.click(toggle(true));
 	await isOn(browser, BUTTON, true);
+	await press(browser, WORKER_PICK);
+	await pick(browser, "Wren");
+	await label(browser, WORKER, "faux-1");
 	await readerThinks(browser, "low");
 	await press(browser, REVIEWER_PICK);
 	await pick(browser, "Zulu");
@@ -180,6 +193,7 @@ it("takes the start screen's choice to the new session, and changes it there", {
 	await openMenu(browser, SESSION_BUTTON);
 	await browser.wait(`document.querySelector('${PANEL} [data-orchestrate-experiment]') !== null`);
 	await label(browser, `${PANEL} [data-orchestrate-experiment]`, "Export 10 000 notes in under a second");
+	await label(browser, WORKER, "faux-1");
 	await label(browser, READER_PICK, "Session · low");
 	await label(browser, REVIEWER, "faux-1");
 	const agent = `${PANEL} [data-orchestrate-agent="build-csv-writer"]`;
@@ -187,7 +201,9 @@ it("takes the start screen's choice to the new session, and changes it there", {
 	await assertButtonsReached(browser, PANEL, ['[data-orchestrate-agent="build-csv-writer"]']);
 	await shot(browser, "2-session");
 
-	// The same model as the session's gets a hint, and one press takes it off again.
+	// Clearing worker puts builders back on the session model; matching reviewer gets a hint, and one press clears it.
+	await press(browser, `${PANEL} [data-orchestrate-clear="worker"]`);
+	await label(browser, WORKER_PICK, "Same as session");
 	await press(browser, `${PANEL} [data-orchestrate-clear="reviewer"]`);
 	await label(browser, REVIEWER_PICK, "Same as session");
 	await press(browser, REVIEWER_PICK);
@@ -207,6 +223,7 @@ it("takes the start screen's choice to the new session, and changes it there", {
 
 	await browser.wait(`document.querySelector('${RESET}').disabled === false`);
 	await press(browser, RESET);
+	await label(browser, WORKER_PICK, "Same as session");
 	await label(browser, READER_PICK, "Same as session");
 	await label(browser, REVIEWER_PICK, "Same as session");
 	await browser.wait(`document.querySelector('${SAVE}').disabled && document.querySelector('${RESET}').disabled`);
@@ -233,7 +250,7 @@ it("fits a phone", { skip: BROWSER_SKIP }, async () => {
 	await tap(browser, toggle(true));
 	await isOn(browser, BUTTON, true);
 	await readerThinks(browser, "low");
-	await rowsReached(browser, "[data-orchestrate-pick]", "[data-orchestrate-pick]");
+	await rowsReached(browser, "[data-orchestrate-pick]", "[data-orchestrate-pick]", "[data-orchestrate-pick]");
 	await shot(browser, "6-phone-start");
 	await browser.escape();
 	await browser.click(START);
@@ -244,7 +261,7 @@ it("fits a phone", { skip: BROWSER_SKIP }, async () => {
 	await browser.wait(`document.querySelector('${PANEL} [data-orchestrate-agent="build-csv-writer"]') !== null`);
 	await label(browser, READER_PICK, "Session · low");
 	await shot(browser, "7-phone-session");
-	await rowsReached(browser, "[data-orchestrate-pick]", "[data-orchestrate-pick]");
+	await rowsReached(browser, "[data-orchestrate-pick]", "[data-orchestrate-pick]", "[data-orchestrate-pick]");
 
 	// Long provider + model names stay separated from their role labels and inside the phone drawer.
 	await testModelProvider(
@@ -301,6 +318,9 @@ for (const [viewport, scheme, name] of [
 		const reader = `${entry} [data-orchestrate-pick="reader"]`;
 		await browser.wait(`document.querySelector('${reader}') !== null`);
 		await browser.settled(entry);
+		await browser.click(`${entry} [data-orchestrate-pick="worker"]`);
+		await pick(browser, "Zulu");
+		await browser.wait(`document.querySelector('${entry} [data-orchestrate-clear="worker"]') !== null`);
 		await browser.click(reader);
 		await browser.settled("[data-orchestrate-reader-menu]");
 		await browser.click('[data-orchestrate-reader="medium"]');
@@ -310,6 +330,9 @@ for (const [viewport, scheme, name] of [
 		const clear = `${entry} [data-orchestrate-clear="reviewer"]`;
 		await browser.wait(`document.querySelector('${clear}') !== null`);
 		await browser.settled(entry);
+		await assertButtonsReached(browser, `${entry} [data-orchestrate-slot="worker"]`, [
+			'[data-orchestrate-clear="worker"]',
+		]);
 		await assertButtonsReached(browser, `${entry} [data-orchestrate-slot="reviewer"]`, [
 			'[data-orchestrate-clear="reviewer"]',
 		]);

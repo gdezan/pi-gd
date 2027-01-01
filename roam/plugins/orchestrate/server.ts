@@ -10,14 +10,14 @@ export const StoredOverrides = obj({ overrides: Overrides });
 
 // Its key stays "roles" from v1 so existing stored records migrate in place.
 export const StoredDefaults = orchestratePlugin.thingValue(OrchestrationKind, "roles", {
-	version: 3,
+	version: 4,
 	schema: StoredOverrides,
 	empty: { overrides: DEFAULT_OVERRIDES },
 	migrate: (old): Static<typeof StoredOverrides> => ({ overrides: migrateDefaults(old as never) }),
 });
 
 export const Next = orchestratePlugin.thingValue(OrchestrationKind, "next", {
-	version: 3,
+	version: 4,
 	schema: NextSessions,
 	empty: {},
 	migrate: (old) =>

@@ -546,6 +546,7 @@ the project's own value. The shared rules are also in Settings.
 | --- | --- | --- |
 | **Finished work** | **Ask me**, **Open a pull request** or **Merge to main** | Ask me |
 | **Default** | The model of tickets that name none | Opus |
+| **Worker** | The model of build and edit subagents in orchestrated threads: a model or the session's own | Orchestrate's own setting |
 | **Reader** | The model of read-only subagents, Chief's too: a model, a thinking level, or the session's own | Orchestrate's own setting |
 | **Reviewer** | The model of the threads' code reviewers: a model or the session's own | Orchestrate's own setting |
 | **When to prototype**, **Alternatives**, **Who chooses the design** | See "Design rules" | Automatic, 3, I choose |
@@ -556,8 +557,8 @@ the project's own value. The shared rules are also in Settings.
 - One deployment can work beside **Threads at once**. See "Deployments".
 - Chief can't start more threads than the rule allows as it adds tickets, nor start them where you do. Only **Start now**
   passes over these two rules. Chief uses its tool for that only when you ask.
-- The shared **Reader** and **Reviewer** are Orchestrate's own setting, so a change under **Every project** counts for
-  every session that uses Orchestrate. A project can have its own of each.
+- The shared **Worker**, **Reader** and **Reviewer** are Orchestrate's own setting, so a change under **Every project**
+  counts for every session that uses Orchestrate. A project can have its own of each.
 - A new value counts for tickets that start from then on. **Finished work** counts for work that is reported from then on.
 - A project's own model for Chief reaches the running conversation too. The one for every project counts from each
   project's next conversation.
@@ -715,7 +716,8 @@ For the Default and the Reviewer model, the first of these that has one applies:
 4. Opus for Default, and Orchestrate's default for Reviewer.
 
 Choosing a shared Reviewer in Chief's rules, under **Every project**, removes the one of step 3 and sets Orchestrate's
-default. From then on the two are one setting. The Reader model is always Orchestrate's, unless a project has its own.
+default. From then on the two are one setting. The Worker and Reader models are always Orchestrate's, unless a project
+has its own.
 
 ## Answers and decisions
 
@@ -744,7 +746,7 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   directions were still there then becomes a round once you answer it or ask for another one.
   Version 21 added shared failures, version 22 deployment targets. Version 23 moves tickets to Tickets and drops the
   project’s decisions and documents. Version 28 removes the Simple model and the slot of a ticket, and replaces the three
-  modes with Orchestrate on or off.
+  modes with Orchestrate on or off. Version 29 adds the optional `worker` model rule.
   An older board upgrades when Pi reads it, and keeps the words of its tickets. See "From older models and modes".
 - `proof-files` and `proof-pieces`: the copies of the pictures and videos of each ticket's latest report, and of the pictures and pages of its design rounds.
   Those of a report go with the next one, unless a round has them too, and those of a round with the project's Chief.
@@ -757,7 +759,7 @@ Everything is in the project's Chief thing, on the server. Pi has one too, which
   looked for. They go with the project's Chief.
 - `board-data`: the board of the old Chief. It keeps old notes and proposals private, even on an otherwise
   empty board. The first change writes `project` and leaves the old board intact.
-- The shared Reader and Reviewer models are Orchestrate's own setting.
+- The shared Worker, Reader and Reviewer models are Orchestrate's own setting.
 - Words you have not saved or sent stay in the page.
 
 ## What it changes for the agents
@@ -769,7 +771,7 @@ again.
 - **Chief** (`board.chief.session`): the section `chief` says how it works, and `chief-context` has the rules and the open
   tickets, as they are then. Orchestrate goes off there, whoever turns it on.
 - **A ticket's thread**: `chief-thread` has its ticket's and attempt's ids and how to report. It can't direct, accept or
-  ship its own ticket. It starts with the ticket's choice of Orchestrate and the project's Reader and Reviewer models.
+  ship its own ticket. It starts with the ticket's choice of Orchestrate and the project's Worker, Reader and Reviewer models.
   Orchestrate and `chief-thread` both require
   the project’s standard for the design of code.
 - **Every other session**: no instructions and no Chief tools.
@@ -810,7 +812,7 @@ Chief and its threads call `gdezan__chief__board__` tools. A thread reads its ow
 | Whether its commit merges into the base, or that this could not be checked | `overview`, in `mergeCheck` and `history` | Chief |
 | Whether **Accept** also merges, a refusal and its reason, **Checks at**, how a ticket shipped, and what became of its worktree | `overview` | Chief |
 | Each rule, whose it is, **Use shared** (`null`), and the ways to ship that can't work | `rules`, with `for: "project"` or `"every"` | Chief |
-| **Default**, **Reader**, **Reviewer** and **Chief itself** | `rules` with `change`: `defaultModel`, `reader`, `reviewer`, `chiefModel`. `"shared"` drops a project's own `reader` or `reviewer` | Chief |
+| **Default**, **Worker**, **Reader**, **Reviewer** and **Chief itself** | `rules` with `change`: `defaultModel`, `worker`, `reader`, `reviewer`, `chiefModel`. `"shared"` drops a project's own `worker`, `reader` or `reviewer` | Chief |
 | The names of the models to choose from | `pi__providers__model_provider__models` | All |
 | **When to prototype**, **Alternatives** and **Who chooses the design**, of the project or shared | `rules`, in `designRules` | Chief |
 | The same of one ticket, and **As the project does** (`null`) | `set_ticket` or `queue`, in `designRules`, with your word (`asked: true`) | Chief |

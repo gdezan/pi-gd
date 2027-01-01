@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Added the optional **Worker** model rule alongside **Reader** and **Reviewer** (shared through Orchestrate's defaults,
+  with per-project overrides via `rules`).
+- Tightened independent review instructions for ticket threads to enforce the 1/3/5-round cap per attempt (stop and report
+  `failed` or `needs_decision` at the cap instead of running extra rounds) and keep round 2+ scoped to changes since the
+  previous reviewed commit.
 - On a Windows machine, a thread whose design is open can write its prototype's files again. Every write was refused, and
   the refusal named a folder in the ticket's worktree instead of the machine's temporary folder.
 - A ticket is **Solo** or **Orchestrate**, which replaces Solo, Team and Relay. Tickets that had a team or a relay have

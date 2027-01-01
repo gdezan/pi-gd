@@ -1,5 +1,5 @@
-// The agents' side of Orchestrate: read and toggle on/off, reader/reviewer overrides, opt-in experiments, prototypes,
-// read-only git, and worktree integration.
+// The agents' side of Orchestrate: read and toggle on/off, worker/reader/reviewer overrides, opt-in experiments,
+// prototypes, read-only git, and worktree integration.
 import {
 	agentTool,
 	arr,
@@ -42,6 +42,7 @@ import {
 	ReaderChoice,
 	ReviewerChoice,
 	SessionOrchestration,
+	WorkerChoice,
 } from "./contract.ts";
 import { makePrototype } from "./prototype.ts";
 import { readGit } from "./read-git.ts";
@@ -58,7 +59,7 @@ const Status = obj({
 	on: described(bool(), "Whether orchestration is on in this session (`false`: solo, `true`: orchestrate)"),
 	overrides: described(
 		Overrides,
-		"Effective optional overrides for `read-` (`reader`) and `review-` (`reviewer`); `null` inherits the session model",
+		"Effective optional overrides for builders (`worker`), `read-` (`reader`), and `review-` (`reviewer`); `null` inherits the session model",
 	),
 	defaults: described(Overrides, "The default overrides used when a session sets none of its own"),
 	paused: described(
@@ -77,7 +78,7 @@ const Status = obj({
 
 export const orchestrationTools: KindToolsDeclaration = {
 	description:
-		"Orchestration: toggle this session on/off, optional reader/reviewer overrides, opt-in experiment tracking, " +
+		"Orchestration: toggle this session on/off, optional worker/reader/reviewer overrides, opt-in experiment tracking, " +
 		"design prototypes behind a picker, read-only git, and integrating a subagent's git worktree.",
 	tools: ({ here, ...objects }) => [
 		status(here),
@@ -97,7 +98,7 @@ function status(here: Here) {
 	return defineTool({
 		name: "status",
 		description:
-			"Reads whether Orchestrate is on, its optional reader/reviewer overrides, defaults, paused subagents, guardrail alerts, active experiment goal, and what holds up each agent.",
+			"Reads whether Orchestrate is on, its optional worker/reader/reviewer overrides, defaults, paused subagents, guardrail alerts, active experiment goal, and what holds up each agent.",
 		parameters: obj({}),
 		structuredOutputSchema: Status,
 		replay: "safe",
@@ -119,11 +120,13 @@ function configure(here: Here) {
 		scope: "main",
 		description:
 			"Changes Orchestrate settings, as the message box's menu does, and answers the new status. " +
-			"`on` (boolean): only when the person asks. `reader`: `null` (same as session), `{ thinking }` (lower effort on " +
+			`\`on\` (boolean): only when the person asks. \`worker\`: \`null\` (same as session) or a model (${MODELS}) for build/edit subagents. ` +
+			"`reader`: `null` (same as session), `{ thinking }` (lower effort on " +
 			`the session model), or a model (${MODELS}). \`reviewer\`: \`null\` (same as session) or a model (${MODELS}). ` +
 			"`reset` drops this session's own overrides. A subagent already started keeps its model.",
 		parameters: obj({
 			on: opt(bool()),
+			worker: opt(WorkerChoice),
 			reader: opt(ReaderChoice),
 			reviewer: opt(ReviewerChoice),
 			for: opt(
@@ -135,18 +138,19 @@ function configure(here: Here) {
 			reset: opt(bool()),
 		}),
 		structuredOutputSchema: Status,
-		execute: async ({ on, reader, reviewer, for: whose = "session", reset }, _api, context) =>
+		execute: async ({ on, worker, reader, reviewer, for: whose = "session", reset }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
 					const overrides: OverridesChange | undefined =
-						reader === undefined && reviewer === undefined
+						worker === undefined && reader === undefined && reviewer === undefined
 							? undefined
 							: {
+									...(worker === undefined ? {} : { worker }),
 									...(reader === undefined ? {} : { reader }),
 									...(reviewer === undefined ? {} : { reviewer }),
 								};
 					if (on === undefined && overrides === undefined && reset !== true)
-						throw invalid("args", "orchestrate: give `on`, `reader`, `reviewer` or `reset`");
+						throw invalid("args", "orchestrate: give `on`, `worker`, `reader`, `reviewer` or `reset`");
 					if (overrides !== undefined) await checkOfferedOverrides(here, overrides, ctx);
 					const session = withTicks(await sessionAt(here, ctx), "send");
 					if (session === undefined) throw refused("change");
@@ -235,5 +239,5 @@ export async function checkOfferedOverrides(here: Here, overrides: OverridesChan
 		overrides.reader !== undefined && overrides.reader !== null && !isReaderThinking(overrides.reader)
 			? overrides.reader
 			: undefined;
-	await checkOfferedModels(here, [readerModel, overrides.reviewer], ctx);
+	await checkOfferedModels(here, [overrides.worker, readerModel, overrides.reviewer], ctx);
 }

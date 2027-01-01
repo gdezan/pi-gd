@@ -1,19 +1,21 @@
 # Orchestrate
 
 Orchestrate is **Off** or **On** for each session. Off is the default, because one agent does most work best and
-cheapest. When it is On, the main agent splits independent work into parallel worktrees, delegates bulk reads and has
-finished changes reviewed. It still does a question or a single piece of work itself.
+cheapest. When it is On, the main agent acts as the orchestrator: it delegates work to worker, read-only and review
+subagents — even for a single piece of work — and keeps direct work to coordination, simple small fixes and integration.
 
 ## The menu and Settings
 
 - The icon beside the model in the message box opens the menu. **Orchestrate** in the command menu opens it too. The icon
   is lit while Orchestrate is On.
-- The menu has **Off** and **On**, the two optional overrides, the goal of the active experiment, the guard alerts and,
+- The menu has **Off** and **On**, the three optional overrides, the goal of the active experiment, the guard alerts and,
   while On, the subagents at work. A subagent in that list opens its conversation.
+- **Worker** is the model of build and edit subagents (any name that does not start with `read-` or `review-`). It is
+  **Same as session** or another model.
 - **Reader** is the model of `read-…` subagents. It is **Same as session**, the session's model at another thinking level
   (**Session · low**), or another model (**Choose model…**).
 - **Reviewer** is the model of `review-…` subagents. It is **Same as session** or another model. The menu gives a hint
-  when it is the session's own model, because another model family finds different bugs.
+  when it matches the worker (or session) model, because another model family finds different bugs.
 - On the start screen, what you set is for the session that you start next, in whatever window you start it.
 - A choice in a session is for that session. **Save as default** keeps its overrides for every session. **Reset** goes
   back to the defaults.
@@ -28,7 +30,7 @@ While Orchestrate is On, the name of a subagent decides what it may do:
 | --- | --- | --- | --- |
 | `read-` (also `researcher-`, `specialist-`) | Only read | Reader override | No worktree |
 | `review-` (also `reviewer-`) | Only read, in a fresh context | Reviewer override | The review rules, no experiment handoff |
-| Anything else | Build | The session's model | A git worktree of its own, and the experiment handoff |
+| Anything else | Build | Worker override | A git worktree of its own, and the experiment handoff |
 
 - The boundary holds for every subagent with such a name, also one from before Orchestrate was On, and whoever wakes it.
   A message from an agent first takes its other tools away. A call outside the list is refused.
@@ -137,6 +139,7 @@ In a session's scripts, under `gdezan__orchestrate__mode__`:
 | The active experiment's goal | `status`, as `experiment`; `read_experiment` for the whole handoff |
 | What holds up a subagent, such as a machine out of reach | `status`, as `conditions` |
 | **Off**, **On** | `configure` with `on` |
+| **Worker** | `configure` with `worker`: `null` or a model |
 | **Reader** | `configure` with `reader`: `null`, `{ thinking }` or a model |
 | **Reviewer** | `configure` with `reviewer`: `null` or a model |
 | **Save as default**, and the same choices in Settings | `configure` with `for: "default"` |

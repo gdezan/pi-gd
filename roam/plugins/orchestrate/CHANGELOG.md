@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Added an optional **Worker** model override alongside **Reader** and **Reviewer** (defaulting to same as session), so
+  the orchestrator can run on a different model from its build/edit subagents. Agent tools: `configure` also takes `worker`.
+- When Orchestrate is **On**, the orchestrator delegates work to subagents by default (including single-piece and
+  sequential work) and keeps direct work to coordination, simple small fixes and integration.
+- Restored explicit review round tracking (`Review Round: X of Y`), scoped round 2+ diffs (`Read before:` and `Open
+  findings:`), and the hard review round cap (1 round for small work, at most 3 for larger work, at most 5 only for
+  security, permissions, auth, data loss, state/concurrency, or when asked).
 - Orchestrate is now **Off** or **On**. **Team**, **Relay**, the three model roles and the presets are gone. Old choices move
   over by themselves: Team and Relay become On, Solo becomes Off, and the Reviewer's model stays as the Reviewer override.
 - A subagent's name now only decides what it may do: `read-…` and `review-…` only read, any other name builds in its own
