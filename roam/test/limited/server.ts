@@ -1,5 +1,6 @@
 // It says it is a subscription to `type`, so the usage reader reads that provider's limits with `token`.
 import { constant, defineFacet, invalid, obj, str } from "@earendil-works/pi-roam/v1";
+import { THINKING_LEVELS } from "@earendil-works/pi-roam/v1/harness";
 import {
 	DEFAULT_PROMPT_CACHE,
 	type ModelProviderInfo,
@@ -16,6 +17,7 @@ const INFOS = LIMITED_MODELS.map(({ id, name, reasoning, contextWindow, cost }) 
 	model: id,
 	name,
 	reasoning,
+	thinkingLevels: [...THINKING_LEVELS],
 	contextWindow,
 	cost,
 }));
