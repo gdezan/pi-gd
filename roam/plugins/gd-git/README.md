@@ -164,9 +164,12 @@ Chief checks the work first, and its own page and tools are the way in.
 - **One commit, not a merge commit**: history stays a line, and taking work back is the reverse of one commit. The same
   branch can also ship again afterwards; after a reverted merge commit, git would take its commits for merged and leave
   them out. The ticket's own commits stay on its branch.
-- **Without a remote** the merge is local. A checkout of the base without changes is brought along; one with changes to
-  tracked files, or with an untracked or ignored file in the way, stays as it is and the answer is `base-in-use`.
-  `blockedBase` says which files those are, and only reads.
+- **Without a remote** the merge is local. Where the base is checked out, `git merge --ff-only` brings that checkout along,
+  and changes to other files stay as they are, staged or not. Where the merge changes a file that has changes there, or
+  would take the place of an untracked or ignored one, or where a git command such as a merge is not finished, nothing is
+  touched and the answer is `base-in-use`. `blockedBase` says which files those are, and only reads. Git runs the
+  `reference-transaction` and `post-merge` hooks then, and no push hooks. Where a `reference-transaction` hook refuses the
+  branch, git has already staged the merge's files in that checkout, and they stay there.
 - **Pull request** pushes the branch without force and opens one, or answers the one that is open. It opens no other one for
   work whose pull request was closed. New work after a merged one gets a new one.
 - **An answer that was lost** is never taken for a no. Before each push and before a pull request is asked for, a note goes

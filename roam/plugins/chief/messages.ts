@@ -199,15 +199,18 @@ export const messages = chiefPlugin.messages({
 		refusalNoRemote: "The project has no remote repository.",
 		refusalNoGithub: "GitHub can't be reached from the project's machine.",
 		refusalOldGit: "Git on the project's machine is too old for this.",
-		refusalBaseInUse: "The branch is open in a folder with unsaved changes.",
+		refusalBaseInUse: "The branch is open in a folder with unsaved changes to the same files.",
 		refusalFailed: "Git could not do it.",
 		keepWaiting: "Keep waiting",
 		waitsToMerge: "Waits to merge",
 		waitsForChanges: "Waits to merge until other unsaved changes are out of the way",
 		blockedWhy: (base: string, path: string, count: number) =>
-			`The work passed review. It can't merge yet, because ${base} is open in ${path} with unsaved changes in ${counted(count, "file", "files")}. Pi leaves those alone and merges by itself once they are out of the way.`,
-		blockedOverlaps: (files: string, more: number) =>
-			`This ticket changes some of them too: ${files}${more === 0 ? "" : ` and ${more} more`}.`,
+			`The work passed review. It can't merge yet, because ${base} is open in ${path} ${
+				count === 0
+					? "and a git command there, such as a merge or a rebase, is not finished. Pi merges by itself once it is."
+					: `with unsaved changes in ${counted(count, "file", "files")} that this ticket changes too. Pi leaves those alone and merges by itself once they are out of the way.`
+			}`,
+		blockedOverlaps: (files: string, more: number) => `In the way: ${files}${more === 0 ? "" : ` and ${more} more`}.`,
 		blockedSessions: (names: string) => `Sessions that use that folder: ${names}.`,
 		shipAgain: "Try again",
 		mergeInstead: "Merge it instead",

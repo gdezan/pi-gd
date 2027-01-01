@@ -156,7 +156,7 @@ const NOW = {
 	shipProblem: opt(
 		described(
 			ShipProblem,
-			"Why reviewed work did not ship. `blockedBy`, for `base-in-use`: the changes that are in the way in the base's own checkout. Pi merges by itself once they are gone. `sessions` worked in that folder, which proves nothing about whose the changes are. `decision`: what the person was asked about that",
+			"Why reviewed work did not ship. `blockedBy`, for `base-in-use`: the changes in the base's own checkout to files that this work changes too, or with `count` 0 a git command that is not finished there. Pi merges by itself once they are gone. `sessions` worked in that folder, which proves nothing about whose the changes are. `decision`: what the person was asked about that",
 		),
 	),
 	shipped: opt(
@@ -730,7 +730,7 @@ const WHY: Record<ShipRefusal, string> = {
 	"no-remote": "the repository has no remote",
 	"no-github": "GitHub can't be used there: gh is missing or not signed in, or the remote is not on GitHub",
 	"old-git": "git on that machine is older than 2.40",
-	"base-in-use": "the branch is checked out with changes",
+	"base-in-use": "the branch is checked out with changes to the same files",
 	failed: "the project's folder is no git repository",
 };
 

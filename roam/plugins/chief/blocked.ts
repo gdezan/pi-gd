@@ -1,5 +1,6 @@
-// Reviewed work that can't merge because the base's own checkout has changes nobody committed. Whose they are, git can't
-// say, so Pi leaves them alone, tells Chief what it found, looks again without waking anyone, and ships once they are gone.
+// Reviewed work that can't merge because the base's own checkout has changes to the same files that nobody committed.
+// Whose they are, git can't say, so Pi leaves them alone, tells Chief what it found, looks again without waking anyone,
+// and ships once they are gone.
 import {
 	reportError,
 	SelectionList,
@@ -174,18 +175,18 @@ export function askOfBlocked(ticket: Ticket, question: string | null): void {
 	ticket.shipProblem.decision = question;
 }
 
-const listed = (files: readonly string[], count: number) =>
-	count === 0 ? undefined : `${files.join(", ")}${count > files.length ? ` and ${count - files.length} more` : ""}`;
-
 /** What Chief is told of a merge that waits. */
 export const blockedNews = (named: string, { said, blockedBy, sessions }: ShipProblem): string => {
-	const { path, base, count, overlapping, overlaps, others } = blockedBy!;
+	const { path, base, count, overlaps } = blockedBy!;
 	return labelled(
 		[
 			["Passed review, and waits to merge", named],
-			["In the way", `${count} changed files that nobody committed in ${path}, where ${base} is checked out`],
-			["This work changes too", listed(overlaps, overlapping) ?? "none of them"],
-			["The others", listed(others, count - overlapping)],
+			[
+				"In the way",
+				count === 0
+					? `a git command, such as a merge or a rebase, that is not finished in ${path}, where ${base} is checked out`
+					: `changes that nobody committed in ${path}, where ${base} is checked out, to files that this work changes too: ${overlaps.join(", ")}${count > overlaps.length ? ` and ${count - overlaps.length} more` : ""}`,
+			],
 			[
 				"Sessions that work in that folder",
 				sessions === undefined
@@ -200,7 +201,7 @@ export const blockedNews = (named: string, { said, blockedBy, sessions }: ShipPr
 			["Git said", said],
 			[
 				"What Pi does",
-				"it leaves those changes alone, looks once a minute, and merges this once they are out of the way. The person was not asked",
+				"it leaves that folder alone, looks once a minute, and merges this once nothing there is in the way. The person was not asked",
 			],
 		],
 		"\n",

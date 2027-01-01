@@ -580,9 +580,9 @@ commit on the base, and no checkout is touched.
 - **Refused** for another reason: the ticket says why. **Try again** once the cause is gone, or choose the other way. **Rules** says beforehand
   which ways can't work in the project.
 - **Changes in the way**: in a repository without a remote, a merge also updates the folder where the base is checked out. If
-  that folder has changes that nobody committed, the merge waits, and Pi never touches those changes. The ticket stays under
-  **At work** and says which folder it is, how many files, which of them the ticket changes too, and which sessions use that
-  folder. Git can't say whose changes they are. Chief is told once and looks for the owner. Pi looks once a minute without
+  files that the ticket changes have changes there that nobody committed, or a git command such as a merge is not finished
+  there, the merge waits. Changes to other files don't hold it up, and Pi never touches either. The ticket stays under
+  **At work** and says which folder and files it is, and which sessions use that folder. Git can't say whose changes they are. Chief is told once and looks for the owner. Pi looks once a minute without
   waking an agent or taking a thread's place, and merges once by itself when the way is clear, also after a restart. If the
   base changed meanwhile, a conflict goes to the thread as always. You are asked only when Chief has a concrete question; the
   ticket then stands under **For you** with it. Answer Chief in the conversation, or press **Keep waiting** to let the

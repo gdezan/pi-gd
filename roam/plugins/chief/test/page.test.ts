@@ -1713,7 +1713,7 @@ it(
 		const { browser } = shop.page;
 		git(shop.folder, "remote", "remove", "origin");
 		const mine = "half of an idea\n";
-		writeFileSync(join(shop.folder, "store.ts"), mine);
+		writeFileSync(join(shop.folder, "offline.ts"), mine);
 		await asOwner((chief, ctx) => chief.setRules({ ship: "merge" }, ctx));
 		await finish(ticket, "Readings stay available offline for seven days.");
 		const { chief } = await boardWhen(({ tasks }) => tasks[ticket.id]!.shipProblem?.blockedBy !== undefined);
@@ -1729,12 +1729,13 @@ it(
 			await still();
 		};
 		await open();
-		await says(row, `main is open in ${shop.folder} with unsaved changes in 1 file.`);
+		await says(row, `main is open in ${shop.folder} with unsaved changes in 1 file that this ticket changes too.`);
+		await says(row, "In the way: offline.ts.");
 		await gone(`${row} [data-chief-ship-again]`);
 		await bothThemes("blocked-phone");
 
 		const question =
-			"Nobody knows the half-finished store.ts in the project folder. Is it yours to finish, or may it go?";
+			"Nobody knows the half-finished offline.ts in the project folder. Is it yours to finish, or may it go?";
 		await asAgent(chief.session!, (held, ctx) => held.askAboutMerge({ taskId: ticket.id, question }, ctx));
 		await says(`${SIDE} [data-chief-section="for-you"]`, question);
 		if ((await browser.evaluate(`document.querySelector(${js(`${row}[data-open]`)}) === null`)) === true)
@@ -1743,13 +1744,13 @@ it(
 		await gone(`${row} [data-chief-ship-other]`);
 		await assertButtonsReached(browser, row, ["[data-chief-keep-waiting]", "[data-chief-return]"]);
 		await bothThemes("blocked-asked-phone");
-		assert.equal(readFileSync(join(shop.folder, "store.ts"), "utf8"), mine);
+		assert.equal(readFileSync(join(shop.folder, "offline.ts"), "utf8"), mine);
 
 		await middle(`${row} [data-chief-keep-waiting]`);
 		await tap(browser, `${row} [data-chief-keep-waiting]`);
 		await gone(`${SIDE} [data-chief-section="for-you"]`);
 		await shows(row);
-		assert.equal(readFileSync(join(shop.folder, "store.ts"), "utf8"), mine);
+		assert.equal(readFileSync(join(shop.folder, "offline.ts"), "utf8"), mine);
 		assertNoErrors();
 	},
 );

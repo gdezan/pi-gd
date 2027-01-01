@@ -25,6 +25,7 @@ Preconditions: Use local Git. The harness owns a disposable repository, origin a
 - **cleanup.** `"$v" run gd-git/worktrees "leaves a worktree a session came to"` — Attach a session during the pull request lookup. Check that cleanup keeps its worktree.
 - **cleanup.** `"$v" run gd-git/writers "keeps a clean but unmerged"` — Check cleanup retains a clean branch with unpublished changes.
 - **blocked.** `"$v" run gd-git/ship "says which changes"` — Check that edited, untracked and ignored files stay, and that a hook's refusal is another one.
+- **blocked.** `"$v" run gd-git/ship "merges around changes"` — Ship without a remote while other files in the base's checkout have staged, unstaged and untracked changes. Check that the files arrive and those changes stay. `"right before the merge"` covers the races, `"not finished in the base"` a merge, rebase, `am` or bisect there.
 - **ship.** `"$v" run gd-git/ship "opens the pull request of a push"` — Check the remote ref and single push before opening the request.
 
 ## Gotchas

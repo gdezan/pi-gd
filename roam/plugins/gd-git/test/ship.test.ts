@@ -282,17 +282,12 @@ it("takes a merge back once, and ships the same work again after that", async ()
 	assert.equal(git(remote, "rev-parse", "main"), theirs);
 });
 
-it("merges locally without a remote, bringing a clean checkout along and leaving one with changes alone", async () => {
+it("merges locally without a remote, bringing the base's checkout along, and takes it back", async () => {
 	git(repo, "remote", "remove", "origin");
 	const from = await worktree();
 	const commit = save(from.path, "ferns.txt", "shade\n");
 	const head = git(repo, "rev-parse", "HEAD");
 
-	writeFileSync(join(repo, "care.txt"), "being edited\n");
-	const refused = await ship(from, commit);
-	assert.equal(refused.kind === "refused" && refused.reason, "base-in-use", JSON.stringify(refused));
-	assert.deepEqual([git(repo, "rev-parse", "main"), git(repo, "status", "--short")], [head, "M care.txt"]);
-	git(repo, "restore", ".");
 	writeFileSync(join(repo, "ferns.txt"), "in the way\n");
 	const inTheWay = await ship(from, commit);
 	assert.equal(inTheWay.kind === "refused" && inTheWay.reason, "base-in-use", JSON.stringify(inTheWay));
@@ -333,6 +328,7 @@ it("says which changes in the base's checkout keep a merge out, and takes nobody
 		const result = await ship(from, commit);
 		assert.ok(result.kind === "refused", JSON.stringify(result));
 		assert.deepEqual([result.reason, result.base], ["base-in-use", "main"]);
+		assert.doesNotMatch(result.said, /notes\.txt|aside\.txt/, "only what overlaps is named");
 		assert.equal(git(repo, "rev-parse", "main"), head);
 	};
 	assert.equal(await blocked(), null);
@@ -347,17 +343,20 @@ it("says which changes in the base's checkout keep a merge out, and takes nobody
 	assert.deepEqual(await blocked(), {
 		path: repo,
 		base: "main",
-		count: 4,
+		count: 3,
 		overlapping: 3,
 		overlaps: ["care.txt", "beds", "local.txt"],
-		others: ["notes.txt"],
+		others: [],
 	});
 	await refused();
 	assert.equal(git(repo, "status", "--short"), status);
 	assert.equal(git(from.path, "status", "--short"), "", "the worktree that ships was clean all along");
 
-	git(repo, "restore", "--staged", "--worktree", ".");
-	rmSync(join(repo, "beds"));
+	git(repo, "add", "beds", "care.txt");
+	assert.deepEqual((await blocked())?.overlaps, ["beds", "care.txt", "local.txt"], "staged ones too");
+	await refused();
+	git(repo, "restore", "--staged", "--worktree", "care.txt");
+	git(repo, "rm", "--quiet", "--force", "beds");
 	assert.deepEqual((await blocked())?.overlaps, ["local.txt"], "git itself would write over an ignored file");
 	await refused();
 	assert.equal(readFileSync(join(repo, "local.txt"), "utf8"), "mine\n");
@@ -370,13 +369,17 @@ it("says which changes in the base's checkout keep a merge out, and takes nobody
 
 	rmSync(join(repo, "out"));
 	const calls = join(base, "hook-calls");
-	const words = "Working directory has a rule against this";
-	hook(join(repo, ".git/hooks/pre-receive"), `echo x >> '${calls}'\necho '${words}' >&2\nexit 1`);
+	const own = join(repo, ".git/hooks/reference-transaction");
+	hook(own, `[ "$1" = prepared ] && grep -q refs/heads/main || exit 0\necho x >> '${calls}'\nexit 1`);
 	assert.equal(await blocked(), null);
 	const declined = await ship(from, commit);
 	assert.equal(declined.kind === "refused" && declined.reason, "failed", JSON.stringify(declined));
 	assert.equal(readFileSync(calls, "utf8"), "x\n", "a hook's no is not asked for again");
-	rmSync(join(repo, ".git/hooks/pre-receive"));
+	assert.equal(git(repo, "rev-parse", "main"), head);
+	assert.equal(readFileSync(join(repo, "notes.txt"), "utf8"), "two\n");
+	rmSync(own);
+	// Git had brought the files along before it asked the hook.
+	git(repo, "reset", "--quiet", "--hard");
 
 	writeFileSync(join(repo, "care.txt"), "never\n");
 	save(repo, "care.txt", "never water\n");
@@ -391,6 +394,188 @@ it("says which changes in the base's checkout keep a merge out, and takes nobody
 	const elsewhere = await ship(from, commit, { local: true });
 	assert.match(elsewhere.kind === "refused" ? elsewhere.said : "", /has a remote now/);
 	assert.equal(git(remote, "rev-parse", "main"), landed);
+});
+
+/** A project without a remote where `care.txt` changes and `ferns.txt` is new in the work, and `notes.txt` is in neither. */
+async function local() {
+	git(repo, "remote", "remove", "origin");
+	writeFileSync(join(repo, ".gitignore"), "local.txt\n");
+	save(repo, "notes.txt", "one\ntwo\nthree\n");
+	const from = await worktree();
+	save(from.path, "care.txt", "water less\n");
+	writeFileSync(join(from.path, "local.txt"), "shared\n");
+	git(from.path, "add", "--force", "local.txt");
+	const commit = save(from.path, "ferns.txt", "shade\n");
+	return { from, commit, head: git(repo, "rev-parse", "HEAD") };
+}
+
+it("merges around changes to other files, staged or not, whatever merge options the person has", async () => {
+	const { from, commit, head } = await local();
+	save(repo, "pests.txt", "aphids\n");
+	save(repo, "soil.txt", "loam\n");
+	const tip = git(repo, "rev-parse", "HEAD");
+	git(repo, "config", "merge.ff", "false");
+	git(repo, "config", "merge.autostash", "true");
+	git(repo, "config", "branch.main.mergeoptions", "--squash --no-commit");
+	writeFileSync(join(repo, "notes.txt"), "ONE\ntwo\nthree\n");
+	writeFileSync(join(repo, "new.txt"), "staged\n");
+	git(repo, "rm", "--quiet", "pests.txt");
+	git(repo, "add", "notes.txt", "new.txt");
+	writeFileSync(join(repo, "notes.txt"), "ONE\ntwo\nTHREE\n");
+	writeFileSync(join(repo, "soil.txt"), "sand\n");
+	writeFileSync(join(repo, "aside.txt"), "untracked\n");
+	const mine = () => [
+		git(repo, "status", "--short"),
+		git(repo, "diff"),
+		git(repo, "diff", "--cached"),
+		readFileSync(join(repo, "aside.txt"), "utf8"),
+	];
+	const before = mine();
+
+	const landed = await merged(from, commit);
+	assert.deepEqual(mine(), before);
+	assert.equal(git(repo, "symbolic-ref", "HEAD"), "refs/heads/main");
+	assert.equal(git(repo, "rev-parse", "HEAD"), landed);
+	assert.equal(git(repo, "log", "-1", "--format=%P"), tip, "one commit with one parent");
+	assert.equal(git(repo, "diff", "--name-only", head, landed), "care.txt\nferns.txt\nlocal.txt\npests.txt\nsoil.txt");
+	assert.equal(git(repo, "show", "main:notes.txt"), "one\ntwo\nthree", "nobody's changes are in the merge");
+	assert.equal(readFileSync(join(repo, "care.txt"), "utf8"), "water less\n");
+	assert.equal(git(repo, "stash", "list"), "");
+
+	assert.equal((await revert(landed)).kind, "reverted");
+	assert.deepEqual(mine(), before);
+	assert.equal(existsSync(join(repo, "ferns.txt")), false);
+});
+
+/** Does `meanwhile` right before the first git command with `words`. */
+function justBefore(words: string, meanwhile: () => void) {
+	let isDone = false;
+	const env = new Proxy(host.env, {
+		get: (target, name) => {
+			const member = Reflect.get(target, name, target);
+			if (typeof member !== "function") return member;
+			return (...args: unknown[]) => {
+				if (!isDone && name === "exec" && String(args[0]).includes(words)) {
+					isDone = true;
+					meanwhile();
+				}
+				return member.apply(target, args);
+			};
+		},
+	});
+	host = { ...host, env };
+	return () => assert.ok(isDone, `it came to ${words}`);
+}
+
+for (const [file, staged] of [
+	["care.txt", false],
+	["care.txt", true],
+	["ferns.txt", false],
+	["local.txt", false],
+] as const)
+	it(`leaves ${staged ? "a staged " : ""}${file} alone that is changed right before the merge`, async () => {
+		const { from, commit, head } = await local();
+		writeFileSync(join(repo, "notes.txt"), "mine\n");
+		const came = justBefore("merge,--ff-only", () => {
+			writeFileSync(join(repo, file), "mine too\n");
+			if (staged) git(repo, "add", file);
+		});
+		const result = await ship(from, commit);
+		came();
+		assert.ok(result.kind === "refused" && result.reason === "base-in-use", JSON.stringify(result));
+		assert.match(result.said, new RegExp(`: ${file}$`));
+		assert.equal(git(repo, "rev-parse", "main"), head);
+		const changed = {
+			"care.txt": [staged ? "M  care.txt" : " M care.txt"],
+			"ferns.txt": ["?? ferns.txt"],
+			"local.txt": [],
+		};
+		assert.deepEqual(
+			execFileSync("git", ["status", "--short"], { cwd: repo, encoding: "utf8" }).split("\n").filter(Boolean).sort(),
+			[" M notes.txt", ...changed[file]].sort(),
+		);
+		assert.equal(readFileSync(join(repo, file), "utf8"), "mine too\n");
+	});
+
+it("merges onto what a person commits, or beside the branch they switch to, right before the merge", async () => {
+	const { from, commit, head } = await local();
+	writeFileSync(join(repo, "notes.txt"), "mine\n");
+	let theirs = "";
+	const committed = justBefore("merge,--ff-only", () => {
+		git(repo, "commit", "--quiet", "--allow-empty", "-m", "Theirs");
+		theirs = git(repo, "rev-parse", "HEAD");
+	});
+	const landed = await merged(from, commit);
+	committed();
+	assert.equal(git(repo, "rev-parse", "main^"), theirs);
+	assert.equal(git(repo, "status", "--short"), "M notes.txt");
+
+	const second = await worktree();
+	const more = save(second.path, "moss.txt", "rain\n");
+	const switched = justBefore("for-each-ref,--points-at", () => git(repo, "switch", "--quiet", "-c", "topic"));
+	const next = await merged(second, more, { ticket: "t2" });
+	switched();
+	assert.deepEqual([git(repo, "rev-parse", "main"), git(repo, "rev-parse", "main^")], [next, landed]);
+	assert.deepEqual([git(repo, "rev-parse", "topic"), git(repo, "status", "--short")], [landed, "M notes.txt"]);
+	assert.equal(existsSync(join(repo, "moss.txt")), false);
+
+	const third = await worktree();
+	const last = save(third.path, "peat.txt", "dark\n");
+	const back = justBefore("git,push", () => git(repo, "switch", "--quiet", "main"));
+	await merged(third, last, { ticket: "t3" });
+	back();
+	assert.equal(readFileSync(join(repo, "peat.txt"), "utf8"), "dark\n", "checked out after all, so it came along");
+	assert.equal(git(repo, "status", "--short"), "M notes.txt");
+	assert.notEqual(git(repo, "rev-parse", "main"), head);
+});
+
+it("ships tickets that finish together into a checkout with changes", async () => {
+	await local();
+	writeFileSync(join(repo, "notes.txt"), "mine\n");
+	const all = await Promise.all(
+		[1, 2, 3, 4].map(async (each) => {
+			const path = join(base, `t${each}`);
+			git(repo, "worktree", "add", "--quiet", "-b", `t${each}`, path);
+			const commit = save(path, `${each}.txt`, "new\n");
+			return { from: { repoRoot: repo, path, branch: `t${each}` } as Worktree, commit, ticket: `t${each}` };
+		}),
+	);
+	const count = Number(git(repo, "rev-list", "--count", "main"));
+	await Promise.all(all.map(({ from, commit, ticket }) => merged(from, commit, { ticket })));
+	assert.equal(Number(git(repo, "rev-list", "--count", "main")), count + 4);
+	assert.equal(git(repo, "status", "--short"), "M notes.txt");
+});
+
+it("waits for a git command that is not finished in the base's checkout", async () => {
+	const { from, commit } = await local();
+	git(repo, "switch", "--quiet", "-c", "side");
+	const side = save(repo, "notes.txt", "side\n");
+	const patch = join(base, "side.patch");
+	writeFileSync(patch, execFileSync("git", ["format-patch", "-1", "--stdout"], { cwd: repo }));
+	git(repo, "switch", "--quiet", "main");
+	const head = save(repo, "notes.txt", "main\n");
+	const stops = (...args: string[]) => assert.throws(() => git(repo, ...args));
+	for (const [begin, end] of [
+		[() => stops("merge", side), ["merge", "--abort"]],
+		[() => stops("cherry-pick", side), ["cherry-pick", "--abort"]],
+		[() => stops("am", patch), ["am", "--abort"]],
+		[() => git(repo, "bisect", "start"), ["bisect", "reset"]],
+		// These leave the branch for the time being, and come back to it.
+		[() => stops("rebase", side), ["rebase", "--abort"]],
+		[() => stops("rebase", "--apply", side), ["rebase", "--abort"]],
+		[() => git(repo, "bisect", "start", "main", "main~2"), ["bisect", "reset"]],
+	] as const) {
+		begin();
+		const status = git(repo, "status", "--short");
+		const found = await blockedBase(host, from, { commit, base: "main" }, context);
+		assert.deepEqual(found, { path: repo, base: "main", count: 0, overlapping: 0, overlaps: [], others: [] }, end[0]);
+		const result = await ship(from, commit);
+		assert.ok(result.kind === "refused" && result.reason === "base-in-use", JSON.stringify(result));
+		assert.match(result.said, /is not finished$/);
+		assert.deepEqual([git(repo, "rev-parse", "main"), git(repo, "status", "--short")], [head, status]);
+		git(repo, ...end);
+	}
+	await merged(from, commit);
 });
 
 it("keeps a branch another writer created during the worktree fetch", async () => {

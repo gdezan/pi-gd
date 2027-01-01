@@ -277,16 +277,21 @@ export const MergeCheck = union([
 ]);
 export type MergeCheck = Static<typeof MergeCheck>;
 
-/** Changes in the base's own checkout that keep a merge without a remote out: `base-in-use`. Whose they are, git can't say. */
+/**
+ * What in the base's own checkout keeps a merge without a remote out: `base-in-use`. That is changes to files which the
+ * merge changes too, and git can't say whose they are. `count` is 0 where only a git command, such as a merge, is not
+ * finished there.
+ */
 export const BlockedBase = obj({
 	/** The checkout, which is never the worktree that ships. */
 	path: str(),
 	base: str(),
-	/** All files there that are in the way, and how many of them the merge changes too. */
 	count: int(),
+	/** The same as `count`, except in what an earlier version saved: that one counted files in `others` too. */
 	overlapping: int(),
-	/** The first of each, by name. */
+	/** The first of them, by name. */
 	overlaps: arr(str()),
+	/** Empty now: changes to other files are in nobody's way. */
 	others: arr(str()),
 });
 export type BlockedBase = Static<typeof BlockedBase>;

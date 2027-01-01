@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- In a project without a remote, unsaved changes in the project's folder hold a merge up only where the ticket changes the
+  same files. All other changes there stay as they are.
 - Added the optional **Worker** model rule alongside **Reader** and **Reviewer** (shared through Orchestrate's defaults,
   with per-project overrides via `rules`).
 - Tightened independent review instructions for ticket threads to enforce the 1/3/5-round cap per attempt (stop and report

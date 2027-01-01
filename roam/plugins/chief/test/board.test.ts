@@ -1117,8 +1117,8 @@ describe("a merge that changes in the base's own checkout keep out", () => {
 			reason: "base-in-use",
 			said: found.shipProblem!.said,
 			blockedBy: {
-				...{ path: w.repo, base: "main", count: 2, overlapping: 1 },
-				...{ overlaps: ["care.txt"], others: ["notes.txt"] },
+				...{ path: w.repo, base: "main", count: 1, overlapping: 1 },
+				...{ overlaps: ["care.txt"], others: [] },
 			},
 			sessions: [{ session: gardener, name: "Gardener", busy: false }],
 		});
@@ -1127,34 +1127,38 @@ describe("a merge that changes in the base's own checkout keep out", () => {
 		const [news] = (await w.heard(await w.chief(), "waits to merge")).filter((text) =>
 			text.includes("waits to merge"),
 		);
+		assert.ok(!news!.includes("notes.txt"), "a file that the ticket leaves alone is in nobody's way");
 		for (const words of [w.repo, "care.txt", "Gardener", gardener, "The person was not asked"])
 			assert.ok(news!.includes(words), words);
 		await started({ title: "Next" });
 
 		// Their work goes on, and nobody is woken for it.
 		w.git(w.repo, "add", "care.txt");
-		writeFileSync(join(w.repo, "notes.txt"), "one\n");
-		const later = await w.ticket(id, ({ shipProblem }) => shipProblem?.blockedBy?.count === 1);
-		assert.equal(later.updatedAt, found.updatedAt);
 		await w.restart();
 		await sleep(1_500, context);
 		assert.deepEqual([w.git(w.repo, "rev-parse", "main"), landings(id)], [head, []]);
 		assert.equal(readFileSync(join(w.repo, "care.txt"), "utf8"), DIRTY);
-		assert.equal(w.git(w.repo, "status", "--short"), "M  care.txt".trim());
+		assert.equal(w.git(w.repo, "status", "--short"), "M  care.txt\n M notes.txt");
 		assert.equal(await toldOf("waits to merge"), 1);
 
-		// They commit what is theirs, so the base is another one than at the review.
+		// The base is another one than at the review, and then only a bisect is in the way.
+		const theirs = w.git(w.repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Theirs");
+		w.git(w.repo, "update-ref", "refs/heads/main", theirs);
+		w.git(w.repo, "bisect", "start");
+		w.git(w.repo, "switch", "--quiet", "--detach");
 		w.git(w.repo, "restore", "--staged", "--worktree", "care.txt");
-		const theirs = w.save(w.repo, "notes.txt", "three\n");
+		const later = await w.ticket(id, ({ shipProblem }) => shipProblem?.blockedBy?.count === 0);
+		assert.equal(later.updatedAt, found.updatedAt);
+		w.git(w.repo, "bisect", "reset");
 		const { shipped, shipProblem, history } = await w.ticket(id, isShippedNow);
 		assert.ok(shipped?.how === "merge");
 		assert.equal(shipProblem, undefined);
 		assert.deepEqual(landings(id), [shipped.commit]);
 		assert.equal(w.git(w.repo, "rev-parse", "main^"), theirs);
-		assert.equal(w.git(w.repo, "status", "--short"), "");
+		assert.equal(w.git(w.repo, "status", "--short"), "M notes.txt", "their other change is still theirs");
 		assert.deepEqual(
 			["care.txt", "notes.txt"].map((file) => readFileSync(join(w.repo, file), "utf8")),
-			["water daily\n", "three\n"],
+			["water daily\n", "two\n"],
 		);
 		assert.equal(history!.filter(({ kind }) => kind === "refused").length, 1, "it was tried only when it could work");
 		assert.equal(await toldOf("Shipped: "), 1);
@@ -1240,9 +1244,11 @@ describe("a merge that changes in the base's own checkout keep out", () => {
 	});
 
 	it("is no wait where git refuses for another reason: the person hears at once", async () => {
-		const hook = join(w.repo, ".git/hooks/pre-receive");
+		const hook = join(w.repo, ".git/hooks/reference-transaction");
 		w.git(w.repo, "remote", "remove", "origin");
-		writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+		writeFileSync(hook, '#!/bin/sh\n[ "$1" = prepared ] && grep -q refs/heads/main && exit 1\nexit 0\n', {
+			mode: 0o755,
+		});
 		const ticket = await started({ ship: "merge" });
 		await passed(ticket, await reported(ticket, "water daily\n"));
 		const stuck = await w.ticket(

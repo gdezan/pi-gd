@@ -1,6 +1,6 @@
 // Work that goes from a worktree into its base: a merge or a pull request, and taking a merge back. A merge is one
-// commit made from git's objects alone and pushed, so no checkout is touched. Without a remote the repository pushes to
-// itself, which brings a clean checkout of the base along. One with changes keeps the merge out, and stays as it is.
+// commit made from git's objects alone and pushed, so no checkout is touched. Without a remote, a checkout of the base is
+// fast-forwarded to it. Changes there stay, and keep the merge out only where it changes the same files.
 import { appendedPath, BACKGROUND_CONTEXT, type Context, invalid, sleep } from "@earendil-works/pi-roam/v1";
 import { CommandFailed, LONG_S, Machine, type Output } from "../git.ts";
 import { openPull, wrapped } from "../run.ts";
@@ -135,36 +135,56 @@ export function blockedBase(
 		const tip = await tipOf(at, onto, context);
 		const tree = await mergeTree(at, { tip, theirs }, context);
 		// Shipping answers a conflict before it comes to the checkout.
-		return typeof tree === "string" ? inTheWay(host, at, base, { tip, tree }, context) : null;
+		if (typeof tree !== "string") return null;
+		const checkout = await checkoutOf(host, at, base, context);
+		return checkout === undefined ? null : inTheWay(checkout, base, { tip, tree }, context);
 	});
 }
 
 /**
- * The changes in the base's checkout that git would refuse to bring along to `tree`, or would overwrite, as it does with an
- * ignored file that `tree` has too.
+ * The checkout that has `base`, also while a rebase or a bisect that began on it is not finished. `undefined`: there is
+ * none, so the branch can move by itself.
+ */
+async function checkoutOf(host: Host, at: Machine, base: string, context: Context): Promise<Machine | undefined> {
+	for (const { path, branch } of await worktreesIn(host, at.folder, context)) {
+		if ((branch ?? base) !== base || !(await isCheckedOut(host.env, path, context))) continue;
+		const there = at.in(path);
+		if (branch === base || (await leftBranch(there, context)) === base) return there;
+	}
+	return undefined;
+}
+
+/** The branch that a rebase or a bisect left at `at`, and goes back to at its end. */
+async function leftBranch(at: Machine, context: Context): Promise<string | undefined> {
+	const gitDir = (await must(at, ["rev-parse", "--absolute-git-dir"], context)).trim();
+	for (const file of ["rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"]) {
+		const found = await at.files.readTextFile(appendedPath(gitDir, file)!, context);
+		if (found.ok) return found.value.trim().replace(/^refs\/heads\//, "");
+		if (found.error.code !== "not_found") throw found.error;
+	}
+	return undefined;
+}
+
+/**
+ * What in the checkout of `base` keeps `tree` out: changes to the files that it changes too, files that git ignores
+ * included, or a git command that is not finished there.
  */
 async function inTheWay(
-	host: Host,
-	at: Machine,
+	checkout: Machine,
 	base: string,
 	{ tip, tree }: { readonly tip: string; readonly tree: string },
 	context: Context,
 ): Promise<BlockedBase | null> {
-	const checkout = (await worktreesIn(host, at.folder, context)).find(({ branch }) => branch === base);
-	if (checkout === undefined || !(await isCheckedOut(host.env, checkout.path, context))) return null;
-	const { path } = checkout;
-	const there = at.in(path);
-	const names = async (args: readonly string[]) => (await must(there, args, context)).split("\0").filter(Boolean);
+	const names = async (args: readonly string[]) => (await must(checkout, args, context)).split("\0").filter(Boolean);
 	const compare = ["diff", "--name-only", "--no-renames", "-z"];
 	const incoming = new Set(await names([...compare, tip, tree]));
+	const added = await names([...compare, "--diff-filter=A", tip, tree]);
 	const status = await names([
 		// Whoever works there may need the lock of its index.
 		...["--no-optional-locks", "status", "--porcelain", "-z", "--no-renames"],
 		...["--untracked-files=all", "--ignore-submodules=all"],
 	]);
-	const changed = status.filter((row) => !row.startsWith("??")).map((row) => row.slice(3));
-	const untracked = status.filter((row) => row.startsWith("??")).map((row) => row.slice(3));
-	const added = await names([...compare, "--diff-filter=A", tip, tree]);
+	const present = status.map((row) => row.slice(3));
 	const folders = new Set(added.flatMap((file) => [...file.matchAll(/\//g)].map(({ index }) => file.slice(0, index))));
 	// A new file can take the place of an ignored one, and so can a new folder.
 	for (const [paths, whole] of [
@@ -173,25 +193,29 @@ async function inTheWay(
 	] as const)
 		for (let from = 0; from < paths.length; from += PATHS_AT_ONCE) {
 			const ignored = ["--literal-pathspecs", "ls-files", "--others", "--ignored", "--exclude-standard", "-z"];
-			untracked.push(...(await names([...ignored, ...whole, "--", ...paths.slice(from, from + PATHS_AT_ONCE)])));
+			present.push(...(await names([...ignored, ...whole, "--", ...paths.slice(from, from + PATHS_AT_ONCE)])));
 		}
-	const overlaps = [
-		...changed.filter((file) => incoming.has(file)),
-		...[...new Set(untracked)].filter((file) =>
-			added.some((each) => each === file || each.startsWith(`${file}/`) || file.startsWith(`${each}/`)),
-		),
-	];
-	const others = changed.filter((file) => !incoming.has(file));
-	const count = overlaps.length + others.length;
-	if (count === 0) return null;
+	const overlaps = [...new Set(present)].filter(
+		(file) => incoming.has(file) || folders.has(file) || added.some((each) => file.startsWith(`${each}/`)),
+	);
+	const count = overlaps.length;
+	if (count === 0 && (await unfinishedIn(checkout, context)) === undefined) return null;
 	return {
-		...{ path, base, count, overlapping: overlaps.length },
-		...{ overlaps: overlaps.slice(0, NAMED_MAX), others: others.slice(0, NAMED_MAX) },
+		path: checkout.folder,
+		base,
+		count,
+		overlapping: count,
+		overlaps: overlaps.slice(0, NAMED_MAX),
+		others: [],
 	};
 }
 
-const blockedSaid = ({ path, base, count, overlaps, others }: BlockedBase) =>
-	`${base} is checked out in ${path}, with changes that are not committed (${count}): ${[...overlaps, ...others].slice(0, NAMED_MAX).join(", ")}`;
+const blockedSaid = ({ path, base, count, overlaps }: BlockedBase) =>
+	`${base} is checked out in ${path}, ${
+		count === 0
+			? "where a git command, such as a merge or a rebase, is not finished"
+			: `with changes that are not committed to files that this work changes too (${count}): ${overlaps.join(", ")}`
+	}`;
 
 type OwnWorktree = Pick<WorktreeRecord, "repoRoot" | "path" | "branch"> & { readonly base: string };
 type Integration = {
@@ -320,6 +344,13 @@ const PAUSED = [
 	"BISECT_LOG",
 ];
 
+/** What git keeps of a command that is not finished in the checkout at `at`. */
+async function unfinishedIn(at: Machine, context: Context): Promise<string | undefined> {
+	const gitDir = (await must(at, ["rev-parse", "--absolute-git-dir"], context)).trim();
+	for (const state of PAUSED) if (await exists(at.files, appendedPath(gitDir, state)!, context)) return state;
+	return undefined;
+}
+
 /**
  * Removes the worktree of merged work where it holds nothing else. Its branch stays. `heldBy`: who still needs it. The
  * merge is looked up on `base` as `shipWork` does, so a caller that is wrong about it removes nothing.
@@ -356,10 +387,8 @@ export function removeShipped(
 	/** What a removal would lose without git saying so: paused work, ignored files and changes git was told not to look at. */
 	async function onlyThere(): Promise<Refused | undefined> {
 		const at = new Machine(host.env, path);
-		const gitDir = (await must(at, ["rev-parse", "--absolute-git-dir"], context)).trim();
-		for (const state of PAUSED)
-			if (await exists(host.env, appendedPath(gitDir, state)!, context))
-				return refused("dirty", `A git command is not finished there (${state}).`);
+		const unfinished = await unfinishedIn(at, context);
+		if (unfinished !== undefined) return refused("dirty", `A git command is not finished there (${unfinished}).`);
 		const hidden = (await must(at, ["ls-files", "-v", "-z"], context))
 			.split("\0")
 			.find((row) => /^[a-zS] /.test(row));
@@ -576,32 +605,62 @@ async function commitOnto(
 	for (let tip = first, retries = 0; ; tip = await tipOf(at, onto, context), retries++) {
 		const tree = await mergeTree(at, { from, tip, theirs }, context);
 		if (typeof tree !== "string") return tree;
-		const blocked = onto.remote === ITSELF ? await inTheWay(host, at, onto.base, { tip, tree }, context) : null;
+		const checkout = onto.remote === ITSELF ? await checkoutOf(host, at, onto.base, context) : undefined;
+		const blocked = checkout === undefined ? null : await inTheWay(checkout, onto.base, { tip, tree }, context);
 		if (blocked !== null) return { ...refused("base-in-use", blockedSaid(blocked)), base: onto.base };
 		const commit = (await must(at, ["commit-tree", tree, "-p", tip, ...paragraphs], context)).trim();
-		const problem = await push(at, onto.remote, commit, onto.base, context);
+		const problem =
+			checkout === undefined
+				? await push(at, onto.remote, commit, onto.base, context)
+				: await fastForward(checkout, { base: onto.base, tip, commit }, context);
 		if (problem === undefined) return commit;
 		if (!problem.changed || retries === RETRIES) return problem.refusal;
 	}
 }
 
 /**
- * Pushes without force; `changed`: the branch, or the checkout of it here, is not as it was just before, `isSure`: git or the remote refused the
- * branch in so many words. Without that the remote may have taken the commit: a connection that ended after it did can
- * look like a `pre-push` hook that refused.
+ * Brings the checkout of `base` at `tip` along to `commit`, with what is changed there left as it is. `changed`: the
+ * checkout is not as it was just before.
+ */
+async function fastForward(
+	checkout: Machine,
+	{ base, tip, commit }: Readonly<Record<"base" | "tip" | "commit", string>>,
+	context: Context,
+) {
+	const ref = `refs/heads/${base}`;
+	if ((await line(checkout, ["for-each-ref", `--points-at=${tip}`, "--format=%(HEAD)", ref], context)) !== "*")
+		return { changed: true, refusal: refused("failed", `${checkout.folder} is no longer on ${base} at ${tip}.`) };
+	// The person's settings could stash their changes or leave the branch where it is.
+	const options = ["--ff-only", "--no-autostash", "--no-squash", "--no-overwrite-ignore", "--no-stat"];
+	const argv = ["git", "merge", ...options, commit];
+	const output = await run(checkout, argv, context, LONG_S);
+	if (await contains(checkout, ref, commit, context)) return undefined;
+	const { said } = new CommandFailed(argv, output);
+	const changed =
+		// Another branch was checked out by then.
+		output.exitCode === 0 ||
+		/would be overwritten by merge|would lose untracked files|Not possible to fast-forward|cannot lock ref|index\.lock/.test(
+			said,
+		);
+	return { changed, refusal: refused("failed", said) };
+}
+
+/**
+ * Pushes without force; `changed`: the branch is not as it was just before, or is checked out here by now.
+ * `isSure`: git or the remote refused the branch in so many words. Without that the remote may have taken the commit: a
+ * connection that ended after it did can look like a `pre-push` hook that refused.
  */
 async function push(at: Machine, remote: string, commit: string, branch: string, context: Context) {
 	const itself = remote === ITSELF;
-	const updating = "--receive-pack=git -c receive.denyCurrentBranch=updateInstead receive-pack";
+	const refusing = "--receive-pack=git -c receive.denyCurrentBranch=refuse receive-pack";
 	const to = `${commit}:refs/heads/${branch}`;
-	const argv = ["git", "push", "--porcelain", ...(itself ? [updating] : []), remote, to];
+	const argv = ["git", "push", "--porcelain", ...(itself ? [refusing] : []), remote, to];
 	const output = await run(at, argv, context, LONG_S);
 	if (output.exitCode === 0) return undefined;
 	const { said } = new CommandFailed(argv, output);
 	// The remote's own words when another push arrives at the same moment.
 	const behind = /\[rejected\]|cannot lock ref|failed to update ref|incorrect old value/.test(said);
-	const changed =
-		behind || (itself && /\[remote rejected\] \((Working directory has |Could not update working tree)/.test(said));
+	const changed = behind || (itself && /\[remote rejected\] \(branch is currently checked out\)/.test(said));
 	const forbidden = /\[remote rejected\]|permission to \S+ denied|error: 403|write access|read.only/i.test(said);
 	const reason = behind || !forbidden || itself ? "failed" : "protected";
 	const isSure = output.stdout

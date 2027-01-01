@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A merge without a remote no longer waits for changes to files that it doesn't touch. They stay as they are, staged or
+  not. Only changes to the same files keep it out, or a git command that is not finished there.
 - Chief can have the worktree of merged work removed with `removeShipped`, whatever the cleanup rules. It is never forced.
 - A new worktree's setup now ends with a record of the packages it installed, so that `removeShipped` keeps a worktree in
   which any of them was changed or anything was added.
