@@ -489,12 +489,15 @@ it("pages voices through the server for omitted and personal sources", async () 
 		const first = await sound({ action: "voices", ...args }, media);
 		const { result } = JSON.parse(first.output[0]!.text);
 		assert.deepEqual(result, { ...page, matched: 1 });
+		await sound({ action: "voices", ...args, limit: 20, after: result.next_after }, media);
 		await sound({ action: "voices", ...args, limit: 1, after: result.next_after }, media);
 	}
 	assert.deepEqual(calls, [
-		{ limit: 20 },
+		{ limit: 10 },
+		{ limit: 10, after: "opaque-token" },
 		{ limit: 1, after: "opaque-token" },
-		{ source: "personal", limit: 20 },
+		{ source: "personal", limit: 10 },
+		{ source: "personal", limit: 10, after: "opaque-token" },
 		{ source: "personal", limit: 1, after: "opaque-token" },
 	]);
 });

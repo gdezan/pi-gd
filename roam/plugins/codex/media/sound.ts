@@ -51,7 +51,12 @@ export const SoundParams = obj({
 	append_to_wav: opt(string),
 	output_path: opt(described(string, "Destination WAV path; associated .dat saves beside it.")),
 	task_id: opt(string),
-	limit: opt(int({ min: 1, max: voicePageSize })),
+	limit: opt(
+		described(
+			int({ min: 1, max: voicePageSize }),
+			"For voices, the default and maximum are 10 for personal and 20 for VoiceCaster.",
+		),
+	),
 	after: opt(string),
 	source: opt(oneOf("personal", "voicecaster")),
 	query: opt(string),
@@ -67,7 +72,7 @@ async function request(a: Args, { files, transport }: Media) {
 		case "voices":
 			return transport.callMcp(
 				"sound.list_voices",
-				source === "voicecaster" ? { source } : { source, after, limit: limit ?? voicePageSize },
+				source === "voicecaster" ? { source } : { source, after, limit: Math.min(limit ?? 10, 10) },
 			);
 		case "voice":
 			if (!voice_id) throw new Error("voice requires voice_id.");
