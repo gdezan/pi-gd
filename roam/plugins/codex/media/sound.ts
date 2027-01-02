@@ -4,6 +4,7 @@ import type { CodexSoundDetails } from "../contract.ts";
 import { type Media, unwrap } from "../tools.ts";
 import { pcm, stitch } from "./wav.ts";
 
+const voicePageSize = 20;
 const string = str({ min: 1 }),
 	time = { start: opt(num({ min: 0 })), end: opt(num({ min: 0 })), throughout: opt(bool()) };
 export const SoundParams = obj({
@@ -50,7 +51,7 @@ export const SoundParams = obj({
 	append_to_wav: opt(string),
 	output_path: opt(described(string, "Destination WAV path; associated .dat saves beside it.")),
 	task_id: opt(string),
-	limit: opt(int({ min: 1, max: 20 })),
+	limit: opt(int({ min: 1, max: voicePageSize })),
 	after: opt(string),
 	source: opt(oneOf("personal", "voicecaster")),
 	query: opt(string),
@@ -64,7 +65,10 @@ async function request(a: Args, { files, transport }: Media) {
 	const { task_id, voice_id, source, after, limit, description, script_hint, source_state_path } = a;
 	switch (a.action) {
 		case "voices":
-			return transport.callMcp("sound.list_voices", source === "personal" ? { source, after, limit } : { source });
+			return transport.callMcp(
+				"sound.list_voices",
+				source === "voicecaster" ? { source } : { source, after, limit: limit ?? voicePageSize },
+			);
 		case "voice":
 			if (!voice_id) throw new Error("voice requires voice_id.");
 			return transport.callMcp("sound.get_voice", { voice_id, include_preview: a.include_preview });
@@ -108,6 +112,19 @@ async function request(a: Args, { files, transport }: Media) {
 		: undefined;
 	return transport.callMcp("sound.extend_audio", { ...body, voice_id, source_state });
 }
+function voicePage(voices: { voice_id: string }[], { query, source, limit = voicePageSize, after }: Args) {
+	if (query) {
+		const needle = query.toLowerCase();
+		voices = voices.filter((v) => JSON.stringify(v).toLowerCase().includes(needle));
+	}
+	const matched = voices.length;
+	if (source !== "voicecaster") return { matched, voices: voices.slice(0, limit) };
+
+	const start = after ? voices.findIndex((v) => v.voice_id === after) + 1 : 0;
+	if (after && !start) throw new Error("Invalid VoiceCaster after: use next_after from the same query.");
+	const page = voices.slice(start, start + limit);
+	return { matched, voices: page, next_after: start + limit < matched ? page.at(-1)!.voice_id : null };
+}
 export async function sound(args: Args, media: Media) {
 	const { files, transport, cache, astra } = media;
 	if (args.output_path && !/\.wav$/i.test(args.output_path)) throw new Error("output_path must end in .wav.");
@@ -132,19 +149,8 @@ export async function sound(args: Args, media: Media) {
 			throw new Error("Invalid voice list.");
 		}
 	}
-	if (Array.isArray(summary?.voices)) {
-		let voices = summary.voices;
-		if (args.query) {
-			const needle = args.query.toLowerCase();
-			voices = voices.filter((v) => JSON.stringify(v).toLowerCase().includes(needle));
-		}
-		const limit = args.limit ?? (args.source === "voicecaster" ? 20 : undefined);
-		summary = {
-			...summary,
-			matched: voices.length,
-			voices: limit ? voices.slice(0, limit) : voices,
-		};
-	}
+	if (args.action === "voices" && Array.isArray(summary?.voices))
+		summary = { ...summary, ...voicePage(summary.voices, args) };
 	let wav: Buffer | undefined;
 	const path = args.output_path ?? files.path("sound", "wav");
 	for (const block of result.content) {
@@ -168,9 +174,10 @@ export async function sound(args: Args, media: Media) {
 			}
 		}
 		details.path ??= await files.save(path, wav);
-		if (wav.length <= 256 * 1024 * 1024) details.audio.push(await cache.put(wav, "audio/wav"));
-		if (!astra || !details.audio.length)
-			details.status ??= "Saved without inline audio. Use codex_video with Astra to listen.";
+		if (astra && wav.length <= 256 * 1024 * 1024) details.audio.push(await cache.put(wav, "audio/wav"));
+		if (!details.audio.length)
+			details.status ??=
+				"Saved without inline audio. Use codex_video with GPT-6.3 Astra on OpenAI Codex with ChatGPT sign-in to listen.";
 	}
 	return {
 		details,

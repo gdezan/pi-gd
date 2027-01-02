@@ -7,7 +7,7 @@ import {
 	inputAuthor,
 	type ModelChoice,
 } from "@earendil-works/pi-roam/v1/harness";
-import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
+import { ModelProvider, type ModelProviderInfo } from "@earendil-works/pi-roam/v1/providers";
 import {
 	admitBySessionAccess,
 	chord,
@@ -55,6 +55,10 @@ import { HostedVideoDecoder, LocalFfmpegDecoder, VideoParams, video } from "./me
 import { type Clips, rewrite } from "./request-pipeline.ts";
 import { Engine, type Media, MediaFiles, tools } from "./tools.ts";
 
+function supportsAudio(modelId: string, info: ModelProviderInfo | undefined) {
+	return modelId === ASTRA && connection(info) === "codexOAuth";
+}
+
 type Choices = Record<string, Config & { persistentDecided?: boolean }>;
 function publicConfig({ persistentDecided: _, ...config }: Choices[string] = EMPTY_CONFIG): Config {
 	return config;
@@ -100,8 +104,11 @@ export default defineFacet((host, facet) => {
 		const current = self.writable<Choices>({});
 		const latest = new Map<ConversationKey, NonNullable<Status["lastRequest"]>>();
 		let providers: readonly InterfaceHeld<typeof ModelProvider>[] = [];
-		const eligible = (model: ModelChoice | null) =>
-			model?.model === ASTRA && supported(providers.find((each) => each.thing === model.provider)?.ref.info.value);
+		const providerInfo = (id: string) => providers.find((p) => p.thing === id)?.ref.info.value;
+		const canPersist = (model: ModelChoice | null) =>
+			model?.model === ASTRA && supported(providerInfo(model.provider));
+		const canListen = (model: ModelChoice | null) =>
+			model !== null && supportsAudio(model.model, providerInfo(model.provider));
 		const open = async (ctx: Context) => (await until(harness, (now) => now !== undefined && !now.closing, ctx))!;
 		const put = async (key: ConversationKey, patch: Partial<Config>, ctx: Context) => {
 			const { durable } = await open(ctx);
@@ -124,7 +131,7 @@ export default defineFacet((host, facet) => {
 			const { durable } = await open(ctx);
 			if (!(await durable.conversation(conversationId(key), ctx))) throw invalid("args", "Unknown conversation.");
 			const model = selected(key);
-			const available = eligible(model);
+			const available = canPersist(model);
 			if (change?.persistent && !available)
 				throw invalid("args", "Choose GPT-6.3 Astra with ChatGPT sign-in first.");
 			if (change) {
@@ -185,7 +192,7 @@ export default defineFacet((host, facet) => {
 				transport,
 				cache,
 				images,
-				astra: eligible(selected(conversationKey(api.conversationId))),
+				astra: canListen(selected(conversationKey(api.conversationId))),
 				signal: ctx.abortSignal,
 			};
 		};
@@ -216,7 +223,7 @@ export default defineFacet((host, facet) => {
 				name: "codex_sound",
 				direct: true,
 				description:
-					"Generate or extend audio with ChatGPT, recover or list tasks, browse and preview voices, or permanently save a voice with confirmation. Never repeat a generation after a disconnect: list tasks and recover the result.",
+					"Generate or extend audio with ChatGPT, recover or list tasks, browse and preview voices, or permanently save a voice with confirmation. Never repeat a generation after a disconnect: list tasks and recover the result. Listening requires GPT-6.3 Astra on OpenAI Codex with ChatGPT sign-in.",
 				parameters: SoundParams,
 				execute: async (args, api, ctx) => sound(args, media(api, ctx)),
 			}),
@@ -224,7 +231,7 @@ export default defineFacet((host, facet) => {
 				name: "codex_video",
 				direct: true,
 				description:
-					"Inspect video frames and audio. Auto uploads MP4/WebM to connected ChatGPT, else uses local ffmpeg. local:true keeps files offline. Repeat with nextCursor as cursor. Astra can listen.",
+					"Inspect video frames and audio. Auto uploads MP4/WebM to connected ChatGPT, else uses local ffmpeg. local:true keeps files offline. Repeat with nextCursor as cursor. Listening requires GPT-6.3 Astra on OpenAI Codex with ChatGPT sign-in.",
 				parameters: VideoParams,
 				execute: async (args, api, ctx) => video(args, media(api, ctx), decoders),
 			}),
@@ -271,7 +278,7 @@ export default defineFacet((host, facet) => {
 							const key = conversationKey(api.conversationId);
 							const model = selected(key);
 							const clips: Clips = new Map();
-							if (eligible(model))
+							if (canListen(model))
 								for (const message of messages) {
 									if (
 										message.role !== "toolResult" ||
@@ -288,7 +295,7 @@ export default defineFacet((host, facet) => {
 								!now?.known ||
 								key !== now.main ||
 								!model ||
-								!eligible(model) ||
+								!canPersist(model) ||
 								current.value[key]?.persistentDecided ||
 								messages.some((m) => m.role === "assistant")
 							)
@@ -307,7 +314,7 @@ export default defineFacet((host, facet) => {
 							const key = conversationKey(api.conversationId);
 
 							const config = current.value[key] ?? EMPTY_CONFIG;
-							const info = providers.find((p) => p.thing === model.provider)?.ref.info.value;
+							const info = providerInfo(model.provider);
 							const route =
 								(info?.providerType === "openai" &&
 									model.api === "openai-responses" &&
@@ -333,7 +340,7 @@ export default defineFacet((host, facet) => {
 									verbosity: config.verbosity ?? use.settings.value.defaultVerbosity,
 									persistent,
 									cache,
-									clips: model.id === ASTRA && supported(info) ? clipsByTask.get(api.taskId) : undefined,
+									clips: supportsAudio(model.id, info) ? clipsByTask.get(api.taskId) : undefined,
 								},
 								api,
 								ctx,

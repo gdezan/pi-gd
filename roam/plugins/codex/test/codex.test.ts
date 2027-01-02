@@ -243,19 +243,23 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 	assert.match(await run("codex_sound", { action: "list" }), /not available/);
 	await script(`return await s.switch({thing,tool:'codex_sound',on:true})`);
 	const requests: string[] = [];
+	const views: string[][] = [];
+	const toolCall = (name: string, args: object) => ({
+		type: "function_call",
+		name,
+		arguments: JSON.stringify(args),
+		status: "completed",
+	});
+	const voice = toolCall("codex_sound", { action: "voice", voice_id: "test", include_preview: true });
+	const hosted = toolCall("codex_video", { path: "clip.mp4", local: false, fps: 1 });
 	const steps = [
-		{
-			type: "function_call",
-			name: "codex_sound",
-			arguments: JSON.stringify({ action: "voice", voice_id: "test", include_preview: true }),
-			status: "completed",
-		},
-		{
-			type: "function_call",
-			name: "codex_video",
-			arguments: JSON.stringify({ path: "clip.wav", local: true }),
-			status: "completed",
-		},
+		voice,
+		toolCall("codex_video", { path: "clip.wav", local: true }),
+		hosted,
+		toolCall("codex_video", { path: "clip.mp4", modalities: ["frames"] }),
+		done,
+		voice,
+		hosted,
 		done,
 	];
 	t.mock.method(globalThis, "WebSocket", () => {
@@ -267,8 +271,22 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 			assert.equal(new Headers(init?.headers).get("chatgpt-account-id"), h.session);
 			return Response.json({ data: [{ b64_json: PNG }] });
 		}
-		if (String(url).endsWith("/ps/mcp"))
-			return rpc({ content: [{ type: "audio", data: WAV.toString("base64"), mimeType: "audio/wav" }] });
+		if (String(url).endsWith("/files"))
+			return Response.json({ file_id: "id", upload_url: "https://blob.test/input" });
+		if (String(url) === "https://blob.test/input") return new Response();
+		if (String(url).endsWith("/uploaded"))
+			return Response.json({ status: "success", download_url: "https://blob.test/input" });
+		if (String(url).endsWith("/ps/mcp")) {
+			const { params } = JSON.parse(String(init.body));
+			if (params.name === "video_understanding.get_metadata")
+				return rpc({ content: [], structuredContent: { source_ref: "video" } });
+			const audio = { type: "audio", data: WAV.toString("base64"), mimeType: "audio/wav" };
+			if (params.name !== "video_understanding.video_view") return rpc({ content: [audio] });
+			const { modalities } = params.arguments;
+			views.push(modalities);
+			const frame = { type: "image", data: PNG, mimeType: "image/png" };
+			return rpc({ content: modalities?.includes("audio") ? [frame, audio] : [frame] });
+		}
 		if (String(url).endsWith("/responses")) {
 			requests.push(init.body instanceof Uint8Array ? zstdDecompressSync(init.body).toString() : String(init.body));
 			return stream(steps.shift() ?? done, requests.length);
@@ -295,6 +313,7 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 	silence.writeUInt32LE(silence.length - 8, 4);
 	silence.writeUInt32LE(silence.length - 44, 40);
 	await writeFile(join(folder, "clip.wav"), silence);
+	await writeFile(join(folder, "clip.mp4"), "fixture");
 	await choose(server, h.session, model);
 	const response = await h.ask("Listen.", context);
 	assert.equal(response.status, "done", JSON.stringify(response));
@@ -310,6 +329,19 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 	);
 	assert.equal(decoded.readUInt16LE(22), 1);
 	assert.equal(decoded.readUInt32LE(24), 16000);
+	assert.deepEqual(views, [["frames", "audio"], ["frames"]]);
+	const hostedOutput = JSON.parse(requests[3]!).input.find(
+		(item: { call_id?: string; type: string }) => item.call_id === "call_3" && item.type === "function_call_output",
+	);
+	assert.ok(hostedOutput.output.some((part: { type: string }) => part.type === "input_audio"));
+	const ordinary = await login(server, "openai");
+	await choose(server, h.session, ordinary.model);
+	assert.equal((await h.ask("Check again.", context)).status, "done");
+	assert.equal(requests.length, 8);
+	assert.match(requests[5]!, /call_3/);
+	for (const request of requests.slice(5)) assert.equal(request.includes('"input_audio"'), false);
+	assert.match(requests[6]!, /Saved without inline audio[^"\\]*OpenAI Codex/);
+	assert.deepEqual(views[2], ["frames"]);
 	assert.deepEqual(h.errors, []);
 });
 const auth = async () => ({ apiKey: "test-secret", headers: { "ChatGPT-Account-ID": "account" } });
@@ -446,13 +478,65 @@ it("edits file and conversation images through the selected route only, saving a
 	assert.equal(calls[1]?.body.model, "gpt-image-2.6-sunburst");
 	assert.equal(calls[1]?.body.output_format, "webp");
 });
+it("pages voices through the server for omitted and personal sources", async () => {
+	const calls: unknown[] = [];
+	const page = { voices: [{ voice_id: "mine" }], next_after: "opaque-token" };
+	const { media } = fixture(async (_, init) => {
+		calls.push(JSON.parse(String(init?.body)).params.arguments);
+		return rpc({ content: [{ type: "text", text: JSON.stringify(page) }] });
+	});
+	for (const args of [{}, { source: "personal" as const }]) {
+		const first = await sound({ action: "voices", ...args }, media);
+		const { result } = JSON.parse(first.output[0]!.text);
+		assert.deepEqual(result, { ...page, matched: 1 });
+		await sound({ action: "voices", ...args, limit: 1, after: result.next_after }, media);
+	}
+	assert.deepEqual(calls, [
+		{ limit: 20 },
+		{ limit: 1, after: "opaque-token" },
+		{ source: "personal", limit: 20 },
+		{ source: "personal", limit: 1, after: "opaque-token" },
+	]);
+});
+it("pages voices locally after filtering the full VoiceCaster catalog", async () => {
+	const voices = Array.from({ length: 227 }, (_, i) => ({
+		voice_id: `id-${i}`,
+		description: i === 1 || i === 226 ? "alto" : "bass",
+	}));
+	const calls: unknown[] = [];
+	const { media } = fixture(async (_, init) => {
+		calls.push(JSON.parse(String(init?.body)).params);
+		return rpc({ content: [], structuredContent: { voices, catalog: "full" } });
+	});
+	const list = async (options: { query?: string; after?: string; limit?: number }) => {
+		const response = await sound({ action: "voices", source: "voicecaster", ...options }, media);
+		return JSON.parse(response.output[0]!.text).result;
+	};
+	const first = await list({});
+	assert.equal(first.voices.length, 20);
+	assert.equal(first.matched, 227);
+	assert.equal(first.next_after, "id-19");
+	assert.deepEqual((await list({ after: first.next_after })).voices, voices.slice(20, 40));
+	const filter = { limit: 1, query: "ALTO" };
+	const alto = await list(filter);
+	assert.deepEqual(alto, { voices: [voices[1]], matched: 2, next_after: "id-1", catalog: "full" });
+	assert.deepEqual(await list({ ...filter, after: alto.next_after }), {
+		voices: [voices[226]],
+		matched: 2,
+		next_after: null,
+		catalog: "full",
+	});
+	await assert.rejects(list({ ...filter, after: "id-0" }), /invalid.*after/i);
+	for (const call of calls)
+		assert.deepEqual(call, { name: "sound.list_voices", arguments: { source: "voicecaster" } });
+});
 it("guards voice creation and transcript timing, rounds seconds, never replays a dropped generation, and recovers a task", async () => {
 	const calls: { name: string; arguments: Record<string, unknown> }[] = [];
 	const { media } = fixture(async (_, init) => {
 		const { params } = JSON.parse(String(init?.body));
 		calls.push(params);
 		if (params.name === "sound.generate_audio") throw new Error("dropped");
-		return rpc({ content: [], structuredContent: { voices: [{ description: "alto" }, { description: "bass" }] } });
+		return rpc({ content: [] });
 	});
 	const caption = { description: "a bell" };
 	await assert.rejects(
@@ -470,21 +554,12 @@ it("guards voice creation and transcript timing, rounds seconds, never replays a
 	assert.equal(calls.length, 0);
 	await assert.rejects(sound({ action: "generate", caption, seconds: 1.18 }, media), /connection failed/);
 	assert.equal(calls[0]?.arguments.seconds, 1.2);
-	const voices = await sound({ action: "voices", source: "voicecaster", after: "ignored", query: "ALTO" }, media);
-	assert.doesNotMatch(voices.output[0]!.text, /bass/);
-	assert.deepEqual(calls[1]?.arguments, { source: "voicecaster" });
 	await sound({ action: "create_voice", description: "one", script_hint: "words", confirmed: true }, media);
 	await sound({ action: "list", limit: 2 }, media);
 	await sound({ action: "result", task_id: "abc" }, media);
 	assert.deepEqual(
 		calls.map((c) => c.name),
-		[
-			"sound.generate_audio",
-			"sound.list_voices",
-			"sound.create_voice",
-			"sound.list_generations",
-			"sound.get_audio_result",
-		],
+		["sound.generate_audio", "sound.create_voice", "sound.list_generations", "sound.get_audio_result"],
 	);
 });
 it("extends from uploaded latents and saves the raw WAV, stitched PCM and new latents without leaking credentials", async () => {

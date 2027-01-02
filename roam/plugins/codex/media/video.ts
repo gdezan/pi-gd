@@ -5,6 +5,8 @@ import { imageLimits } from "@earendil-works/pi-roam/v1/worker";
 import { McpError } from "../codex-transport.ts";
 import type { CodexVideoDetails } from "../contract.ts";
 import { type Media, unwrap } from "../tools.ts";
+
+const AUDIO_OMITTED = "Audio omitted: select GPT-6.3 Astra on OpenAI Codex with ChatGPT sign-in.";
 export const VideoParams = obj({
 	path: str({ min: 1 }),
 	start: opt(num({ min: 0 })),
@@ -24,7 +26,7 @@ export interface VideoDecoder {
 type Metadata = { source_ref: unknown; duration_seconds?: number };
 export class HostedVideoDecoder implements VideoDecoder {
 	readonly #sources = new Map<string, Metadata>();
-	async decode({ path, local: _, ...args }: Args, { files, transport, signal, providerId }: Media) {
+	async decode({ path, local: _, ...args }: Args, { files, transport, signal, providerId, astra }: Media) {
 		if (!/\.(mp4|webm)$/i.test(path)) throw new Error("Hosted inspection requires MP4 or WebM. Use local:true.");
 		const info = unwrap(await files.env.fileInfo(path, files.ctx));
 		const key = JSON.stringify([providerId, info.path ?? path, info.mtimeMs, info.size]);
@@ -42,6 +44,7 @@ export class HostedVideoDecoder implements VideoDecoder {
 				return await transport.callMcp("video_understanding.video_view", {
 					source_ref: metadata.source_ref,
 					...args,
+					modalities: args.modalities ?? (astra ? ["frames", "audio"] : ["frames"]),
 				});
 			} catch (error) {
 				if (!(error instanceof McpError) || error.code !== "RATE_LIMITED") {
@@ -158,7 +161,11 @@ export class LocalFfmpegDecoder implements VideoDecoder {
 			for (let at = start; at < stop; at += 10) jobs.push({ at, audio: true, length: Math.min(10, stop - at) });
 		jobs.sort((a, b) => a.at - b.at);
 		const parts: Part[] = [];
-		if (hasAudio && !astra) parts.push({ type: "text", text: "Audio omitted: select GPT-6.3 Astra." });
+		if (hasAudio && !astra)
+			parts.push({
+				type: "text",
+				text: AUDIO_OMITTED,
+			});
 		else if (!jobs.length) parts.push({ type: "text", text: "No matching streams." });
 		for (let i = 0; i < jobs.length; i += 3) {
 			const batch = await Promise.all(
@@ -239,7 +246,7 @@ export async function video(args: Args, media: Media, decoders: Record<"hosted" 
 		}
 		if (part.type === "audio") {
 			if (media.astra) details.audio.push(await media.cache.put(part.bytes, part.mimeType));
-			else details.note = "Audio omitted: select GPT-6.3 Astra.";
+			else details.note = AUDIO_OMITTED;
 			continue;
 		}
 		const frame = await media.images.prepare(part.bytes, part.mimeType, imageLimits(undefined));
