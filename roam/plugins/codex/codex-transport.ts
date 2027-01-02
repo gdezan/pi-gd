@@ -55,9 +55,9 @@ function safe(message: unknown) {
 		.replace(/https?:\/\/\S+|Bearer\s+\S+|(?:sk-|eyJ)\S+/gi, "[redacted]")
 		.slice(0, 500);
 }
-function parse(text: string) {
+function parse(text: string, contentType: string | null) {
 	try {
-		if (/^(?:event:|data:|:)/m.test(text)) {
+		if (contentType?.toLowerCase().includes("text/event-stream")) {
 			for (const event of text.split(/\r?\n\r?\n/)) {
 				const data = event
 					.split(/\r?\n/)
@@ -68,6 +68,7 @@ function parse(text: string) {
 				const value = JSON.parse(data);
 				if (value.id === 1) return value;
 			}
+			throw new Error("Missing JSON-RPC response.");
 		}
 		return JSON.parse(text);
 	} catch {
@@ -120,12 +121,18 @@ export class CodexTransport {
 		}
 		throw new Error("Too many Codex redirects.");
 	}
-	async postJson<T>(path: string, body: unknown, access: Access = "subscription", turnId?: string): Promise<T> {
+	async postJson<T>(
+		path: string,
+		body: unknown,
+		access: Access = "subscription",
+		turnId?: string,
+		accept = "application/json",
+	): Promise<T> {
 		const auth = await this.authorize(access);
 		if (!auth.apiKey) throw new Error(`Connect an OpenAI ${access} provider first.`);
 		const headers = new Headers({
 			"content-type": "application/json",
-			accept: "application/json, text/event-stream",
+			accept,
 			authorization: `Bearer ${auth.apiKey}`,
 		});
 		const chat = access === "subscription";
@@ -143,15 +150,21 @@ export class CodexTransport {
 			{ method: "POST", headers, body: JSON.stringify(body) },
 			chat,
 		);
-		return parse((await read(response, 128 * 1024 * 1024)).toString()) as T;
+		return parse((await read(response, 128 * 1024 * 1024)).toString(), response.headers.get("content-type")) as T;
 	}
 	async callMcp(name: string, args: object) {
-		const rpc = await this.postJson<{ error?: { message: string }; result?: McpResult }>("/ps/mcp", {
-			jsonrpc: "2.0",
-			id: 1,
-			method: "tools/call",
-			params: { name, arguments: args },
-		});
+		const rpc = await this.postJson<{ error?: { message: string }; result?: McpResult }>(
+			"/ps/mcp",
+			{
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/call",
+				params: { name, arguments: args },
+			},
+			"subscription",
+			undefined,
+			"application/json, text/event-stream",
+		);
 		const result = rpc.result;
 		if (!result || rpc.error) throw new Error(safe(rpc.error?.message ?? "Missing MCP result."));
 		if (result.isError)

@@ -180,7 +180,9 @@ const WAV = Buffer.from(
 	"hex",
 );
 const rpc = (result: object) =>
-	new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result })}\n\n`);
+	new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 1, result })}\n\n`, {
+		headers: { "content-type": "text/event-stream" },
+	});
 it("runs settings, switch and media tools as an agent, with Astra listening after a model change", async (t) => {
 	const server = await testServer({ plugins: [PLUGIN, TEST_MODEL_PROVIDER] }, context);
 	const { workspace, model } = await login(server, "openai-codex");

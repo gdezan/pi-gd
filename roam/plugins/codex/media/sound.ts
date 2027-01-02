@@ -132,11 +132,19 @@ export async function sound(args: Args, media: Media) {
 			throw new Error("Invalid voice list.");
 		}
 	}
-	if (args.query && Array.isArray(summary?.voices))
+	if (Array.isArray(summary?.voices)) {
+		let voices = summary.voices;
+		if (args.query) {
+			const needle = args.query.toLowerCase();
+			voices = voices.filter((v) => JSON.stringify(v).toLowerCase().includes(needle));
+		}
+		const limit = args.limit ?? (args.source === "voicecaster" ? 20 : undefined);
 		summary = {
 			...summary,
-			voices: summary.voices.filter((v) => JSON.stringify(v).toLowerCase().includes(args.query!.toLowerCase())),
+			matched: voices.length,
+			voices: limit ? voices.slice(0, limit) : voices,
 		};
+	}
 	let wav: Buffer | undefined;
 	const path = args.output_path ?? files.path("sound", "wav");
 	for (const block of result.content) {
