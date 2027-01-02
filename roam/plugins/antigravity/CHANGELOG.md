@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Antigravity now works on POSIX and Windows machines over SSH. Pi checks approvals there and connects Pi tools
+  without forwarding a port. Moving a conversation to another machine starts a new Antigravity session.
+
 - In the thread of a Chief ticket, Gemini's questions go to Chief. The answer comes as a message that says who gave it. What it asks
   permission for still asks you.
 - While the design of a Chief ticket waits for you, Gemini's own edits and commands in its thread are refused, also where

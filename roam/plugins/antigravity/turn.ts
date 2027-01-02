@@ -2,14 +2,13 @@
 // Pi only where agy asks: whether it may act, what a person answers, and for a Pi tool it calls. What Pi has not
 // written down yet stays in `#queue`, and agy never knows of it.
 import { randomBytes } from "node:crypto";
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
 import { Agy, AgyError, type Json, list, record, text } from "./acp.ts";
 import { type Activity, isChatter, isFree, readInto, startedActivity } from "./activity.ts";
 import type { AskHooks } from "./hooks.ts";
 import { CARD_MS, HOLD_MS, SILENT_MS, SILENT_STEER_MS, TOGETHER_MS } from "./limits.ts";
 import { isPiTool, listenMcp, type McpAnswer, type McpServer, type PiTool } from "./mcp.ts";
 import { limitWords } from "./models.ts";
+import type { Target } from "./target.ts";
 import type { Refusal } from "./verdict.ts";
 
 export type Block = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -21,11 +20,9 @@ export type Outcome =
 export type Spent = { input: number; output: number; cacheRead: number; cacheWrite: number; reasoning: number };
 
 export type TurnPlan = {
-	readonly cwd: string;
+	readonly target: Target;
 	/** What makes agy ask before it acts. */
 	readonly hooks: AskHooks;
-	/** Where agy's log of this turn goes, for as long as it lasts. */
-	readonly scratch: string;
 	readonly model: string;
 	readonly level: string | undefined;
 	readonly instructions: string;
@@ -96,7 +93,7 @@ export class Turn {
 
 	constructor(plan: TurnPlan) {
 		this.#plan = plan;
-		this.#log = join(plan.scratch, `agy-${randomBytes(6).toString("hex")}.log`);
+		this.#log = plan.target.path.join(plan.target.scratchDir, `agy-${randomBytes(6).toString("hex")}.log`);
 		this.#timer = setInterval(() => this.#checkSilence(), 1_000);
 	}
 
@@ -106,9 +103,20 @@ export class Turn {
 
 	/** Opens agy and sends the message, unless `signal` stops it before. */
 	async start(signal: AbortSignal): Promise<void> {
-		const { cwd, hooks, instructions, model, level, session } = this.#plan;
+		const {
+			target: { cwd },
+			hooks,
+			instructions,
+			model,
+			level,
+			session,
+		} = this.#plan;
 		try {
-			this.#mcp = await listenMcp((tool, args) => this.#tool(tool, args));
+			this.#mcp = await listenMcp(
+				this.#plan.target,
+				(tool, args) => this.#tool(tool, args),
+				(message) => this.fail(message),
+			);
 			if (this.#ended !== undefined) return this.#mcp.close();
 			let fresh = session === undefined;
 			this.#session = session ?? (await this.#newSession());
@@ -291,11 +299,15 @@ export class Turn {
 
 	async #openAgy(): Promise<void> {
 		this.#going();
-		const agy = new Agy(this.#plan.cwd, this.#log, {
+		const agy = await Agy.start(this.#plan.target, this.#log, {
 			update: (update) => this.#update(update),
 			ask: (method, params) => this.#ask(method, params),
 			refused: (refusal, reason) => this.#refused(refusal, reason),
 		});
+		if (this.#ended !== undefined) {
+			await agy.close();
+			this.#going();
+		}
 		this.#agy = agy;
 		await agy.initialize();
 	}
@@ -304,7 +316,7 @@ export class Turn {
 	async #newSession(): Promise<string> {
 		await this.#openAgy();
 		const { sessionId } = await this.#request("session/new", {
-			cwd: this.#plan.cwd,
+			cwd: this.#plan.target.cwd,
 			additionalDirectories: [this.#plan.hooks.folder],
 			mcpServers: [],
 		});
@@ -355,7 +367,7 @@ export class Turn {
 
 	async #answered(stopReason: string): Promise<void> {
 		if (this.#stopping) return this.#end({ kind: "stopped" });
-		this.#agy!.readLog();
+		await this.#agy!.readLog();
 		const failed = (message: string) => this.#end({ kind: "failed", message });
 		switch (stopReason) {
 			case "end_turn":
@@ -383,7 +395,7 @@ export class Turn {
 	async #troubled(error: unknown): Promise<void> {
 		if (this.#ended !== undefined) return;
 		if (this.#stopping) return this.#end({ kind: "stopped" });
-		this.#agy?.readLog();
+		if (this.#trouble?.refusal !== "policy") await this.#agy?.readLog();
 		const trouble =
 			this.#trouble ??
 			(error instanceof AgyError && error.refusal !== undefined
@@ -393,11 +405,15 @@ export class Turn {
 			return this.#end({ kind: "failed", message: error instanceof Error ? error.message : "Antigravity failed." });
 		if (trouble.refusal === "policy")
 			return this.#end({ kind: "failed", message: `Google refused the request: ${trouble.reason}` });
-		this.#end({ kind: "failed", message: await limitWords(trouble.refusal, this.#plan.model) });
+		this.#end({ kind: "failed", message: await limitWords(trouble.refusal, this.#plan.model, this.#plan.target) });
 	}
 
 	#refused(refusal: Refusal, reason: string): void {
-		if (this.#trouble?.refusal !== "policy") this.#trouble = { refusal, reason };
+		if (this.#trouble?.refusal !== "policy")
+			this.#trouble = {
+				refusal,
+				reason: this.#plan.target.isLocal ? reason : `${this.#plan.target.machineName}: ${reason}`,
+			};
 		// After a limit agy tries again by itself, so only the turn's end says whether it mattered.
 		if (refusal !== "policy") return;
 		void this.#troubled(undefined);
@@ -416,7 +432,8 @@ export class Turn {
 		this.#closed = (async () => {
 			this.#mcp?.close();
 			await this.#agy?.close();
-			await rm(this.#log, { force: true });
+			const { target, hooks } = this.#plan;
+			await Promise.all([target.removeScratch(this.#log), target.removeScratch(hooks.folder)]);
 		})();
 		this.#tell();
 	}
@@ -454,7 +471,7 @@ export class Turn {
 		const activity = id === "" ? undefined : this.#activity(id, call);
 		if (activity === undefined) return;
 		const { state: before } = activity;
-		readInto(activity, call, this.#plan.cwd);
+		readInto(activity, call, this.#plan.target);
 		if (before === "refused") {
 			if (call.status === "completed")
 				this.fail(`Antigravity did this although it was refused, so Pi stopped it: ${activity.text}`);
@@ -490,7 +507,7 @@ export class Turn {
 		if (known !== undefined) return known;
 		const activity = startedActivity(id, newCall());
 		if (this.#early.has(id)) activity.writes = this.#early.get(id);
-		readInto(activity, { ...call, status: undefined }, this.#plan.cwd);
+		readInto(activity, { ...call, status: undefined }, this.#plan.target);
 		this.#early.set(id, activity.writes);
 		if (isPiTool(activity.tool) || isChatter(activity)) {
 			this.#quiet.add(id);
@@ -520,7 +537,7 @@ export class Turn {
 			const id = text(call.toolCallId);
 			// The question is made of what agy asks with, and of nothing it told before.
 			const asked = startedActivity(id, newCall());
-			readInto(asked, { ...call, status: undefined }, this.#plan.cwd);
+			readInto(asked, { ...call, status: undefined }, this.#plan.target);
 			const option = (kind: string) => {
 				const found = list(params.options)
 					.map(record)
@@ -535,7 +552,7 @@ export class Turn {
 				return option("allow_once");
 			}
 			const activity = this.#activity(id, call) ?? this.#noted(id, { ...asked, writes: undefined });
-			readInto(activity, { ...call, status: undefined }, this.#plan.cwd);
+			readInto(activity, { ...call, status: undefined }, this.#plan.target);
 			const free = isFree(asked) && !activity.acts;
 			activity.byRule = !free && (await this.#plan.held(activity));
 			const allowed =

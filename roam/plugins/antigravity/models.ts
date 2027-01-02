@@ -5,6 +5,7 @@ import type { Model } from "@earendil-works/pi-roam/v1";
 import type { ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
 import { runAgy } from "./acp.ts";
 import { MODEL_API, PROVIDER_TYPE } from "./contract.ts";
+import type { Target } from "./target.ts";
 import type { Refusal } from "./verdict.ts";
 
 export type AntigravityModel = Model<typeof MODEL_API>;
@@ -57,9 +58,9 @@ export function parseModels(output: string): AntigravityModel[] {
 export const isGemini = (model: string) => model.startsWith("gemini");
 
 /** What to say after Google refused `model` for a limit, with the time it resets where agy knows it. */
-export async function limitWords(refusal: Exclude<Refusal, "policy">, model: string): Promise<string> {
+export async function limitWords(refusal: Exclude<Refusal, "policy">, model: string, target: Target): Promise<string> {
 	const [family, buckets] = isGemini(model) ? ["Gemini", "gemini-"] : ["Claude", "3p-"];
-	const at = await limitReset(buckets);
+	const at = await limitReset(buckets, target);
 	const when = at?.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 	if (when !== undefined) return `Your ${family} quota in Antigravity is used up. It resets on ${when}.`;
 	return refusal === "quota"
@@ -68,9 +69,14 @@ export async function limitWords(refusal: Exclude<Refusal, "policy">, model: str
 }
 
 /** When the used-up limit among those whose id begins with `family` resets; `undefined`: none is used up. */
-async function limitReset(family: string): Promise<Date | undefined> {
+async function limitReset(family: string, target: Target): Promise<Date | undefined> {
 	try {
-		const usage = JSON.parse((await runAgy(["usage", "--json"])) ?? "") as {
+		const { stdout, exitCode } = await target.runCommand(
+			[...(await target.resolveAgy()), "--log-file", target.nullDevice, "usage", "--json"],
+			{ timeout: 30 },
+		);
+		if (exitCode !== 0) return undefined;
+		const usage = JSON.parse(stdout) as {
 			command: {
 				data: { groups: { buckets?: { id: string; remaining_fraction?: number; reset_time?: string }[] }[] };
 			};

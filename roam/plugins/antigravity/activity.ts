@@ -1,9 +1,10 @@
 // One action of Antigravity's own, read from what agy tells about it: what a card shows, what a person is asked, and
 // the short record that another model reads later.
-import { isAbsolute, relative } from "node:path";
+
 import { type Json, list, record, text } from "./acp.ts";
 import { type Action, ASKED_CHANGES_MAX, ASKED_MAX, ASKED_PATCHES_MAX, type Change } from "./contract.ts";
 import { patchOf } from "./patch.ts";
+import type { Target } from "./target.ts";
 
 export type Activity = {
 	readonly id: string;
@@ -78,7 +79,7 @@ export function startedActivity(id: string, call: string): Activity {
 }
 
 /** Takes over what `call`, a tool call of an update or of a permission request, says. */
-export function readInto(activity: Activity, call: Json, cwd: string): void {
+export function readInto(activity: Activity, call: Json, { cwd, path: { relative, isAbsolute } }: Target): void {
 	const args = call.rawInput ?? call.args;
 	const input = record(args);
 	if (args !== undefined) activity.args = typeof args === "object" && !Array.isArray(args) ? input : undefined;

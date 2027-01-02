@@ -1,9 +1,10 @@
 // One `agy acp` process and its JSON-RPC over stdio. Framing after davidgasquez's Antigravity plugin (MIT), see the
 // README. It never passes a flag that skips approvals, and says truthfully who the client is.
-import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { execFile } from "node:child_process";
 import { devNull } from "node:os";
+import type { MachineProcess } from "@earendil-works/pi-roam/v1/worker/environments";
 import { REQUEST_MS } from "./limits.ts";
+import type { Target } from "./target.ts";
 import { plainReason, type Refusal, refusalInLog, refusalOf } from "./verdict.ts";
 
 const CLIENT = { name: "pi-gd-antigravity", title: "Pi Roam (pi-gd)", version: "0.1.0" };
@@ -13,7 +14,7 @@ const SHORT_MS = 20_000;
 const LOG_READ_MAX = 1024 * 1024;
 
 /** Pi runs the agy that is there; updating it is the person's. */
-export const agyEnv = () => ({ ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "true" });
+const agyEnv = () => ({ ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "true" });
 
 /**
  * What a short agy command prints; `undefined`: it failed. Its log is thrown away: each would add a file to agy's log
@@ -45,49 +46,52 @@ export type Heard = {
 /** An error answer of agy's. */
 export class AgyError extends Error {
 	readonly refusal: Refusal | undefined;
-	constructor(method: string, error: { readonly code: number; readonly message: string }) {
-		super(`Antigravity refused ${method} (${error.code}): ${plainReason(error.message)}`);
+	constructor(method: string, error: { readonly code: number; readonly message: string }, target: Target) {
+		super(
+			`Antigravity refused ${method} (${error.code})${target.isLocal ? "" : ` on ${target.machineName}`}: ${plainReason(error.message)}`,
+		);
 		this.refusal = refusalOf(error);
 	}
 }
 
 export class Agy {
-	readonly #child: ChildProcessWithoutNullStreams;
+	#child!: MachineProcess;
+	readonly #target: Target;
+	#reading: Promise<void> | undefined;
 	readonly #heard: Heard;
 	readonly #log: string;
 	readonly #waiting = new Map<number, { method: string; resolve(result: Json): void; reject(error: unknown): void }>();
-	readonly #watch: ReturnType<typeof setInterval>;
-	readonly exited: Promise<void>;
+	#watch: ReturnType<typeof setInterval> | undefined;
+
 	#next = 0;
 	#logRead = 0;
 	#over: Error | undefined;
 	#fragments: Buffer[] = [];
 	#size = 0;
 
-	constructor(cwd: string, log: string, heard: Heard) {
+	private constructor(target: Target, log: string, heard: Heard) {
+		this.#target = target;
 		this.#heard = heard;
 		this.#log = log;
-		this.#child = spawn("agy", ["acp", "--log-file", log], {
-			cwd,
-			stdio: ["pipe", "pipe", "pipe"],
-			detached: true,
-			env: agyEnv(),
-		});
-		this.exited = new Promise((resolve) => {
-			const done = (error: Error) => {
-				this.#fail(error);
-				resolve();
-			};
-			this.#child.once("error", () => done(new Error("Antigravity's CLI (agy) could not be started")));
-			this.#child.once("close", (code, signal) => {
-				this.readLog();
-				done(new Error(`Antigravity's CLI ended by itself (${signal ?? code})`));
-			});
-		});
-		this.#child.stdin.on("error", () => {});
-		this.#child.stderr.resume();
-		this.#child.stdout.on("data", (chunk: Buffer) => this.#read(chunk));
-		this.#watch = setInterval(() => this.readLog(), LOG_MS);
+	}
+
+	static async start(target: Target, log: string, heard: Heard) {
+		const agy = new Agy(target, log, heard);
+		const argv = [...(await target.resolveAgy()), "acp", "--log-file", log];
+		agy.#child = await target.startProcess(argv, { onStdout: (chunk) => agy.#read(Buffer.from(chunk)) });
+		agy.#watch = setInterval(() => {
+			if (!agy.#reading) void agy.readLog();
+		}, LOG_MS);
+		void agy.#child.exited.then(
+			(code) =>
+				agy.#fail(
+					new Error(
+						`Antigravity's CLI ended by itself on ${target.machineName} (${code}). Check the sign-in there.`,
+					),
+				),
+			() => agy.#fail(new Error(`Lost the connection to Antigravity on ${target.machineName}.`)),
+		);
+		return agy;
 	}
 
 	async initialize(): Promise<void> {
@@ -128,46 +132,39 @@ export class Agy {
 	/** Lets agy save and leave, and makes sure that it and what it started are gone. */
 	async close(): Promise<void> {
 		this.#fail(new Error("Antigravity's turn is over"));
-		this.#child.stdin.end();
-		const term = setTimeout(() => this.#kill("SIGTERM"), 2_000);
-		const kill = setTimeout(() => this.#kill("SIGKILL"), 4_000);
-		await this.exited;
-		clearTimeout(term);
-		clearTimeout(kill);
-		this.#kill("SIGKILL");
-	}
-
-	/** Reads what agy wrote to its log since the last time. */
-	readLog(): void {
-		let file: number;
+		this.#child.closeStdin();
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
-			file = openSync(this.#log, "r");
-		} catch {
-			return;
-		}
-		try {
-			const from = this.#logRead;
-			const { size } = fstatSync(file);
-			const bytes = Buffer.alloc(Math.min(size - from, LOG_READ_MAX));
-			if (bytes.length === 0) return;
-			readSync(file, bytes, 0, bytes.length, from);
-			const end = bytes.lastIndexOf(10) + 1;
-			this.#logRead = end > 0 ? from + end : bytes.length === LOG_READ_MAX ? from + LOG_READ_MAX : from;
-			for (const line of bytes.subarray(0, end).toString().split("\n")) {
-				const refusal = refusalInLog(line);
-				if (refusal !== undefined) this.#heard.refused(refusal, plainReason(line));
-			}
+			await Promise.race([
+				this.#child.exited.catch(() => {}),
+				new Promise<void>((resolve) => {
+					timer = setTimeout(resolve, 2000);
+				}),
+			]);
 		} finally {
-			closeSync(file);
+			clearTimeout(timer);
+			this.#child.close();
 		}
+		await this.#reading;
 	}
 
-	#kill(signal: NodeJS.Signals): void {
-		if (this.#child.pid === undefined) return;
-		try {
-			process.kill(-this.#child.pid, signal);
-		} catch {
-			// The whole group is gone already.
+	async readLog() {
+		while (this.#reading) await this.#reading;
+		this.#reading = this.#poll()
+			.catch(() => {})
+			.finally(() => {
+				this.#reading = undefined;
+			});
+		await this.#reading;
+	}
+
+	async #poll() {
+		const { from, bytes } = await this.#target.readLog(this.#log, this.#logRead, LOG_READ_MAX);
+		const end = bytes.lastIndexOf(10) + 1;
+		this.#logRead = end > 0 ? from + end : bytes.length === LOG_READ_MAX ? from + LOG_READ_MAX : from;
+		for (const line of bytes.subarray(0, end).toString().split("\n")) {
+			const refusal = refusalInLog(line);
+			if (refusal !== undefined) this.#heard.refused(refusal, plainReason(line));
 		}
 	}
 
@@ -179,7 +176,7 @@ export class Agy {
 	}
 
 	#send(frame: Json): void {
-		if (this.#child.stdin.writable) this.#child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...frame })}\n`);
+		if (!this.#over) this.#child.write(`${JSON.stringify({ jsonrpc: "2.0", ...frame })}\n`);
 	}
 
 	#read(chunk: Buffer): void {
@@ -190,7 +187,7 @@ export class Agy {
 			this.#size += part.length;
 			if (this.#size > FRAME_MAX) {
 				this.#fail(new Error("Antigravity sent more at once than Pi reads"));
-				this.#kill("SIGKILL");
+				this.#child?.close();
 				return;
 			}
 			if (newline < 0) return;
@@ -218,7 +215,7 @@ export class Agy {
 				return;
 			}
 			const { code, message } = record(error);
-			const failure = new AgyError(waiting.method, { code: Number(code), message: String(message) });
+			const failure = new AgyError(waiting.method, { code: Number(code), message: String(message) }, this.#target);
 			if (failure.refusal !== undefined) this.#heard.refused(failure.refusal, plainReason(String(message)));
 			waiting.reject(failure);
 			return;

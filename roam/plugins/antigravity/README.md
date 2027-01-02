@@ -32,6 +32,18 @@ waits for it and never gets anything from it.
 | agy serves conversations only | A request without a ticket from its conversation is refused: names, suggestions, summaries, cache refreshes. |
 | Nothing of agy's setup is touched | No login is read, no file of agy's is changed, and no flag that skips approvals is passed. |
 
+## Machines
+
+Pi reads the model list from `agy` on Pi's computer. A turn runs `agy` in the session's folder on the selected
+machine. Install it and sign in there too. Pi uses that machine's instructions, files, logs and quota. If you move
+to a different machine or folder, Pi starts a new Antigravity session. It does not copy the previous sign-in or
+resume a session from another machine, even if the folders have the same path.
+
+An SSH machine needs Node.js on the path that Pi's machine service sees. A small Node process listens only on that
+machine's loopback address for the duration of the turn. It sends Pi tool requests over the existing connection.
+No SSH port forwarding is needed. Pi checks both approval hooks on that machine before each prompt, including a
+steering message. On Windows, one uses `cmd.exe` and the other uses Node.js. On POSIX, both use `sh`.
+
 ## Settings
 
 Settings → Antigravity: whether commands and edits ask (Ask me; Allow edits, ask for commands; Allow everything), whether
@@ -83,7 +95,8 @@ MIT License, Copyright (c) 2016 David Gasquez.
 - Your own and the project's hooks run too. They can deny an action, or change it before you are asked, and you see the
   changed one. Whatever they answer, agy 1.6.4 still asks. A hook is a program that agy starts by itself, so a project
   with hooks runs them without a question.
-- It works on Pi's own computer, in a Pi with one person.
+- Use a Pi with one person. The session needs Work access to its machine. If Pi cannot open the environment,
+  it sends no prompt and does not switch to Pi's computer.
 - A message sent while it works reaches it after its current action.
 - A question to a person stands between two actions, so Pi's transcript shows the actions before and after it as two
   lines of work.

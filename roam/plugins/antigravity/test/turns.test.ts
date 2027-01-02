@@ -1,8 +1,10 @@
 // Antigravity's turns on real session workers, with a stand-in for agy that sends what the real one was seen to send.
+
 import assert from "node:assert/strict";
 import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
@@ -25,7 +27,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { Desk } from "../../../test/desk/contract.ts";
+import { DESK_RUNS, Desk } from "../../../test/desk/contract.ts";
 import {
 	answers,
 	dropAgy,
@@ -849,25 +851,126 @@ it("stops everywhere when Google refuses, and names the time a quota resets", as
 	assert.match(failure(await idle(world, claude.session)), /Your Claude quota.*resets on 2 Jan 2088/);
 });
 
-it("refuses a session on another computer", async () => {
-	await begin(1, [join(import.meta.dirname, "..", "..", "..", "test", "desk")]);
-	const { session } = await newSession(world);
+const deskPlugin = join(import.meta.dirname, "..", "..", "..", "test", "desk");
+async function moveToDesk(...sessions: Parameters<typeof agentOf>[0][]) {
 	const desk = await server.host.root(async (ctx) => {
 		const by = { kind: "person", person: world.owner.person } as const;
 		return (
 			await makeThing(await ctx.get(Things, {}), Desk, { workspace: world.pi, name: "atlas", input: {}, by }, ctx)
 		).thing;
 	}, context);
-	await as(world, async (ctx) => {
-		const agent = withTicks(await agentOf(session, ctx), "configure")!;
-		await agent.moveLocation(
-			{ location: { machine: desk as never, folder: ids.folder(world.folder) } } as never,
-			ctx,
-		);
-	});
+	for (const session of sessions)
+		await as(world, async (ctx) => {
+			const agent = withTicks(await agentOf(session, ctx), "configure")!;
+			await agent.moveLocation(
+				{ location: { machine: desk as never, folder: ids.folder(world.folder) } } as never,
+				ctx,
+			);
+		});
+}
+it("refuses a machine without a working environment before sending anything", async () => {
+	await begin(1, [deskPlugin]);
+	const { session } = await newSession(world);
+	await moveToDesk(session);
 	await say(world, session, "Hello.");
-	assert.match(failure(await idle(world, session)), /works on Pi's own computer only/);
+	assert.match(failure(await idle(world, session)), /can't reach atlas/);
 	assert.equal((await prompts()).length, 0);
+});
+
+it("steers one Desk session after another session starts on the same machine", async (t) => {
+	process.env[DESK_RUNS] = "1";
+	t.after(() => delete process.env[DESK_RUNS]);
+	await begin(1, [deskPlugin]);
+	await configure(world, { approvals: "all" });
+	const { session: a } = await newSession(world);
+	const { session: b } = await newSession(world, undefined, "Second");
+	await moveToDesk(a, b);
+	await script(
+		[{ run: "until test -f proceed; do sleep 0.1; done" }, { wait: 1500 }, { say: "Finished." }],
+		[{ say: "Second done." }],
+	);
+	await say(world, a, "First.");
+	await seen(world, a, "the first command", ({ entries }) =>
+		linesOf(entries).some((line) => line.includes("until test -f proceed; do sleep 0.1; done")),
+	);
+	await say(world, b, "Second.");
+	assert.equal(linesOf((await idle(world, b)).entries).at(-1), "says: Second done.");
+	await say(world, a, "Mention tea.");
+	await writeFile(join(world.folder, "proceed"), "");
+	assert.match(linesOf((await idle(world, a)).entries).at(-1)!, /Finished\..*Also: Mention tea\./);
+	const [first, second] = await sent("session/resume");
+	assert.notEqual(basename(first.additionalDirectories[0]), basename(second.additionalDirectories[0]));
+});
+
+it("runs on Desk with remote approvals, Pi tools and refusal logs after a machine change", async (t) => {
+	process.env[DESK_RUNS] = "1";
+	t.after(() => delete process.env[DESK_RUNS]);
+	await begin(1, [deskPlugin]);
+	await configure(world, { approvals: "edits" });
+	const { session } = await newSession(world);
+	await script(
+		[{ say: "Here." }],
+		[
+			{ pi: ["tool_search", { query: "\u2028probe__slow\u2029" }] },
+			{ run: "touch remote" },
+			{ edit: ["plain.txt", "", "ok"] },
+			{ edit: [".agents/hooks.json", "", "{}"] },
+		],
+		[{ log: "transport error (PermissionDenied, HTTP 403): blocked" }, { wait: 5000 }],
+	);
+	await say(world, session, "Here.");
+	const first = await idle(world, session);
+	assert.equal(failure(first), "");
+	await moveToDesk(session);
+	await say(world, session, "There.");
+	await waiting(world);
+	assert.equal(await exists("remote"), false);
+	const resumes = await sent("session/resume");
+	assert.equal(resumes.length, 2);
+	assert.notEqual(resumes[0].sessionId, resumes[1].sessionId);
+	assert.match(resumes[1].additionalDirectories[0], /scratch\/antigravity/);
+	const [{ url, headers }] = resumes[1].mcpServers;
+	const post = (body: string, extra: Record<string, string> = {}) =>
+		new Promise<[number | undefined, string]>((resolve, reject) => {
+			const req = request(
+				url,
+				{ method: "POST", headers: { Authorization: headers[0].value, ...extra } },
+				(response) => {
+					let text = "";
+					response.on("data", (chunk) => {
+						text += chunk;
+					});
+					response.on("end", () => resolve([response.statusCode, text]));
+				},
+			);
+			req.on("error", reject);
+			req.end(body);
+		});
+	for (const [extra, status] of [
+		[{ Host: "example.com" }, 403],
+		[{ Origin: "https://example.com" }, 403],
+		[{ Authorization: "Bearer wrong" }, 401],
+	] as const)
+		assert.equal((await post("{}", extra))[0], status);
+	assert.equal((await post("a".repeat(1024 * 1024 + 1)))[0], 413);
+	await Promise.all(
+		[1, 2, 3, "a\u2028b\u2029c"].map(async (id) => {
+			const [status, body] = await post(JSON.stringify({ id, method: "ping" }));
+			assert.equal(status, 200);
+			assert.equal(JSON.parse(body).id, id);
+		}),
+	);
+	assert.match((await answers())[0]!, /probe__slow/);
+	await decide(world, { allow: true });
+	await waiting(world);
+	assert.equal(await file("plain.txt"), "ok");
+	await decide(world, { allow: false });
+	const second = await idle(world, session, first.entries.length);
+	assert.equal(await exists("remote"), true);
+	assert.equal(await exists(".agents/hooks.json"), false);
+	await say(world, session, "Check the log.");
+	assert.match(failure(await idle(world, session, second.entries.length)), /Google refused/);
+	assert.equal((await sent("session/new")).length, 2);
 });
 
 it("offers Gemini, and Claude only when it is asked for", async () => {

@@ -1,8 +1,5 @@
 // Antigravity on a session's worker: it opens agy's turns for the conversations that chose a Gemini model, hands on what
 // a person decides, and keeps for each conversation which agy session it has and what that session was sent.
-import { mkdir, readFile, realpath } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
 import {
 	BACKGROUND_CONTEXT,
 	bool,
@@ -20,7 +17,7 @@ import {
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { type Machine, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { type ConversationKey, conversationId, conversationKey, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import {
 	admitBySessionAccess,
@@ -36,13 +33,16 @@ import {
 	type Message,
 	WorkerBusy,
 	WorkerRuntime,
+	withChordHost,
 } from "@earendil-works/pi-roam/v1/worker";
+import { MachineProcesses, MachineUploads } from "@earendil-works/pi-roam/v1/worker/environments";
 import {
 	againWhen,
 	defineTool,
 	HarnessPlugins,
 	type HeldThing,
 	HeldThings,
+	type InterfaceHeld,
 	SessionHarness,
 	SessionSettings,
 	thingHarness,
@@ -69,23 +69,23 @@ import { antigravityPlugin } from "./plugin.ts";
 import { instructionsFor, promptOf, refusedAuthor, unseenIn, unseenNote } from "./prompt.ts";
 import { antigravityProvider, type Ticket } from "./provider.ts";
 import { elicited, elsewhere, questionsIn, askedOf as questionsOf } from "./questions.ts";
+import { openTarget } from "./target.ts";
 import { antigravityTools } from "./tools.ts";
 import { Turn, type Verdict } from "./turn.ts";
 
 /** Each conversation's agy session, the folder it works in, and the newest entry it was sent. */
 const Sessions = antigravityPlugin.document("sessions", {
-	version: 1,
+	version: 2,
 	persist: true,
 	checkpointWhen: (_value, _ops, { deltasSinceBase }) => deltasSinceBase >= 32,
-	schema: obj({ sessions: map(obj({ id: str(), cwd: str(), sent: int() })) }),
+	schema: obj({ sessions: map(obj({ id: str(), cwd: str(), machine: opt(str()), sent: int() })) }),
 	initial: () => ({ sessions: {} }),
+	migrate: (old) => old as { sessions: Record<string, { id: string; cwd: string; machine?: string; sent: number }> },
 });
 
 const PAGE = 200;
 /** How much of an output its card keeps. */
 const SHOWN_MAX = 8_000;
-/** agy reads these by itself in every session. */
-const OWN_FILES = ["GEMINI.md", "AGENTS.md"];
 type Conversations = Readonly<Record<string, AgySession>>;
 type Engine = { readonly startFresh: (conversation: ConversationKey, context: Context) => Promise<void> };
 const EngineNow = antigravityPlugin.registry<Engine, Engine | undefined>("engine-now", { version: 1 });
@@ -118,6 +118,8 @@ export default defineFacet((host, facet) => {
 		{ admit: admitBySessionAccess(SessionAntigravity) },
 	);
 	contribute(host, antigravityPlugin.id("turns"), (self) => {
+		const processes = self.registry(MachineProcesses);
+		const uploads = self.registry(MachineUploads);
 		const runtime = self.registry(WorkerRuntime).value;
 		const settings = self.registry(SessionSettings);
 		const harness = self.registry(SessionHarness);
@@ -197,7 +199,10 @@ export default defineFacet((host, facet) => {
 			const { model } = await api.agent(context);
 			return model !== undefined && api.models.getModel(model.provider, model.modelId)?.api === MODEL_API;
 		};
-		const send = async (key: ConversationKey, change: { id?: string; cwd?: string; sent: number }) => {
+		const send = async (
+			key: ConversationKey,
+			change: { id?: string; cwd?: string; machine?: string; sent: number },
+		) => {
 			await sessions.change((draft) => {
 				draft.sessions[key] = { ...(draft.sessions[key] ?? { id: "", cwd: "" }), ...change };
 			}, BACKGROUND_CONTEXT);
@@ -270,40 +275,50 @@ export default defineFacet((host, facet) => {
 					);
 				const location = await open.location(key, context);
 				if (location === undefined || location === null) throw new Error("Antigravity needs a folder to work in.");
-				const here = [...(things.value?.things.values() ?? [])].some((all) =>
-					all.some(
-						({ kind, thing, granted }) =>
-							kind === ThisDevice.name && thing === location.machine && granted.has("work"),
-					),
+				const machine = [...(things.value?.things.values() ?? [])]
+					.flat()
+					.find(({ thing }) => thing === location.machine) as InterfaceHeld<typeof Machine> | undefined;
+				const name = machine?.ref.name.value || location.machine;
+				const env = await open.env(location, context).catch(() => undefined);
+				if (!env) throw new Error(`Antigravity can't reach ${name}, or this session may not work there.`);
+				const local = machine?.kind === ThisDevice.name;
+				const target = await openTarget(
+					env,
+					processes.value,
+					uploads.value,
+					local ? runtime.dir : undefined,
+					name,
+					// A turn spans multiple generation requests while `pi.ssh` still needs a worker host context.
+					withChordHost(runtime.host, BACKGROUND_CONTEXT),
 				);
-				if (!here)
-					throw new Error(
-						"Antigravity works on Pi's own computer only. Move the session there, or choose another model.",
-					);
 				const provider = held.find(({ thing }) => thing === agent.model?.provider);
 				const model = agent.model && api.models.getModel(agent.model.provider, agent.model.modelId);
 				if (provider === undefined || model === undefined)
 					throw new Error("Antigravity is no longer offered here.");
-				const cwd = await realpath(location.folder);
-				const session = saved?.cwd === cwd && saved.id !== "" ? saved.id : undefined;
+				const { cwd } = target;
+				const session =
+					saved?.cwd === cwd &&
+					(saved.machine === undefined ? local : saved.machine === location.machine) &&
+					saved.id !== ""
+						? saved.id
+						: undefined;
 				for (const entry of inputs) {
 					const refused = refusedAuthor(inputAuthor(entry), session === undefined);
 					if (refused !== undefined) throw new Error(refused);
 				}
 				const subagent = key === now.main ? undefined : row?.name;
 				const main = subagent === undefined ? undefined : (await open.location(now.main, context))?.folder;
-				const sessionFolder = main === undefined ? cwd : await realpath(main).catch(() => main);
-				const files = await Promise.all(
-					OWN_FILES.map((name) => readFile(join(homedir(), ".gemini", name), "utf8").catch(() => "")),
-				);
-				const scratch = join(runtime.dir, "antigravity");
-				await mkdir(scratch, { recursive: true });
+				const sessionFolder = main === undefined ? cwd : await target.canonicalPath(main).catch(() => main);
+				const files = await target.readOwnFiles();
 				await leaving.get(key);
-				const hooks = await askHooks(join(scratch, `hooks-${encodeURIComponent(key)}`));
-				signal.throwIfAborted();
+				const token = crypto.randomUUID();
+				const hooks = await askHooks(target, target.path.join(target.scratchDir, `hooks-${token}`));
+				if (signal.aborted) {
+					await target.removeScratch(hooks.folder);
+					signal.throwIfAborted();
+				}
 
 				const over = Promise.withResolvers<void>();
-				const token = crypto.randomUUID();
 				const lasting = desk.opened(token, over.promise);
 				const { durable } = open;
 				const task = await durable.commit(
@@ -319,9 +334,8 @@ export default defineFacet((host, facet) => {
 				const next: Live = {
 					sent: last.id,
 					turn: new Turn({
-						cwd,
+						target,
 						hooks,
-						scratch,
 						model: model.id,
 						level: model.reasoning ? clampThinkingLevel(model, (level ?? "off") as never) : undefined,
 						instructions: instructionsFor(request.messages, agent, files.filter(Boolean), subagent),
@@ -331,17 +345,17 @@ export default defineFacet((host, facet) => {
 							const unseen = unseenIn(before, !fresh);
 							return [...(unseen === undefined ? [] : [unseenNote(unseen, agent)]), ...promptOf(inputs)];
 						},
-						sending: (id) => send(key, { id, cwd, sent: last.id }),
+						sending: (id) => send(key, { id, cwd, machine: location.machine, sent: last.id }),
 						halted,
 						verdict: async ({ action, changes }): Promise<Verdict> => {
 							if (!records) return "refuse";
 							const { approvals } = provider.ref.settings.value;
 							if (approvals !== "edits" || action !== "edit") return approvals === "all" ? "allow" : "ask";
-							const here = await Promise.all(changes.map(({ path }) => inside(cwd, path)));
+							const here = await Promise.all(changes.map(({ path }) => inside(target, cwd, path)));
 							return here.length > 0 && here.every(Boolean) ? "allow" : "ask";
 						},
 						held: async (activity) => {
-							const writes = onlyWrites(activity).map((path) => resolve(cwd, path));
+							const writes = onlyWrites(activity).map((path) => target.path.resolve(cwd, path));
 							const running = await lasting;
 							const all = holds.value.map((holds) => holds({ conversation: key, writes }, running));
 							return (await Promise.all(all)).includes(true);
