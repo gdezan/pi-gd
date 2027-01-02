@@ -182,7 +182,7 @@ export async function sound(args: Args, media: Media) {
 		if (astra && wav.length <= 256 * 1024 * 1024) details.audio.push(await cache.put(wav, "audio/wav"));
 		if (!details.audio.length)
 			details.status ??=
-				"Saved without inline audio. Use codex_video with GPT-6.3 Astra on OpenAI Codex with ChatGPT sign-in to listen.";
+				"Saved without inline audio. Use codex_video on the saved file with a question. With OpenAI Codex sign-in, Astra can listen without changing models.";
 	}
 	return {
 		details,

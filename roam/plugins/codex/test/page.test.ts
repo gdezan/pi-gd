@@ -407,7 +407,14 @@ if (existsSync(${JSON.stringify(`${fixture}.ready`)})) contribute(host,name,self
 		duration: 2,
 		taskId: "ag_0123456789abcdef0123456789abcdef",
 	};
-	const video: CodexVideoDetails = { path: "harbor.mp4", backend: "local", frames: 6, duration: 12.5, audio: [] };
+	const video: CodexVideoDetails = {
+		path: "harbor.mp4",
+		backend: "local",
+		frames: 6,
+		duration: 12.5,
+		audio: [],
+		analysis: { model: "gpt-6.3-astra", audioClips: 2 },
+	};
 	const session = await world.start(shop, "Preview the tide report", "here", [
 		callsAnswer([
 			{ tool: "codex_image", args: { details: JSON.stringify(image) } },
@@ -434,7 +441,7 @@ if (existsSync(${JSON.stringify(`${fixture}.ready`)})) contribute(host,name,self
 		"Local",
 		"6 frames",
 		"12.5 s",
-		"Audio omitted",
+		"Audio analyzed by Astra",
 		"tide.png",
 		"surf.wav",
 		"surf.dat",

@@ -159,6 +159,7 @@ export type CodexSoundDetails = {
 	status?: string;
 };
 export type CodexVideoDetails = {
+	analysis?: { model: string; audioClips: number };
 	path: string;
 	backend: "hosted" | "local";
 	duration?: number;

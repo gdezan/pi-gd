@@ -83,6 +83,7 @@ export const messages = codex.messages({
 		localBadge: "Local",
 		audioYes: "Audio attached",
 		audioNo: "Audio omitted",
+		audioAnalyzed: "Audio analyzed by Astra",
 		frames: (n: number) => `${n} ${n === 1 ? "frame" : "frames"}`,
 		verbosityFact: (level: string) => `${level} verbosity`,
 		fastOff: "Fast off",

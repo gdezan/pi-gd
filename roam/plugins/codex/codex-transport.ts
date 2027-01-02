@@ -50,7 +50,7 @@ function account(auth: Auth) {
 		return undefined;
 	}
 }
-function safe(message: unknown) {
+export function safe(message: unknown) {
 	return String(message)
 		.replace(/https?:\/\/\S+|Bearer\s+\S+|(?:sk-|eyJ)\S+/gi, "[redacted]")
 		.slice(0, 500);

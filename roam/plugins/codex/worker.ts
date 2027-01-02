@@ -30,6 +30,7 @@ import {
 	thingHarness,
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
 import { AudioCache } from "./audio-cache.ts";
 import { CodexTransport } from "./codex-transport.ts";
 import {
@@ -49,6 +50,7 @@ import {
 	type Status,
 	supported,
 } from "./contract.ts";
+import { resolveAnalyzer } from "./media/analysis.ts";
 import { ImageParams, image } from "./media/image.ts";
 import { SoundParams, sound } from "./media/sound.ts";
 import { HostedVideoDecoder, LocalFfmpegDecoder, VideoParams, video } from "./media/video.ts";
@@ -155,7 +157,8 @@ export default defineFacet((host, facet) => {
 			return {};
 		});
 
-		const { dir, images } = self.registry(WorkerRuntime).value;
+		const { dir, images, host: worker, session } = self.registry(WorkerRuntime).value;
+		const code = self.registry(ModelProviderCode);
 		const cache = new AudioCache(join(dir, "codex-audio"));
 		const clipsByTask = new Map<number, Clips>();
 		const decoders = { hosted: new HostedVideoDecoder(), local: new LocalFfmpegDecoder() };
@@ -223,7 +226,7 @@ export default defineFacet((host, facet) => {
 				name: "codex_sound",
 				direct: true,
 				description:
-					"Generate or extend audio with ChatGPT, recover or list tasks, browse and preview voices, or permanently save a voice with confirmation. Never repeat a generation after a disconnect: list tasks and recover the result. Listening requires GPT-6.3 Astra on OpenAI Codex with ChatGPT sign-in.",
+					"Generate or extend audio with ChatGPT, recover or list tasks, browse and preview voices, or permanently save a voice with confirmation. Never repeat a generation after a disconnect: list tasks and recover the result. To check saved audio, call codex_video on the WAV with a question. It can ask Astra without switching models.",
 				parameters: SoundParams,
 				execute: async (args, api, ctx) => sound(args, media(api, ctx)),
 			}),
@@ -231,9 +234,17 @@ export default defineFacet((host, facet) => {
 				name: "codex_video",
 				direct: true,
 				description:
-					"Inspect video frames and audio. Auto uploads MP4/WebM to connected ChatGPT, else uses local ffmpeg. local:true keeps files offline. Repeat with nextCursor as cursor. Listening requires GPT-6.3 Astra on OpenAI Codex with ChatGPT sign-in.",
+					"Analyze video or audio (including saved WAVs). Auto uploads MP4/WebM to connected ChatGPT, else decodes locally. Omit local for WAV and other formats to use ffmpeg even under Hosted. With OpenAI Codex sign-in, Astra receives the selected samples directly or analyzes them in one separate request for other models, even after automatic local decoding. local:true or Local policy prevents upload and separate analysis. Pass nextCursor as cursor to continue.",
 				parameters: VideoParams,
-				execute: async (args, api, ctx) => video(args, media(api, ctx), decoders),
+				execute: async (args, api, ctx) => {
+					const { model } = await api.agent(ctx);
+					const current = model && api.models.getModel(model.provider, model.modelId);
+					return video(args, media(api, ctx), decoders, {
+						showFrames: current?.input.includes("image") ?? false,
+						analyzer: () =>
+							resolveAnalyzer(worker, session, providers, (kind) => code.value.get(kind)?.value, ctx),
+					});
+				},
 			}),
 		];
 		let nearest: string | undefined;

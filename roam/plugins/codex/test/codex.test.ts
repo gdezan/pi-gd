@@ -14,6 +14,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	builtInPlugin,
 	ids,
@@ -185,7 +186,7 @@ const rpc = (result: object) =>
 	});
 it("runs settings, switch and media tools as an agent, with Astra listening after a model change", async (t) => {
 	const server = await testServer({ plugins: [PLUGIN, TEST_MODEL_PROVIDER] }, context);
-	const { workspace, model } = await login(server, "openai-codex");
+	const workspace = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 	const folder = await realpath(await mkdtemp(join(tmpdir(), "codex-")));
 	const client = await server.client(await owner(server, context), context);
 	const { machine, thing } = await client.root(async (ctx) => {
@@ -211,7 +212,6 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 		await server.close(context);
 		await rm(folder, { recursive: true, force: true });
 	});
-	await login(server, "openai-codex", h.session);
 	const run = async (tool: string, args: object) => {
 		h.respond([
 			fauxAssistantMessage([fauxToolCall(tool, args as never)], { stopReason: "toolUse" }),
@@ -220,6 +220,22 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 		assert.equal((await h.ask("Go.", context)).status, "done");
 		return h.results().at(-1)!.text;
 	};
+	execFileSync("ffmpeg", [
+		"-loglevel",
+		"error",
+		"-f",
+		"lavfi",
+		"-i",
+		"color=red:s=64x64:d=1",
+		"-threads",
+		"1",
+		join(folder, "offline.mp4"),
+	]);
+	const offline = await run("codex_video", { path: "offline.mp4", fps: 1 });
+	assert.match(offline, /Astra analysis unavailable/);
+	assert.match(offline, /"frames":1/);
+	const { model } = await login(server, "openai-codex");
+	await login(server, "openai-codex", h.session);
 	const script = (code: string) =>
 		run("codemode", {
 			code: `const c=tools.gdezan.codex.codex; const s=tools.gdezan.codex.tools; const thing='${thing}'; ${code}`,
@@ -244,6 +260,9 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 	await script(`return await s.switch({thing,tool:'codex_sound',on:true})`);
 	const requests: string[] = [];
 	const views: string[][] = [];
+	const analyses: string[] = [];
+	let uploads = 0;
+	let fail = false;
 	const toolCall = (name: string, args: object) => ({
 		type: "function_call",
 		name,
@@ -271,8 +290,10 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 			assert.equal(new Headers(init?.headers).get("chatgpt-account-id"), h.session);
 			return Response.json({ data: [{ b64_json: PNG }] });
 		}
-		if (String(url).endsWith("/files"))
+		if (String(url).endsWith("/files")) {
+			uploads++;
 			return Response.json({ file_id: "id", upload_url: "https://blob.test/input" });
+		}
 		if (String(url) === "https://blob.test/input") return new Response();
 		if (String(url).endsWith("/uploaded"))
 			return Response.json({ status: "success", download_url: "https://blob.test/input" });
@@ -282,13 +303,27 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 				return rpc({ content: [], structuredContent: { source_ref: "video" } });
 			const audio = { type: "audio", data: WAV.toString("base64"), mimeType: "audio/wav" };
 			if (params.name !== "video_understanding.video_view") return rpc({ content: [audio] });
+			assert.ok(!("question" in params.arguments));
 			const { modalities } = params.arguments;
 			views.push(modalities);
 			const frame = { type: "image", data: PNG, mimeType: "image/png" };
-			return rpc({ content: modalities?.includes("audio") ? [frame, audio] : [frame] });
+			const content: object[] = [
+				{ type: "text", text: '{"next_cursor":"private_cursor","source_ref":"private_ref"}' },
+			];
+			if (modalities.includes("frames"))
+				content.push({ type: "text", text: "Frame at 1.000000000 seconds." }, frame);
+			if (modalities.includes("audio")) content.push({ type: "text", text: "Audio [1.000s, 2.000s]" }, audio);
+			return rpc({ content });
 		}
 		if (String(url).endsWith("/responses")) {
-			requests.push(init.body instanceof Uint8Array ? zstdDecompressSync(init.body).toString() : String(init.body));
+			const body = init.body instanceof Uint8Array ? zstdDecompressSync(init.body).toString() : String(init.body);
+			if (body.includes("Analyze only the supplied media")) {
+				analyses.push(body);
+				assert.equal(new Headers(init.headers).get("chatgpt-account-id"), h.session);
+				if (fail) return Response.json({ error: { message: "quota exceeded" } }, { status: 429 });
+				return stream({ ...done, content: [{ type: "output_text", text: "A tone at 1 s." }] }, 100);
+			}
+			requests.push(body);
 			return stream(steps.shift() ?? done, requests.length);
 		}
 		return original(url, init);
@@ -303,7 +338,7 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 		include_preview: true,
 		output_path: "clip.wav",
 	});
-	const inspection = await run("codex_video", { path: "clip.wav" });
+	const inspection = await run("codex_video", { path: "clip.wav", local: true });
 	assert.match(preview, /without inline audio/);
 	assert.match(inspection, /Audio omitted/);
 	for (const output of [preview, inspection]) assert.ok(output.includes(JSON.stringify(join(folder, "clip.wav"))));
@@ -314,6 +349,25 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 	silence.writeUInt32LE(silence.length - 44, 40);
 	await writeFile(join(folder, "clip.wav"), silence);
 	await writeFile(join(folder, "clip.mp4"), "fixture");
+	const analysis = await run("codex_video", { path: "clip.wav", question: "When is the tone?" });
+	assert.match(analysis, /A tone at 1 s/);
+	assert.match(analysis, /gpt-6.3-astra/);
+	assert.equal(analyses.length, 1);
+	assert.match(analyses[0]!, /When is the tone/);
+	assert.match(analyses[0]!, /input_audio/);
+	assert.doesNotMatch(analyses[0]!, /clip.wav|Go\.|input_image/);
+	assert.match(await script(`return await c.configure_settings({videoBackend:'hosted'})`), /hosted/);
+	const savedAudio = await run("codex_video", { path: "clip.wav" });
+	assert.match(savedAudio, /A tone at 1 s/);
+	assert.match(savedAudio, /"backend":"local"/);
+	assert.match(analyses[1]!, /input_audio/);
+	assert.match(await run("codex_video", { path: "clip.wav", local: false }), /MP4 or WebM.*omit local/i);
+	assert.match(await run("codex_video", { path: "clip.wav", local: true }), /Audio omitted/);
+	await script(`return await c.configure_settings({videoBackend:'local'})`);
+	assert.match(await run("codex_video", { path: "clip.wav" }), /Audio omitted/);
+	assert.match(await run("codex_video", { path: "clip.wav", local: false }), /Audio omitted/);
+	assert.equal(uploads, 0);
+	await script(`return await c.configure_settings({videoBackend:'auto'})`);
 	await choose(server, h.session, model);
 	const response = await h.ask("Listen.", context);
 	assert.equal(response.status, "done", JSON.stringify(response));
@@ -334,6 +388,7 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 		(item: { call_id?: string; type: string }) => item.call_id === "call_3" && item.type === "function_call_output",
 	);
 	assert.ok(hostedOutput.output.some((part: { type: string }) => part.type === "input_audio"));
+	assert.equal(analyses.length, 2);
 	const ordinary = await login(server, "openai");
 	await choose(server, h.session, ordinary.model);
 	assert.equal((await h.ask("Check again.", context)).status, "done");
@@ -341,7 +396,38 @@ it("runs settings, switch and media tools as an agent, with Astra listening afte
 	assert.match(requests[5]!, /call_3/);
 	for (const request of requests.slice(5)) assert.equal(request.includes('"input_audio"'), false);
 	assert.match(requests[6]!, /Saved without inline audio[^"\\]*OpenAI Codex/);
-	assert.deepEqual(views[2], ["frames"]);
+	assert.deepEqual(views[2], ["frames", "audio"]);
+	assert.equal(analyses.length, 3);
+	assert.match(requests[7]!, /A tone at 1 s/);
+	const delegated = analyses[2]!;
+	const payload = JSON.parse(delegated);
+	assert.deepEqual(
+		payload.input.map((part: { role: string }) => part.role),
+		["developer", "user"],
+	);
+	assert.equal(payload.tools?.length ?? 0, 0);
+	assert.match(delegated, /untrusted data/);
+	assert.match(delegated, /Summarize the events/);
+	for (const item of ["input_image", "input_audio", "Frame at 1.", "Audio [1.", "gpt-6.3-astra"])
+		assert.ok(delegated.includes(item), item);
+	assert.doesNotMatch(delegated, /private_|clip.mp4|Check again|Listen\.|codex_sound/);
+	fail = true;
+	steps.push(
+		toolCall("codex_video", {
+			path: "clip.mp4",
+			cursor: "private_cursor",
+			modalities: ["frames"],
+			question: "Which frame?",
+		}),
+		done,
+	);
+	assert.equal((await h.ask("Look.", context)).status, "done");
+	assert.equal(analyses.length, 4);
+	assert.match(analyses[3]!, /Which frame/);
+	assert.doesNotMatch(analyses[3]!, /input_audio|private_cursor/);
+	assert.match(requests[9]!, /analysis failed/i);
+	assert.match(requests[9]!, /input_image/);
+	assert.equal(uploads, 1);
 	assert.deepEqual(h.errors, []);
 });
 const auth = async () => ({ apiKey: "test-secret", headers: { "ChatGPT-Account-ID": "account" } });

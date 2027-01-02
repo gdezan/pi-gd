@@ -105,7 +105,11 @@ function VideoItem({ call }: { call: ItemCall }) {
 			facts={
 				<>
 					<span className={styles.badge}>{t(d.backend === "hosted" ? "hostedBadge" : "localBadge")}</span>
-					{[t("frames", d.frames), duration(d.duration), t(d.audio.length ? "audioYes" : "audioNo")]
+					{[
+						t("frames", d.frames),
+						duration(d.duration),
+						t(d.analysis?.audioClips ? "audioAnalyzed" : d.audio.length ? "audioYes" : "audioNo"),
+					]
 						.filter(Boolean)
 						.join(" · ")}
 				</>
