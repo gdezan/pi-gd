@@ -1,14 +1,37 @@
 import { defineFacet, forbidden, invalid } from "@earendil-works/pi-roam/v1";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
-import { ASTRA, keyOf, Mode, matches, Next, persistent } from "./contract.ts";
+import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
+import { Http, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
+import {
+	ASTRA,
+	CodexKind,
+	CodexToolsKind,
+	codex,
+	DEFAULT_SETTINGS,
+	keyOf,
+	MEDIA_TOOLS,
+	matches,
+	Next,
+	Settings,
+} from "./contract.ts";
 
-const Start = persistent.thingValue(Mode, "start", { version: 1, schema: Next, empty: {} });
-export default defineFacet((host) => {
-	thingServer(host, Mode, {
-		values: [Start],
+const Start = codex.thingValue(CodexKind, "start", { version: 1, schema: Next, empty: {} });
+const Stored = codex.thingValue(CodexKind, "settings", { version: 1, schema: Settings, empty: DEFAULT_SETTINGS });
+const Switches = codex.thingValue(CodexToolsKind, "switches", switchesValue(MEDIA_TOOLS));
+export default defineFacet((host, self) => {
+	self.contribute(Http, { csp: { "media-src": ["blob:"] } });
+	serveToolSwitches(host, CodexToolsKind, MEDIA_TOOLS, Switches);
+	thingServer(host, CodexKind, {
+		values: [Start, Stored],
 		implement: ({ thing, self, caller }) => {
 			const next = Start.at(self, thing);
+			const saved = Stored.at(self, thing);
 			return {
+				settings: () => saved.value,
+				setFields: async (change, ctx) => {
+					await saved.update((now) => ({ ...now, ...change }), ctx);
+					return saved.value.value;
+				},
 				next: () =>
 					self.derive([next.value], ([all]) =>
 						Object.fromEntries(

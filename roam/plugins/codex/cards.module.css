@@ -1,0 +1,45 @@
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	padding: var(--gd-pad-panel, var(--semantic-dimension-space-padding-large));
+	border: 1px solid var(--gd-line, var(--semantic-color-border-secondary));
+	border-radius: var(--gd-radius-card, 12px);
+	font: 400 calc(13 * var(--gd-u, 1px)) / calc(20 * var(--gd-u, 1px)) var(--semantic-font-family-ui);
+	color: var(--gd-text-quiet, var(--semantic-color-text-secondary));
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+.line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+}
+.line:empty {
+	display: none;
+}
+.card strong {
+	font-weight: 500;
+	color: var(--gd-text, var(--semantic-color-text-primary));
+}
+.badge {
+	padding-inline: var(--gd-pad-chip, var(--semantic-dimension-space-padding-x-small));
+	border-radius: var(--gd-radius-chip, 4px);
+	background: var(--gd-panel-active, var(--semantic-color-background-fill-ghost-neutral-active));
+}
+.card img {
+	align-self: start;
+	max-inline-size: 100%;
+	max-block-size: 200px;
+	border-radius: var(--gd-radius-control, 8px);
+}
+.card audio {
+	inline-size: min(100%, 28rem);
+}
+.card pre {
+	white-space: pre-wrap;
+	max-block-size: 15rem;
+	overflow: auto;
+	margin: 0;
+}

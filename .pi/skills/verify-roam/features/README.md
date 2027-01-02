@@ -13,7 +13,7 @@ for the changed path. Cover each affected entry point. A server call does not pr
 | Sidebar, mobile, settings, icons, favorites, citations or project folders | [Coding UI](gd-ui.md) |
 | Compare images, return to sources, images in answers | [Image sequence](image-sequence.md) |
 | Mode, roles, presets, pauses or writer integration | [Orchestrate](orchestrate.md) |
-| Astra reasoning level or turn deadline | [Persistent](persistent.md) |
+| Codex defaults, Astra thinking, request controls or media tools | [Codex](codex.md) |
 | Usage display, reset or model recovery | [Provider usage](provider-usage.md) |
 | Decision card, keyboard answers or dismissal | [Questions](questions.md) |
 | Agent progress, questions or review findings | [Subagent threads](subagent-threads.md) |

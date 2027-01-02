@@ -1,0 +1,56 @@
+# Codex
+
+Use Pi Roam's built-in OpenAI and OpenAI Codex connections. This plugin does not add a model provider. Choose GPT-6.3 Astra with ChatGPT sign-in to use Persistent in the composer's Thinking menu. Choosing an ordinary level turns it off. Fast and Persistent can use more quota.
+
+## Controls and agent tools
+
+Open Settings → More → Codex for Pi-wide defaults. In an OpenAI session, open the session header and unfold Codex to override them for that conversation. Changes apply to the next request.
+
+The table uses short names for tools under `gdezan__codex__codex__`. For example, `gdezan__codex__codex__settings({})` returns `{ settings, connections }`. Use `configure_settings` with only the fields to change (Admin). `configure` changes only the supplied conversation fields.
+
+| Control or displayed value | Agent tool and values |
+| --- | --- |
+| OpenAI (Sign in with ChatGPT), OpenAI Codex (ChatGPT Plus/Pro), OpenAI API key | `settings` → `connections.openaiOAuth`, `connections.codexOAuth`, `connections.openaiApiKey`. Each reports a signed-in provider visible to the caller. |
+| Default speed: Off, Fast | `settings` / `configure_settings`: `defaultSpeed` = `default`, `priority` |
+| Default verbosity | `settings` / `configure_settings`: `defaultVerbosity` = `default`, `low`, `medium`, `high` |
+| Image billing: Codex subscription, OpenAI API | `settings` / `configure_settings`: `imageAccess` = `subscription`, `api` |
+| API model: Flare, Sunburst | `settings` / `configure_settings`: `imageApiModel` = `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` |
+| API quality | `settings` / `configure_settings`: `imageApiQuality` = `auto`, `low`, `medium`, `high`, `xhigh`, `max` |
+| API complexity | `settings` / `configure_settings`: `imageApiComplexity` = `low`, `medium`, `high` |
+| Decoder: Automatic, Codex hosted, Local ffmpeg | `settings` / `configure_settings`: `videoBackend` = `auto`, `hosted`, `local` |
+| Media folder (Enter or leave the field to save) | `settings` / `configure_settings`: `mediaDir` |
+| Session header facts and speed and verbosity selectors | `status` → `config`; `configure({speed:"priority",verbosity:"low"})`. Same values as the defaults. Inherit is `null`; `default` leaves the provider setting alone. Defaults means no active override. |
+| Conversation model, ordinary thinking, Persistent in the header and Thinking menu | `status` → `model`, `available`, `persistent`; `configure({persistent:true})` or `false`. Use `pi__sessions__session__configure` for model and ordinary thinking. |
+| Start screen Thinking → Persistent | `next({})` reads the pending choice for the person who started this turn in the parent workspace. `next({on:true})` selects it for the next session matching provider, model and thinking level. `on:false` clears it. |
+| Settings → Tools → Codex tools: generate or edit images, generate sound, inspect video and audio | `gdezan__codex__tools__config` lists disabled tools. `gdezan__codex__tools__switch` changes `codex_image`, `codex_sound` or `codex_video`. `gdezan__codex__tools__make` creates switches in a workspace. The nearest switches apply. |
+| Generated or edited image, thumbnail, size, format, billing and file | `codex_image` result and saved image path |
+| Sound action, task ID, duration when known, player and recording, extension and state files | `codex_sound` result, WAV and DAT paths. Use `result` with the task ID to recover a recording. |
+| Video decoder, frame count, duration when known, audio status and file | `codex_video` result and input path |
+
+`status` and `configure` include `lastRequest`, the last OpenAI request prepared on this worker. Its number, effort, deadline, speed, verbosity and audio counts describe the request before dispatch, not an acknowledgement from OpenAI. This summary has no prompt or answer.
+
+## Media tools
+
+These tools work independently of the conversation model. Use a session with a working folder. The default destination is `.pi/media`. Supply `output_path` to choose a different file.
+
+- `codex_image` generates an image from `prompt`. Add up to five `references` to edit images. Use local paths or conversation image IDs from `list_conversation_images`. Subscription access uses GPT Image 2 with automatic size and PNG output. Describe the aspect ratio in the prompt. API access bills the connected OpenAI API key and supports Flare or Sunburst, size, quality, complexity and PNG, JPEG, WebP, GIF or SVG output. GIF and SVG are generation only. Transparency requires PNG or WebP. The tool never switches billing routes on failure.
+- `codex_sound` uses ChatGPT. `generate` takes a caption and seconds. `extend` also needs a voice ID or a local `.dat` file. With a matching 48 kHz stereo 16-bit PCM WAV it saves both the raw extension and the joined recording. After a disconnect, use `list` and `result` to recover the task instead of paying twice. `voices` lists VoiceCaster or personal voices. `voice` retrieves a voice and optional preview. `create_voice` requires explicit confirmation because saved voices cannot be deleted.
+- `codex_video` inspects video frames and audio. `auto` uploads MP4 and WebM to ChatGPT if connected, and uses local ffprobe and ffmpeg otherwise. `hosted` requires MP4 or WebM up to 512 MiB. `local` keeps input files offline and also handles audio-only files. Set `local:true` or `local:false` to override the backend for one call. Use `start`, `end`, `fps`, `resolution` and `modalities` to narrow a view. Supply `nextCursor` as `cursor` to continue.
+
+## Limits
+
+Only ChatGPT sign-in on the two built-in Responses routes enables Persistent. Each turn has one 24-hour deadline across tool calls. It can finish sooner. It does not start another run after an answer or change permissions. Pi's separate model command bypasses the picker. Returning to the exact saved choice that way can reactivate Persistent.
+
+Sound, hosted video and subscription images require OpenAI Codex OAuth, not the separate OpenAI ChatGPT login. The API route requires an OpenAI API key. A connection does not guarantee remaining quota or permission to use a provider. Previews read the saved files with the viewer’s access. If a file moves or becomes unreadable, its path remains in the card.
+
+Only GPT-6.3 Astra with ChatGPT sign-in receives inline audio. Audio bytes stay in a private 256 MiB worker cache instead of the conversation store. Requests prefer recent clips and omit missing clips or clips beyond the 50 MB audio budget. Saved media files remain independent of cache eviction. Provider sign-in is a person-only action.
+
+## Verification
+
+Run from `roam/` with ffmpeg and ffprobe on the path and Chrome installed. Tests use synthetic provider sign-ins and fixture responses, not a paid account. The browser tests load real PNG and WAV files in a disposable project.
+
+```sh
+npm run check
+npm test -- plugins/codex/test/codex.test.ts
+PI_ROAM_BROWSER_TESTS=1 CHROMIUM_BIN=/opt/google/chrome/chrome npm test -- --test-timeout=120000 plugins/codex/test/page.test.ts
+```

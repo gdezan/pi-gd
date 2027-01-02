@@ -1,0 +1,36 @@
+.settings {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+}
+.choice,
+.folder {
+	padding-inline: var(--gd-pad-row, var(--semantic-dimension-space-padding-medium));
+}
+.choice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--gd-gap-related, var(--semantic-dimension-space-gap-small));
+	padding-block: var(--gd-space-2, var(--semantic-dimension-space-padding-medium));
+	color: var(--gd-text, var(--semantic-color-text-primary));
+}
+.choice + .choice {
+	border-block-start: 1px solid var(--gd-line, var(--semantic-color-border-secondary));
+}
+.choice > :last-child {
+	max-inline-size: 100%;
+	flex-wrap: wrap;
+}
+:root[data-gd-touch] .choice button {
+	min-block-size: 34px;
+}
+:root[data-gd-touch] .folder input {
+	font-size: max(16px, 1rem);
+}
+:root[data-gd-touch] .choice[data-codex-field="imageApiQuality"] > :last-child {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	inline-size: 100%;
+}

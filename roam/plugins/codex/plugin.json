@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gdezan.codex",
+	"version": "0.1.0",
+	"title": "Codex",
+	"description": "OpenAI request controls, image generation, sound and video inspection.",
+	"icon": "neurology",
+	"requires": ["pi.providers", "pi.sessions", "pi.harness", "pi.files"]
+}

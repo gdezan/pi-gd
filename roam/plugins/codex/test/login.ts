@@ -14,20 +14,20 @@ import { CredentialSignIns } from "@earendil-works/pi-roam/v1/server/auth";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { ids, owner, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { ASTRA } from "../contract.ts";
-export async function login(server: TestServer) {
+export async function login(server: TestServer, provider = "openai", session?: SessionId) {
 	return server.host.root(async (c) => {
 		const things = await c.get(Things, {});
 		await until((await c.get(OneThing, { kind: FileVaultKind.name })).thing, (id) => id !== "", within("vault", c));
 		const person = await things.owner({}, c);
-		const workspace = await things.pi({}, c);
-		const kind = builtInKindOf("openai")!;
+		const workspace = session ?? (await things.pi({}, c));
+		const kind = builtInKindOf(provider)!;
 		const signIns = await c.get(CredentialSignIns, { person });
 		const attempt = await signIns.hold(
 			{
 				flow: flowOf(kind),
 				credential: {
 					type: "oauth",
-					access: "mock-subscription",
+					access: `test.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: session ?? "test-account" } })).toString("base64url")}.test`,
 					refresh: "refresh",
 					expires: Date.now() + 3600000,
 				},
